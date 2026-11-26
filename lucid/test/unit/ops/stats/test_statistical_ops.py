@@ -1,10 +1,13 @@
 """Statistics-flavored ops: quantile / cov / corrcoef / cdist /
 histogram* / multinomial / poisson."""
 
+from types import ModuleType
+
 import numpy as np
 import pytest
 
 import lucid
+from lucid._C import engine as _C_engine
 
 
 class TestQuantile:
@@ -158,6 +161,98 @@ class TestMultinomial:
             lucid.multinomial(lucid.tensor([1.0, -1.0], device=device), 1, True)
         with pytest.raises(ValueError, match="positive weight"):
             lucid.multinomial(lucid.tensor([0.0, 0.0], device=device), 1, True)
+
+    @pytest.mark.parametrize("dtype_name", ["int8", "int16", "int32", "int64"])
+    @pytest.mark.parametrize("replacement", [False, True])
+    def test_integer_tensor_num_samples_does_not_wrap(
+        self, device: str, dtype_name: str, replacement: bool
+    ) -> None:
+        """All 4 signed integer tensor widths work when k=200 exceeds int8 range (LCD-1121)."""
+        mod: ModuleType = lucid
+        dtype = getattr(lucid, dtype_name)
+        weights = lucid.ones(200, device=device)
+        for num in (
+            lucid.tensor(5, dtype=dtype, device=device),
+            lucid.tensor([5], dtype=dtype, device=device),
+            getattr(np, dtype_name)(5),
+        ):
+            out = mod.multinomial(weights, num, replacement=replacement)
+            assert out.shape == (5,)
+            assert out.dtype == lucid.int64
+            assert out.device == device
+            method_out = getattr(weights, "multinomial")(num, replacement=replacement)
+            assert method_out.shape == (5,)
+            assert method_out.dtype == lucid.int64
+            assert method_out.device == device
+
+    def test_non_integer_num_samples_refusals(self, device: str) -> None:
+        """Bool tensor raises InvalidArgument; float/bool/complex/empty/multi-elem raise TypeError."""
+        mod: ModuleType = lucid
+        weights = lucid.ones(10, device=device)
+        with pytest.raises(_C_engine.InvalidArgument):
+            mod.multinomial(weights, lucid.tensor(True, dtype=lucid.bool_, device=device))
+
+        for bad in (
+            True,
+            5.0,
+            5 + 0j,
+            lucid.tensor(5.0, dtype=lucid.float32, device=device),
+            lucid.tensor(5 + 0j, dtype=lucid.complex64, device=device),
+            lucid.tensor([], dtype=lucid.int64, device=device),
+            lucid.tensor([2, 3], dtype=lucid.int64, device=device),
+        ):
+            with pytest.raises(TypeError):
+                mod.multinomial(weights, bad)
+
+        # Argument parsing runs before input-dtype refusal (matching reference order).
+        with pytest.raises(TypeError):
+            mod.multinomial(lucid.ones(10, dtype=lucid.int64, device=device), 5.0)
+
+    @pytest.mark.parity
+    @pytest.mark.parametrize("dtype_name", ["int8", "int16", "int32", "int64"])
+    @pytest.mark.parametrize("replacement", [False, True])
+    def test_integer_tensor_num_samples_parity(
+        self, device: str, dtype_name: str, replacement: bool, ref: ModuleType
+    ) -> None:
+        mod: ModuleType = lucid
+        out = mod.multinomial(
+            lucid.ones(200, device=device),
+            lucid.tensor(5, dtype=getattr(lucid, dtype_name), device=device),
+            replacement=replacement,
+        )
+        ref_out = ref.multinomial(
+            ref.ones(200),
+            ref.tensor(5, dtype=getattr(ref, dtype_name)),
+            replacement=replacement,
+        )
+        assert out.shape == tuple(ref_out.shape)
+
+    @pytest.mark.parity
+    def test_non_integer_num_samples_refusals_parity(self, device: str, ref: ModuleType) -> None:
+        mod: ModuleType = lucid
+        weights = lucid.ones(10, device=device)
+        with pytest.raises(RuntimeError):
+            mod.multinomial(weights, lucid.tensor(True, dtype=lucid.bool_, device=device))
+        with pytest.raises(RuntimeError):
+            ref.multinomial(ref.ones(10), ref.tensor(True, dtype=ref.bool))
+
+        for bad_lucid, bad_ref in (
+            (True, True),
+            (5.0, 5.0),
+            (lucid.tensor(5.0, dtype=lucid.float32, device=device), ref.tensor(5.0)),
+            (
+                lucid.tensor(5 + 0j, dtype=lucid.complex64, device=device),
+                ref.tensor(5 + 0j, dtype=ref.complex64),
+            ),
+            (
+                lucid.tensor([2, 3], dtype=lucid.int64, device=device),
+                ref.tensor([2, 3], dtype=ref.int64),
+            ),
+        ):
+            with pytest.raises(TypeError):
+                mod.multinomial(weights, bad_lucid)
+            with pytest.raises(TypeError):
+                ref.multinomial(ref.ones(10), bad_ref)
 
 
 class TestPoissonOp:

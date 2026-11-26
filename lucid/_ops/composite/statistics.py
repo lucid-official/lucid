@@ -8,6 +8,7 @@ import lucid
 from lucid import _promotion
 from lucid._C import engine as _C_engine
 from lucid._dispatch import _unwrap, _wrap
+from lucid._factories._build import _as_int
 from lucid._ops._autocast import _autocast_entry
 from lucid._ops._bool_refusal import refuse, refuse_bool, refuse_complex, refuse_unlike
 from lucid._types import DeviceLike, DTypeLike
@@ -739,6 +740,7 @@ def multinomial(
         ``(B, num_samples)`` for 2-D input.
     """
 
+    num_samples = _as_int("multinomial", "num_samples", num_samples)
     refuse("multinomial", input)
     if input.ndim not in (1, 2):
         raise ValueError(f"multinomial: input must be 1-D or 2-D, got {input.ndim}-D")
