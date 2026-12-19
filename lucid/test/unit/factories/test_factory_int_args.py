@@ -143,10 +143,17 @@ def test_new_factory_methods_coerce_narrow_int_tensors(device: str) -> None:
     assert base.new_full((n,), 2.0).shape == (4,)
 
 
+#: ``steps`` is read by the reference's plain integer parser, which answers a ``bool`` tensor
+#: with ``TypeError``; every size, bound and count above goes through its size / index parser,
+#: which answers ``RuntimeError``.
+_PLAIN_PARAMETERS = ("linspace", "logspace")
+
+
 @pytest.mark.parametrize("name", list(_FACTORIES))
-def test_factories_refuse_bool_tensor_with_runtime_error(device: str, name: str) -> None:
+def test_factories_refuse_bool_tensor_as_the_reference_does(device: str, name: str) -> None:
     call, _ = _FACTORIES[name]
-    with pytest.raises(_C_engine.InvalidArgument):
+    error = TypeError if name in _PLAIN_PARAMETERS else _C_engine.InvalidArgument
+    with pytest.raises(error):
         call(lucid, lucid.tensor(True, dtype=lucid.bool_, device=device), device)
 
 
