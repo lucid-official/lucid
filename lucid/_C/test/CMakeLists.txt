@@ -38,6 +38,7 @@ file(GLOB_RECURSE LUCID_TEST_SRCS CONFIGURE_DEPENDS
     nn/*.cpp
     backend/*.cpp
     autograd/*.cpp
+    compile/*.cpp
     integration/*.cpp
 )
 
