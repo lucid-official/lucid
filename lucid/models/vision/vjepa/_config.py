@@ -18,6 +18,8 @@ from typing import ClassVar, Literal
 
 from lucid.models._base import ModelConfig
 from lucid.models._meta import model_family_meta
+from lucid.models._utils._common import check_divisible, check_positive
+from lucid.models.vision._common._jepa import check_jepa_backbone
 
 #: Which discrepancy the predictor is trained under.  The paper and the
 #: released code both use L1; the others are here to be measured against.
@@ -216,45 +218,20 @@ class VJEPAConfig(ModelConfig):
             value = getattr(self, name)
             object.__setattr__(self, name, (float(value[0]), float(value[1])))
 
-        positive = [
-            "image_size",
-            "patch_size",
-            "tubelet_size",
-            "num_frames",
-            "sampling_rate",
-            "in_channels",
-            "num_classes",
-            "dim",
-            "depth",
-            "num_heads",
-            "predictor_dim",
-            "predictor_depth",
-            "short_range_blocks",
-            "long_range_blocks",
-        ]
-        for name in positive:
-            if getattr(self, name) < 1:
-                raise ValueError(f"{name} must be positive, got {getattr(self, name)}")
-
-        if self.image_size % self.patch_size != 0:
-            raise ValueError(
-                f"image_size {self.image_size} is not a multiple of patch_size "
-                f"{self.patch_size}; a patch grid would not tile the frame"
-            )
-        if self.num_frames % self.tubelet_size != 0:
-            raise ValueError(
-                f"num_frames {self.num_frames} is not a multiple of tubelet_size "
-                f"{self.tubelet_size}; a tubelet would straddle the end of the clip"
-            )
-        if self.dim % self.num_heads != 0:
-            raise ValueError(f"dim {self.dim} is not divisible by num_heads {self.num_heads}")
-        heads = self.resolved_predictor_heads
-        if heads < 1 or self.predictor_dim % heads != 0:
-            raise ValueError(
-                f"predictor_dim {self.predictor_dim} is not divisible by its {heads} heads"
-            )
-        if self.mlp_ratio <= 0.0:
-            raise ValueError(f"mlp_ratio must be positive, got {self.mlp_ratio}")
+        owner = type(self).__name__
+        check_jepa_backbone(self)
+        check_positive(
+            owner,
+            tubelet_size=self.tubelet_size,
+            num_frames=self.num_frames,
+            sampling_rate=self.sampling_rate,
+            short_range_blocks=self.short_range_blocks,
+            long_range_blocks=self.long_range_blocks,
+            layer_norm_eps=self.layer_norm_eps,
+            aspect_ratio=self.aspect_ratio,
+            ema_schedule_scale=self.ema_schedule_scale,
+        )
+        check_divisible(owner, "num_frames", self.num_frames, "tubelet_size", self.tubelet_size)
 
         for name in ("short_range_scale", "long_range_scale"):
             low, high = getattr(self, name)
@@ -264,14 +241,10 @@ class VJEPAConfig(ModelConfig):
                     f"0 < low <= high <= 1, got ({low}, {high})"
                 )
         low, high = self.aspect_ratio
-        if not 0.0 < low <= high:
-            raise ValueError(f"aspect_ratio must satisfy 0 < low <= high, got ({low}, {high})")
+        if low > high:
+            raise ValueError(f"aspect_ratio must satisfy low <= high, got ({low}, {high})")
         start, end = self.ema
         if not 0.0 <= start <= end <= 1.0:
             raise ValueError(
                 f"the target encoder's momentum must rise through [0, 1], got ({start}, {end})"
             )
-        if self.ema_schedule_scale <= 0.0:
-            raise ValueError(f"ema_schedule_scale must be positive, got {self.ema_schedule_scale}")
-        if self.smooth_l1_beta <= 0.0:
-            raise ValueError(f"smooth_l1_beta must be positive, got {self.smooth_l1_beta}")

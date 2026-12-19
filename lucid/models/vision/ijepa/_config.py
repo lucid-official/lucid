@@ -21,6 +21,8 @@ from typing import ClassVar, Literal
 
 from lucid.models._base import ModelConfig
 from lucid.models._meta import model_family_meta
+from lucid.models._utils._common import check_positive
+from lucid.models.vision._common._jepa import check_jepa_backbone
 
 #: Which discrepancy measure the predictor is trained under.
 IJEPAObjective = Literal["smooth_l1", "l2"]
@@ -210,36 +212,13 @@ class IJEPAConfig(ModelConfig):
             value = getattr(self, name)
             object.__setattr__(self, name, (float(value[0]), float(value[1])))
 
-        for name in (
-            "image_size",
-            "patch_size",
-            "dim",
-            "depth",
-            "num_heads",
-            "predictor_dim",
-            "predictor_depth",
-            "num_target_blocks",
-            "min_keep",
-            "num_classes",
-            "in_channels",
-        ):
-            if getattr(self, name) < 1:
-                raise ValueError(f"{name} must be positive, got {getattr(self, name)}")
-
-        if self.image_size % self.patch_size != 0:
-            raise ValueError(
-                f"image_size {self.image_size} is not a multiple of patch_size "
-                f"{self.patch_size}; a patch grid would not tile the image"
-            )
-        if self.dim % self.num_heads != 0:
-            raise ValueError(f"dim {self.dim} is not divisible by num_heads {self.num_heads}")
-        heads = self.resolved_predictor_heads
-        if heads < 1 or self.predictor_dim % heads != 0:
-            raise ValueError(
-                f"predictor_dim {self.predictor_dim} is not divisible by its " f"{heads} heads"
-            )
-        if self.mlp_ratio <= 0.0:
-            raise ValueError(f"mlp_ratio must be positive, got {self.mlp_ratio}")
+        check_jepa_backbone(self)
+        check_positive(
+            type(self).__name__,
+            num_target_blocks=self.num_target_blocks,
+            min_keep=self.min_keep,
+            target_aspect=self.target_aspect,
+        )
 
         for name in ("target_scale", "context_scale"):
             low, high = getattr(self, name)
@@ -249,8 +228,8 @@ class IJEPAConfig(ModelConfig):
                     f"0 < low <= high <= 1, got ({low}, {high})"
                 )
         low, high = self.target_aspect
-        if not 0.0 < low <= high:
-            raise ValueError(f"target_aspect must satisfy 0 < low <= high, got ({low}, {high})")
+        if low > high:
+            raise ValueError(f"target_aspect must satisfy low <= high, got ({low}, {high})")
         if self.min_keep > self.num_patches:
             raise ValueError(
                 f"min_keep {self.min_keep} exceeds the {self.num_patches} patches "
@@ -259,7 +238,5 @@ class IJEPAConfig(ModelConfig):
         start, end = self.ema
         if not 0.0 <= start <= end <= 1.0:
             raise ValueError(
-                f"the target encoder's momentum must rise through [0, 1], got " f"({start}, {end})"
+                f"the target encoder's momentum must rise through [0, 1], got ({start}, {end})"
             )
-        if self.smooth_l1_beta <= 0.0:
-            raise ValueError(f"smooth_l1_beta must be positive, got {self.smooth_l1_beta}")

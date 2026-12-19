@@ -5,6 +5,12 @@ from typing import ClassVar
 
 from lucid.models._base import ModelConfig
 from lucid.models._meta import model_family_meta
+from lucid.models._utils._common import (
+    check_divisible,
+    check_dropout,
+    check_positive,
+    check_probability,
+)
 
 
 @model_family_meta(
@@ -162,76 +168,54 @@ class VJEPA2Config(ModelConfig):
         # A config read back from JSON carries a list where the field
         # declares a pair, and a frozen dataclass will keep it.
         object.__setattr__(self, "ema", (float(self.ema[0]), float(self.ema[1])))
-        positive = (
-            "image_size",
-            "patch_size",
-            "tubelet_size",
-            "num_frames",
-            "in_channels",
-            "num_classes",
-            "dim",
-            "depth",
-            "num_heads",
-            "predictor_dim",
-            "predictor_depth",
-            "predictor_heads",
-            "predictor_num_mask_tokens",
+        owner = type(self).__name__
+        check_positive(
+            owner,
+            image_size=self.image_size,
+            patch_size=self.patch_size,
+            tubelet_size=self.tubelet_size,
+            num_frames=self.num_frames,
+            in_channels=self.in_channels,
+            num_classes=self.num_classes,
+            dim=self.dim,
+            depth=self.depth,
+            num_heads=self.num_heads,
+            predictor_dim=self.predictor_dim,
+            predictor_depth=self.predictor_depth,
+            predictor_heads=self.predictor_heads,
+            predictor_num_mask_tokens=self.predictor_num_mask_tokens,
+            mlp_ratio=self.mlp_ratio,
+            predictor_mlp_ratio=self.predictor_mlp_ratio,
+            layer_norm_eps=self.layer_norm_eps,
+            init_std=self.init_std,
+            rope_base=self.rope_base,
+            ema_schedule_scale=self.ema_schedule_scale,
         )
-        for name in positive:
-            value = int(getattr(self, name))
-            if value < 1:
-                raise ValueError(f"{name} must be positive, got {value}")
-        if self.image_size % self.patch_size != 0:
-            raise ValueError(
-                "image_size must be divisible by patch_size, got "
-                f"{self.image_size} and {self.patch_size}"
-            )
-        if self.num_frames % self.tubelet_size != 0:
-            raise ValueError(
-                "num_frames must be divisible by tubelet_size, got "
-                f"{self.num_frames} and {self.tubelet_size}"
-            )
-        if self.dim % self.num_heads != 0:
-            raise ValueError(
-                f"dim must be divisible by num_heads, got {self.dim} and " f"{self.num_heads}"
-            )
-        if self.predictor_dim % self.predictor_heads != 0:
-            raise ValueError(
-                "predictor_dim must be divisible by predictor_heads, got "
-                f"{self.predictor_dim} and {self.predictor_heads}"
-            )
-        if self.predictor_mlp_ratio <= 0.0:
-            raise ValueError(
-                "predictor_mlp_ratio must be positive, got " f"{self.predictor_mlp_ratio}"
-            )
+        check_divisible(owner, "image_size", self.image_size, "patch_size", self.patch_size)
+        check_divisible(owner, "num_frames", self.num_frames, "tubelet_size", self.tubelet_size)
+        check_divisible(owner, "dim", self.dim, "num_heads", self.num_heads)
+        check_divisible(
+            owner, "predictor_dim", self.predictor_dim, "predictor_heads", self.predictor_heads
+        )
         if self.predictor_output_dim <= 0:
             raise ValueError(
                 f"predictor output width must be positive, got {self.predictor_output_dim}"
             )
-        if self.mlp_ratio <= 0.0:
-            raise ValueError(f"mlp_ratio must be positive, got {self.mlp_ratio}")
-        if self.layer_norm_eps <= 0.0 or self.init_std <= 0.0:
-            raise ValueError("layer_norm_eps and init_std must be positive")
-        if self.rope_base <= 0.0:
-            raise ValueError(f"rope_base must be positive, got {self.rope_base}")
-        if not 0.0 <= self.drop_rate < 1.0:
-            raise ValueError(f"drop_rate must lie in [0, 1), got {self.drop_rate}")
-        if not 0.0 <= self.attn_drop_rate < 1.0:
-            raise ValueError(f"attn_drop_rate must lie in [0, 1), got {self.attn_drop_rate}")
-        if not 0.0 <= self.drop_path_rate < 1.0:
-            raise ValueError(f"drop_path_rate must lie in [0, 1), got {self.drop_path_rate}")
+        check_dropout(
+            owner,
+            drop_rate=self.drop_rate,
+            attn_drop_rate=self.attn_drop_rate,
+            drop_path_rate=self.drop_path_rate,
+        )
+        check_probability(owner, ema=self.ema)
         if self.objective not in {"l1", "l2", "smooth_l1"}:
             raise ValueError(
-                "objective must be one of {'l1', 'l2', 'smooth_l1'}, got " f"{self.objective!r}"
+                f"objective must be one of {{'l1', 'l2', 'smooth_l1'}}, got {self.objective!r}"
             )
         if self.num_pooler_layers < 0:
             raise ValueError(
                 f"num_pooler_layers must not be negative, got {self.num_pooler_layers}"
             )
-        if len(self.ema) != 2 or not all(0.0 <= value <= 1.0 for value in self.ema):
-            raise ValueError(f"ema must be two values in [0, 1], got {self.ema}")
-        if self.ema_schedule_scale <= 0.0:
-            raise ValueError(f"ema_schedule_scale must be positive, got {self.ema_schedule_scale}")
 
 
 __all__ = ["VJEPA2Config"]

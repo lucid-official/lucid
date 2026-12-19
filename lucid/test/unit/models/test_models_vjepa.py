@@ -142,7 +142,9 @@ class TestConfigValidation:
             _tiny(**overrides)
 
     def test_a_clip_must_divide_into_whole_tubelets(self) -> None:
-        with pytest.raises(ValueError, match="straddle"):
+        with pytest.raises(
+            ValueError, match=r"num_frames \(5\) must be divisible by tubelet_size \(2\)"
+        ):
             _tiny(num_frames=5, tubelet_size=2)
 
 
@@ -429,9 +431,9 @@ class TestInitialisation:
         model = VJEPAModel(_tiny(dim=32, depth=4, num_heads=4))
         for depth_index, block in enumerate(model.encoder.blocks, start=1):
             want = 0.02 / math.sqrt(2.0 * depth_index)
-            assert float(block.mlp.fc2.weight.std().item()) == pytest.approx(
-                want, rel=0.15
-            ), depth_index
+            assert float(block.mlp.fc2.weight.std().item()) == pytest.approx(want, rel=0.15), (
+                depth_index
+            )
 
     def test_the_deepest_block_writes_the_least(self) -> None:
         """Guards the test above — without the scaling every block matches."""

@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from typing import ClassVar, override
 
 from lucid.models._meta import model_family_meta
-from lucid.models._utils._common import check_positive
+from lucid.models._utils._common import check_divisible, check_positive
 from lucid.models.multimodal._common._config import MultimodalModelConfig
 
 __all__ = ["CLIPConfig"]
@@ -173,28 +173,16 @@ class CLIPConfig(MultimodalModelConfig):
             text_heads=self.text_heads,
             text_layers=self.text_layers,
         )
-        if self.image_size % self.patch_size != 0:
-            raise ValueError(
-                f"image_size must be divisible by patch_size, got "
-                f"{self.image_size} and {self.patch_size} — a partial patch "
-                f"at the border would be silently dropped"
-            )
-        for name, width, heads in (
-            ("vision", self.vision_width, self.vision_heads),
-            ("text", self.text_width, self.text_heads),
-        ):
-            if width % heads != 0:
-                raise ValueError(
-                    f"{name}_width must be divisible by {name}_heads, got " f"{width} and {heads}"
-                )
+        check_divisible(owner, "image_size", self.image_size, "patch_size", self.patch_size)
+        check_divisible(owner, "vision_width", self.vision_width, "vision_heads", self.vision_heads)
+        check_divisible(owner, "text_width", self.text_width, "text_heads", self.text_heads)
         if self.context_length < 2:
             raise ValueError(
-                f"context_length must leave room for [SOS] and [EOS], got " f"{self.context_length}"
+                f"context_length must leave room for [SOS] and [EOS], got {self.context_length}"
             )
-        if not 0.0 < self.logit_scale_init:
-            raise ValueError(
-                f"logit_scale_init is a temperature and must be positive, "
-                f"got {self.logit_scale_init}"
-            )
+        # The temperature tau (stored as log(1 / tau)), and the ceiling on the exponentiated scale.
+        check_positive(
+            owner, logit_scale_init=self.logit_scale_init, logit_scale_max=self.logit_scale_max
+        )
         if self.logit_scale_max <= 1.0:
             raise ValueError(f"logit_scale_max must exceed 1, got {self.logit_scale_max}")

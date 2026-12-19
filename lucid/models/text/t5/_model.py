@@ -762,7 +762,7 @@ class T5ForSeq2SeqLM(LanguageModelingModel):
         if decoder_input_ids is None:
             if labels is None:
                 raise ValueError(
-                    "T5ForSeq2SeqLM needs decoder_input_ids, or labels to shift right into them"
+                    "T5ForSeq2SeqLM needs decoder_input_ids, or labels to shift " "right into them"
                 )
             decoder_input_ids = self._shift_right(labels)
         out = self.t5(

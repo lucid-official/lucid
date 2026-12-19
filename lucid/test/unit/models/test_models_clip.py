@@ -93,7 +93,7 @@ class TestConfig:
 
     @pytest.mark.parametrize("value", [0.0, -0.07])
     def test_it_rejects_a_non_positive_temperature(self, value: float) -> None:
-        with pytest.raises(ValueError, match="temperature"):
+        with pytest.raises(ValueError, match="logit_scale_init must be positive"):
             _tiny(logit_scale_init=value)
 
 
@@ -175,7 +175,7 @@ class TestEmbeddingsAreNormalised:
         raw = model.visual(images)
         norms = (raw**2).sum(dim=-1) ** 0.5
         assert float((norms - 1.0).abs().max().item()) > 1e-3, (
-            "the image tower already emits unit rows, so normalising it " "proves nothing"
+            "the image tower already emits unit rows, so normalising it proves nothing"
         )
 
 
