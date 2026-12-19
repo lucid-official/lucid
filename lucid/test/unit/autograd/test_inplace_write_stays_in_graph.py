@@ -94,7 +94,7 @@ _WRITERS: dict[str, tuple[tuple[str, ...], Write]] = {
     "fill_": (_VALUE_SOURCE, lambda r: r.buf.fill_(r.value)),
     "zero_": (_NO_GRAD_SOURCE, lambda r: r.buf.zero_()),
     "masked_fill_": (_VALUE_SOURCE, lambda r: r.buf.masked_fill_(r.mask, r.value)),
-    "index_fill_": (_NO_GRAD_SOURCE, lambda r: r.buf.index_fill_(0, r.index, 3.0)),
+    "index_fill_": (_VALUE_SOURCE, lambda r: r.buf.index_fill_(0, r.index, r.value)),
     "index_copy_": (_TENSOR_SOURCE, lambda r: r.buf.index_copy_(0, r.index, r.pair)),
     "scatter_": (_TENSOR_SOURCE, lambda r: r.buf.scatter_(0, r.index, r.pair)),
     "put_": (_TENSOR_SOURCE, lambda r: r.buf.put_(r.index, r.pair)),
@@ -292,17 +292,45 @@ def test_an_untracked_tensor_takes_the_graph_of_a_source_that_has_one(device: st
     assert src.grad is not None and src.grad.tolist() == [6.0, 6.0, 6.0]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="LCD-1130 FOUND: index_fill / index_fill_ read a 0-d tensor value as a constant "
-    "(lucid/_ops/composite/indexing.py), where the reference sends it the gradient",
-)
 def test_index_fill_with_a_tensor_that_requires_grad_routes_its_gradient_to_it(device: str) -> None:
     value = lucid.tensor(3.0, requires_grad=True, device=device)
     buf = lucid.zeros(3, device=device)
     buf.index_fill_(0, lucid.tensor([0, 2], device=device), value)
     (buf * 2).sum().backward()
     assert value.grad is not None and value.grad.item() == 4.0
+
+
+def test_index_fill_out_of_place_routes_the_gradient_to_the_value_and_the_rest(device: str) -> None:
+    x = lucid.zeros(3, requires_grad=True, device=device)
+    value = lucid.tensor(5.0, requires_grad=True, device=device)
+    out = x.index_fill(0, lucid.tensor([1], device=device), value)
+    assert out.tolist() == [0.0, 5.0, 0.0]
+    (out * 3).sum().backward()
+    assert x.grad is not None and x.grad.tolist() == [3.0, 0.0, 3.0]
+    assert value.grad is not None and value.grad.item() == 3.0
+
+
+@pytest.mark.parametrize("shape", [(1,), (2,), (2, 2)])
+def test_index_fill_refuses_a_value_tensor_that_is_not_0_d(
+    shape: tuple[int, ...], device: str
+) -> None:
+    index = lucid.tensor([0], device=device)
+    with pytest.raises(RuntimeError, match="0-dimensional value tensor"):
+        lucid.zeros(3, device=device).index_fill(0, index, lucid.ones(*shape, device=device))
+    b = lucid.zeros(3, device=device)
+    with pytest.raises(RuntimeError, match="0-dimensional value tensor"):
+        b.index_fill_(0, index, lucid.ones(*shape, device=device))
+    assert b.tolist() == [0.0, 0.0, 0.0]
+
+
+@pytest.mark.parity
+def test_index_fill_with_a_tensor_value_matches_the_reference(ref: ModuleType) -> None:
+    w = ref.tensor([1.0, 2.0, 3.0], requires_grad=True)
+    out = ref.index_fill(ref.zeros(3), 0, ref.tensor([0, 2]), w[0])
+    (out * 2).sum().backward()
+    assert w.grad.tolist() == [4.0, 0.0, 0.0]
+    with pytest.raises(RuntimeError, match="0-dimensional value tensor"):
+        ref.index_fill(ref.zeros(3), 0, ref.tensor([0]), ref.ones(1))
 
 
 # ── the engine's own entry points never cut a tensor that is in the graph ────

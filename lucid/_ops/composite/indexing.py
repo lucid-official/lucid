@@ -424,7 +424,13 @@ def _write_inplace[T: Tensor](
         assert isinstance(snapshot, lucid.Tensor)
         base = snapshot
     result = _in_place_result(input, name, result_of, base)
-    if aliased:
+    if records and not result.requires_grad:
+        # A result with no graph of its own (a comparison): the write still leaves
+        # ``input`` in the graph, with a zero derivative toward the values it replaced.
+        from lucid.autograd._overwritten import land
+
+        land(input, result, name)
+    elif aliased:
         _C_engine.assign_inplace(input._impl, result, name)
     elif records:
         _take(input, result)
@@ -436,11 +442,25 @@ def _write_inplace[T: Tensor](
 # ── public API ─────────────────────────────────────────────────────────────
 
 
-def index_fill(input: Tensor, dim: int, index: Tensor, value: float) -> Tensor:
+def _fill_values(input: Tensor, value: Tensor | float) -> Tensor:
+    """What ``index_fill`` writes: ``value`` as a tensor of ``input``'s dtype and device.
+
+    A 0-d tensor stays in the graph (it is cast and moved, not read out), so
+    the gradient of the filled positions reaches it; any other tensor is
+    refused, as the reference does.
+    """
+    if not isinstance(value, lucid.Tensor):
+        return lucid.full_like(input, value)
+    from lucid.autograd._overwritten import scalar_value
+
+    return scalar_value(value, "index_fill_").to(device=input.device, dtype=input.dtype)
+
+
+def index_fill(input: Tensor, dim: int, index: Tensor, value: Tensor | float) -> Tensor:
     """Return a copy of ``input`` with positions ``index`` along ``dim`` set to ``value``.
 
     Autograd flows through the *unmasked* positions; filled positions
-    receive zero gradient (they're overwritten by a constant).
+    receive zero gradient (they're overwritten by ``value``).
 
     Parameters
     ----------
@@ -450,8 +470,10 @@ def index_fill(input: Tensor, dim: int, index: Tensor, value: float) -> Tensor:
         Axis along which ``index`` addresses slices.
     index : Tensor
         0-D or 1-D ``int32`` / ``int64`` tensor of positions along ``dim``.
-    value : float
-        Scalar to write into every indexed position.
+    value : Tensor or float
+        Scalar to write into every indexed position.  A tensor must be 0-d;
+        one that requires grad receives the gradient of the filled
+        positions, summed.
 
     Returns
     -------
@@ -461,6 +483,8 @@ def index_fill(input: Tensor, dim: int, index: Tensor, value: float) -> Tensor:
 
     Raises
     ------
+    RuntimeError
+        ``value`` is a tensor that is not 0-d.
     IndexError
         ``dim`` is out of range, or, on the CPU, an ``index`` value lies
         outside ``[-size, size)`` of ``dim``.  Metal drops such a write.
@@ -497,7 +521,7 @@ def index_fill(input: Tensor, dim: int, index: Tensor, value: float) -> Tensor:
     mask = _wrap(_C_engine.reshape(hits, along)) > 0
     if input.ndim == 0:
         mask = mask.reshape(())
-    return lucid.where(mask, lucid.full_like(input, value), input)
+    return lucid.where(mask, _fill_values(input, value), input)
 
 
 @scale_factors("alpha")

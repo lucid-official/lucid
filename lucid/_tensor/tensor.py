@@ -2875,31 +2875,38 @@ class Tensor:
 
     # ── Phase N convenience methods ───────────────────────────────────────────
 
-    def fill_(self, value: float) -> Self:
-        r"""Fill the tensor with a scalar value in-place.
+    def fill_(self, value: Tensor | float) -> Self:
+        r"""Fill the tensor with a value in-place.
 
-        Mutates the tensor's storage so every element becomes ``value``.
-        Implemented by materialising a constant tensor with
-        ``_C_engine.full`` and copying it into ``self``'s storage; the
+        Mutates the tensor's storage so every element becomes ``value``; the
         original ``TensorImpl`` (and thus identity) is preserved.
 
         Parameters
         ----------
-        value : float
-            Scalar value to broadcast into every position. Promoted to the
-            tensor's dtype on copy.
+        value : Tensor or float
+            Value to broadcast into every position. Promoted to the tensor's
+            dtype on copy.  A tensor must be 0-d; one that requires grad
+            receives the gradient of the filled tensor, summed over its
+            positions.
 
         Returns
         -------
         Tensor
             ``self`` (in-place); useful for method chaining.
 
+        Raises
+        ------
+        RuntimeError
+            ``value`` is a tensor that is not 0-d, or ``self`` is a leaf that
+            requires grad while autograd records.
+
         Notes
         -----
-        In-place operations bypass autograd's view tracking for
-        performance. Calling ``fill_`` on a leaf tensor with
-        ``requires_grad=True`` may raise a runtime error from the
-        autograd engine.
+        A tensor in the autograd graph stays there when it is filled, as the
+        reference keeps it: the result no longer depends on the values it
+        held, so the derivative toward them is zero.  Calling ``fill_`` on a
+        leaf tensor with ``requires_grad=True`` raises, as for every in-place
+        op.
 
         Mathematically the result is the constant tensor
         :math:`v \cdot \mathbf{1}` with the same shape as ``self``;
@@ -2913,24 +2920,9 @@ class Tensor:
         >>> x.tolist()
         [0.5, 0.5, 0.5]
         """
-        filled = _C_engine.full(list(self._impl.shape), value, self._impl.dtype, self._impl.device)
-        if self._impl.requires_grad and not self._impl.is_leaf and _C_engine.grad_enabled():
-            # The result no longer depends on the old values, but it stays in
-            # the graph with that zero derivative, as the reference keeps it:
-            # detached, a loss built from it could not be differentiated.
-            from lucid.autograd._overwritten import overwritten
+        from lucid.autograd._overwritten import fill_into
 
-            filled = overwritten(self, _wrap(filled))._impl
-        # ``assign_from``, not ``copy_from``: the values are overwritten, so
-        # the tensor no longer depends on what it was.  Written through the
-        # raw buffer copy, the graph position stayed put and the gradient
-        # flowed back through it as if the fill had not happened.  A tensor
-        # that shares its buffer with a view goes the in-place ops' way,
-        # Re-derives views' graphs along with its own.
-        if self._impl.is_aliased():
-            _C_engine.assign_inplace(self._impl, filled, "fill_")
-        else:
-            self._impl.assign_from(filled, "fill_")
+        fill_into(self, value)
         return self
 
     def copy_(self, other: Tensor, non_blocking: bool = False) -> Self:
@@ -2953,8 +2945,9 @@ class Tensor:
         -----
         Unlike :meth:`clone`, ``copy_`` writes ``self``'s storage without allocating a new tensor.
         The autograd graph *is* extended so a backward pass through ``self`` deposits its gradient
-        on ``other``; a source outside any graph cuts ``self`` off its old one, leaving a leaf
-        that :meth:`requires_grad_` arms afresh. Element-wise:
+        on ``other``. A tensor already in the graph stays there, as the reference keeps it: the
+        values it held are gone, so the derivative toward them is zero, whether or not ``other``
+        requires grad. Element-wise:
 
         .. math::
 
@@ -2972,24 +2965,9 @@ class Tensor:
         [1.0, 2.0, 3.0]
         """
         del non_blocking  # a copy is synchronous; the reference's flag is read
-        dst, src = self._impl, other._impl
-        if src.device != dst.device and dst.device == _C_engine.Device.CPU:
-            src = _C_engine.to_device(src, dst.device)
-        if src.dtype != dst.dtype:
-            src = _C_engine.astype(src, dst.dtype)
-        if src.device != dst.device:
-            src = _C_engine.to_device(src, dst.device)
-        if list(src.shape) != list(dst.shape):
-            src = _C_engine.broadcast_to(src, list(dst.shape))
-        if src.requires_grad:
-            if not _C_engine.grad_enabled():
-                src = src.clone_with_grad(False)
-            elif src is other._impl:
-                src = _C_engine.contiguous(src)
-        if dst.is_aliased():
-            _C_engine.assign_inplace(dst, src, "copy_")
-        else:
-            dst.assign_from(src, "copy_")
+        from lucid.autograd._overwritten import copy_into
+
+        copy_into(self, other, "copy_")
         return self
 
     # ── index writes (index_add / index_copy / index_fill / index_put) ────────
@@ -3213,7 +3191,7 @@ class Tensor:
             self, "index_copy_", lambda base: index_copy(base, dim, index, source), source
         )
 
-    def index_fill(self, dim: int, index: Tensor, value: float) -> Tensor:
+    def index_fill(self, dim: int, index: Tensor, value: Tensor | float) -> Tensor:
         r"""Return a copy of ``self`` with the slices at ``index`` along ``dim`` set to ``value``.
 
         Parameters
@@ -3224,15 +3202,21 @@ class Tensor:
         index : Tensor
             0-D or 1-D ``int32`` / ``int64`` tensor naming the slices to
             fill; a 0-D one names a single slice.
-        value : float
+        value : Tensor or float
             The scalar every element of those slices becomes, in ``self``'s
-            dtype.
+            dtype.  A tensor must be 0-d; one that requires grad receives
+            the gradient of the filled slices, summed.
 
         Returns
         -------
         Tensor
             A new tensor with ``self``'s shape and dtype; ``self`` is
             unchanged.
+
+        Raises
+        ------
+        RuntimeError
+            ``value`` is a tensor that is not 0-d.
 
         Notes
         -----
@@ -3256,7 +3240,7 @@ class Tensor:
 
         return _index_fill(self, dim, index, value)
 
-    def index_fill_(self, dim: int, index: Tensor, value: float) -> Self:
+    def index_fill_(self, dim: int, index: Tensor, value: Tensor | float) -> Self:
         r"""Set the slices of ``self`` at ``index`` along ``dim`` to ``value``, in place.
 
         In-place form of :meth:`index_fill`: the value is written into
@@ -3270,9 +3254,10 @@ class Tensor:
         index : Tensor
             0-D or 1-D ``int32`` / ``int64`` tensor naming the slices to
             fill; a 0-D one names a single slice.
-        value : float
+        value : Tensor or float
             The scalar every element of those slices becomes, in ``self``'s
-            dtype.
+            dtype.  A tensor must be 0-d; one that requires grad receives
+            the gradient of the filled slices, summed.
 
         Returns
         -------
@@ -3283,7 +3268,8 @@ class Tensor:
         ------
         RuntimeError
             If ``self`` is a leaf that requires grad and autograd is
-            recording — wrap the call in :func:`lucid.no_grad`.
+            recording — wrap the call in :func:`lucid.no_grad`; or ``value``
+            is a tensor that is not 0-d.
 
         Notes
         -----

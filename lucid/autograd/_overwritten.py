@@ -167,6 +167,37 @@ def copy_into(dst: Tensor, other: Tensor, name: str) -> None:
     land(dst, src, name)
 
 
+def scalar_value(value: Tensor, name: str) -> Tensor:
+    """``value`` as the 0-d tensor a fill takes — one that is not 0-d is refused.
+
+    The one place the rule is written, so ``fill_`` and ``index_fill`` word
+    the refusal alike, as the reference does.
+
+    Parameters
+    ----------
+    value : Tensor
+        The value tensor; it keeps its graph.
+    name : str
+        The in-place op's name, for the error.
+
+    Returns
+    -------
+    Tensor
+        ``value``.
+
+    Raises
+    ------
+    RuntimeError
+        ``value`` is not 0-d.
+    """
+    if value.ndim != 0:
+        raise RuntimeError(
+            f"{name} only supports a 0-dimensional value tensor, "
+            f"but got tensor with {value.ndim} dimension(s)."
+        )
+    return value
+
+
 def fill_into(dst: Tensor, value: Tensor | float) -> None:
     """Fill ``dst`` with ``value`` in place.
 
@@ -184,12 +215,7 @@ def fill_into(dst: Tensor, value: Tensor | float) -> None:
         ``value`` is a tensor that is not 0-d.
     """
     if isinstance(value, Tensor):
-        if value.ndim != 0:
-            raise RuntimeError(
-                "fill_ only supports a 0-dimensional value tensor, "
-                f"but got tensor with {value.ndim} dimension(s)"
-            )
-        copy_into(dst, value, "fill_")
+        copy_into(dst, scalar_value(value, "fill_"), "fill_")
         return
     impl = dst._impl
     land(dst, _C_engine.full(list(impl.shape), value, impl.dtype, impl.device), "fill_")

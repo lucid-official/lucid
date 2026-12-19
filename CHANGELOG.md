@@ -529,6 +529,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - an in-place write keeps a tracked tensor in the graph
 
+- copy_, fill_ and in-place index writes stay in the graph
+
 ### Added
 
 - expose Tracer.is_constant for a value kept past the call
