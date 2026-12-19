@@ -415,6 +415,7 @@ class DIAMONDConfig(GenerativeModelConfig):
             reward_lstm_dim=self.reward_lstm_dim,
             actor_lstm_dim=self.actor_lstm_dim,
             attention_head_dim=self.attention_head_dim,
+            upsampling_factor=self.upsampling_factor,
         )
         if self.conditioning_frames < 1:
             raise ValueError(

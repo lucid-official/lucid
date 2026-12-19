@@ -15,9 +15,12 @@ from dataclasses import dataclass, field
 from typing import ClassVar, override
 
 from lucid.models._meta import model_family_meta
+from lucid.models._utils._common import check_non_negative, check_positive
 from lucid.models.generative._common._config import (
     DiffusionModelConfig,
     check_noise_prediction_channels,
+    check_unet_stages,
+    check_unet_trunk,
 )
 
 
@@ -175,46 +178,11 @@ class DDPMConfig(DiffusionModelConfig):
         # the network it builds, and the value it was given is the one a
         # caller reads back (LCD-631).  DiT holds the same rule.
         check_noise_prediction_channels(self.in_channels, self.out_channels, self.learn_sigma)
-        if self.base_channels <= 0:
-            raise ValueError(f"base_channels must be positive, got {self.base_channels}")
-        if not self.channel_mult:
-            raise ValueError("channel_mult must have at least one stage")
-        if any(m <= 0 for m in self.channel_mult):
-            raise ValueError(f"channel_mult entries must be positive, got {self.channel_mult}")
-        if self.num_res_blocks <= 0:
-            raise ValueError(f"num_res_blocks must be positive, got {self.num_res_blocks}")
-        if self.num_heads <= 0:
-            raise ValueError(f"num_heads must be positive, got {self.num_heads}")
-        if not 0.0 <= self.dropout < 1.0:
-            raise ValueError(f"dropout must be in [0, 1), got {self.dropout}")
-        if self.resnet_groups <= 0:
-            raise ValueError(f"resnet_groups must be positive, got {self.resnet_groups}")
-        if self.vlb_weight < 0.0:
-            raise ValueError(f"vlb_weight must be non-negative, got {self.vlb_weight}")
-
-        # Spatial divisibility: ``2 ** (L - 1)`` because the last stage has
-        # no downsample.
-        if isinstance(self.sample_size, tuple):
-            h, w = self.sample_size
-        else:
-            h = w = self.sample_size
-        factor = 2 ** (len(self.channel_mult) - 1)
-        if h % factor != 0 or w % factor != 0:
-            raise ValueError(
-                f"sample_size {self.sample_size} must be divisible by "
-                f"2 ** (len(channel_mult) - 1) = {factor}"
-            )
-
-        # Every per-stage channel count must be divisible by ``resnet_groups``
-        # so GroupNorm doesn't error.
-        for mult in self.channel_mult:
-            stage_ch = self.base_channels * mult
-            if stage_ch % self.resnet_groups != 0:
-                raise ValueError(
-                    f"Stage channels {stage_ch} (base_channels {self.base_channels}"
-                    f" × mult {mult}) must be divisible by resnet_groups "
-                    f"{self.resnet_groups}"
-                )
+        owner = type(self).__name__
+        check_unet_trunk(self)
+        check_positive(owner, num_heads=self.num_heads)
+        check_non_negative(owner, vlb_weight=self.vlb_weight)
+        check_unet_stages(self)
 
     @property
     def out_channels_effective(self) -> int:

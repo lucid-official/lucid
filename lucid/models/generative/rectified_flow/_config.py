@@ -19,7 +19,9 @@ from typing import ClassVar, Literal, override
 from lucid.models._meta import model_family_meta
 from lucid.models.generative._common._config import (
     GenerativeModelConfig,
+    check_ode_solver,
     check_sample_space_channels,
+    check_unet_trunk,
 )
 
 # Which times the training objective draws.  ``"uniform"`` is the
@@ -295,19 +297,8 @@ class RectifiedFlowConfig(GenerativeModelConfig):
     @override
     def __post_init__(self) -> None:
         super().__post_init__()
+        check_unet_trunk(self)
         check_sample_space_channels(self.in_channels, self.out_channels, "the velocity field")
-        if self.base_channels <= 0:
-            raise ValueError(f"base_channels must be positive, got {self.base_channels}")
-        if not self.channel_mult:
-            raise ValueError("channel_mult must name at least one stage")
-        if any(m <= 0 for m in self.channel_mult):
-            raise ValueError(f"channel_mult entries must be positive, got {self.channel_mult}")
-        if self.num_res_blocks <= 0:
-            raise ValueError(f"num_res_blocks must be positive, got {self.num_res_blocks}")
-        if not 0.0 <= self.dropout < 1.0:
-            raise ValueError(f"dropout must lie in [0, 1), got {self.dropout}")
-        if self.resnet_groups <= 0:
-            raise ValueError(f"resnet_groups must be positive, got {self.resnet_groups}")
         if not self.fir_kernel or any(k <= 0 for k in self.fir_kernel):
             raise ValueError(f"fir_kernel taps must be positive, got {self.fir_kernel}")
         if self.fourier_scale <= 0.0:
@@ -334,14 +325,7 @@ class RectifiedFlowConfig(GenerativeModelConfig):
             )
         if not 0.0 <= self.time_eps < 1.0:
             raise ValueError(f"time_eps must lie in [0, 1), got {self.time_eps}")
-        if self.rtol <= 0.0 or self.atol <= 0.0:
-            raise ValueError(
-                f"solver tolerances must be positive, got rtol={self.rtol}, " f"atol={self.atol}"
-            )
-        if self.exact_trace_max_dim < 1:
-            raise ValueError(
-                f"exact_trace_max_dim must be at least 1, got " f"{self.exact_trace_max_dim}"
-            )
+        check_ode_solver(self)
 
 
 __all__ = [

@@ -502,6 +502,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - An integer beyond 64 bits (`eye(2**70)`, `linspace`, `logspace`, `randperm`, every dim, spatial or index argument) raises `ValueError` ("Overflow when unpacking long long"), as the reference does; it leaked the binding's "incompatible function arguments" `TypeError` before. The size-list factories (`zeros`, `full`, `ones`, `empty`, `rand`) now raise `ValueError` too, where the reference raises `TypeError`; that gap is tracked in LCD-1128 (LCD-1122).
 - `multinomial` with `num_samples` below 1, or past the category count without replacement, raises `InvalidArgument` (a `ValueError` and a `RuntimeError`); the reference raises `RuntimeError` (LCD-1122).
 
+- harden generative config validation (LCD-1129)
+
 ### Added
 
 - expose Tracer.is_constant for a value kept past the call

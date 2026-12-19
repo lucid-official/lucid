@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from typing import ClassVar, override
 
 from lucid.models._meta import model_family_meta
+from lucid.models._utils._common import check_positive
 from lucid.models.generative._common._config import (
     FlowPrior,
     GenerativeActivation,
@@ -188,12 +189,13 @@ class RealNVPConfig(NormalizingFlowConfig):
         check_sample_space_channels(
             self.in_channels, self.out_channels, "a flow is a bijection: its image"
         )
-        if self.num_scales <= 0:
-            raise ValueError(f"num_scales must be positive, got {self.num_scales}")
-        if self.residual_blocks <= 0:
-            raise ValueError(f"residual_blocks must be positive, got {self.residual_blocks}")
-        if self.base_dim <= 0:
-            raise ValueError(f"base_dim must be positive, got {self.base_dim}")
+        check_positive(
+            type(self).__name__,
+            num_scales=self.num_scales,
+            residual_blocks=self.residual_blocks,
+            base_dim=self.base_dim,
+            num_bits=self.num_bits,
+        )
         if not 0.0 < self.data_constraint < 1.0:
             raise ValueError(f"data_constraint must lie in (0, 1), got {self.data_constraint}")
 

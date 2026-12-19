@@ -195,12 +195,6 @@ class DiTConfig(DiffusionModelConfig):
     def __post_init__(self) -> None:
         super().__post_init__()
         check_transformer_backbone(self)
-        if self.frequency_embedding_size % 2 != 0:
-            raise ValueError(
-                f"frequency_embedding_size must be even — the sinusoid "
-                f"splits it into cosine and sine, got "
-                f"{self.frequency_embedding_size}"
-            )
         if not 0.0 <= self.class_dropout <= 1.0:
             raise ValueError(f"class_dropout is a probability, got {self.class_dropout}")
         check_noise_prediction_channels(self.in_channels, self.out_channels, self.learn_sigma)

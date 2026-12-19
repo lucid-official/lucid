@@ -10,10 +10,12 @@ from dataclasses import dataclass, field
 from typing import ClassVar, override
 
 from lucid.models._meta import model_family_meta
-from lucid.models._utils._common import check_divisible, check_non_negative, check_positive
+from lucid.models._utils._common import check_non_negative, check_positive
 from lucid.models.generative._common._config import (
     GenerativeModelConfig,
     check_sample_space_channels,
+    check_unet_stages,
+    check_unet_trunk,
 )
 
 
@@ -166,30 +168,7 @@ class ScoreSDEConfig(GenerativeModelConfig):
             )
         if not 0.0 < self.beta_min < self.beta_max:
             raise ValueError(f"need 0 < beta_min < beta_max, got {self.beta_min}, {self.beta_max}")
-        check_positive(
-            owner,
-            num_scales=self.num_scales,
-            snr=self.snr,
-            base_channels=self.base_channels,
-            channel_mult=self.channel_mult,
-            num_res_blocks=self.num_res_blocks,
-            num_heads=self.num_heads,
-            resnet_groups=self.resnet_groups,
-        )
+        check_positive(owner, num_scales=self.num_scales, snr=self.snr, num_heads=self.num_heads)
         check_non_negative(owner, corrector_steps=self.corrector_steps)
-        if not self.channel_mult:
-            raise ValueError(f"{owner}: channel_mult must have at least one stage")
-        if not 0.0 <= self.dropout < 1.0:
-            raise ValueError(f"{owner}: dropout must be in [0, 1), got {self.dropout}")
-        h, w = self.sample_hw
-        factor = 2 ** (len(self.channel_mult) - 1)
-        check_divisible(owner, "sample_size[0]", h, "2 ** (len(channel_mult) - 1)", factor)
-        check_divisible(owner, "sample_size[1]", w, "2 ** (len(channel_mult) - 1)", factor)
-        for i, mult in enumerate(self.channel_mult):
-            check_divisible(
-                owner,
-                f"stage_channels[{i}]",
-                self.base_channels * mult,
-                "resnet_groups",
-                self.resnet_groups,
-            )
+        check_unet_trunk(self)
+        check_unet_stages(self)

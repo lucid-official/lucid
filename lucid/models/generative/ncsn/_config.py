@@ -19,9 +19,12 @@ from dataclasses import dataclass, field
 from typing import ClassVar, override, Literal
 
 from lucid.models._meta import model_family_meta
+from lucid.models._utils._common import check_positive
 from lucid.models.generative._common._config import (
     GenerativeModelConfig,
     check_sample_space_channels,
+    check_unet_stages,
+    check_unet_trunk,
 )
 
 
@@ -165,49 +168,19 @@ class NCSNConfig(GenerativeModelConfig):
     def __post_init__(self) -> None:
         super().__post_init__()
         check_sample_space_channels(self.in_channels, self.out_channels, "the score")
-        if self.base_channels <= 0:
-            raise ValueError(f"base_channels must be positive, got {self.base_channels}")
-        if not self.channel_mult:
-            raise ValueError("channel_mult must have at least one stage")
-        if any(m <= 0 for m in self.channel_mult):
-            raise ValueError(f"channel_mult entries must be positive, got {self.channel_mult}")
-        if self.num_res_blocks <= 0:
-            raise ValueError(f"num_res_blocks must be positive, got {self.num_res_blocks}")
-        if self.num_heads <= 0:
-            raise ValueError(f"num_heads must be positive, got {self.num_heads}")
-        if not 0.0 <= self.dropout < 1.0:
-            raise ValueError(f"dropout must be in [0, 1), got {self.dropout}")
-        if self.resnet_groups <= 0:
-            raise ValueError(f"resnet_groups must be positive, got {self.resnet_groups}")
-        if self.num_noise_levels <= 0:
-            raise ValueError(f"num_noise_levels must be positive, got {self.num_noise_levels}")
+        owner = type(self).__name__
+        check_unet_trunk(self)
+        check_positive(
+            owner,
+            num_heads=self.num_heads,
+            num_noise_levels=self.num_noise_levels,
+            langevin_steps=self.langevin_steps,
+        )
         if not 0.0 < self.sigma_min < self.sigma_max:
             raise ValueError(
                 f"require 0 < sigma_min < sigma_max, got "
                 f"min={self.sigma_min}, max={self.sigma_max}"
             )
-        if self.langevin_steps <= 0:
-            raise ValueError(f"langevin_steps must be positive, got {self.langevin_steps}")
         if self.langevin_eps <= 0:
             raise ValueError(f"langevin_eps must be positive, got {self.langevin_eps}")
-
-        # Spatial divisibility — same rule as DDPM (no downsample after last stage).
-        if isinstance(self.sample_size, tuple):
-            h, w = self.sample_size
-        else:
-            h = w = self.sample_size
-        factor = 2 ** (len(self.channel_mult) - 1)
-        if h % factor != 0 or w % factor != 0:
-            raise ValueError(
-                f"sample_size {self.sample_size} must be divisible by "
-                f"2 ** (len(channel_mult) - 1) = {factor}"
-            )
-
-        for mult in self.channel_mult:
-            stage_ch = self.base_channels * mult
-            if stage_ch % self.resnet_groups != 0:
-                raise ValueError(
-                    f"Stage channels {stage_ch} (base_channels {self.base_channels}"
-                    f" × mult {mult}) must be divisible by resnet_groups "
-                    f"{self.resnet_groups}"
-                )
+        check_unet_stages(self)

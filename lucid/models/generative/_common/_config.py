@@ -13,11 +13,12 @@ Two tiers:
       every diffusion family.  VAE skips this tier.
 """
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import ClassVar, Literal, Protocol, get_args, override
 
 from lucid.models._base import ModelConfig
-from lucid.models._utils._common import check_positive
+from lucid.models._utils._common import check_divisible, check_dropout, check_positive
 
 # Activation alias accepted by every generative family.  Diffusion U-Nets
 # typically use SiLU (Swish); VAEs use either SiLU or ReLU; the world
@@ -76,12 +77,12 @@ class GenerativeModelConfig(ModelConfig):
                 raise ValueError(
                     f"sample_size tuple must be (H, W) with both positive, got {self.sample_size}"
                 )
-        elif self.sample_size <= 0:
-            raise ValueError(f"sample_size must be positive, got {self.sample_size}")
-        if self.in_channels <= 0:
-            raise ValueError(f"in_channels must be positive, got {self.in_channels}")
-        if self.out_channels <= 0:
-            raise ValueError(f"out_channels must be positive, got {self.out_channels}")
+        check_positive(
+            type(self).__name__,
+            sample_size=self.sample_size,
+            in_channels=self.in_channels,
+            out_channels=self.out_channels,
+        )
 
     @property
     def sample_hw(self) -> tuple[int, int]:
@@ -132,10 +133,7 @@ class DiffusionModelConfig(GenerativeModelConfig):
     @override
     def __post_init__(self) -> None:
         super().__post_init__()
-        if self.num_train_timesteps <= 0:
-            raise ValueError(
-                f"num_train_timesteps must be positive, got {self.num_train_timesteps}"
-            )
+        check_positive(type(self).__name__, num_train_timesteps=self.num_train_timesteps)
         if not 0.0 < self.beta_start < self.beta_end < 1.0:
             raise ValueError(
                 f"Require 0 < beta_start < beta_end < 1, got "
@@ -191,6 +189,9 @@ __all__ = [
     "patch_token_count",
     "check_sample_space_channels",
     "check_noise_prediction_channels",
+    "check_unet_trunk",
+    "check_unet_stages",
+    "check_ode_solver",
 ]
 
 
@@ -408,7 +409,11 @@ def patch_grid_side(sample_size: int | tuple[int, int]) -> int:
 
 
 def check_patch_grid(
-    sample_size: int | tuple[int, int], patch_size: int, hidden_size: int, num_heads: int
+    owner: str,
+    sample_size: int | tuple[int, int],
+    patch_size: int,
+    hidden_size: int,
+    num_heads: int,
 ) -> None:
     """Refuse a patch grid a DiT backbone cannot be built over.
 
@@ -418,6 +423,8 @@ def check_patch_grid(
 
     Parameters
     ----------
+    owner : str
+        The config class, named in the messages.
     sample_size : int or tuple of int
         Side of the latent; a pair must have equal sides.
     patch_size : int
@@ -435,24 +442,15 @@ def check_patch_grid(
         positional table) or by the heads.
     """
     side = patch_grid_side(sample_size)
-    check_positive(
-        "patch_grid", patch_size=patch_size, hidden_size=hidden_size, num_heads=num_heads
-    )
-    if side % patch_size != 0:
-        raise ValueError(
-            f"sample_size {side} must be divisible by patch_size "
-            f"{patch_size} — a partial patch has no token to live in"
-        )
+    # A partial patch has no token to live in.
+    check_divisible(owner, "sample_size", side, "patch_size", patch_size)
     if hidden_size % 4 != 0:
         raise ValueError(
-            f"hidden_size must be divisible by 4 — the positional table "
+            f"{owner}: hidden_size must be divisible by 4 — the positional table "
             f"splits it into sine and cosine over each of two axes, got "
             f"{hidden_size}"
         )
-    if hidden_size % num_heads != 0:
-        raise ValueError(
-            f"hidden_size must be divisible by num_heads, got " f"{hidden_size} and {num_heads}"
-        )
+    check_divisible(owner, "hidden_size", hidden_size, "num_heads", num_heads)
 
 
 class _TransformerBackboneConfig(Protocol):
@@ -468,6 +466,10 @@ class _TransformerBackboneConfig(Protocol):
     def num_heads(self) -> int: ...
     @property
     def depth(self) -> int: ...
+    @property
+    def frequency_embedding_size(self) -> int: ...
+    @property
+    def num_classes(self) -> int: ...
 
 
 def patch_token_count(config: _TransformerBackboneConfig) -> int:
@@ -494,23 +496,43 @@ def patch_token_count(config: _TransformerBackboneConfig) -> int:
 def check_transformer_backbone(config: _TransformerBackboneConfig) -> None:
     """Refuse a DiT-style backbone that cannot be built from ``config``.
 
-    The patch grid (:func:`check_patch_grid`) plus a positive ``depth`` —
-    the checks DiT, MeanFlow and TVM make first, once.
+    The patch grid (:func:`check_patch_grid`), a positive ``depth`` and
+    ``num_classes`` (the label table has ``num_classes + 1`` rows, the extra
+    one the classifier-free-guidance null), and an even, positive
+    ``frequency_embedding_size`` (the timestep sinusoid is half cosine, half
+    sine) — the checks DiT, MeanFlow and TVM make first, once.
 
     Parameters
     ----------
     config : DiTConfig or MeanFlowConfig or TVMConfig
         A config with ``sample_size``, ``patch_size``, ``hidden_size``,
-        ``num_heads`` and ``depth``.
+        ``num_heads``, ``depth``, ``num_classes`` and
+        ``frequency_embedding_size``.
 
     Raises
     ------
     ValueError
-        As :func:`check_patch_grid`, or if ``depth`` is not positive.
+        As :func:`check_patch_grid`, or if ``depth``, ``num_classes`` or
+        ``frequency_embedding_size`` is not positive, or the last is odd.
     """
-    check_patch_grid(config.sample_size, config.patch_size, config.hidden_size, config.num_heads)
-    if config.depth <= 0:
-        raise ValueError(f"depth must be positive, got {config.depth}")
+    owner = type(config).__name__
+    check_positive(
+        owner,
+        patch_size=config.patch_size,
+        hidden_size=config.hidden_size,
+        num_heads=config.num_heads,
+        depth=config.depth,
+        num_classes=config.num_classes,
+        frequency_embedding_size=config.frequency_embedding_size,
+    )
+    check_patch_grid(
+        owner, config.sample_size, config.patch_size, config.hidden_size, config.num_heads
+    )
+    if config.frequency_embedding_size % 2 != 0:
+        raise ValueError(
+            f"{owner}: frequency_embedding_size must be even — the sinusoid "
+            f"splits it into cosine and sine, got {config.frequency_embedding_size}"
+        )
 
 
 # ── fields that live in the sample's own space ───────────────────────────────
@@ -575,4 +597,136 @@ def check_noise_prediction_channels(in_channels: int, out_channels: int, learn_s
             f"out_channels must be {expected} for learn_sigma={learn_sigma} with "
             f"in_channels={in_channels}, got {out_channels} — the network emits "
             f"a noise and, when the covariance is learned, a variance beside it"
+        )
+
+
+# ── the convolutional U-Net trunk of the diffusion / flow families ────────────
+
+
+class _UNetTrunkConfig(Protocol):
+    """The fields a ``base_channels * channel_mult`` U-Net config shares (read-only views)."""
+
+    @property
+    def sample_hw(self) -> tuple[int, int]: ...
+    @property
+    def base_channels(self) -> int: ...
+    @property
+    def channel_mult(self) -> Sequence[int]: ...
+    @property
+    def num_res_blocks(self) -> int: ...
+    @property
+    def attention_resolutions(self) -> Sequence[int]: ...
+    @property
+    def resnet_groups(self) -> int: ...
+    @property
+    def dropout(self) -> float: ...
+
+
+def check_unet_trunk(config: _UNetTrunkConfig) -> None:
+    """Refuse a U-Net trunk whose width, depth or regulariser is no size.
+
+    DDPM, NCSN, ScoreSDE, Flow Matching and Rectified Flow build the same
+    ``base_channels * channel_mult`` U-Net, so they refuse the same fields;
+    each family's own knobs (head count, noise schedule) stay with it.
+    ``attention_resolutions`` may be empty (no attention), but each entry is
+    a feature-map side and so positive.
+
+    Parameters
+    ----------
+    config : DDPMConfig or NCSNConfig or ScoreSDEConfig or FlowMatchingConfig or RectifiedFlowConfig
+        A config with ``base_channels``, ``channel_mult``, ``num_res_blocks``,
+        ``attention_resolutions``, ``resnet_groups`` and ``dropout``.
+
+    Raises
+    ------
+    ValueError
+        If ``channel_mult`` is empty, a count or width is not positive, or
+        ``dropout`` is outside ``[0, 1)``.
+    """
+    owner = type(config).__name__
+    if not config.channel_mult:
+        raise ValueError(f"{owner}: channel_mult must have at least one stage")
+    check_positive(
+        owner,
+        base_channels=config.base_channels,
+        channel_mult=config.channel_mult,
+        num_res_blocks=config.num_res_blocks,
+        attention_resolutions=config.attention_resolutions,
+        resnet_groups=config.resnet_groups,
+    )
+    check_dropout(owner, dropout=config.dropout)
+
+
+def check_unet_stages(config: _UNetTrunkConfig) -> None:
+    """Refuse a sample or stage width the U-Net's down/up path cannot tile.
+
+    The last stage has no downsample, so the sample sides must be multiples
+    of ``2 ** (len(channel_mult) - 1)``; every stage's width must split into
+    ``resnet_groups`` GroupNorm groups.
+
+    Parameters
+    ----------
+    config : DDPMConfig or NCSNConfig or ScoreSDEConfig
+        A config with ``sample_hw``, ``base_channels``, ``channel_mult`` and
+        ``resnet_groups``.
+
+    Raises
+    ------
+    ValueError
+        If a side or a stage width does not divide as above.
+    """
+    owner = type(config).__name__
+    factor = 2 ** (len(config.channel_mult) - 1)
+    for axis, side in enumerate(config.sample_hw):
+        check_divisible(owner, f"sample_size[{axis}]", side, "2 ** (len(channel_mult) - 1)", factor)
+    for i, mult in enumerate(config.channel_mult):
+        check_divisible(
+            owner,
+            f"stage_channels[{i}]",
+            config.base_channels * mult,
+            "resnet_groups",
+            config.resnet_groups,
+        )
+
+
+# ── the ODE solver of the continuous-flow families ───────────────────────────
+
+
+class _ODESolverConfig(Protocol):
+    """The fields a continuous-flow config hands its ODE solver (read-only views)."""
+
+    @property
+    def rtol(self) -> float: ...
+    @property
+    def atol(self) -> float: ...
+    @property
+    def exact_trace_max_dim(self) -> int: ...
+
+
+def check_ode_solver(config: _ODESolverConfig) -> None:
+    """Refuse solver tolerances or a trace cut-off no adaptive solve can use.
+
+    Neural ODE, Flow Matching and Rectified Flow integrate a vector field
+    with an adaptive solver and pick the exact or the Hutchinson divergence
+    by comparing the data dimension to ``exact_trace_max_dim``; they refuse
+    the same values for it.
+
+    Parameters
+    ----------
+    config : NeuralODEConfig or FlowMatchingConfig or RectifiedFlowConfig
+        A config with ``rtol``, ``atol`` and ``exact_trace_max_dim``.
+
+    Raises
+    ------
+    ValueError
+        If ``rtol`` or ``atol`` is not positive, or ``exact_trace_max_dim``
+        is below 1.
+    """
+    if config.rtol <= 0.0 or config.atol <= 0.0:
+        raise ValueError(
+            f"solver tolerances must be positive, got rtol={config.rtol}, atol={config.atol}"
+        )
+    if config.exact_trace_max_dim < 1:
+        raise ValueError(
+            f"exact_trace_max_dim must be at least 1, got {config.exact_trace_max_dim}"
         )

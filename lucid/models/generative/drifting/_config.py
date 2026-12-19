@@ -35,6 +35,7 @@ from dataclasses import dataclass
 from typing import ClassVar, override
 
 from lucid.models._meta import model_family_meta
+from lucid.models._utils._common import check_non_negative, check_positive
 from lucid.models.generative._common._config import (
     GenerativeModelConfig,
     check_patch_grid,
@@ -52,6 +53,7 @@ _POSITIVE_COUNTS = (
     "noise_coords",
     "gen_per_label",
     "pos_per_sample",
+    "frequency_embedding_size",
 )
 _NON_NEGATIVE_COUNTS = ("noise_classes", "n_cls_tokens", "neg_per_sample")
 
@@ -304,7 +306,9 @@ class DriftingConfig(GenerativeModelConfig):
         object.__setattr__(self, "mae_layers", tuple(int(n) for n in self.mae_layers))
 
         # One check per group of fields, in the order the groups are declared.
-        check_patch_grid(self.sample_size, self.patch_size, self.hidden_size, self.num_heads)
+        check_patch_grid(
+            type(self).__name__, self.sample_size, self.patch_size, self.hidden_size, self.num_heads
+        )
         check_sample_space_channels(self.in_channels, self.out_channels, "the generated sample")
         self._check_counts()
         self._check_rope()
@@ -316,14 +320,9 @@ class DriftingConfig(GenerativeModelConfig):
 
     def _check_counts(self) -> None:
         """Refuse a zero model dimension, or a negative count that may be zero."""
-        for name in _POSITIVE_COUNTS:
-            value = getattr(self, name)
-            if value <= 0:
-                raise ValueError(f"{name} must be positive, got {value}")
-        for name in _NON_NEGATIVE_COUNTS:
-            value = getattr(self, name)
-            if value < 0:
-                raise ValueError(f"{name} must be non-negative, got {value}")
+        owner = type(self).__name__
+        check_positive(owner, **{name: getattr(self, name) for name in _POSITIVE_COUNTS})
+        check_non_negative(owner, **{name: getattr(self, name) for name in _NON_NEGATIVE_COUNTS})
 
     def _check_rope(self) -> None:
         """Refuse an odd head width under RoPE, which rotates feature pairs."""
