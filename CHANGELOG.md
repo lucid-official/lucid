@@ -510,7 +510,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Integer and real scalar arguments across the rest of the Python surface go through the single owner `lucid._scalar_args`, which keeps the reference's two integer parsers apart: the plain one (a Python `int`, a NumPy integer or a 0-d integer tensor) and the size/index/list one (`sized=True`, which also reads a one-element tensor of any shape, an array and an `__index__` object). `dim`, counts and offsets of `unsqueeze`, `cat`, `stack`, `transpose`, `topk`, `chunk`, `narrow`, `tril`/`triu`, `sort`, `cumsum`, `softmax`, `select` and the rest no longer pass through `int(dim)`; `Tensor.size`/`stride`/`unfold`/`sum_to_size`, `lucid.fft.*` (`n`, `s`, `dim`, `d`), `nn.Conv*` modules (NumPy integer kernels), `func.vmap`/`jacrev` `chunk_size` (an `int8` value wrapped and never finished), `nn.init.sparse_`/`dirac_`, `cross_entropy`/`nll_loss` `ignore_index`, `vander`, `vecdot`, `one_hot`, `group_norm` and the convolution `groups` read through it too. `special.polygamma(n)`, `special.multigammaln(p)` and `diff(n=)` with an integer beyond int64 raise instead of hanging. The class guard now enumerates 697 live parameters over 12 modules (LCD-1128).
 
-- pop unwired trace nodes via PendingNode (LCD-1125)
+- A refused `quantized_matmul` (an inference-mode weight, scale or bias with an activation that requires grad) no longer leaves an unwired `quantized_matmul` node (`inputs=[]`) in an active `lucid.compile` / Core ML trace, so `Tracer.op_count()` is unchanged by the refusal and a caller that catches it keeps recording. Every by-hand mint of a trace node now goes through `compile::PendingNode`, which settles through the same rule `OpScopeFull` uses (LCD-1125, follow-up to LCD-1045).
 
 ### Added
 
@@ -677,10 +677,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The dtype refusals of `gather`, `take`, `take_along_dim`, `complex`, `heaviside`, `polar` and the other ops that check an operand's dtype read a new engine property, `TensorImpl.dtype_code` (a plain int, about 0.07 µs per read), instead of the enum `dtype.value` (about 0.29 µs, because each read builds an enum object). This wins back the per-call cost of the LCD-1075 refusals: gather -0.27 µs, take -0.30 µs, complex -0.50 µs on the same engine. Engine ABI 60 (LCD-1099).
 
-- keep the TLS read out of the untraced ~OpScope (LCD-1125)
+- `~OpScope` no longer reads a thread-local on every op when no tracer is open: the LCD-1045 exit hook is gated on a process-wide count of threads that have one installed, and the thread-local read is kept out of line. The untraced destructor is `adrp / ldr / cbnz` again, with no call into the TLV thunk (LCD-1125).
 
 ### Tooling
 
+- Guards for the trace-node unwind: Python tests for the three `quantized_matmul` refusals and two real nested-scope refusals (`einsum`, one erasing the refused node from the middle of the vector), a source scan that pins every raw `on_op_enter` caller, and gtest cases for `PendingNode` / `OpScopeFull` (refusal, nested, mid-vector erase, mint during another exception's unwind). Adds `compile::TracerInstall` (RAII install/restore) for callers that need a tracer without a bare `set_current_tracer` (LCD-1125).
 - Extract CI crash-report parsing into `tools/ci_crash_report.py` (with unit tests in `lucid/test/unit/test_ci_crash_report.py`) and wire it into `phase-gate` in `.github/workflows/ci.yml`: always print hex `imageOffset` alongside symbol names, print the main thread's top 15 frames when a non-main thread faults, and upload every `.ips` written during the job as a 7-day CI artifact on failure (LCD-1022).
 - record that 1055fa3b9 moves no binary interface
 
