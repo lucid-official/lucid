@@ -376,11 +376,14 @@ def test_half_data_dependent_ops_match_reference(
     _same(lucid.sort(x), ref.sort(rx))
     _same(lucid.topk(x, 3), ref.topk(rx, 3))
 
-    # histogram2d and histogramdd on half
+    # histogram2d answers half; histogramdd has no half kernel on the reference's CPU and is refused
+    # there, and so here (LCD-1066).
     h2d, _, _ = lucid.histogram2d(x[:4], x[2:], bins=2)
     assert h2d.sum().item() == 4.0
-    hdd, _ = lucid.histogramdd(mat, bins=2)
-    assert hdd.sum().item() == 2.0
+    with pytest.raises(NotImplementedError):
+        ref.histogramdd(rmat, bins=2)
+    with pytest.raises(NotImplementedError):
+        lucid.histogramdd(mat, bins=2)
 
 
 @pytest.mark.parametrize("dtype_name", ["int8", "int16", "complex64"])
