@@ -21,6 +21,7 @@
 #include <Accelerate/Accelerate.h>
 
 #include "../../core/WrappingArith.h"
+#include "ComplexArith.h"
 #include "NullSafeBytes.h"
 
 namespace lucid::backend::cpu {
@@ -309,24 +310,14 @@ void vadd_i64(const std::int64_t* a, const std::int64_t* b, std::int64_t* out, s
         out[i] = wrapping_add(a[i], b[i]);
 }
 
-void vzmul_c64(const float* a, const float* b, float* out, std::size_t n) {
-    // vDSP's ``zvmul`` operates on split-complex ``DSPSplitComplex`` (separate
-    // real / imag arrays), but Lucid's C64 storage is interleaved
-    // ``[re, im, re, im, ...]``.  Going through ``vDSP_ctoz`` + ``zvmul``
-    // + ``vDSP_ztoc`` would mean two extra full passes over the data; a
-    // straight ``std::complex<float>`` loop is simpler and the compiler
-    // auto-vectorises it with NEON on Apple Silicon.
-    const auto* ac = reinterpret_cast<const std::complex<float>*>(a);
-    const auto* bc = reinterpret_cast<const std::complex<float>*>(b);
-    auto* oc = reinterpret_cast<std::complex<float>*>(out);
-    for (std::size_t i = 0; i < n; ++i)
-        oc[i] = ac[i] * bc[i];
-}
-
 namespace {
 
-// ``out[i] = op(a[i], b[i])`` over interleaved complex64, the loop
-// :func:`vzmul_c64` spells out by hand.
+// ``out[i] = op(a[i], b[i])`` over interleaved complex values.  vDSP's ``zvmul`` takes
+// split-complex ``DSPSplitComplex`` (separate real and imaginary arrays), but Lucid's complex
+// storage is interleaved ``[re, im, re, im, ...]``: going through ``vDSP_ctoz`` + ``zvmul`` +
+// ``vDSP_ztoc`` costs two extra passes over the data, and a straight loop over
+// ``std::complex`` is auto-vectorised with NEON.  The product and the quotient are not the
+// operators: see ComplexArith.h.
 template <typename Scalar, typename Op>
 void zv_binary(const Scalar* a, const Scalar* b, Scalar* out, std::size_t n, Op op) {
     const auto* ac = reinterpret_cast<const std::complex<Scalar>*>(a);
@@ -338,6 +329,12 @@ void zv_binary(const Scalar* a, const Scalar* b, Scalar* out, std::size_t n, Op 
 
 }  // namespace
 
+void vzmul_c64(const float* a, const float* b, float* out, std::size_t n) {
+    zv_binary(a, b, out, n, [](const std::complex<float>& x, const std::complex<float>& y) {
+        return complex_mul(x, y);
+    });
+}
+
 void vzadd_c64(const float* a, const float* b, float* out, std::size_t n) {
     zv_binary(a, b, out, n, [](std::complex<float> x, std::complex<float> y) { return x + y; });
 }
@@ -347,7 +344,9 @@ void vzsub_c64(const float* a, const float* b, float* out, std::size_t n) {
 }
 
 void vzdiv_c64(const float* a, const float* b, float* out, std::size_t n) {
-    zv_binary(a, b, out, n, [](std::complex<float> x, std::complex<float> y) { return x / y; });
+    zv_binary(a, b, out, n, [](const std::complex<float>& x, const std::complex<float>& y) {
+        return complex_div(x, y);
+    });
 }
 
 void vzconj_c64(const float* a, float* out, std::size_t n) {
@@ -370,11 +369,15 @@ void vzsub_c128(const double* a, const double* b, double* out, std::size_t n) {
 }
 
 void vzmul_c128(const double* a, const double* b, double* out, std::size_t n) {
-    zv_binary(a, b, out, n, [](std::complex<double> x, std::complex<double> y) { return x * y; });
+    zv_binary(a, b, out, n, [](const std::complex<double>& x, const std::complex<double>& y) {
+        return complex_mul(x, y);
+    });
 }
 
 void vzdiv_c128(const double* a, const double* b, double* out, std::size_t n) {
-    zv_binary(a, b, out, n, [](std::complex<double> x, std::complex<double> y) { return x / y; });
+    zv_binary(a, b, out, n, [](const std::complex<double>& x, const std::complex<double>& y) {
+        return complex_div(x, y);
+    });
 }
 
 }  // namespace lucid::backend::cpu

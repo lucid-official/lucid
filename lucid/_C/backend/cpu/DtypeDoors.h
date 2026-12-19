@@ -28,6 +28,7 @@
 #include "../../core/Shape.h"
 #include "../../core/WrappingArith.h"
 #include "../IBackend.h"
+#include "ComplexArith.h"
 #include "NullSafeBytes.h"
 #include "Parallel.h"
 #include "Vforce.h"
@@ -654,8 +655,10 @@ inline void pow_tile(const T* x, const T* y, T* out, std::size_t n) {
 
 // Inclusive scan along ``axis`` for ``cumsum`` and ``cumprod``.  An empty scan
 // axis returns an empty buffer without reading ``src[0]``.  ``op`` must wrap a
-// signed integer (``WrappingPlus`` / ``WrappingMultiplies``): the plain
-// ``std::plus`` is undefined behaviour at the dtype's edge.
+// signed integer (``WrappingPlus`` / ``ElementMultiplies``): the plain
+// ``std::plus`` is undefined behaviour at the dtype's edge.  A complex product
+// is ``ElementMultiplies``' too, so a ``cumprod`` of complex values follows the
+// plain formula, not ``std::complex``'s infinity recovery (ComplexArith.h).
 template <typename Op>
 inline Storage
 scan_axis(const Storage& a, const Shape& shape, int axis, Dtype dt, const char* op_name, Op op) {
@@ -677,9 +680,18 @@ scan_axis(const Storage& a, const Shape& shape, int axis, Dtype dt, const char* 
     auto step = [&]<typename T>() {
         auto* dst = reinterpret_cast<T*>(ptr.get());
         const auto* src = reinterpret_cast<const T*>(cs.ptr.get());
+        // The first element of a lane.  A product starts from the multiplicative identity,
+        // as the reference does, which is not a no-op on a complex value (``1 * (inf + 0j)``
+        // is ``inf + nan j``); every other scan starts from the element itself.
+        auto first = [&](const T& v) {
+            if constexpr (requires { op.template first<T>(v); })
+                return op.template first<T>(v);
+            else
+                return v;
+        };
         for (std::size_t o = 0; o < outer; ++o)
             for (std::size_t j = 0; j < inner; ++j) {
-                T acc = src[(o * L) * inner + j];
+                T acc = first(src[(o * L) * inner + j]);
                 dst[(o * L) * inner + j] = acc;
                 for (std::size_t k = 1; k < L; ++k) {
                     acc = op(acc, src[(o * L + k) * inner + j]);

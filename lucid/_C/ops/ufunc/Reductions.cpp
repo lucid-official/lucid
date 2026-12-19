@@ -20,6 +20,7 @@
 
 #include <mlx/ops.h>
 
+#include "../../backend/cpu/ComplexArith.h"
 #include "../../backend/cpu/Reduce.h"
 #include "../../backend/gpu/HalfAccumulation.h"
 #include "../../backend/gpu/MlxBridge.h"
@@ -99,7 +100,7 @@ void prod_axis_complex(const void* src, void* dst, const OIR& oir) {
         for (std::size_t i = 0; i < oir.inner; ++i) {
             std::complex<T> acc{T(1), T(0)};
             for (std::size_t r = 0; r < oir.reduce_dim; ++r) {
-                acc *= p[(o * oir.reduce_dim + r) * oir.inner + i];
+                acc = backend::cpu::complex_mul(acc, p[(o * oir.reduce_dim + r) * oir.inner + i]);
             }
             out[o * oir.inner + i] = acc;
         }

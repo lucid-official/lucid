@@ -24,22 +24,18 @@
 #include "../../core/Dtype.h"
 #include "../../core/ErrorBuilder.h"
 #include "../../core/WrappingArith.h"
+#include "ComplexArith.h"
 
 namespace lucid::backend::cpu {
 
 enum class ScatterReduce { Amax, Amin, Prod };
-
-template <typename T>
-inline constexpr bool is_std_complex_v = false;
-template <typename T>
-inline constexpr bool is_std_complex_v<std::complex<T>> = true;
 
 // ``d = d (op) s`` for one element.  bool rides ``uint8_t``: on 0 / 1 the
 // max is or, the min and the product are and.
 template <typename T>
 inline void scatter_combine(ScatterReduce r, T& d, const T& s) {
     if constexpr (is_std_complex_v<T>) {
-        d *= s;  // the dispatch below admits complex for Prod only
+        d = complex_mul(d, s);  // the dispatch below admits complex for Prod only
     } else {
         switch (r) {
         case ScatterReduce::Amax:

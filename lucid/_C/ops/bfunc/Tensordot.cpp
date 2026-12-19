@@ -16,6 +16,7 @@
 #include <variant>
 
 #include "../../backend/Dispatcher.h"
+#include "../../backend/cpu/ComplexArith.h"
 #include "../../backend/cpu/IntGemm.h"
 #include "../../compile/Tracer.h"
 #include "../../core/Allocator.h"
@@ -172,8 +173,14 @@ void gemm_loop(CpuStorage& out_cpu,
     for (std::int64_t i = 0; i < M; ++i)
         for (std::int64_t j = 0; j < N; ++j) {
             T s{};
-            for (std::int64_t k = 0; k < K; ++k)
-                s = s + ap[i * K + k] * bp[k * N + j];
+            for (std::int64_t k = 0; k < K; ++k) {
+                // A complex product takes the plain formula, not std::complex's infinity
+                // recovery (backend/cpu/ComplexArith.h).
+                if constexpr (backend::cpu::is_std_complex_v<T>)
+                    s = s + backend::cpu::complex_mul(ap[i * K + k], bp[k * N + j]);
+                else
+                    s = s + ap[i * K + k] * bp[k * N + j];
+            }
             op[i * N + j] = s;
         }
 }

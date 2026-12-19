@@ -809,9 +809,10 @@ vadd_i64(const std::int64_t* a, const std::int64_t* b, std::int64_t* out, std::s
 // Complex C64 elementwise multiplication on interleaved storage.
 //
 // Multiplies two complex64 vectors stored as interleaved ``[re, im, re, im,
-// ...]`` floats.  Internally rebinds the buffers as ``DSPSplitComplex`` views
-// (via Accelerate's ``DSPComplex *`` cast) and delegates to ``vDSP_zvmul``
-// with ``flag = 1`` (no conjugation).
+// ...]`` floats, one element at a time by the plain formula (``complex_mul``,
+// ComplexArith.h): a product that is NaN in both lanes stays NaN, where
+// ``std::complex`` would recover an infinity.  Accelerate's ``vDSP_zvmul``
+// wants split-complex storage and is not used.
 //
 // Parameters
 // ----------
@@ -825,10 +826,6 @@ vadd_i64(const std::int64_t* a, const std::int64_t* b, std::int64_t* out, std::s
 // Math
 // ----
 // $$ \text{out}_i = a_i \cdot b_i, \quad a_i, b_i \in \mathbb{C} $$
-//
-// References
-// ----------
-// Accelerate.framework ``vDSP_zvmul``.
 LUCID_INTERNAL void vzmul_c64(const float* a, const float* b, float* out, std::size_t n);
 // Interleaved double-precision complex lanes, without narrowing to float32.
 LUCID_INTERNAL void vzdiv_c128(const double* a, const double* b, double* out, std::size_t n);
@@ -843,7 +840,8 @@ LUCID_INTERNAL void vzadd_c128(const double* a, const double* b, double* out, st
 //
 // The same layout and loop as :func:`vzmul_c64`, for the three arithmetic
 // ops the CPU stream used to refuse for complex input ("dtype not
-// supported") while Metal ran them.  Division is ``std::complex``'s own.
+// supported") while Metal ran them.  Division is ``complex_div``'s, the
+// reference's algorithm (ComplexArith.h), not ``std::complex``'s.
 //
 // Parameters
 // ----------

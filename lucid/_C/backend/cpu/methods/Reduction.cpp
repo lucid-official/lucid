@@ -155,7 +155,7 @@ Storage CpuBackend::cumsum(const Storage& a, const Shape& shape, int axis, Dtype
 Storage CpuBackend::cumprod(const Storage& a, const Shape& shape, int axis, Dtype dt) {
     if (detail::is_half_like(dt))
         return detail::back_to_f16(cumprod(detail::as_f32(a), shape, axis, Dtype::F32), dt);
-    return detail::scan_axis(a, shape, axis, dt, "cpu_backend::cumprod", WrappingMultiplies{});
+    return detail::scan_axis(a, shape, axis, dt, "cpu_backend::cumprod", cpu::ElementMultiplies{});
 }
 
 Storage CpuBackend::cummax(const Storage& a, const Shape& shape, int axis, Dtype dt) {

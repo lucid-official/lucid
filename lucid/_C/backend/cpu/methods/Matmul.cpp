@@ -351,8 +351,14 @@ Storage CpuBackend::inner(const Storage& a,
         for (std::size_t i = 0; i < pa; ++i)
             for (std::size_t j = 0; j < pb; ++j) {
                 T s{};
-                for (std::int64_t k = 0; k < K; ++k)
-                    s = s + ap[i * K + k] * bp[j * K + k];
+                for (std::int64_t k = 0; k < K; ++k) {
+                    // A real product stays an expression so the compiler may fuse it with
+                    // the sum; a complex one takes the plain formula (ComplexArith.h).
+                    if constexpr (cpu::is_std_complex_v<T>)
+                        s = s + cpu::complex_mul(ap[i * K + k], bp[j * K + k]);
+                    else
+                        s = s + ap[i * K + k] * bp[j * K + k];
+                }
                 op[i * pb + j] = s;
             }
     };

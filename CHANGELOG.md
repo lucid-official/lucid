@@ -531,6 +531,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `Tensor.fill_`, `Tensor.index_fill_` and `index_fill` (`Tensor.index_fill`, `lucid.index_fill`) take a 0-d tensor value that requires grad and route its gradient (`b.fill_(w[0])` gives `w.grad == [n, 0, 0]`); the value used to be read as a constant. The signatures are `fill_(value: Tensor | float)` and `index_fill(..., value: Tensor | float)`; the value is cast to the input's dtype and device without leaving the graph. A value tensor that is not 0-d now raises `RuntimeError`, as the reference does, worded once in `lucid.autograd._overwritten.scalar_value` (LCD-1130).
 
+- complex multiply/divide follow the reference (LCD-1091)
+
 ### Added
 
 - expose Tracer.is_constant for a value kept past the call
