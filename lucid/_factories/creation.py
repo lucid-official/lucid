@@ -21,7 +21,7 @@ def _int_sequence(op: str, name: str, value: object) -> tuple[int, ...]:
         raise TypeError(
             f"{op}(): argument '{name}' must be a sequence of ints, not {type(value).__name__}"
         )
-    return tuple(_as_int(op, name, item) for item in value)
+    return tuple(_as_int(op, name, item, sized=True, in_list=True) for item in value)
 
 
 def _size_to_list(op: str, *size: int | Sequence[int]) -> list[int]:
@@ -29,7 +29,7 @@ def _size_to_list(op: str, *size: int | Sequence[int]) -> list[int]:
     dims: Sequence[object] = (
         size[0] if len(size) == 1 and isinstance(size[0], (list, tuple)) else size
     )
-    return [_as_int(op, "size", d) for d in dims]
+    return [_as_int(op, "size", d, sized=True, in_list=True) for d in dims]
 
 
 def zeros(
@@ -474,8 +474,8 @@ def eye(
     tensor(0.)
     """
     _dt, _dev, _rg = normalize_factory_kwargs(dtype, device, requires_grad)
-    rows = _as_int("eye", "n", n)
-    cols = _as_int("eye", "m", m) if m is not None else rows
+    rows = _as_int("eye", "n", n, sized=True)
+    cols = _as_int("eye", "m", m, sized=True) if m is not None else rows
     impl = _C_engine.eye(rows, cols, 0, _dt, _dev)
     return _wrap(_leaf(impl, _rg))
 

@@ -1079,8 +1079,8 @@ def randn_like(
 
 def _int_bounds(op: str, low: object, high: object) -> tuple[int, int]:
     """``low`` and ``high`` as ints with ``low < high``, or refused under ``op``."""
-    lo = _as_int(op, "low", low)
-    hi = _as_int(op, "high", high)
+    lo = _as_int(op, "low", low, sized=True)
+    hi = _as_int(op, "high", high, sized=True)
     if lo >= hi:
         raise _C_engine.InvalidArgument(
             f"{op}(): low must be less than high, got low={lo} >= high={hi}"
@@ -1345,7 +1345,7 @@ def randperm(
     [0]
     """
     _check_random()
-    count = _as_int("randperm", "n", n)
+    count = _as_int("randperm", "n", n, sized=True)
     if count < 0:
         raise _C_engine.InvalidArgument(
             f"randperm: Trying to create tensor with negative dimension {count}: [{count}]"

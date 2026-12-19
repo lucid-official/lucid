@@ -510,6 +510,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - read dims, counts and offsets via one owner (LCD-1128)
 
+- a size beyond int64 is a TypeError (LCD-1128)
+
 ### Added
 
 - expose Tracer.is_constant for a value kept past the call
