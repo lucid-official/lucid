@@ -520,6 +520,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - refuse complex grid_sample and affine_grid operands (LCD-1066)
 
+- refuse half histograms, complex or half quantiles (LCD-1066)
+
 ### Added
 
 - expose Tracer.is_constant for a value kept past the call

@@ -33,9 +33,10 @@ integer).  A role with no row of its own takes the op's primary one.  A row says
 for each of bool, the signed integers and the signed integers narrower than int64
 (the reference's ``avg_pool`` and ``one_hot`` take int64 and refuse the rest), the
 class the reference raises and the cast to name -- or nothing, where the reference
-answers.  A row may also name the complex dtypes (``complexes=``) of an op whose reference kernel is
-real-valued -- Lucid would otherwise cast the operand to a float and drop its imaginary part -- and
-the entry asks for them with :func:`refuse_complex`.
+answers.  A row may also name the complex and the half dtypes (``complexes=``, ``half=``) of an op
+whose reference kernel is real-valued or has no float16 / bfloat16 instantiation -- Lucid would
+otherwise compute them, a complex one through a cast that drops its imaginary part -- and the
+entry asks for them with :func:`refuse_complex` and :func:`refuse_half`.
 
 The owner is one per ``(op, dtype)``: the engine's for the dtypes its schema declares and
 Python's for the rest (``rms_norm``, ``embedding_bag``, ``solve`` and ``inv`` are the engine's
@@ -197,6 +198,10 @@ class Row:
     #: The rule for a complex operand, read by :func:`refuse_complex` and
     #: :func:`refuse_unless_bool`.
     on_complex: Rule | None = None
+    #: The rule for a float16 or bfloat16 operand, read by :func:`refuse_half`: the reference's
+    #: CPU has no half kernel for the op.  A half operand with no rule of its own takes
+    #: ``on_float``'s, as every float does.
+    on_half: Rule | None = None
     #: An operand with no element is answered whatever its dtype: the reference reads none of it
     #: (``gather`` of an empty int8 index is an empty result), so :func:`refuse` lets it pass.
     answers_empty: bool = False
@@ -261,8 +266,18 @@ _RANKS = (1, 2, 3)
 _DECLARED: tuple[Row, ...] = (
     # Order statistics and counting over a sorted sequence.  The reference answers an
     # integer to the searches, ``isin`` and the sorts.
-    _row("quantile", bool=GUARD_FLOATING, ints=GUARD_FLOATING),
-    _row("nanquantile", bool=GUARD_FLOATING, ints=GUARD_FLOATING),
+    # The reference's quantile is a dtype guard for anything but a float or a double: a half is
+    # refused (unless autocast widens it first) and a complex one never gets a sort.
+    *(
+        Row(
+            op,
+            on_bool=GUARD_FLOATING,
+            on_ints=GUARD_FLOATING,
+            on_complex=GUARD_FLOATING,
+            on_half=GUARD_FLOATING,
+        )
+        for op in ("quantile", "nanquantile")
+    ),
     _row("searchsorted", bool=KERNEL_INTEGER),
     _row("bucketize", bool=KERNEL_INTEGER),
     _row("isin", bool=GUARD_INTEGER),
@@ -274,8 +289,17 @@ _DECLARED: tuple[Row, ...] = (
     _row("corrcoef", bool=GUARD_NUMBER),
     # The reference wants the input's dtype of ``bins`` and ``weight``: any other is a
     # dtype mismatch, not the kernel's refusal of the input.
-    _row("histogram", bool=KERNEL_FLOATING, ints=KERNEL_FLOATING, complexes=KERNEL_FLOATING),
-    _row("histogramdd", bool=KERNEL_FLOATING, ints=KERNEL_FLOATING, complexes=KERNEL_FLOATING),
+    # ``histogram`` is ``histogramdd`` of one axis, and ``histogramdd`` has no half kernel.
+    *(
+        Row(
+            op,
+            on_bool=KERNEL_FLOATING,
+            on_ints=KERNEL_FLOATING,
+            on_complex=KERNEL_FLOATING,
+            on_half=KERNEL_FLOATING,
+        )
+        for op in ("histogram", "histogramdd")
+    ),
     _row("histogram", "bins", bool=GUARD_FLOATING, ints=GUARD_FLOATING),
     _row("histogram", "weight", bool=GUARD_FLOATING, ints=GUARD_FLOATING),
     _row("gradient", bool=GUARD_NUMBER),
@@ -464,9 +488,12 @@ def _pair_table(pairs: tuple[Pair, ...]) -> Mapping[str, Pair]:
 PAIRS: Mapping[str, Pair] = _pair_table(_PAIRED)
 
 #: The same rows compiled for the call: ``(op, role)`` -> the rule for each integral dtype,
-#: indexed by the dtype's engine code, then the rule for a float and for a complex.
+#: indexed by the dtype's engine code, then the rule for a float, for a complex and for a half.
 _BY_CODE: Mapping[tuple[str, str], tuple[Rule | None, ...]] = MappingProxyType(
-    {key: (*row.by_code(), row.on_float, row.on_complex) for key, row in ROWS.items()}
+    {
+        key: (*row.by_code(), row.on_float, row.on_complex, row.on_half or row.on_float)
+        for key, row in ROWS.items()
+    }
 )
 
 #: The integral dtype codes each ``(op, role)`` row turns away: what a call asks first, so that a
@@ -477,15 +504,22 @@ _REFUSED: dict[tuple[str, str], frozenset[int]] = {
 }
 
 #: Which slot of a compiled row a dtype code reads: its own for bool and the integers, then
-#: the float slot, then the complex one.
+#: the float slot, the complex one and the half one.
 _COMPLEX_CODES = frozenset({_C_engine.C64.value, _C_engine.C128.value})
+_HALF_CODES = frozenset({_C_engine.F16.value, _C_engine.BF16.value})
+
+
+def _slot(code: int) -> int:
+    """The slot of a compiled row that dtype ``code`` reads."""
+    if code <= LAST_INTEGRAL_CODE:
+        return code
+    if code in _COMPLEX_CODES:
+        return LAST_INTEGRAL_CODE + 2
+    return LAST_INTEGRAL_CODE + (3 if code in _HALF_CODES else 1)
+
+
 _SLOT: tuple[int, ...] = tuple(
-    (
-        code
-        if code <= LAST_INTEGRAL_CODE
-        else LAST_INTEGRAL_CODE + (2 if code in _COMPLEX_CODES else 1)
-    )
-    for code in range(max(d.value for d in _ENGINE_TO_DTYPE) + 1)
+    _slot(code) for code in range(max(d.value for d in _ENGINE_TO_DTYPE) + 1)
 )
 
 #: op -> ``(error class the reference raises for a bool operand, what to cast to)`` for
@@ -608,6 +642,13 @@ def _check(op: str, code: int, role: str = "") -> None:
     rule = _rule(op, role, code)
     if rule is not None:
         raise _error(op, code, role, rule, index=False, mismatch=False)
+
+
+def _refuse_among(op: str, operand: object, role: str, codes: frozenset[int]) -> None:
+    """Raise ``op``'s refusal when ``operand``'s dtype code is one of ``codes`` and its row has one."""
+    code = _dtype_code(operand)
+    if code in codes:
+        _check(op, code, role)
 
 
 def refusal(
@@ -843,9 +884,31 @@ def refuse_complex(op: str, operand: object, role: str = "") -> None:
     RuntimeError
         The class :func:`refusal` builds for ``op``.
     """
-    code = _dtype_code(operand)
-    if code in _COMPLEX_CODES:
-        _check(op, code, role)
+    _refuse_among(op, operand, role, _COMPLEX_CODES)
+
+
+def refuse_half(op: str, operand: object, role: str = "") -> None:
+    """Raise ``op``'s refusal when ``operand`` is a float16 or bfloat16 tensor its row turns away.
+
+    For an op the reference's CPU has no half kernel for (``histogram``, ``histogramdd``):
+    Lucid computes half through float32 and would answer where the reference raises.  A float32
+    or float64 tensor, an integer, a complex one and a non-tensor pass.
+
+    Parameters
+    ----------
+    op : str
+        The refusing op's name, the ``op`` of a row of :data:`ROWS`.
+    operand : object
+        The operand to look at.  A non-half tensor and a non-tensor pass.
+    role : str, optional
+        Names the operand when it is not the first one.
+
+    Raises
+    ------
+    RuntimeError
+        The row's rule for a half: its class from :func:`refusal`, the message naming the dtype.
+    """
+    _refuse_among(op, operand, role, _HALF_CODES)
 
 
 def engine_declines_integer(op: str, operand: object) -> bool:

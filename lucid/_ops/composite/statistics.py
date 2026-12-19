@@ -10,7 +10,13 @@ from lucid._C import engine as _C_engine
 from lucid._dispatch import _unwrap, _wrap
 from lucid._scalar_args import _as_int
 from lucid._ops._autocast import _autocast_entry
-from lucid._ops._bool_refusal import refuse, refuse_bool, refuse_complex, refuse_unlike
+from lucid._ops._bool_refusal import (
+    refuse,
+    refuse_bool,
+    refuse_complex,
+    refuse_half,
+    refuse_unlike,
+)
 from lucid._types import DeviceLike, DTypeLike
 from lucid._ops.composite._euclidean import _euclidean_cdist
 from lucid._ops.composite.indexing import _scatter_add
@@ -133,16 +139,34 @@ def _nanquantile_along(
     return results
 
 
-def _parse_q(q: float | Sequence[float] | Tensor) -> tuple[list[float], bool]:
-    """Return (q_list of floats, scalar_flag)."""
+def _read_q(q: float | Sequence[float] | Tensor) -> tuple[list[float], bool, bool]:
+    """``q`` as floats, whether it names one quantile, and whether it is a plain number."""
     if isinstance(q, lucid.Tensor):
         if q.ndim == 0:
-            return [float(q.item())], True
-        return [float(q[i].item()) for i in range(q.shape[0])], False
+            return [float(q.item())], True, False
+        return [float(q[i].item()) for i in range(q.shape[0])], False, False
     elif hasattr(q, "__iter__"):
-        return [float(v) for v in q], False
+        return [float(v) for v in q], False, False
     else:
-        return [float(q)], True
+        return [float(q)], True, True
+
+
+def _parse_q(q: float | Sequence[float] | Tensor) -> tuple[list[float], bool]:
+    """Return (q_list of floats, scalar_flag); a ``q`` outside ``[0, 1]`` is refused.
+
+    The reference reads ``q`` before it looks at the input, so the entries call this first.  A
+    NaN is outside the range.  A plain number is named in the message; a tensor or a sequence
+    is not, as in the reference.
+    """
+    values, scalar, number = _read_q(q)
+    bad = [v for v in values if not 0.0 <= v <= 1.0]
+    if bad and number:
+        raise _C_engine.InvalidArgument(
+            f"quantile() q must be in the range [0, 1] but got {bad[0]:g}"
+        )
+    if bad:
+        raise _C_engine.InvalidArgument("quantile() q values must be in the range [0, 1]")
+    return values, scalar
 
 
 # ── public API ────────────────────────────────────────────────────────────────
@@ -183,18 +207,28 @@ def quantile(
         Same dtype as ``input``.  Shape depends on ``q`` / ``dim`` /
         ``keepdim``.
 
+    Raises
+    ------
+    RuntimeError
+        ``q`` is outside :math:`[0, 1]` (any element of a sequence or tensor, NaN included), or
+        ``input`` is a bool, integer, complex, float16 or bfloat16 tensor, as in the reference
+        framework (a half input is answered under autocast, which widens it to float32 first).
+
     See Also
     --------
     nanquantile : NaN-aware sibling.
     """
+    q_list, scalar_q = _parse_q(q)
     refuse("quantile", input)
+    refuse_complex("quantile", input)
     if dim is not None:
         dim = _wrap_dim(dim, input.ndim, "quantile")
     if input.numel() == 0:
         raise _C_engine.InvalidArgument("quantile() input tensor must be non-empty")
-    q_list, scalar_q = _parse_q(q)
     with _autocast_entry("quantile", _unwrap(input)) as (xi,):
         input = _wrap(xi)
+        # After the cast: the reference widens a half under autocast, and refuses it otherwise.
+        refuse_half("quantile", input)
 
         # A NaN anywhere in the slice poisons its quantile — that is the whole
         # difference from :func:`nanquantile`, and it has to be stated rather
@@ -271,18 +305,26 @@ def nanquantile(
         ``keepdim``.  Returns ``NaN`` for slices that contain only
         ``NaN`` values.
 
+    Raises
+    ------
+    RuntimeError
+        As :func:`quantile`: ``q`` outside :math:`[0, 1]`, or an ``input`` that is not a float32
+        or float64 tensor.
+
     See Also
     --------
     quantile : NaN-unaware version (a single ``NaN`` poisons the slice).
     """
+    q_list, scalar_q = _parse_q(q)
     refuse("nanquantile", input)
+    refuse_complex("nanquantile", input)
     if dim is not None:
         dim = _wrap_dim(dim, input.ndim, "nanquantile")
     if input.numel() == 0:
         raise _C_engine.InvalidArgument("quantile() input tensor must be non-empty")
-    q_list, scalar_q = _parse_q(q)
     with _autocast_entry("nanquantile", _unwrap(input)) as (xi,):
         input = _wrap(xi)
+        refuse_half("nanquantile", input)
         # The whole tensor is the one slice of its flattening, so it takes the
         # per-slice path: the count stays a tensor on the device, and an all-NaN
         # input reads its first NaN with the gradient attached.
@@ -1030,13 +1072,21 @@ def histogramdd(
     tuple
         ``(counts, edges)``.  ``counts`` shape
         ``(bins_0, …, bins_{D-1})``; ``edges`` is a length-:math:`D`
-        list of 1-D tensors of size ``bins_i + 1``.
+        list of 1-D tensors of size ``bins_i + 1``.  Both are in ``input``'s
+        dtype and on its device.
+
+    Raises
+    ------
+    NotImplementedError
+        ``input`` is a bool, integer, complex, float16 or bfloat16 tensor, as in the reference
+        framework (``input.float()`` is the spelling).
     """
     from lucid._C import engine as _C_engine
     from lucid._dispatch import _unwrap, _wrap
 
     refuse("histogramdd", input)
     refuse_complex("histogramdd", input)
+    refuse_half("histogramdd", input)
     if input.ndim != 2:
         raise ValueError(f"histogramdd: expected (N, D) input, got shape {tuple(input.shape)}")
     D: int = int(input.shape[1])
@@ -1065,8 +1115,9 @@ def histogramdd(
     counts_impl, edges_impl = _C_engine.histogramdd(
         _unwrap(input), bins_seq, ranges, density and weight is None
     )
-    counts = _wrap(counts_impl)
-    edges_flat = _wrap(edges_impl)
+    # The engine counts in float64, and on the host for an unweighted input of any device.
+    counts = _wrap(counts_impl).to(dtype=input.dtype, device=input.device)
+    edges_flat = _wrap(edges_impl).to(dtype=input.dtype, device=input.device)
     # Split the concatenated edges into D per-axis tensors.
     edges_list: list[Tensor] = []
     offset: int = 0
@@ -1131,8 +1182,8 @@ def histogram(
         given ``range`` is not finite or its ``lo`` exceeds its ``hi``, or
         ``weight`` has another number of elements than ``input``.
     NotImplementedError
-        ``input`` is a bool, integer or complex tensor, as in the reference
-        framework (``input.float()`` is the spelling).  A bool or integer
+        ``input`` is a bool, integer, complex, float16 or bfloat16 tensor, as in the
+        reference framework (``input.float()`` is the spelling).  A bool or integer
         ``bins`` or ``weight`` is a dtype ``RuntimeError``.
 
     Examples
@@ -1146,6 +1197,7 @@ def histogram(
     """
     refuse("histogram", input)
     refuse_complex("histogram", input)
+    refuse_half("histogram", input)
     refuse("histogram", bins, "bins")
     refuse("histogram", weight, "weight")
     dtype = input.dtype
