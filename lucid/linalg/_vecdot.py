@@ -7,6 +7,7 @@ from lucid._C import engine as _C_engine
 from lucid._dispatch import _unwrap, _wrap
 from lucid._ops._autocast import _autocast_entry
 from lucid._ops._bool_refusal import refuse, refuse_unlike
+from lucid._scalar_args import _as_int
 from lucid._tensor.tensor import Tensor
 
 
@@ -69,4 +70,6 @@ def vecdot(x: Tensor, y: Tensor, *, dim: int = -1) -> Tensor:
     with _autocast_entry("vecdot", _unwrap(x), _unwrap(y)) as (xi, yi):
         refuse_unlike("linalg.vecdot", xi, yi)
         xi = _C_engine.conj(xi) if xi.dtype in (_C_engine.C64, _C_engine.C128) else xi
-        return _wrap(_C_engine.sum(_C_engine.mul(xi, yi), [dim], False))
+        return _wrap(
+            _C_engine.sum(_C_engine.mul(xi, yi), [_as_int("linalg.vecdot", "dim", dim)], False)
+        )

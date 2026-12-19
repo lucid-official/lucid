@@ -12,8 +12,7 @@ the user wrote at the call site.
 import inspect
 import itertools
 import math
-import operator
-from typing import Callable, Sequence, SupportsIndex, TYPE_CHECKING, TypeIs, cast
+from typing import Callable, Sequence, SupportsIndex, TYPE_CHECKING, TypeIs
 
 from lucid._C import engine as _C_engine
 from lucid import _promotion
@@ -248,26 +247,6 @@ def _complex_adapter(real: _Impl, imag: _Impl) -> _Impl:
     return _complex_parts(real, imag)
 
 
-def _make_join_adapter(engine_fn: Callable[..., _Impl]) -> Callable[..., _Impl]:
-    """Wrap a joining engine op (cat, stack, ...) so it takes mixed dtypes.
-
-    The engine joins tensors of a single dtype only, so ``cat`` of an
-    ``int64`` and a ``float32`` raised ``DtypeMismatch``, where the
-    reference joins them at their common dtype.  The inputs are brought
-    there first; inputs that already agree pass straight through.
-
-    Every join ranks its inputs as dimensioned: ``hstack`` and ``vstack`` lift a
-    0-d input to a row first, so it does not rank below the others as in ``a * b``.
-    """
-
-    def _adapter(tensors: Sequence[_Impl], *args: object, **kwargs: object) -> _Impl:
-        joined = _promote_impls(tensors, tiers=_promotion.Tiers.DIMENSIONED)
-        return engine_fn(joined, *args, **kwargs)
-
-    _keep_engine_signature(_adapter, engine_fn)
-    return _adapter
-
-
 # ── Engine-arg-order adapters ────────────────────────────────────────────────
 
 
@@ -283,23 +262,9 @@ def _scatter_add_adapter(x_impl: _Impl, dim: int, index: Tensor, src: Tensor) ->
     against the axis as it is, and narrowing it to ``int32`` first wrapped
     ``2**40`` round to ``0`` and added into the wrong slot.
     """
-    return _C_engine.scatter_add(x_impl, _unwrap(index), _unwrap(src), dim)
-
-
-def _as_dim(value: object) -> int:
-    """``value`` as a ``gather`` dim: an int, or a 0-d integer tensor."""
-    impl = _promotion.try_unwrap(value)
-    if impl is not None:
-        if not impl.shape and _promotion.is_integer(impl.dtype):
-            return int(cast(int, impl.item()))
-        raise TypeError(
-            "gather(): dim must be an int or a 0-d integer tensor, got a tensor "
-            f"of shape {tuple(impl.shape)} and dtype {_ENGINE_TO_DTYPE[impl.dtype]}"
-        )
-    try:
-        return operator.index(value)  # type: ignore[arg-type]  # refused below
-    except TypeError:
-        raise TypeError(f"gather(): dim must be an int, got {type(value).__name__}") from None
+    return _C_engine.scatter_add(
+        x_impl, _unwrap(index), _unwrap(src), _as_int("scatter_add", "dim", dim)
+    )
 
 
 def _gather_adapter(input: _Impl, dim: int, index: Tensor, *, sparse_grad: bool = False) -> _Impl:
@@ -313,8 +278,7 @@ def _gather_adapter(input: _Impl, dim: int, index: Tensor, *, sparse_grad: bool 
     require_tensor("gather", "index", index, 2)
     index_impl = _unwrap(index)
     refuse("gather", index_impl, "index")
-    d = dim if type(dim) is int else _as_dim(dim)
-    return _C_engine.gather(_unwrap(input), index_impl, d)
+    return _C_engine.gather(_unwrap(input), index_impl, _as_int("gather", "dim", dim))
 
 
 # ── Composite indexing adapters ──────────────────────────────────────────────
@@ -339,7 +303,7 @@ def _take_adapter(a_impl: _Impl, index: Tensor) -> _Impl:
 
 def _index_select_adapter(a_impl: _Impl, dim: int, index: Tensor) -> _Impl:
     """index_select(a, dim, index) — third arg is a tensor."""
-    return _C_engine.index_select(a_impl, int(dim), _unwrap(index))
+    return _C_engine.index_select(a_impl, _as_int("index_select", "dim", dim), _unwrap(index))
 
 
 #: ``scatter``'s ``reduce=`` modes, each its own engine kernel.
@@ -359,6 +323,7 @@ def _scatter_adapter(
     width, so one past the axis is refused rather than wrapped.
     """
     idx_impl = _unwrap(index)
+    axis = _as_int("scatter", "dim", dim)
     src = _promotion.as_number(src)
     if isinstance(src, _promotion.NUMBER):
         src_impl = _C_engine.full(list(idx_impl.shape), src, x_impl.dtype, x_impl.device)
@@ -371,11 +336,11 @@ def _scatter_adapter(
                 f"{_ENGINE_TO_DTYPE[src_impl.dtype]} — cast it first"
             )
     if reduce is None:
-        return _C_engine.scatter(x_impl, int(dim), idx_impl, src_impl)
+        return _C_engine.scatter(x_impl, axis, idx_impl, src_impl)
     kernel = _SCATTER_REDUCE.get(reduce)
     if kernel is None:
         raise ValueError(f"scatter: reduce must be 'add' or 'multiply', got {reduce!r}")
-    return kernel(x_impl, idx_impl, src_impl, int(dim))
+    return kernel(x_impl, idx_impl, src_impl, axis)
 
 
 def _broadcast_with_mask(op: str, a_impl: _Impl, mask: _Impl) -> tuple[_Impl, _Impl]:
@@ -429,7 +394,7 @@ def _sort_adapter(
 ) -> _ValuesIndices[_Impl]:
     """sort(a, dim=-1, descending=False, *, stable=False) — ``(values, indices)`` along ``dim``."""
     del stable
-    d = _wrap_dim(int(dim), len(a_impl.shape), "sort")
+    d = _wrap_dim(dim, len(a_impl.shape), "sort")
     indices = _argsort_adapter(a_impl, d, descending)
     if not (descending and a_impl.shape):
         return _ValuesIndices((_C_engine.sort(a_impl, d), indices))
@@ -449,7 +414,7 @@ def _argsort_adapter(
     instead would put ties last-first.
     """
     del stable
-    d = _wrap_dim(int(dim), len(a_impl.shape), "argsort")
+    d = _wrap_dim(dim, len(a_impl.shape), "argsort")
     if not descending or not a_impl.shape:
         return _C_engine.argsort(a_impl, d)
     reversed_order = _C_engine.argsort(_C_engine.flip(a_impl, [d]), d)
@@ -468,7 +433,8 @@ def _topk_adapter(
     when fewer than ``k`` numbers remain.
     """
     del sorted
-    d = _wrap_dim(int(dim), len(a_impl.shape), "topk")
+    count = _as_int("topk", "k", k, sized=True)
+    d = _wrap_dim(dim, len(a_impl.shape), "topk")
     # The reference refuses bool at both ends, on every device.  The engine's
     # topk does so for the largest, but the smallest is built below from
     # argsort and gather, which take bool, so this is the one place both
@@ -479,9 +445,9 @@ def _topk_adapter(
     # A 0-d tensor's one element is both its largest and its smallest, and
     # ``narrow`` below has no real axis to cut.
     if largest or not a_impl.shape:
-        values, indices = _C_engine.topk(a_impl, int(k), d)
+        values, indices = _C_engine.topk(a_impl, count, d)
         return _ValuesIndices((values, indices))
-    order = _C_engine.narrow(_C_engine.argsort(a_impl, d), d, 0, int(k))
+    order = _C_engine.narrow(_C_engine.argsort(a_impl, d), d, 0, count)
     return _ValuesIndices((_C_engine.gather(a_impl, order, d), order))
 
 
@@ -492,12 +458,12 @@ def _chunk_adapter(a_impl: _Impl, chunks: int, dim: int = 0) -> list[_Impl]:
     so fewer than ``chunks`` pieces come back when that size leaves nothing
     for the tail (7 split into 4 is 2, 2, 2, 1; 6 split into 4 is 2, 2, 2).
     """
-    count = int(chunks)
+    count = _as_int("chunk", "chunks", chunks)
     if count <= 0:
         raise _C_engine.InvalidArgument(
             f"chunk expects `chunks` to be greater than 0, got: {count}"
         )
-    d = _wrap_dim(int(dim), len(a_impl.shape), "chunk")
+    d = _wrap_dim(dim, len(a_impl.shape), "chunk")
     _require_real_axis(len(a_impl.shape), "chunk expects at least a 1-dimensional tensor")
     size = _dim_size(a_impl.shape, d)
     if size % count == 0:
@@ -508,19 +474,23 @@ def _chunk_adapter(a_impl: _Impl, chunks: int, dim: int = 0) -> list[_Impl]:
 
 def _swapaxes_adapter(a_impl: _Impl, axis0: int, axis1: int) -> _Impl:
     """swapaxes(a, axis0, axis1) — the free function's parameter names."""
-    return _C_engine.swapaxes(a_impl, int(axis0), int(axis1))
+    return _C_engine.swapaxes(
+        a_impl, _as_int("swapaxes", "axis0", axis0), _as_int("swapaxes", "axis1", axis1)
+    )
 
 
 def _kthvalue_adapter(
     a_impl: _Impl, k: int, dim: int = -1, keepdim: bool = False
 ) -> _ValuesIndices[_Impl]:
     """kthvalue(a, k, dim=-1, keepdim=False) — ``(values, indices)``."""
-    values = _C_engine.kthvalue(a_impl, int(k), int(dim), bool(keepdim))
+    count = _as_int("kthvalue", "k", k, sized=True)
+    axis = _as_int("kthvalue", "dim", dim)
+    values = _C_engine.kthvalue(a_impl, count, axis, bool(keepdim))
     if not a_impl.shape:
         indices = _C_engine.zeros([], _C_engine.I64, a_impl.device)
     else:
-        d = _wrap_dim(int(dim), len(a_impl.shape), "kthvalue")
-        indices = _C_engine.narrow(_C_engine.argsort(a_impl, d), d, int(k) - 1, 1)
+        d = _wrap_dim(axis, len(a_impl.shape), "kthvalue")
+        indices = _C_engine.narrow(_C_engine.argsort(a_impl, d), d, count - 1, 1)
         if not keepdim:
             indices = _C_engine.squeeze(indices, d)
     return _ValuesIndices((values, indices))
@@ -528,12 +498,13 @@ def _kthvalue_adapter(
 
 def _narrow_adapter(a_impl: _Impl, dim: int, start: int, length: int) -> _Impl:
     """narrow(a, dim, start, length)."""
-    d = int(dim)
-    s = int(start)
+    d = _as_int("narrow", "dim", dim)
+    s = _as_int("narrow", "start", start, sized=True)
+    n = _as_int("narrow", "length", length, sized=True)
     ndim = len(a_impl.shape)
     if s < 0 and -ndim <= d < ndim:
         s += a_impl.shape[d]
-    return _own_impl(_C_engine.narrow(a_impl, d, s, int(length)), a_impl)
+    return _own_impl(_C_engine.narrow(a_impl, d, s, n), a_impl)
 
 
 def _is_count(value: object) -> TypeIs[SupportsIndex]:
@@ -552,7 +523,7 @@ def _integers(name: str, value: object) -> tuple[int, ...]:
                 f"as_strided(): argument {name!r} must be a sequence of ints, but "
                 f"found an element of type {type(item).__name__} at position {at}"
             )
-    return tuple(operator.index(item) for item in value)
+    return tuple(_as_int("as_strided", name, item, sized=True, in_list=True) for item in value)
 
 
 def _as_strided_adapter(
@@ -564,7 +535,11 @@ def _as_strided_adapter(
             "as_strided(): argument 'storage_offset' must be int or None, not "
             f"{type(storage_offset).__name__}"
         )
-    at = None if storage_offset is None else operator.index(storage_offset)
+    at = (
+        None
+        if storage_offset is None
+        else _as_int("as_strided", "storage_offset", storage_offset, sized=True)
+    )
     if at is not None and at < 0:
         raise _C_engine.LucidError(f"as_strided: invalid storage offset {at}")
     sz = _integers("size", size)
@@ -603,7 +578,11 @@ def _movedim_adapter(
 
 def _unflatten_adapter(a_impl: _Impl, dim: int, sizes: Sequence[int]) -> _Impl:
     """unflatten(a, dim, sizes)."""
-    return _C_engine.unflatten(a_impl, int(dim), [int(s) for s in sizes])
+    return _C_engine.unflatten(
+        a_impl,
+        _as_int("unflatten", "dim", dim),
+        [_as_int("unflatten", "sizes", s, sized=True, in_list=True) for s in sizes],
+    )
 
 
 def _int_list(value: int | Sequence[int], name: str = "op", what: str = "dims") -> list[int]:
@@ -640,7 +619,9 @@ def _transpose_adapter(x_impl: _Impl, dim0: int | None = None, dim1: int | None 
     if dim0 is None or dim1 is None:
         raise TypeError("transpose takes no axes, or two: transpose(dim0, dim1)")
     try:
-        return _C_engine.swapaxes(x_impl, int(dim0), int(dim1))
+        return _C_engine.swapaxes(
+            x_impl, _as_int("transpose", "dim0", dim0), _as_int("transpose", "dim1", dim1)
+        )
     except IndexError as exc:
         raise IndexError(str(exc).replace("swapaxes:", "transpose:", 1)) from None
 
@@ -709,17 +690,19 @@ def _flipud_adapter(x_impl: _Impl) -> _Impl:
 
 def _tril_adapter(a_impl: _Impl, diagonal: int = 0) -> _Impl:
     """tril(input, diagonal=0)."""
-    return _C_engine.tril(a_impl, int(diagonal))
+    return _C_engine.tril(a_impl, _as_int("tril", "diagonal", diagonal, sized=True))
 
 
 def _triu_adapter(a_impl: _Impl, diagonal: int = 0) -> _Impl:
     """triu(input, diagonal=0)."""
-    return _C_engine.triu(a_impl, int(diagonal))
+    return _C_engine.triu(a_impl, _as_int("triu", "diagonal", diagonal, sized=True))
 
 
 def _flatten_adapter(a_impl: _Impl, start_dim: int = 0, end_dim: int = -1) -> _Impl:
     """flatten(input, start_dim=0, end_dim=-1)."""
-    return _C_engine.flatten(a_impl, int(start_dim), int(end_dim))
+    return _C_engine.flatten(
+        a_impl, _as_int("flatten", "start_dim", start_dim), _as_int("flatten", "end_dim", end_dim)
+    )
 
 
 def _tile_adapter(a_impl: _Impl, dims: int | Sequence[int]) -> _Impl:
@@ -764,8 +747,8 @@ def _repeat_adapter(x_impl: _Impl, repeats: int, dim: int | None = None) -> _Imp
     NumPy-style ``repeat`` semantics, while the method tiles like the
     reference framework's ``Tensor.repeat``.
     """
-    axis = 0 if dim is None else int(dim)
-    return _C_engine.repeat(x_impl, int(repeats), axis)
+    axis = 0 if dim is None else _as_int("repeat", "dim", dim)
+    return _C_engine.repeat(x_impl, _as_int("repeat", "repeats", repeats), axis)
 
 
 def _repeat_method_adapter(x_impl: _Impl, repeats: int | Sequence[int]) -> _Impl:
@@ -812,15 +795,20 @@ def _repeat_interleave_adapter(
     a_impl: _Impl, repeats: int | Tensor, dim: int | None = None, *, output_size: int | None = None
 ) -> _Impl:
     """repeat_interleave(x, repeats, dim=None, *, output_size=None)."""
+    expected = (
+        None
+        if output_size is None
+        else _as_int("repeat_interleave", "output_size", output_size, sized=True)
+    )
     base = _C_engine.reshape(a_impl, [int(a_impl.numel())]) if dim is None else a_impl
-    axis = 0 if dim is None else _wrap_dim(int(dim), len(a_impl.shape), "repeat_interleave")
+    axis = 0 if dim is None else _wrap_dim(dim, len(a_impl.shape), "repeat_interleave")
     repeats = _promotion.as_number(repeats)
     out = (
         _C_engine.repeat(base, int(repeats), axis)
         if isinstance(repeats, int)
         else _repeat_interleave_tensor(base, _unwrap(repeats), axis)
     )
-    if output_size is not None and int(out.shape[axis]) != int(output_size):
+    if expected is not None and int(out.shape[axis]) != expected:
         raise RuntimeError(
             f"Allocated size does not match required size: expected {out.shape[axis]} but got {output_size}"
         )
@@ -848,13 +836,13 @@ def _split_pieces(x_impl: _Impl, sections: int | Sequence[int], dim: int, what: 
         A 0-d tensor, a negative size, a zero ``split_size`` on a non-empty
         axis, or a size list that does not sum to the axis.
     """
-    wrapped = _wrap_dim(int(dim), len(x_impl.shape), "split")
+    wrapped = _wrap_dim(dim, len(x_impl.shape), "split")
     _require_real_axis(len(x_impl.shape), "split expects at least a 1-dimensional tensor")
     axis_size = _dim_size(x_impl.shape, wrapped)
     if isinstance(_promotion.as_number(sections), bool):
         raise TypeError(f"split(): {what} must be an int or a sequence of ints, got {sections!r}")
     if not isinstance(sections, Sequence):
-        size = operator.index(sections)
+        size = _as_int("split", what, sections, sized=True)
         if size < 0:
             raise _C_engine.InvalidArgument(
                 f"split expects split_size be non-negative, but got split_size={size}"
@@ -923,7 +911,7 @@ def _tensordot_axis_list(axes: Sequence[int], rank: int) -> list[int]:
     lucid._C.engine.IndexError
         An axis outside ``[-rank, rank)``.
     """
-    out = [operator.index(d) for d in axes]
+    out = [_as_int("tensordot", "dims", d, sized=True, in_list=True) for d in axes]
     for d in out:
         if not -rank <= d < rank:
             raise _C_engine.IndexError(
@@ -954,7 +942,9 @@ def _tensordot_axes(
     """
     if not isinstance(dims, (list, tuple)):
         # A bool is 0 / 1 here, as the reference reads it; a 0-d tensor is its integer.
-        dims = int(dims) if isinstance(dims, bool) else _as_int("tensordot", "dims", dims)
+        dims = (
+            int(dims) if isinstance(dims, bool) else _as_int("tensordot", "dims", dims, sized=True)
+        )
     if isinstance(dims, int):
         limit = min(ra, rb)
         if not 0 <= dims <= limit:
@@ -1276,7 +1266,7 @@ def _histc_adapter(a_impl: _Impl, bins: int = 100, min: float = 0.0, max: float 
         lo, hi = lo - 1.0, hi + 1.0
     if a_impl.dtype in _REAL_FLOATS:
         a_impl = _C_engine.nan_to_num(a_impl, -math.inf, math.inf, -math.inf)
-    return _C_engine.histc(a_impl, int(bins), lo, hi)
+    return _C_engine.histc(a_impl, _as_int("histc", "bins", bins), lo, hi)
 
 
 #: All non-complex dtypes: the engine's ``unique`` kernel stably orders NaN
@@ -1317,7 +1307,7 @@ def _prepare_unique_rows(
     ndim = len(a_impl.shape)
     if ndim == 0:
         raise IndexError(f"Dimension specified as {dim} but tensor has no dimensions")
-    d = _wrap_dim(int(dim), ndim, op_name)
+    d = _wrap_dim(dim, ndim, op_name)
     if any(int(s) == 0 for ax, s in enumerate(a_impl.shape) if ax != d):
         raise RuntimeError(
             "There are 0 sized dimensions, and they aren't selected, so unique cannot be applied"

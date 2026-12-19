@@ -16,6 +16,7 @@ from typing import Any, Callable
 from lucid import _dispatch
 from lucid._C import engine as _C_engine
 from lucid._ops import _adapters as A  # accessor for every signature-normaliser
+from lucid._ops import _dim_adapters as DA  # the adapters that only read a dim
 from lucid._ops._aliases import ALIASES, OpAlias, narrowed
 from lucid._ops._reduce import _logical_not_adapter, _make_logical_adapter
 from lucid._ops._division import _make_div_adapter, _make_round_adapter
@@ -326,7 +327,7 @@ _REGISTRY: list[OpEntry] = [
     OpEntry("squeeze",    A._squeeze_adapter, 1, method_name="squeeze",    free_fn_name="squeeze",
             extra_kwargs=["dim"]),
     OpEntry("squeeze_all",_R.squeeze_all,1, method_name="squeeze_all"),
-    OpEntry("unsqueeze",  _R.unsqueeze,  1, method_name="unsqueeze",  free_fn_name="unsqueeze",
+    OpEntry("unsqueeze",  DA._unsqueeze_adapter,  1, method_name="unsqueeze",  free_fn_name="unsqueeze",
             extra_kwargs=["dim"]),
     OpEntry("flatten",    A._flatten_adapter, 1, method_name="flatten", free_fn_name="flatten",
             extra_kwargs=["start_dim", "end_dim"]),
@@ -340,7 +341,7 @@ _REGISTRY: list[OpEntry] = [
     OpEntry("expand",     A._expand_adapter, 1, method_name="expand",     free_fn_name="expand",
             extra_kwargs=["size", "implicit"]),
     OpEntry("as_strided", A._as_strided_adapter, 1, method_name="as_strided", free_fn_name="as_strided"),
-    OpEntry("expand_dims",_R.expand_dims,1, method_name="expand_dims",
+    OpEntry("expand_dims",DA._expand_dims_adapter,1, method_name="expand_dims",
             extra_kwargs=["dim"]),
     # ``lucid.repeat(x, repeats, dim=None)`` — interleave semantics.  No
     # ``method_name`` because Tensor.repeat (below) follows the reference
@@ -383,7 +384,7 @@ _REGISTRY: list[OpEntry] = [
             extra_kwargs=["return_inverse", "return_counts", "dim"]),
     OpEntry("topk",      A._topk_adapter, 1, method_name="topk",      free_fn_name="topk",
             extra_kwargs=["k", "dim", "largest", "sorted"]),
-    OpEntry("diagonal",  _R.diagonal,  1, method_name="diagonal",  free_fn_name="diagonal",
+    OpEntry("diagonal",  DA._diagonal_adapter,  1, method_name="diagonal",  free_fn_name="diagonal",
             extra_kwargs=["offset", "dim1", "dim2"]),
 
     # ── comparison ────────────────────────────────────────────────────────
@@ -405,12 +406,12 @@ _REGISTRY: list[OpEntry] = [
     # ── joining ────────────────────────────────────────────────────────────
     # The engine joins tensors of one dtype only; the join adapter brings
     # mixed inputs to their common dtype first, as the reference does.
-    OpEntry("concatenate", A._make_join_adapter(_R.concatenate), -1, free_fn_name="cat",
+    OpEntry("concatenate", DA._make_join_adapter(_R.concatenate, "cat"), -1, free_fn_name="cat",
             extra_kwargs=["dim"]),
-    OpEntry("stack",       A._make_join_adapter(_R.stack),       -1, free_fn_name="stack",
+    OpEntry("stack",       DA._make_join_adapter(_R.stack, "stack"),       -1, free_fn_name="stack",
             extra_kwargs=["dim"]),
-    OpEntry("hstack",      A._make_join_adapter(_R.hstack),      -1, free_fn_name="hstack"),
-    OpEntry("vstack",      A._make_join_adapter(_R.vstack),      -1, free_fn_name="vstack"),
+    OpEntry("hstack",      DA._make_join_adapter(_R.hstack),      -1, free_fn_name="hstack"),
+    OpEntry("vstack",      DA._make_join_adapter(_R.vstack),      -1, free_fn_name="vstack"),
     # The reference's method names the sizes ``split_size``, its free
     # function ``split_size_or_sections``: one entry each.
     OpEntry("split",       A._split_adapter, 1,  method_name=None,         free_fn_name="split",
@@ -419,7 +420,7 @@ _REGISTRY: list[OpEntry] = [
             extra_kwargs=["dim"]),
     OpEntry("chunk",       A._chunk_adapter, 1, method_name="chunk",      free_fn_name="chunk",
             extra_kwargs=["chunks", "dim"]),
-    OpEntry("unbind",      _R.unbind,      1,  method_name="unbind",     free_fn_name="unbind",
+    OpEntry("unbind",      DA._unbind_adapter,      1,  method_name="unbind",     free_fn_name="unbind",
             extra_kwargs=["dim"]),
     OpEntry("meshgrid",    A._meshgrid_adapter, 0, free_fn_name="meshgrid",
             extra_kwargs=["indexing"]),

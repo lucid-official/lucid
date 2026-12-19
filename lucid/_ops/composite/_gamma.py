@@ -45,7 +45,6 @@ one owner the Gamma-family CDFs in ``lucid.distributions`` go through.
 
 import functools
 import math
-import operator
 from collections.abc import Callable
 from typing import final, override
 
@@ -300,22 +299,6 @@ class _LogGamma(Function):
         return grad * _polygamma(0, x, bool(ctx.positive)), None
 
 
-def _integer_order(value: int, name: str) -> int:
-    """``value`` as an ``int`` order, or ``TypeError`` — as the reference.
-
-    ``polygamma`` and ``multigammaln`` take an integer order.  ``int(value)``
-    truncated ``1.5`` to ``1`` and answered the wrong function without a
-    word; an index-like value (a Python or 0-d integer, a NumPy integer)
-    passes, and a float, a ``bool`` or ``None`` is refused.
-    """
-    if isinstance(value, bool):
-        raise TypeError(f"`{name}` must be an integer, not bool")
-    try:
-        return operator.index(value)
-    except TypeError:
-        raise TypeError(f"`{name}` must be an integer, not {type(value).__name__}") from None
-
-
 # B_2, B_4, ..., B_12.  Every odd Bernoulli number past B_1 is zero, which
 # is why the asymptotic series skips odd powers.
 _BERNOULLI_2K: tuple[float, ...] = (
@@ -475,6 +458,8 @@ class _Polygamma(Function):
 
 def _polygamma(n: int, x: Tensor, positive: bool = False) -> Tensor:
     """:math:`\\psi^{(n)}(x)` on the whole real line, ``n >= 0`` (:class:`_Polygamma`)."""
+    if n < 0:
+        raise ValueError(f"polygamma: n must be ≥ 0, got {n}")
     out = _Polygamma.apply(n, x, positive)
     assert isinstance(out, Tensor)
     return out

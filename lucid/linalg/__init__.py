@@ -18,7 +18,7 @@ from lucid._scalar_args import _as_int
 from lucid._tensor._indexing import broadcast_shapes as _broadcast_batch
 from lucid._tensor.tensor import Tensor
 from lucid.linalg._dtype_guard import _check_solve_operands, _inv_operand
-from lucid.linalg._norm_scale import _norm_order, _scaled, _scaled_p_norm
+from lucid.linalg._norm_scale import _read_ord, _scaled, _scaled_p_norm
 from lucid.linalg._operand_guard import _check_ldl_solve_operands, _require_triangular_system
 
 _la = _C_engine.linalg
@@ -435,7 +435,7 @@ def norm(
     _require_normable(_unwrap(input), "norm")
     x = _wrap(_cast_for_norm(input, dtype)) if dtype is not None else input
     with _autocast_entry("norm", _unwrap(x)) as (x_impl,):
-        return _norm_body(_wrap(x_impl), _norm_order("norm", ord), dim, keepdim)
+        return _norm_body(_wrap(x_impl), _read_ord("norm", ord), dim, keepdim)
 
 
 def _norm_body(
@@ -449,9 +449,9 @@ def _norm_body(
     if dim is None:
         axes = None
     elif isinstance(dim, (list, tuple)):
-        axes = tuple(int(d) for d in dim)
+        axes = tuple(_as_int("norm", "dim", d, sized=True, in_list=True) for d in dim)
     else:
-        axes = (int(dim),)
+        axes = (_as_int("norm", "dim", dim, sized=True),)
 
     if axes is None:
         if ord is None:
@@ -1663,7 +1663,7 @@ def cond(input: Tensor, p: int | float | str | None = None) -> Tensor:
     >>> cond(lucid.tensor([[1.0, 2.0], [2.0, 4.0]]), "fro")
     tensor(inf)
     """
-    if (p := _norm_order("cond", p)) not in _COND_ORDERS:
+    if (p := _read_ord("cond", p)) not in _COND_ORDERS:
         raise ValueError(
             f"cond: unsupported order p={p!r}; expected None, ±1, ±2, ±inf, " f"'fro' or 'nuc'"
         )
@@ -1873,7 +1873,7 @@ def vander(x: Tensor, *, N: int | None = None, increasing: bool = True) -> Tenso
     _refuse_bool("vander", x)
     vec = x.unsqueeze(-1) if x.ndim == 0 else x
     shape = tuple(vec.shape)
-    cols = shape[-1] if N is None else int(N)
+    cols = shape[-1] if N is None else _as_int("vander", "N", N, sized=True)
     if cols < 0:
         raise _C_engine.InvalidArgument(f"linalg.vander: N must be non-negative, got {cols}")
     powers = lucid.cumprod(vec.unsqueeze(-1).expand(*shape, max(cols - 1, 0)), -1)
@@ -2217,7 +2217,7 @@ def matrix_norm(
     >>> matrix_norm(lucid.tensor([[3 + 4j, 0j], [0j, 0j]]), ord="fro")
     tensor(5.)
     """
-    xi, ord = _require_normable(_unwrap(input), "matrix_norm"), _norm_order("matrix_norm", ord)
+    xi, ord = _require_normable(_unwrap(input), "matrix_norm"), _read_ord("matrix_norm", ord)
     with _autocast_entry("matrix_norm", xi) as (xi_cast,):
         xi = _cast_for_norm(input, dtype, "matrix_norm") if dtype is not None else xi_cast
         if dtype is None:

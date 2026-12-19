@@ -23,6 +23,7 @@ from lucid._C import engine as _C_engine
 from lucid._dispatch import _REAL_FLOATS, _binary_operands
 from lucid._dtype import _ENGINE_TO_DTYPE
 from lucid._ops._adapters import _BINARY_SIGNATURE
+from lucid._scalar_args import _as_int
 
 _Impl = _C_engine.TensorImpl
 
@@ -142,7 +143,7 @@ def _make_round_adapter(*, inplace: bool = False) -> Callable[..., _Impl]:
     """``round(input, *, decimals=0)``, or ``round_`` with ``inplace``."""
 
     def _adapter(input: _Impl, /, *, decimals: int = 0) -> _Impl:
-        dec = int(decimals)
+        dec = _as_int("round", "decimals", decimals)
         if dec == 0 or input.dtype not in _REAL_FLOATS:
             return _C_engine.round_(input) if inplace else _C_engine.round(input)
         if _C_engine.grad_enabled() and input.requires_grad:

@@ -38,7 +38,8 @@ import lucid
 from lucid._ops._bool_refusal import refuse_bool as _refuse_bool
 from lucid._ops.composite import _bessel
 from lucid._ops.composite._bessel import _half_line_split
-from lucid._ops.composite._gamma import _integer_order, _polygamma, gammainc, gammaincc
+from lucid._ops.composite._gamma import _polygamma, gammainc, gammaincc
+from lucid._scalar_args import _as_int
 from lucid._ops.composite._opmath import _in_float32, _real
 from lucid._ops.composite._zeta import zeta
 from lucid._ops.composite.elementwise import _x_times_log
@@ -713,7 +714,7 @@ def multigammaln(input: Tensor, p: int) -> Tensor:
     >>> multigammaln(lucid.tensor([3.0, 5.0]), p=2)
     tensor([1.55, 6.204])
     """
-    p = _integer_order(p, "p")
+    p = _as_int("multigammaln", "p", p)
     if p < 1:
         raise ValueError(f"multigammaln requires p >= 1, got {p}")
     _refuse_bool("multigammaln", input)
@@ -800,10 +801,7 @@ def polygamma(n: int, input: Tensor) -> Tensor:
     >>> polygamma(1, lucid.tensor([1.0, 2.0, 5.0]))
     tensor([1.645, 0.6449, 0.2213])
     """
-    n = _integer_order(n, "n")
-    if n < 0:
-        raise ValueError(f"polygamma: n must be ≥ 0, got {n}")
-    return _polygamma(n, input)
+    return _polygamma(_as_int("polygamma", "n", n), input)
 
 
 # ── Spherical Bessel ───────────────────────────────────────────────────────

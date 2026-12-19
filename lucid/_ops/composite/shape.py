@@ -3,7 +3,6 @@ miscellaneous fillers (``rot90``, ``vander``, ``take_along_dim``).
 """
 
 import itertools
-import operator
 from typing import Sequence, SupportsIndex, TYPE_CHECKING
 
 import lucid
@@ -544,13 +543,17 @@ def _section_count(indices_or_sections: object, op: str) -> int | None:
     """
     num = _promotion.as_number(indices_or_sections)
     if isinstance(num, int) and not isinstance(num, bool):
-        return num
+        return _as_int(op, "indices_or_sections", num)
     if isinstance(indices_or_sections, lucid.Tensor):
-        return None if indices_or_sections.ndim else operator.index(indices_or_sections)
+        return (
+            None
+            if indices_or_sections.ndim
+            else _as_int(op, "indices_or_sections", indices_or_sections)
+        )
     if isinstance(indices_or_sections, Sequence):
         return None
     if isinstance(indices_or_sections, SupportsIndex) and not isinstance(num, bool):
-        return operator.index(indices_or_sections)
+        return _as_int(op, "indices_or_sections", indices_or_sections, sized=True)
     raise TypeError(
         f"{op}(): indices_or_sections must be an int or a sequence of ints, "
         f"got {indices_or_sections!r}"
@@ -1071,6 +1074,7 @@ def combinations(input: Tensor, r: int = 2, with_replacement: bool = False) -> T
     >>> lucid.combinations(lucid.tensor([1, 2, 3]), r=2)
     tensor([[1, 2], [1, 3], [2, 3]], dtype=lucid.int64)
     """
+    r = _as_int("combinations", "r", r)
     if input.ndim != 1:
         raise ValueError(f"combinations: input must be 1-D, got shape {tuple(input.shape)}")
     if r < 0:
@@ -1175,7 +1179,7 @@ def rot90(input: Tensor, k: int = 1, dims: Sequence[int] = (0, 1)) -> Tensor:
             f"expected rotation dims to be different, but got dim0 = {dims[0]} "
             f"and dim1 = {dims[1]}"
         )
-    k = k % 4
+    k = _as_int("rot90", "k", k) % 4
     if k == 0:
         return input
     if k == 1:
@@ -1291,7 +1295,7 @@ def select(input: Tensor, dim: int, index: int) -> Tensor:
     if input.ndim == 0:
         raise IndexError("select() cannot be applied to a 0-dim tensor.")
     d = _wrap_dim(dim, input.ndim, "select")
-    idx = _as_int("select", "index", index)
+    idx = _as_int("select", "index", index, sized=True)
     size = int(input.shape[d])
     if idx < -size or idx >= size:
         raise IndexError(
@@ -1354,7 +1358,7 @@ def unsafe_split(
         Dimension along which to split.
     """
     sections = (
-        _as_int("unsafe_split", "split_size", split_size)
+        _as_int("unsafe_split", "split_size", split_size, sized=True)
         if isinstance(split_size, SupportsIndex)
         else list(split_size)
     )

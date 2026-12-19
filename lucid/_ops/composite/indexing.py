@@ -788,6 +788,7 @@ def scatter_reduce(
             "expected 'sum', 'mean', 'prod', 'amax', or 'amin'."
         )
     _require_input_dtype("scatter_reduce", input, src, "src")
+    dim = _as_int("scatter_reduce", "dim", dim)
     if include_self:
         out = _scatter_into(input, dim, index, src, reduce)
         if reduce != "mean":
@@ -1131,7 +1132,7 @@ def select_scatter(input: Tensor, src: Tensor, dim: int, index: int) -> Tensor:
         raise _C_engine.InvalidArgument("select_scatter: input cannot be a 0-D tensor")
     d = _wrap_dim(dim, input.ndim, "select_scatter")
     size = int(input.shape[d])
-    idx = _as_int("select_scatter", "index", index)
+    idx = _as_int("select_scatter", "index", index, sized=True)
     if idx < -size or idx >= size:
         raise IndexError(f"select_scatter: index {idx} out of range for dim {d} of size {size}")
     if idx < 0:
@@ -1158,13 +1159,13 @@ def slice_scatter(
     """Embed the values of ``src`` into ``input`` along slice ``start:end:step`` of ``dim``."""
     if input.ndim == 0:
         raise _C_engine.InvalidArgument("slice_scatter: input cannot be a 0-D tensor")
-    step_i = _as_int("slice_scatter", "step", step)
+    step_i = _as_int("slice_scatter", "step", step, sized=True)
     if step_i <= 0:
         raise ValueError(f"slice_scatter: step must be > 0, got {step_i}")
     d = _wrap_dim(dim, input.ndim, "slice_scatter")
     start_i, stop_i, step_i = slice(
-        None if start is None else _as_int("slice_scatter", "start", start),
-        None if end is None else _as_int("slice_scatter", "end", end),
+        None if start is None else _as_int("slice_scatter", "start", start, sized=True),
+        None if end is None else _as_int("slice_scatter", "end", end, sized=True),
         step_i,
     ).indices(int(input.shape[d]))
     slice_len = len(range(start_i, stop_i, step_i))

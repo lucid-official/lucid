@@ -786,6 +786,7 @@ def _diff(
 ) -> Tensor:
     """Compute the ``n``-th discrete difference along ``dim``."""
     d = _wrap_dim(dim, input.ndim, "diff")
+    n = _as_int("diff", "n", n)
     if input.ndim == 0:
         raise _C_engine.InvalidArgument("diff expects input to be at least one-dimensional")
     if n < 0:

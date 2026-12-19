@@ -25,55 +25,91 @@ _INT64_MIN = -(2**63)
 _INT64_MAX = 2**63 - 1
 
 
-def _in_int64(op: str, name: str, number: int) -> int:
-    """``number``, or ``ValueError`` when it does not fit a 64-bit integer (the reference's class)."""
-    if not _INT64_MIN <= number <= _INT64_MAX:
-        raise ValueError(
-            f"{op}(): argument '{name}' must fit a 64-bit integer, got {number}: "
-            "Overflow when unpacking long long"
+def _in_int64(op: str, name: str, number: int, in_list: bool) -> int:
+    """``number``, or the reference's refusal when it does not fit a 64-bit integer.
+
+    The reference parser raises ``ValueError`` for a scalar argument and ``TypeError``
+    ("failed to unpack ...") for an element of an integer list, a size or a stride.
+    """
+    if _INT64_MIN <= number <= _INT64_MAX:
+        return number
+    if in_list:
+        raise TypeError(
+            f"{op}(): argument '{name}' failed to unpack an element of the list, got {number}, "
+            'with error "Overflow when unpacking long long"'
         )
-    return number
+    raise ValueError(
+        f"{op}(): argument '{name}' must fit a 64-bit integer, got {number}: "
+        "Overflow when unpacking long long"
+    )
 
 
-def _as_int(op: str, name: str, value: object) -> int:
+def _as_int(
+    op: str, name: str, value: object, *, sized: bool = False, in_list: bool = False
+) -> int:
     r"""Coerce an integer argument ``value`` to a plain Python ``int``.
 
     Single owner for every op that accepts a count, bound, length, offset or
-    dimension (which may arrive as a Python ``int``, a NumPy integer scalar, or
-    a single-element integer tensor of any width, ``int8`` through ``int64``).
-    Extracting to a Python ``int`` before bounds checks and arithmetic prevents
-    narrow-width tensor arithmetic from wrapping them against 64-bit limits.
+    dimension.  Extracting to a Python ``int`` before bounds checks and
+    arithmetic prevents narrow-width tensor arithmetic from wrapping them
+    against 64-bit limits.
+
+    The reference reads an integer in one of two ways, and ``sized`` picks the
+    one the parameter is declared with:
+
+    * the default is its plain integer parser: a Python ``int``, a NumPy
+      integer scalar, or a **0-d** integer tensor of any width (``int8``
+      through ``int64``).  A one-element tensor with dimensions, a NumPy array
+      and an object that merely has ``__index__`` are refused (``dim`` of a
+      softmax, ``steps`` of ``linspace``, a window length, an offset, ...).
+    * ``sized=True`` is its size / index / list parser, the slot of an
+      ``select`` index, a ``topk`` ``k``, a stride or a ``dim`` list: it also
+      reads a one-element integer tensor of any shape and anything with
+      ``__index__``.
+
+    ``in_list`` marks an element of an integer list (a shape, a stride): an
+    integer beyond 64 bits is then a ``TypeError``, as it is for the reference.
 
     Raises
     ------
     TypeError
-        For Python ``bool``, floats, complex values, floating/complex tensors,
-        multi-element tensors, or non-indexable objects.
+        For Python ``bool``, floats, complex values, floating/complex and (unless
+        ``sized``) ``bool`` tensors, multi-element tensors, and (unless ``sized``)
+        one-element tensors with dimensions, arrays and non-integer objects.
     ValueError
         For an integer outside the 64-bit range, as the reference's argument
-        parser refuses it.
+        parser refuses it (``TypeError`` for a list element, see ``in_list``).
     lucid._C.engine.InvalidArgument
-        For a single-element ``bool`` tensor (a ``RuntimeError``, matching the
-        reference's integral-tensor check).
+        For a single-element ``bool`` tensor given to a ``sized`` parameter (a
+        ``RuntimeError``, as the reference's size / index parser raises; its
+        plain parser answers ``TypeError``, like any non-integer tensor).
     """
     if type(value) is int:
-        return _in_int64(op, name, value)
+        return _in_int64(op, name, value, in_list)
     if isinstance(value, bool):
         raise TypeError(f"{op}(): argument '{name}' must be int, not bool")
     impl = _promotion.try_unwrap(value)
     if impl is not None:
-        if impl.numel() != 1:
+        if impl.numel() != 1 or (impl.shape and not sized):
             raise TypeError(f"{op}(): argument '{name}' must be int, not Tensor")
-        if impl.dtype == _D.Bool:
+        if sized and impl.dtype == _D.Bool:
             raise _C_engine.InvalidArgument(
                 f"{op}(): argument '{name}' must be an integer tensor, not lucid.bool"
             )
-        if not _promotion.is_integer(impl.dtype):
+        if impl.dtype == _D.Bool or not _promotion.is_integer(impl.dtype):
             raise TypeError(f"{op}(): argument '{name}' must be int, not Tensor")
-        return _in_int64(op, name, int(impl.item()))
-    if not isinstance(value, SupportsIndex):
+        return _in_int64(op, name, int(impl.item()), in_list)
+    number = _promotion.as_number(value)
+    if type(number) is int:
+        return _in_int64(op, name, number, in_list)
+    if not (sized and isinstance(value, SupportsIndex)) or isinstance(number, bool):
         raise TypeError(f"{op}(): argument '{name}' must be int, not {type(value).__name__}")
-    return _in_int64(op, name, operator.index(value))
+    return _in_int64(op, name, operator.index(value), in_list)
+
+
+def _as_ints(op: str, **named: object) -> list[int]:
+    """Each of the plain integer arguments ``named`` of ``op`` read through :func:`_as_int`."""
+    return [_as_int(op, name, value) for name, value in named.items()]
 
 
 def _as_float(op: str, name: str, value: object) -> float:

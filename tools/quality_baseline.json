@@ -973,7 +973,6 @@
     "lucid/serialization/__init__.py": 4
    },
    "cast": {
-    "lucid/_ops/_adapters.py": 1,
     "lucid/_ops/composite/elementwise.py": 3,
     "lucid/_tensor/_indexing.py": 10,
     "lucid/_tensor/_methods.py": 2,
@@ -1046,7 +1045,7 @@
    },
    "file-loc-over-cap": {
     "lucid/_tensor/_dunders.py": 226,
-    "lucid/_tensor/tensor.py": 2349,
+    "lucid/_tensor/tensor.py": 2347,
     "lucid/compile/_optim/compiler.py": 263,
     "lucid/coreml/_build.py": 1096,
     "lucid/coreml/_emit.py": 1024,
@@ -1061,7 +1060,7 @@
     "lucid/nn/modules/normalization.py": 532,
     "lucid/nn/modules/pooling.py": 741,
     "lucid/optim/lr_scheduler.py": 76,
-    "lucid/special/__init__.py": 224,
+    "lucid/special/__init__.py": 222,
     "lucid/utils/transforms/_color.py": 231
    },
    "noqa[BLE001]": {
@@ -1073,7 +1072,6 @@
    },
    "type-ignore[arg-type]": {
     "lucid/__init__.py": 3,
-    "lucid/_ops/_adapters.py": 1,
     "lucid/_tensor/_methods.py": 1,
     "lucid/amp/grad_scaler.py": 2,
     "lucid/autograd/_anomaly.py": 1,

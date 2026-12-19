@@ -13,46 +13,37 @@ A new Python axis path takes its dims here.  :func:`_kept_sizes` reads the
 ``-1`` of a target size the same way, aligned from the right.
 """
 
-import operator
 from collections.abc import Sequence
-from typing import SupportsIndex
 
 from lucid._C import engine as _C_engine
-from lucid._scalar_args import _as_int
+from lucid._scalar_args import _INT64_MAX, _INT64_MIN, _as_int
 
 
 def _to_axes(dim: object, name: str, what: str = "dim") -> list[int]:
     """``dim`` — ``None``, an index or a sequence of them — as engine axes.
 
     ``what`` names the argument in the refusal (``roll`` reads its
-    ``shifts`` here too).  A bool is refused, as the reference refuses it:
-    ``dim=True`` used to pass as axis 1.
+    ``shifts`` here too).  Each axis is read as the reference's list parser
+    reads it, through :func:`_as_int` (``sized``): a NumPy integer or a
+    one-element integer tensor passes; a bool, a float and an integer beyond
+    64 bits are refused (``dim=True`` used to pass as axis 1).
     """
     if dim is None:
         return []
-    if type(dim) is int:
+    if type(dim) is int and _INT64_MIN <= dim <= _INT64_MAX:
         return [dim]
     # Plain ints in a tuple or list skip the protocol checks below, which
     # cost more than the reduction they guard.
     if type(dim) is tuple or type(dim) is list:
         axes = list(dim)
         for axis in axes:
-            if type(axis) is not int:
+            if type(axis) is not int or not _INT64_MIN <= axis <= _INT64_MAX:
                 break
         else:
             return axes
-    try:
-        if isinstance(dim, SupportsIndex) and not isinstance(dim, bool):
-            return [operator.index(dim)]
-        if (
-            isinstance(dim, Sequence)
-            and not isinstance(dim, str)
-            and not any(isinstance(d, bool) for d in dim)
-        ):
-            return [operator.index(d) for d in dim]
-    except TypeError:
-        pass  # an element that is not an index; refused below with the whole dim
-    raise TypeError(f"{name}(): {what} must be an int, a sequence of ints or None, got {dim!r}")
+    if isinstance(dim, Sequence) and not isinstance(dim, (str, bytes)):
+        return [_as_int(name, what, d, sized=True, in_list=True) for d in dim]
+    return [_as_int(name, what, dim, sized=True)]
 
 
 def _wrap_dim(dim: int, ndim: int, op: str) -> int:

@@ -508,6 +508,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The CPU engine no longer calls `memset`/`memcpy` on the null buffer of an empty tensor or adds an offset to it, finishing the LCD-1119 sweep over every CPU backend method, the LAPACK/vDSP/norm helpers and the kernel primitives. Newly covered: `sdpa` with a zero key length, `embedding` with a zero width, and `zeros`/`eye`/`diag`/`clone` of an empty shape. Every byte copy and zeroing in `backend/cpu` and `kernel` now goes through `backend/cpu/NullSafeBytes.h`; `test_engine_pointer_offsets.py` fails on any raw `memset`/`memcpy`/`memmove` outside it, and `check_cpp_layers` rule 9 also rejects a bare `PhantomMode::set_enabled` (LCD-1126).
 
+- read dims, counts and offsets via one owner (LCD-1128)
 
 ### Added
 

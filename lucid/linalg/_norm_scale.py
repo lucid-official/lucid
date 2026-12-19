@@ -30,7 +30,7 @@ _RANGE_EXPONENT = {_C_engine.F32: 100.0, _C_engine.F64: 900.0}
 _HALF = frozenset({_C_engine.F16, _C_engine.BF16})
 
 
-def _norm_order[T](op: str, order: T) -> T | float:
+def _read_ord[T](op: str, order: T) -> T | float:
     """The norm order ``order`` as the Python value the order tables key on.
 
     A name (``"fro"``, ``"nuc"``) or ``None`` is the order itself; a real

@@ -21,7 +21,6 @@ The four variance functions also read their arguments in one place,
 """
 
 import math
-import operator
 import warnings
 from collections.abc import Callable, Sequence
 
@@ -31,6 +30,7 @@ from lucid._deprecation import _PACKAGE_DIR
 from lucid._dtype import _ENGINE_TO_DTYPE, to_engine_dtype
 from lucid._ops._autocast import _autocast_suspended
 from lucid._ops._dims import _to_axes, _wrap_dims
+from lucid._scalar_args import _as_int
 from lucid._tensor_args import require_tensor
 from lucid._types import DTypeLike, Scalar
 
@@ -517,18 +517,18 @@ def _prod_adapter(
 
 def _cumsum_adapter(x_impl: _Impl, dim: int = -1, *, dtype: DTypeLike | None = None) -> _Impl:
     """cumsum(x, dim=-1, *, dtype=None)."""
-    axis = operator.index(dim)
+    axis = _as_int("cumsum", "dim", dim)
     return _run_with_dtype(x_impl, dtype, lambda xi: _C_engine.cumsum(xi, axis), op="cumsum")
 
 
 def _cumprod_adapter(x_impl: _Impl, dim: int = -1, *, dtype: DTypeLike | None = None) -> _Impl:
     """cumprod(x, dim=-1, *, dtype=None)."""
-    axis = operator.index(dim)
+    axis = _as_int("cumprod", "dim", dim)
     return _run_with_dtype(x_impl, dtype, lambda xi: _C_engine.cumprod(xi, axis), op="cumprod")
 
 
 def _cumext_adapter(
-    engine_fn: Callable[[_Impl, int], _Impl], x_impl: _Impl, dim: int = -1
+    op: str, engine_fn: Callable[[_Impl, int], _Impl], x_impl: _Impl, dim: int = -1
 ) -> _ValuesIndices[_Impl]:
     """Shared body of ``cummax`` and ``cummin``: ``(values, indices)`` along ``dim``.
 
@@ -536,7 +536,7 @@ def _cumext_adapter(
     reaches the element the index names (the later of a tie) -- the engine
     scan alone credits the earlier one, which disagrees with the indices.
     """
-    axis = operator.index(dim)
+    axis = _as_int(op, "dim", dim)
     values = engine_fn(x_impl, axis)
     shape = list(x_impl.shape)
     ndim = len(shape)
@@ -565,17 +565,17 @@ def _cumext_adapter(
 
 def _cummax_adapter(x_impl: _Impl, dim: int = -1) -> _ValuesIndices[_Impl]:
     """cummax(x, dim=-1) — ``(values, indices)`` along ``dim``."""
-    return _cumext_adapter(_C_engine.cummax, x_impl, dim)
+    return _cumext_adapter("cummax", _C_engine.cummax, x_impl, dim)
 
 
 def _cummin_adapter(x_impl: _Impl, dim: int = -1) -> _ValuesIndices[_Impl]:
     """cummin(x, dim=-1) — ``(values, indices)`` along ``dim``."""
-    return _cumext_adapter(_C_engine.cummin, x_impl, dim)
+    return _cumext_adapter("cummin", _C_engine.cummin, x_impl, dim)
 
 
 def _softmax_adapter(x_impl: _Impl, dim: int = -1, dtype: DTypeLike | None = None) -> _Impl:
     """softmax(x, dim=-1, dtype=None)."""
-    axis = operator.index(dim)
+    axis = _as_int("softmax", "dim", dim)
     return _run_with_dtype(
         x_impl, dtype, lambda xi: _C_engine.softmax(xi, axis), op="softmax", floating_only=True
     )
@@ -583,7 +583,7 @@ def _softmax_adapter(x_impl: _Impl, dim: int = -1, dtype: DTypeLike | None = Non
 
 def _softmin_adapter(x_impl: _Impl, dim: int = -1, dtype: DTypeLike | None = None) -> _Impl:
     """softmin(x, dim=-1, dtype=None)."""
-    axis = operator.index(dim)
+    axis = _as_int("softmin", "dim", dim)
     return _run_with_dtype(
         _C_engine.neg(x_impl),
         dtype,
@@ -595,7 +595,7 @@ def _softmin_adapter(x_impl: _Impl, dim: int = -1, dtype: DTypeLike | None = Non
 
 def _log_softmax_adapter(x_impl: _Impl, dim: int = -1, dtype: DTypeLike | None = None) -> _Impl:
     """log_softmax(x, dim=-1, dtype=None)."""
-    axis = operator.index(dim)
+    axis = _as_int("log_softmax", "dim", dim)
     return _run_with_dtype(
         x_impl,
         dtype,
@@ -766,14 +766,14 @@ def _argmax_adapter(x_impl: _Impl, dim: int | None = None, keepdim: bool = False
     """argmax(x, dim=None, keepdim=False)."""
     if dim is None:
         return _flat_arg_reduce(_C_engine.argmax, "argmax", x_impl, bool(keepdim))
-    return _C_engine.argmax(x_impl, int(dim), bool(keepdim))
+    return _C_engine.argmax(x_impl, _as_int("argmax", "dim", dim), bool(keepdim))
 
 
 def _argmin_adapter(x_impl: _Impl, dim: int | None = None, keepdim: bool = False) -> _Impl:
     """argmin(x, dim=None, keepdim=False)."""
     if dim is None:
         return _flat_arg_reduce(_C_engine.argmin, "argmin", x_impl, bool(keepdim))
-    return _C_engine.argmin(x_impl, int(dim), bool(keepdim))
+    return _C_engine.argmin(x_impl, _as_int("argmin", "dim", dim), bool(keepdim))
 
 
 def _truth_mask(a_impl: _Impl) -> _Impl:

@@ -622,7 +622,7 @@ def bincount(input: Tensor, weights: Tensor | None = None, minlength: int = 0) -
     >>> lucid.bincount(lucid.tensor([0, 1, 1]), weights=lucid.tensor([1.0, 2.0, 3.0]))
     tensor([1., 5.])
     """
-    minlength = _as_int("bincount", "minlength", minlength)
+    minlength = _as_int("bincount", "minlength", minlength, sized=True)
     if input.is_floating_point() or input.is_complex() or input.dtype == lucid.bool_:
         raise TypeError(f"bincount: input must be an integer tensor, got {input.dtype}")
     if input.ndim != 1:
@@ -765,7 +765,7 @@ def multinomial(
         ``num_samples`` is not an integer.
     """
 
-    num_samples = _as_int("multinomial", "num_samples", num_samples)
+    num_samples = _as_int("multinomial", "num_samples", num_samples, sized=True)
     refuse("multinomial", input)
     if input.ndim not in (1, 2):
         raise ValueError(f"multinomial: input must be 1-D or 2-D, got {input.ndim}-D")
