@@ -698,6 +698,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `~OpScope` no longer reads a thread-local on every op when no tracer is open: the LCD-1045 exit hook is gated on a process-wide count of threads that have one installed, and the thread-local read is kept out of line. The untraced destructor is `adrp / ldr / cbnz` again, with no call into the TLV thunk (LCD-1125).
 
+- spread the BatchNorm forward over channels (LCD-1140)
+
 ### Tooling
 
 - Guards for the trace-node unwind: Python tests for the three `quantized_matmul` refusals and two real nested-scope refusals (`einsum`, one erasing the refused node from the middle of the vector), a source scan that pins every raw `on_op_enter` caller, and gtest cases for `PendingNode` / `OpScopeFull` (refusal, nested, mid-vector erase, mint during another exception's unwind). Adds `compile::TracerInstall` (RAII install/restore) for callers that need a tracer without a bare `set_current_tracer` (LCD-1125).
