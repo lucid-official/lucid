@@ -504,7 +504,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Model-zoo configs refuse at construction every count, size and rate the model cannot build or run with, through the shared checks in `lucid.models._utils._common`. `check_divisible` refuses a zero or negative divisor itself (`BERTConfig(num_attention_heads=0)` raised a raw `ZeroDivisionError`, `-1` was accepted); a new `check_dropout` holds every dropout, drop-path, drop-block and drop-connect rate to `[0, 1)` (`class_dropout` stays `[0, 1]`); `Mask2FormerConfig` runs the Swin stage-divisibility check (`swin_embed_dim=100` with heads `(3, 6, 12, 24)` built, then failed in forward); the text, diffusion, flow, DiT and DETR-family configs share `check_unet_trunk`, `check_unet_stages`, `check_ode_solver`, `check_classifier_head` and `validate_detection_transformer_config` instead of per-family copies. A sweep test tries -1 and 0 on every integer field of every registered config (LCD-1129).
 
-- complex gather and diagonal backward (LCD-1098)
+- `linalg.lu_factor`, `lu_factor_ex`, `lu`, `lu_solve`, `ldl_factor` and `ldl_factor_ex` raised `NotImplementedError` ("only F32/F64 supported") for a complex matrix, and the CPU `gather`/`diagonal` backward had no complex kernel, so `index_select`, `gather`, `diagonal` and `ldl_solve` of a complex tensor could not be differentiated on the CPU stream (LCD-1098).
 
 ### Added
 
@@ -629,9 +629,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `CLIPModel` and `CLIPForZeroShotImageClassification` now support `get_input_embeddings()`, `set_input_embeddings()`, and `resize_token_embeddings()`, declaring `_input_embeddings = "textual.token_embedding"` and initializing newly added rows at CLIP's `std=0.02` when `mean_resizing=False`. Callers growing the vocabulary must keep `[EOS]` as the highest token id in each caption because CLIP locates `[EOS]` with `argmax` (LCD-1120).
 
-- complex LU and symmetric LDL LAPACK kernels (LCD-1098)
 
-- complex LU factor/solve and symmetric LDL (LCD-1098)
 
 ### Performance
 
@@ -684,6 +682,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `linalg.lu_factor`, `lu_factor_ex`, `lu` and `lu_solve` take `complex64` and `complex128`, forward and backward, on the CPU (Accelerate `?getrf`/`?getrs`) and on Metal (the linalg MLX-on-CPU carve-out, `complex64` only). The gradients use the conjugate transpose, as the reference does. `ldl_factor`, `ldl_factor_ex` and `ldl_solve` take complex for `hermitian=False` (`?sytrf`, `A = L D Lᵀ`); `hermitian=True` on a complex matrix raises `NotImplementedError` naming the missing `?hetrf` (tracked in LCD-1131), and a complex `ldl_factor` result has no derivative, as in the reference (LCD-1098).
 - **Behaviour change:** configs that used to construct now raise `ValueError`: `-1` was accepted in 96 integer fields across 30 configs and `0` in 181 fields across 45 (BERT, GPT, GPT-2, RoFormer, Transformer, T5, DiT, MeanFlow, TVM, DDPM, NCSN, ScoreSDE, Flow Matching, Rectified Flow, RealNVP, EfficientDet, EfficientFormer, FCN, InceptionNeXt, PVT, YOLOv3/v4 strides and anchors, Faster/Mask R-CNN, Mask2Former, …); dropout-family rates outside `[0, 1)` (including `1.0` and `NaN`) in about 35 vision configs plus the text and generative ones; a Mask2Former Swin width its head count does not divide. Zero stays legal where it means "none" (a zero-depth stage, `num_encoder_layers=0`, `phi=0`), and all 502 registered default configs construct. Internal: `check_patch_grid` takes the config class name first, and `validate_fpn_rcnn_config` loses its unused `fpn_levels=` (LCD-1129).
 - **Behaviour change:** where these ops read an integer argument, a Python `bool`, a float, a floating tensor and a tensor with several elements raise `TypeError`, and a one-element `bool` tensor raises `InvalidArgument`, as the reference does. Before, some were accepted: `bincount(minlength=True)` returned a result, `histogram2d`/`histogramdd(bins=)` misread a float or tensor, the pooling and convolution arguments passed a `bool` or float to the engine, and `linalg.matrix_power(x, True)` returned a result. An integer outside the 64-bit range is a `ValueError` (was a binding `TypeError`). `multinomial` range errors are `InvalidArgument` (still a `ValueError`) (LCD-1122).
 - **Behaviour change:** a count, bound or size argument of the tensor and random factories (`zeros`, `full`, `eye`, `linspace`, `randperm`, `randint`, …) that is a Python bool, a bool tensor or a float tensor now raises (`TypeError`, or `InvalidArgument` for a bool tensor), as the reference does. Before, `zeros(True)` built shape `(1,)` and `zeros(lucid.tensor(3.0))` shape `(3,)` (LCD-1064).
