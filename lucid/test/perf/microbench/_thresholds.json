@@ -17,6 +17,7 @@
   "fft_256x4096_cpu": 0.00423,
   "ifft_256x4096_cpu": 0.00446,
   "kaiser_64_cpu": 0.000757,
+  "batch_norm_backward_32x64x56x56_cpu": 0.006,
   "_provenance": {
     "roll_256x4096_cpu": "LCD-867/947: slowest of 55+ hosted CI runs 2026-11-04..10 = 0.952 ms; ceiling 0.876 ms * 1.25 puts the limit 1.15x above it",
     "fftshift_256x4096_cpu": "LCD-867/947: slowest of 55+ hosted CI runs 2026-11-04..10 = 0.956 ms; ceiling 0.880 ms * 1.25 puts the limit 1.15x above it",

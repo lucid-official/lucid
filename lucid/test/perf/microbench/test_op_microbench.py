@@ -160,3 +160,57 @@ class TestFftAndSignalMicrobench:
         bench(lambda: windows.kaiser(64, device=device))
         if hasattr(bench, "last_elapsed"):
             assert_no_regression(f"kaiser_64_{device}", bench.last_elapsed, _THRESHOLDS)
+
+
+@pytest.mark.perf
+class TestBatchNormMicrobench:
+    """Training BatchNorm at the size of a ResNet-50 stage, batch 32 (LCD-1140).
+
+    The CPU backward was a serial scalar loop, 6.0 ms here where the reference needed
+    0.6; channels now run in parallel through vDSP.  The ceiling is the backward alone,
+    taken through ``autograd.grad`` so each call is one backward and nothing else (a
+    ``.backward()`` would also accumulate into the leaves).  The forward is timed
+    without one: it moves with the same cores, and its history is what a ceiling is
+    recorded from.  Both return a corner of their result rather than the tensor, so the
+    timed call does not include a sum over 6.4M elements.
+    """
+
+    _SHAPE = (32, 64, 56, 56)
+
+    def _operands(self, device: str):
+        rng = np.random.default_rng(0)
+        x = lucid.tensor(
+            rng.standard_normal(self._SHAPE).astype(np.float32), device=device, requires_grad=True
+        )
+        gamma = lucid.tensor(rng.standard_normal(64).astype(np.float32), device=device)
+        beta = lucid.tensor(rng.standard_normal(64).astype(np.float32), device=device)
+        gamma.requires_grad = True
+        beta.requires_grad = True
+        return x, gamma, beta
+
+    def test_batch_norm_forward_32x64x56x56(self, bench, device: str) -> None:
+        from lucid.nn.functional import batch_norm
+
+        x, gamma, beta = self._operands(device)
+        bench(lambda: batch_norm(x, None, None, gamma, beta, training=True)[0, 0, 0, 0])
+
+    def test_batch_norm_backward_32x64x56x56(self, bench, device: str) -> None:
+        from lucid.nn.functional import batch_norm
+
+        x, gamma, beta = self._operands(device)
+        y = batch_norm(x, None, None, gamma, beta, training=True)
+        seed = lucid.tensor(
+            np.random.default_rng(1).standard_normal(self._SHAPE).astype(np.float32), device=device
+        )
+
+        def step():
+            dx, dgamma, dbeta = lucid.autograd.grad(
+                y, [x, gamma, beta], grad_outputs=seed, retain_graph=True
+            )
+            return dx[0, 0, 0, 0], dgamma, dbeta
+
+        bench(step)
+        if hasattr(bench, "last_elapsed"):
+            assert_no_regression(
+                f"batch_norm_backward_32x64x56x56_{device}", bench.last_elapsed, _THRESHOLDS
+            )
