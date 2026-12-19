@@ -15,7 +15,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-
 ### Fixed
 
 - Pop pending unwired trace nodes when an `OpScopeFull` unwinds on an exception before `on_op_io` (such as shape-mismatched `cat`, invalid `gather`, or refused `dropout_stateful`), so refused ops leave `Tracer.op_count()` unchanged and `lucid.compile` callers that catch the refusal compile without falling back to eager; forbid bare `GradMode::set_enabled(`, `set_inference_enabled(`, and `set_current_tracer(` calls outside their guard owners and bindings in `tools/check_cpp_layers.py` (LCD-1045).
@@ -512,17 +511,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - A refused `quantized_matmul` (an inference-mode weight, scale or bias with an activation that requires grad) no longer leaves an unwired `quantized_matmul` node (`inputs=[]`) in an active `lucid.compile` / Core ML trace, so `Tracer.op_count()` is unchanged by the refusal and a caller that catches it keeps recording. Every by-hand mint of a trace node now goes through `compile::PendingNode`, which settles through the same rule `OpScopeFull` uses (LCD-1125, follow-up to LCD-1045).
 
-- list contract symbols that have no verdict (LCD-1066)
+- `F.max_pool1d(x, k, return_indices=True)` (and `F.max_pool1d_with_indices`, `nn.MaxPool1d(return_indices=True)`) now answers an integer input (int8 / int16 / int32 / int64) in its own dtype with int64 indices, as the reference does. The plain 1-D form still refuses an integer, as the reference does; a bool is refused in both forms. The 2-D and 3-D pools and the adaptive pools were already in line with the reference. (LCD-1066)
 
-- read pool and shuffle integers via the owner (LCD-1128)
+- `F.grid_sample` read a complex image or grid as its real part: the imaginary part was dropped silently and a float32 tensor came back. A complex image is now refused with `NotImplementedError` and a complex grid with a dtype `RuntimeError`, as the reference does. `F.affine_grid` does the same for a complex `theta`: `ValueError` for both 4-D and 5-D (the 4-D case raised `NotImplementedError`, the 5-D one answered). The `_as_real` cast helper is gone. (LCD-1066)
 
-- answer integer max_pool1d indices past the engine (LCD-1066)
+- `lucid.histogram` and `lucid.histogramdd` refuse a float16 or bfloat16 input with `NotImplementedError`, as the reference does (autocast included). `lucid.histogramdd` answers in its input's dtype and on its device (it answered float64, and on Metal left an unweighted result on the CPU). (LCD-1066)
 
-- refuse complex grid_sample and affine_grid operands (LCD-1066)
+- `lucid.quantile` / `lucid.nanquantile` (and the Tensor methods) refuse a complex input with a dtype `RuntimeError` (they raised `NotImplementedError` from `argsort`) and refuse a float16 / bfloat16 input unless autocast widens it first. (LCD-1066)
 
-- refuse half histograms, complex or half quantiles (LCD-1066)
+- `lucid.quantile` / `lucid.nanquantile` read `q` before the input and refuse a `q` outside `[0, 1]` (a NaN too, every element of a tensor or sequence); `q=-1` used to answer the second-largest element, `q=-0.1` an extrapolated value, and `q>1` raised an `IndexError`. (LCD-1066)
 
-- read a half weight's pruning cutoff via float32 (LCD-1066)
+- The Core ML sparsify export and the training-time pruning mask read the magnitude cutoff of a float16 / bfloat16 weight through float32, since `quantile` no longer takes a half. (LCD-1066)
+
+- `dtype_contract.json` listed no verdict for `lucid.histogramdd` and, once `quantile`'s probing call was refused, none for `quantile` / `nanquantile`: both are measured now, and every symbol the generator cannot replay on the reference is listed under a new `unmeasured` key instead of vanishing. (LCD-1066)
+
+- `F.avg_pool2d` / `avg_pool3d` `divisor_override`, `F.pixel_shuffle` / `pixel_unshuffle` factors, `F.channel_shuffle` `groups` and `F.multi_head_attention_forward` `embed_dim_to_check` / `num_heads` read their integers through the shared scalar-argument owner: a bool, a float or a many-element tensor is refused with `TypeError`, as the reference refuses it. (LCD-1128)
 
 ### Added
 
@@ -647,8 +650,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `CLIPModel` and `CLIPForZeroShotImageClassification` now support `get_input_embeddings()`, `set_input_embeddings()`, and `resize_token_embeddings()`, declaring `_input_embeddings = "textual.token_embedding"` and initializing newly added rows at CLIP's `std=0.02` when `mean_resizing=False`. Callers growing the vocabulary must keep `[EOS]` as the highest token id in each caption because CLIP locates `[EOS]` with `argmax` (LCD-1120).
 
-
-
 ### Performance
 
 - Drop the redundant Python `contiguous` call in `Tensor.copy_` so non-contiguous views pack straight into dense destinations (64 MiB `x.copy_(y.t())` peak rise drops from 64.16 MB to 0.11 MB on Mac Studio, and broadcast `x.copy_(y)` from 128.16 MB to 64.14 MB), while hardening overlapping CPU strided copies, `memmove` self-copies, Metal `SharedStorage` isolation, `write_into_shared` packing, and `assign_from` leaf tracking, and correcting six stale GPU-private engine comments (LCD-1016).
@@ -701,6 +702,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The zoo's accept-side config guard (`test_the_zoo_matrix_shrunken_config_is_not_refused`) replays the compile-matrix shrink over every registered default in every domain, not only vision (LCD-1113).
 
 ### Changed
+
+- **Behaviour change:** `F.max_pool1d(..., return_indices=True)` (and `F.max_pool1d_with_indices`, `nn.MaxPool1d(return_indices=True)`) with an integer input now answers where it raised `NotImplementedError` (LCD-1066).
+
+- **Behaviour change:** `F.grid_sample` with a complex `input` or `grid`, and `F.affine_grid` with a complex `theta`, now raise instead of answering a real-valued result built from the real part (LCD-1066).
+
+- **Behaviour change:** `lucid.histogram` / `lucid.histogramdd` with a float16 or bfloat16 input, `lucid.quantile` / `lucid.nanquantile` with a complex or half input, and `q` outside `[0, 1]` now raise where they answered; `lucid.histogramdd` returns its input's dtype and device (LCD-1066).
 
 - **Behaviour change:** where an op reads an integer argument, a Python `bool`, a float and a string raise `TypeError`, as the reference does. Before, `unsqueeze(True)`, `transpose(x, True, 0)`, `topk(x, True)`, `Tensor.size(True)`, `cross_entropy(..., ignore_index=True)` and `nn.init.dirac_(groups=True)` read the bool as 1, and `sum_to_size(1.5, 3)` dropped the float. `linspace`/`logspace` `steps` no longer accept a one-element 1-D tensor, a 0-d NumPy array or an `__index__` object. A size beyond int64 in `zeros`, `ones`, `empty`, `full`, `rand` and the other size-list factories is a `TypeError` (was `ValueError` after LCD-1122). A `bool` tensor as an integer is a `TypeError` for a plain parameter and `InvalidArgument` for a size/index one (LCD-1128).
 - `linalg.lu_factor`, `lu_factor_ex`, `lu` and `lu_solve` take `complex64` and `complex128`, forward and backward, on the CPU (Accelerate `?getrf`/`?getrs`) and on Metal (the linalg MLX-on-CPU carve-out, `complex64` only). The gradients use the conjugate transpose, as the reference does. `ldl_factor`, `ldl_factor_ex` and `ldl_solve` take complex for `hermitian=False` (`?sytrf`, `A = L D Lᵀ`); `hermitian=True` on a complex matrix raises `NotImplementedError` naming the missing `?hetrf` (tracked in LCD-1131), and a complex `ldl_factor` result has no derivative, as in the reference (LCD-1098).
