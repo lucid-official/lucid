@@ -215,6 +215,7 @@ class IJEPAConfig(ModelConfig):
         check_jepa_backbone(self)
         check_positive(
             type(self).__name__,
+            layer_norm_eps=self.layer_norm_eps,
             num_target_blocks=self.num_target_blocks,
             min_keep=self.min_keep,
             target_aspect=self.target_aspect,

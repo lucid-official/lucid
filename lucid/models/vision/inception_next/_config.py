@@ -177,5 +177,6 @@ class InceptionNeXtConfig(ModelConfig):
             mlp_ratios=self.mlp_ratios,
             band_kernel=self.band_kernel,
             square_kernel=self.square_kernel,
+            branch_ratio=self.branch_ratio,
         )
         check_non_negative(owner, depths=self.depths)

@@ -5,7 +5,12 @@ from typing import ClassVar
 
 from lucid.models._base import ModelConfig
 from lucid.models._meta import model_family_meta
-from lucid.models._utils._common import check_dropout, check_positive
+from lucid.models._utils._common import (
+    check_dropout,
+    check_non_negative,
+    check_positive,
+    check_probability,
+)
 
 
 @model_family_meta(
@@ -103,4 +108,8 @@ class EfficientNetConfig(ModelConfig):
         owner = type(self).__name__
         check_positive(owner, num_classes=self.num_classes, in_channels=self.in_channels)
         check_dropout(owner, dropout=self.dropout, drop_connect_rate=self.drop_connect_rate)
-        check_positive(owner, width_mult=self.width_mult, depth_mult=self.depth_mult)
+        check_positive(
+            owner, width_mult=self.width_mult, depth_mult=self.depth_mult, bn_eps=self.bn_eps
+        )
+        check_probability(owner, bn_momentum=self.bn_momentum)
+        check_non_negative(owner, se_ratio=self.se_ratio)

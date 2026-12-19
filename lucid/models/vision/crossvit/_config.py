@@ -177,6 +177,7 @@ class CrossViTConfig(ModelConfig):
             embed_dims=self.embed_dims,
             num_heads=self.num_heads,
             mlp_ratio=self.mlp_ratio,
+            layer_norm_eps=self.layer_norm_eps,
         )
         # Each stage is (small-branch blocks, large-branch blocks, cross-attention depth).
         check_non_negative(owner, depths=self.depths)

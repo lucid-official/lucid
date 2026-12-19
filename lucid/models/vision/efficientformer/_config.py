@@ -194,5 +194,12 @@ class EfficientFormerConfig(ModelConfig):
             key_dim=self.key_dim,
             num_heads=self.num_heads,
             resolution=self.resolution,
+            attn_ratio=self.attn_ratio,
+            mlp_ratios=self.mlp_ratios,
         )
-        check_non_negative(owner, depths=self.depths, num_vit=self.num_vit)
+        check_non_negative(
+            owner,
+            depths=self.depths,
+            num_vit=self.num_vit,
+            layer_scale_init=self.layer_scale_init,
+        )

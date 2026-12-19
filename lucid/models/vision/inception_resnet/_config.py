@@ -5,7 +5,7 @@ from typing import ClassVar
 
 from lucid.models._base import ModelConfig
 from lucid.models._meta import model_family_meta
-from lucid.models._utils._common import check_dropout, check_positive
+from lucid.models._utils._common import check_dropout, check_non_negative, check_positive
 
 
 @model_family_meta(
@@ -113,3 +113,5 @@ class InceptionResNetConfig(ModelConfig):
         owner = type(self).__name__
         check_positive(owner, num_classes=self.num_classes, in_channels=self.in_channels)
         check_dropout(owner, dropout=self.dropout)
+        # The residual-branch scales of the three block types (0 keeps only the shortcut).
+        check_non_negative(owner, scale_a=self.scale_a, scale_b=self.scale_b, scale_c=self.scale_c)

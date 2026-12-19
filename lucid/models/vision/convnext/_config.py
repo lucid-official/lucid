@@ -151,6 +151,6 @@ class ConvNeXtConfig(ModelConfig):
         owner = type(self).__name__
         check_positive(owner, num_classes=self.num_classes, in_channels=self.in_channels)
         check_dropout(owner, dropout=self.dropout)
-        check_positive(owner, dims=self.dims)
-        check_non_negative(owner, depths=self.depths)
+        check_positive(owner, dims=self.dims, layer_norm_eps=self.layer_norm_eps)
+        check_non_negative(owner, depths=self.depths, layer_scale_init=self.layer_scale_init)
         check_stage_lengths(owner, depths=self.depths, dims=self.dims)

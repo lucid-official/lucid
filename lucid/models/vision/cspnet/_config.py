@@ -193,7 +193,7 @@ class CSPNetConfig(ModelConfig):
         ):
             if len(getattr(self, f)) != n:
                 raise ValueError(
-                    f"CSPNetConfig: {f!r} length {len(getattr(self, f))} " f"!= depths length {n}"
+                    f"CSPNetConfig: {f!r} length {len(getattr(self, f))} != depths length {n}"
                 )
         owner = type(self).__name__
         check_positive(owner, num_classes=self.num_classes, in_channels=self.in_channels)
@@ -206,6 +206,9 @@ class CSPNetConfig(ModelConfig):
             out_chs=self.out_chs,
             strides=self.strides,
             groups=self.groups,
+            expand_ratio=self.expand_ratio,
+            bottle_ratio=self.bottle_ratio,
+            block_ratio=self.block_ratio,
         )
         # ``range(-1)`` is as empty as ``range(0)``: a negative depth would
         # build an empty stage and say nothing.

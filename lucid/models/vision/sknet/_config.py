@@ -9,6 +9,7 @@ from lucid.models._utils._common import (
     check_choice,
     check_non_negative,
     check_positive,
+    check_probability,
     check_residual_layers,
 )
 
@@ -161,4 +162,5 @@ class SKNetConfig(ModelConfig):
         )
         # A floor of 0 is no floor, so only a negative one is meaningless.
         check_non_negative(owner, min_attn_channels=self.min_attn_channels)
+        check_probability(owner, label_smoothing=self.label_smoothing)
         check_choice(owner, "block_type", self.block_type, ("basic", "bottleneck"))

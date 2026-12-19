@@ -209,6 +209,7 @@ class ViTConfig(ModelConfig):
             dim=self.dim,
             num_heads=self.num_heads,
             mlp_ratio=self.mlp_ratio,
+            layer_norm_eps=self.layer_norm_eps,
         )
         check_divisible(owner, "image_size", self.image_size, "patch_size", self.patch_size)
         check_divisible(owner, "dim", self.dim, "num_heads", self.num_heads)
