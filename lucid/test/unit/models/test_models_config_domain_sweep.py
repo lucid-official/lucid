@@ -37,7 +37,16 @@ import pytest
 
 import lucid.models  # noqa: F401  (imports every family, so every config subclass exists)
 from lucid.models._base import ModelConfig
-from lucid.models._utils._common import check_divisible, check_dropout
+from lucid.models._utils._common import (
+    check_divisible,
+    check_dropout,
+    check_finite,
+    check_non_negative,
+    check_open_probability,
+    check_positive,
+    check_probability,
+    check_token_ids,
+)
 from lucid.models.generative.flow_matching import FlowMatchingConfig
 from lucid.models.generative.neural_ode import NeuralODEConfig
 from lucid.models.generative.rectified_flow import RectifiedFlowConfig
@@ -432,3 +441,67 @@ def test_check_dropout_names_the_field_and_skips_an_unset_optional() -> None:
         check_dropout("Cfg", dropout=0.1, drop_path_rate=1.0)
     with pytest.raises(ValueError, match=r"Cfg: dropout\[1\] must be in \[0, 1\), got -0.1"):
         check_dropout("Cfg", dropout=(0.0, -0.1))
+
+
+# ---------------------------------------------------------------------------
+# The shared range helpers themselves
+# ---------------------------------------------------------------------------
+
+_NOT_NUMBERS = [math.nan, math.inf, -math.inf]
+
+
+@pytest.mark.parametrize("bad", [math.nan, math.inf, 0.0, -1.0])
+def test_check_positive_refuses_what_is_not_a_finite_positive_number(bad: float) -> None:
+    """``inf`` passed ``> 0``; an epsilon, ratio or scale of infinity is no value a builder can use."""
+    with pytest.raises(ValueError, match=r"Cfg: eps must be (positive|finite)"):
+        check_positive("Cfg", eps=bad)
+    check_positive("Cfg", eps=1e-12)
+
+
+@pytest.mark.parametrize("bad", [math.nan, math.inf, -1e-9])
+def test_check_non_negative_refuses_nan_inf_and_negatives(bad: float) -> None:
+    with pytest.raises(ValueError, match=r"Cfg: weight must be (non-negative|finite)"):
+        check_non_negative("Cfg", weight=bad)
+    check_non_negative("Cfg", weight=0.0)
+
+
+@pytest.mark.parametrize("bad", [*_NOT_NUMBERS, -0.1, 1.1])
+def test_check_probability_is_the_closed_unit_interval(bad: float) -> None:
+    with pytest.raises(ValueError, match=r"Cfg: ema\[1\] must be in \[0, 1\]"):
+        check_probability("Cfg", ema=(0.5, bad))
+    check_probability("Cfg", ema=(0.0, 1.0), unset=None)
+
+
+@pytest.mark.parametrize("bad", [*_NOT_NUMBERS, 0.0, 1.0, -0.1, 1.1])
+def test_check_open_probability_excludes_both_end_points(bad: float) -> None:
+    with pytest.raises(ValueError, match=r"Cfg: prior must be in \(0, 1\)"):
+        check_open_probability("Cfg", prior=bad)
+    check_open_probability("Cfg", prior=0.01)
+
+
+@pytest.mark.parametrize("bad", _NOT_NUMBERS)
+def test_check_finite_refuses_only_non_numbers(bad: float) -> None:
+    with pytest.raises(ValueError, match=r"Cfg: offset must be finite"):
+        check_finite("Cfg", offset=bad)
+    check_finite("Cfg", offset=-1e9)
+    check_finite("Cfg", offset=0.0, unset=None)
+
+
+def test_check_token_ids_holds_ids_to_the_vocabulary() -> None:
+    check_token_ids("Cfg", 100, pad_token_id=0, eos_token_id=99, bos_token_id=None)
+    for bad in (100, 101, -1):
+        with pytest.raises(
+            ValueError, match=rf"Cfg: eos_token_id must be a token id in \[0, 100\), got {bad}"
+        ):
+            check_token_ids("Cfg", 100, eos_token_id=bad)
+
+
+def test_check_token_ids_lets_a_padding_row_count_from_the_end() -> None:
+    """``Embedding(padding_idx=-1)`` is the last row, so a negative pad id is legal where the
+    family hands it to the embedding, and only down to ``-vocab_size``."""
+    check_token_ids("Cfg", 100, from_end=("pad_token_id",), pad_token_id=-100)
+    for bad in (-101, 100):
+        with pytest.raises(
+            ValueError, match=rf"pad_token_id must be a token id in \[-100, 100\), got {bad}"
+        ):
+            check_token_ids("Cfg", 100, from_end=("pad_token_id",), pad_token_id=bad)

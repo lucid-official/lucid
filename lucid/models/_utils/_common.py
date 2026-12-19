@@ -4,8 +4,9 @@ These helpers are task-agnostic and may be imported by any model
 regardless of its output task (classification, detection, segmentation …).
 """
 
+import math
 import random
-from collections.abc import Iterator, Mapping, Sequence, Sized
+from collections.abc import Collection, Iterator, Mapping, Sequence, Sized
 from dataclasses import replace
 from typing import TYPE_CHECKING, TypeIs, cast
 
@@ -145,12 +146,19 @@ def _leaves(path: str, value: _MaybeNumbers) -> Iterator[tuple[str, float]]:
 
 
 def _check_bound(owner: str, fields: Mapping[str, _MaybeNumbers], *, strict: bool) -> None:
-    """Refuse, by field name, any scalar or (nested) sequence entry below the bound."""
+    """Refuse, by field name, any scalar or (nested) sequence entry below the bound.
+
+    ``nan`` fails both comparisons, so it is refused as below the bound; ``inf``
+    passes them, so it is refused on its own: a size, ratio or epsilon of
+    infinity is no value any builder can use.
+    """
     word = "positive" if strict else "non-negative"
     for name, value in fields.items():
         for where, entry in _leaves(name, value):
             if not (entry > 0 if strict else entry >= 0):
                 raise ValueError(f"{owner}: {where} must be {word}, got {entry}")
+            if entry == math.inf:
+                raise ValueError(f"{owner}: {where} must be finite, got {entry}")
 
 
 def check_positive(owner: str, **fields: _MaybeNumbers) -> None:
@@ -179,7 +187,8 @@ def check_positive(owner: str, **fields: _MaybeNumbers) -> None:
     Raises
     ------
     ValueError
-        On the first field (or sequence entry) that is not ``> 0``.
+        On the first field (or sequence entry) that is not ``> 0``, or is
+        infinite.  ``nan`` is refused as not positive.
 
     Examples
     --------
@@ -210,7 +219,8 @@ def check_non_negative(owner: str, **fields: _MaybeNumbers) -> None:
     Raises
     ------
     ValueError
-        On the first field (or sequence entry) that is below ``0``.
+        On the first field (or sequence entry) that is below ``0``, or is
+        infinite.  ``nan`` is refused as negative.
 
     Examples
     --------
@@ -261,6 +271,177 @@ def check_dropout(owner: str, **rates: _MaybeNumbers) -> None:
         for where, entry in _leaves(name, value):
             if not 0.0 <= entry < 1.0:
                 raise ValueError(f"{owner}: {where} must be in [0, 1), got {entry}")
+
+
+def _check_interval(
+    owner: str, fields: Mapping[str, _MaybeNumbers], *, closed: bool, text: str
+) -> None:
+    """Refuse, by field name, any entry of ``fields`` outside the unit interval.
+
+    ``closed`` keeps both ends (``[0, 1]``); otherwise both are excluded
+    (``(0, 1)``).  ``nan`` and the infinities fall outside either way.
+    """
+    for name, value in fields.items():
+        for where, entry in _leaves(name, value):
+            if not (0.0 <= entry <= 1.0 if closed else 0.0 < entry < 1.0):
+                raise ValueError(f"{owner}: {where} must be in {text}, got {entry}")
+
+
+def check_probability(owner: str, **fields: _MaybeNumbers) -> None:
+    """Refuse a fraction, threshold, or decay that is not in ``[0, 1]``.
+
+    For a value the model reads as a share of something or a probability:
+    an IoU or score threshold, a positive-sample fraction, a mask ratio, a
+    discount, an EMA momentum.  Both ends are legitimate (``0`` keeps
+    nothing, ``1`` keeps everything).  A value outside, or ``nan``, builds a
+    model whose sampler never selects a box, whose EMA diverges, or whose
+    loss weights a negative share, and it is found only at train time.
+
+    Parameters
+    ----------
+    owner : str
+        The config class, named in the message.
+    **fields : float or nested Sequence[float] or None
+        Each value that must lie in ``[0, 1]``, by its config name.  A
+        sequence (an ``(start, end)`` pair) is checked entry by entry.
+        ``None`` (an optional field left unset) is skipped.
+
+    Raises
+    ------
+    ValueError
+        On the first entry outside ``[0, 1]`` (``nan`` and ``inf`` included).
+
+    Examples
+    --------
+    >>> from lucid.models._utils._common import check_probability
+    >>> check_probability("Cfg", iou_thresh=0.5, ema=(0.99, 1.0), unset=None)
+    >>> check_probability("Cfg", iou_thresh=1.5)
+    Traceback (most recent call last):
+        ...
+    ValueError: Cfg: iou_thresh must be in [0, 1], got 1.5
+    """
+    _check_interval(owner, fields, closed=True, text="[0, 1]")
+
+
+def check_open_probability(owner: str, **fields: _MaybeNumbers) -> None:
+    """Refuse a probability whose end points make the model undefined: not in ``(0, 1)``.
+
+    For a value that is passed through a logit or a log-odds, where ``0``
+    and ``1`` map to ``-inf`` and ``+inf`` (a focal-loss prior
+    ``-log((1 - p) / p)``).
+
+    Parameters
+    ----------
+    owner : str
+        The config class, named in the message.
+    **fields : float or nested Sequence[float] or None
+        Each value that must lie strictly inside ``(0, 1)``, by its config
+        name.  ``None`` is skipped.
+
+    Raises
+    ------
+    ValueError
+        On the first entry that is not strictly between ``0`` and ``1``.
+
+    Examples
+    --------
+    >>> from lucid.models._utils._common import check_open_probability
+    >>> check_open_probability("Cfg", prior_prob=0.01)
+    >>> check_open_probability("Cfg", prior_prob=0.0)
+    Traceback (most recent call last):
+        ...
+    ValueError: Cfg: prior_prob must be in (0, 1), got 0.0
+    """
+    _check_interval(owner, fields, closed=False, text="(0, 1)")
+
+
+def check_finite(owner: str, **fields: _MaybeNumbers) -> None:
+    """Refuse a real-valued field that is ``nan`` or infinite.
+
+    For a field with no range of its own (a mean, a log-scale, an offset) where
+    any real number is a legitimate setting, so the only values to refuse are
+    the two that are not numbers a builder can use.
+
+    Parameters
+    ----------
+    owner : str
+        The config class, named in the message.
+    **fields : float or nested Sequence[float] or None
+        Each value that may be any finite real, by its config name.  ``None``
+        is skipped.
+
+    Raises
+    ------
+    ValueError
+        On the first entry that is ``nan``, ``inf`` or ``-inf``.
+
+    Examples
+    --------
+    >>> from lucid.models._utils._common import check_finite
+    >>> check_finite("Cfg", mean=-0.4)
+    >>> check_finite("Cfg", mean=float("nan"))
+    Traceback (most recent call last):
+        ...
+    ValueError: Cfg: mean must be finite, got nan
+    """
+    for name, value in fields.items():
+        for where, entry in _leaves(name, value):
+            if not -math.inf < entry < math.inf:
+                raise ValueError(f"{owner}: {where} must be finite, got {entry}")
+
+
+def check_token_ids(
+    owner: str, vocab_size: int, *, from_end: Collection[str] = (), **ids: int | None
+) -> None:
+    """Refuse a special-token id that is not a row of the vocabulary.
+
+    ``pad``, ``bos``, ``eos`` and ``decoder_start`` ids are looked up in an
+    embedding, compared with sampled ids, or written into a generated
+    sequence.  One outside ``[0, vocab_size)`` fails only at that lookup
+    (on Metal an out-of-range row reads ``nan``), or never matches and so
+    never stops a generation.  Checked here, it is refused where it was
+    written.
+
+    A negative id is legal where the model passes it to
+    ``Embedding(padding_idx=...)``, which counts a negative index from the
+    end of the table; those fields are named in ``from_end`` and held to
+    ``[-vocab_size, vocab_size)`` instead.
+
+    Parameters
+    ----------
+    owner : str
+        The config class, named in the message.
+    vocab_size : int
+        The number of rows the ids index.  It is validated by the caller
+        (``check_positive``); a non-positive value leaves every id out of
+        range here.
+    from_end : Collection[str], optional
+        The id fields that may count from the end of the vocabulary.
+    **ids : int or None
+        Each id by its config name.  ``None`` (no such token) is skipped.
+
+    Raises
+    ------
+    ValueError
+        On the first id outside its range.
+
+    Examples
+    --------
+    >>> from lucid.models._utils._common import check_token_ids
+    >>> check_token_ids("Cfg", 100, eos_token_id=99, pad_token_id=-1, from_end=("pad_token_id",))
+    >>> check_token_ids("Cfg", 100, eos_token_id=100)
+    Traceback (most recent call last):
+        ...
+    ValueError: Cfg: eos_token_id must be a token id in [0, 100), got 100
+    """
+    for name, value in ids.items():
+        if value is None:
+            continue
+        low = -vocab_size if name in from_end else 0
+        if not low <= value < vocab_size:
+            raise ValueError(
+                f"{owner}: {name} must be a token id in [{low}, {vocab_size}), got {value}"
+            )
 
 
 def check_divisible(owner: str, name: str, value: int, by_name: str, by: int) -> None:
