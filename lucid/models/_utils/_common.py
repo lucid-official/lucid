@@ -116,9 +116,10 @@ def check_stage_lengths(owner: str, *, count: int | None = None, **per_stage: Si
 
 
 type _Numbers = float | Sequence[_Numbers]
+type _MaybeNumbers = _Numbers | None
 
 
-def _is_nested(value: _Numbers) -> TypeIs[Sequence[_Numbers]]:
+def _is_nested(value: _MaybeNumbers) -> TypeIs[Sequence[_Numbers]]:
     """Whether ``value`` is a sequence to walk into, not a number.
 
     ``str`` and ``bytes`` are sequences of themselves, so walking one never
@@ -128,8 +129,14 @@ def _is_nested(value: _Numbers) -> TypeIs[Sequence[_Numbers]]:
     return isinstance(value, Sequence) and not isinstance(value, (str, bytes))
 
 
-def _leaves(path: str, value: _Numbers) -> Iterator[tuple[str, float]]:
-    """Each number inside ``value`` with the index path that reaches it."""
+def _leaves(path: str, value: _MaybeNumbers) -> Iterator[tuple[str, float]]:
+    """Each number inside ``value`` with the index path that reaches it.
+
+    ``None`` is an optional field left unset (``stem_width=None``,
+    ``pad_token_id=None``): it holds no number, so it yields nothing.
+    """
+    if value is None:
+        return
     if _is_nested(value):
         for i, item in enumerate(value):
             yield from _leaves(f"{path}[{i}]", item)
@@ -137,7 +144,7 @@ def _leaves(path: str, value: _Numbers) -> Iterator[tuple[str, float]]:
         yield path, value
 
 
-def _check_bound(owner: str, fields: Mapping[str, _Numbers], *, strict: bool) -> None:
+def _check_bound(owner: str, fields: Mapping[str, _MaybeNumbers], *, strict: bool) -> None:
     """Refuse, by field name, any scalar or (nested) sequence entry below the bound."""
     word = "positive" if strict else "non-negative"
     for name, value in fields.items():
@@ -146,7 +153,7 @@ def _check_bound(owner: str, fields: Mapping[str, _Numbers], *, strict: bool) ->
                 raise ValueError(f"{owner}: {where} must be {word}, got {entry}")
 
 
-def check_positive(owner: str, **fields: _Numbers) -> None:
+def check_positive(owner: str, **fields: _MaybeNumbers) -> None:
     """Refuse a size, count, or channel width that is zero or negative.
 
     A zero-width layer builds without complaint (``Linear(8, 0)``,
@@ -165,8 +172,9 @@ def check_positive(owner: str, **fields: _Numbers) -> None:
     ----------
     owner : str
         The config class, named in the message.
-    **fields : float or nested Sequence[float]
-        Each value that must be positive, by its config name.
+    **fields : float or nested Sequence[float] or None
+        Each value that must be positive, by its config name.  ``None`` (an
+        optional field left unset) is skipped.
 
     Raises
     ------
@@ -185,7 +193,7 @@ def check_positive(owner: str, **fields: _Numbers) -> None:
     _check_bound(owner, fields, strict=True)
 
 
-def check_non_negative(owner: str, **fields: _Numbers) -> None:
+def check_non_negative(owner: str, **fields: _MaybeNumbers) -> None:
     """Refuse a size, count, or floor that is negative; zero is allowed.
 
     For a field where ``0`` means "none" (a floor of ``0`` channels is no
@@ -195,8 +203,9 @@ def check_non_negative(owner: str, **fields: _Numbers) -> None:
     ----------
     owner : str
         The config class, named in the message.
-    **fields : float or nested Sequence[float]
-        Each value that must be at least zero, by its config name.
+    **fields : float or nested Sequence[float] or None
+        Each value that must be at least zero, by its config name.  ``None``
+        (an optional field left unset) is skipped.
 
     Raises
     ------
@@ -215,12 +224,56 @@ def check_non_negative(owner: str, **fields: _Numbers) -> None:
     _check_bound(owner, fields, strict=False)
 
 
+def check_dropout(owner: str, **rates: _MaybeNumbers) -> None:
+    """Refuse a dropout, drop-path or drop-block rate outside ``[0, 1)``.
+
+    One rule for every probability of *discarding* activations in the zoo.
+    ``1`` is out because the inverted-dropout rescale ``1 / (1 - p)`` has no
+    value there (the engine kernel refuses it too) and the layer would zero
+    the whole signal; a negative rate or one above ``1`` is no probability.
+    A model whose config let those through failed at build time with the
+    layer's own error, or ran with a rate the layer silently clamped.
+
+    Parameters
+    ----------
+    owner : str
+        The config class, named in the message.
+    **rates : float or nested Sequence[float] or None
+        Each rate by its config name (``dropout``, ``drop_path_rate``,
+        ``classifier_dropout``).  ``None`` (an optional rate left unset) is
+        skipped.
+
+    Raises
+    ------
+    ValueError
+        On the first rate that is not in ``[0, 1)`` (``nan`` included).
+
+    Examples
+    --------
+    >>> from lucid.models._utils._common import check_dropout
+    >>> check_dropout("Cfg", dropout=0.1, classifier_dropout=None)
+    >>> check_dropout("Cfg", dropout=1.0)
+    Traceback (most recent call last):
+        ...
+    ValueError: Cfg: dropout must be in [0, 1), got 1.0
+    """
+    for name, value in rates.items():
+        for where, entry in _leaves(name, value):
+            if not 0.0 <= entry < 1.0:
+                raise ValueError(f"{owner}: {where} must be in [0, 1), got {entry}")
+
+
 def check_divisible(owner: str, name: str, value: int, by_name: str, by: int) -> None:
     """Refuse a width that does not split evenly across heads, groups, or patches.
 
     Attention reshapes ``dim`` into ``num_heads`` equal slices and a patch
     embedding tiles the image, so a remainder is a reshape error (or a
     silently cropped border) at the first forward rather than at build.
+
+    Both sides must be positive.  ``value % 0`` is a raw ``ZeroDivisionError``
+    and ``value % -1 == 0`` accepts anything, so a divisor that is not a size
+    is refused here by name, whether or not the caller remembered to check it
+    first; a width of ``0`` or below is no width to split.
 
     Parameters
     ----------
@@ -233,12 +286,13 @@ def check_divisible(owner: str, name: str, value: int, by_name: str, by: int) ->
     by_name : str
         The divisor's label.
     by : int
-        The divisor's size.  Must already be known positive.
+        The divisor's size.
 
     Raises
     ------
     ValueError
-        When ``value`` is not a multiple of ``by``.
+        When ``value`` or ``by`` is not positive, or ``value`` is not a
+        multiple of ``by``.
 
     Examples
     --------
@@ -248,7 +302,12 @@ def check_divisible(owner: str, name: str, value: int, by_name: str, by: int) ->
     Traceback (most recent call last):
         ...
     ValueError: Cfg: dim (30) must be divisible by num_heads (4)
+    >>> check_divisible("Cfg", "dim", 64, "num_heads", 0)
+    Traceback (most recent call last):
+        ...
+    ValueError: Cfg: num_heads must be positive, got 0
     """
+    check_positive(owner, **{by_name: by, name: value})
     if value % by != 0:
         raise ValueError(f"{owner}: {name} ({value}) must be divisible by {by_name} ({by})")
 
@@ -272,13 +331,14 @@ def check_stage_divisible(
     by_name : str
         The divisors' config field.
     divisors : Sequence[int]
-        One divisor per stage, each already known positive.  The two
-        sequences must be the same length (see :func:`check_stage_lengths`).
+        One divisor per stage.  The two sequences must be the same length
+        (see :func:`check_stage_lengths`).
 
     Raises
     ------
     ValueError
-        On the first stage whose width is not a multiple of its divisor.
+        On the first stage whose width or divisor is not positive, or whose
+        width is not a multiple of its divisor.
 
     Examples
     --------
