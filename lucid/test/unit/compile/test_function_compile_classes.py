@@ -76,6 +76,7 @@ CUSTOM: frozenset[str] = frozenset(
         # Linalg (complex / pivot-table factorizations without MPSGraph emitter)
         "_Eig",
         "_LUFactorGrad",
+        "_LDLFactorComplexGrad",
         "_LDLFactorGrad",
         # ``lu_solve`` has no emitter; ``slogdet``'s traced backward takes ``inv`` of
         # ``Aᵀ`` instead and reaches this only in eager (LCD-954)
