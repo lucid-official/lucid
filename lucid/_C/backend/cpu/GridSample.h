@@ -23,6 +23,7 @@
 
 #include "../../core/Shape.h"
 #include "../SamplePositions.h"
+#include "NullSafeBytes.h"
 
 namespace lucid::backend::cpu::grid {
 
@@ -134,7 +135,7 @@ void forward(const T* x, const T* grid, T* out, const Geometry& g) {
 // ``dx`` and ``dgrid`` are fully overwritten.
 template <class T>
 void backward(const T* go, const T* x, const T* grid, T* dx, T* dgrid, const Geometry& g) {
-    std::memset(dx, 0, sizeof(T) * static_cast<std::size_t>(g.N * g.C) * g.in_plane());
+    detail::zero_bytes(dx, sizeof(T) * static_cast<std::size_t>(g.N * g.C) * g.in_plane());
     const T sx = unnormalize_slope<T>(g.W_in, g.align_corners);
     const T sy = unnormalize_slope<T>(g.H_in, g.align_corners);
     for (std::int64_t n = 0; n < g.N; ++n)

@@ -25,7 +25,7 @@ Storage CpuBackend::matmul(const Storage& a, const Storage& b, const MatmulOpts&
     std::size_t out_n = batch * static_cast<std::size_t>(M) * static_cast<std::size_t>(N);
     std::size_t nb = out_n * dtype_size(dt);
     auto ptr = allocate_aligned_bytes(nb, Device::CPU);
-    std::memset(ptr.get(), 0, nb);
+    detail::zero_bytes(ptr.get(), nb);
 
     // Degenerate dims (M / N / K == 0): the zeroed (or empty) output is
     // already the correct result — a K=0 contraction sums over nothing → 0 —
@@ -104,7 +104,7 @@ Storage CpuBackend::linear(const Storage& x,
         opts.batch = 1;
         out = std::get<CpuStorage>(matmul(x, weight, opts, dt));
     } else if (out.nbytes) {
-        std::memset(out.ptr.get(), 0, out.nbytes);
+        detail::zero_bytes(out.ptr.get(), out.nbytes);
     }
     if (M > 0 && N > 0)
         add_linear_bias(out, std::get<CpuStorage>(bias), M, N, dt);

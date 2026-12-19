@@ -28,6 +28,7 @@
 #include "../../core/Shape.h"
 #include "../../core/WrappingArith.h"
 #include "../IBackend.h"
+#include "NullSafeBytes.h"
 #include "Parallel.h"
 #include "Vforce.h"
 
@@ -738,7 +739,7 @@ fill_pad_buffer(void* ptr, std::size_t nb, std::size_t out_numel, Dtype dt, doub
     if (nb == 0 || out_numel == 0)
         return;
     if (constant == 0.0) {
-        std::memset(ptr, 0, nb);
+        zero_bytes(ptr, nb);
         return;
     }
     switch (dt) {
@@ -766,19 +767,6 @@ fill_pad_buffer(void* ptr, std::size_t nb, std::size_t out_numel, Dtype dt, doub
     default:
         ErrorBuilder("cpu_backend::pad").not_implemented("dtype not supported");
     }
-}
-
-// Null-safe zero-byte wrappers: an empty CPU tensor holds a null buffer, and
-// passing nullptr to std::memset / std::memcpy is undefined behaviour even
-// when count == 0.
-inline void zero_bytes(void* dst, std::size_t nb) noexcept {
-    if (nb > 0)
-        std::memset(dst, 0, nb);
-}
-
-inline void copy_bytes_if_nonempty(void* dst, const void* src, std::size_t nb) noexcept {
-    if (nb > 0)
-        std::memcpy(dst, src, nb);
 }
 
 template <typename T>
@@ -885,7 +873,7 @@ inline void copy_pad_interior(std::byte* dst,
         std::size_t in_off = 0;
         for (std::size_t d = 0; d + 1 < ndim; ++d)
             in_off += static_cast<std::size_t>(coord[d]) * static_cast<std::size_t>(in_stride[d]);
-        std::memcpy(dst + out_off * elem, src + in_off * elem, row_bytes);
+        copy_bytes_if_nonempty(dst + out_off * elem, src + in_off * elem, row_bytes);
         for (std::ptrdiff_t d = static_cast<std::ptrdiff_t>(ndim) - 2; d >= 0; --d) {
             if (++coord[static_cast<std::size_t>(d)] < shape[static_cast<std::size_t>(d)])
                 break;

@@ -603,48 +603,48 @@ bool CpuBackend::element_nonzero(const std::byte* base, std::size_t i, Dtype dt)
     case Dtype::Bool:
     case Dtype::I8: {
         std::int8_t v;
-        std::memcpy(&v, base + i, 1);
+        detail::copy_bytes_if_nonempty(&v, base + i, 1);
         return v != 0;
     }
     case Dtype::I16: {
         std::int16_t v;
-        std::memcpy(&v, base + i * 2, 2);
+        detail::copy_bytes_if_nonempty(&v, base + i * 2, 2);
         return v != 0;
     }
     case Dtype::I32: {
         std::int32_t v;
-        std::memcpy(&v, base + i * 4, 4);
+        detail::copy_bytes_if_nonempty(&v, base + i * 4, 4);
         return v != 0;
     }
     case Dtype::I64: {
         std::int64_t v;
-        std::memcpy(&v, base + i * 8, 8);
+        detail::copy_bytes_if_nonempty(&v, base + i * 8, 8);
         return v != 0;
     }
     case Dtype::F16:
     case Dtype::BF16: {
         std::uint16_t v;
-        std::memcpy(&v, base + i * 2, 2);
+        detail::copy_bytes_if_nonempty(&v, base + i * 2, 2);
         return (v & 0x7FFFu) != 0;
     }
     case Dtype::F32: {
         float v;
-        std::memcpy(&v, base + i * 4, 4);
+        detail::copy_bytes_if_nonempty(&v, base + i * 4, 4);
         return v != 0.f;
     }
     case Dtype::F64: {
         double v;
-        std::memcpy(&v, base + i * 8, 8);
+        detail::copy_bytes_if_nonempty(&v, base + i * 8, 8);
         return v != 0.0;
     }
     case Dtype::C64: {
         float v[2];
-        std::memcpy(v, base + i * 8, 8);
+        detail::copy_bytes_if_nonempty(v, base + i * 8, 8);
         return v[0] != 0.f || v[1] != 0.f;
     }
     case Dtype::C128: {
         double v[2];
-        std::memcpy(v, base + i * 16, 16);
+        detail::copy_bytes_if_nonempty(v, base + i * 16, 16);
         return v[0] != 0.0 || v[1] != 0.0;
     }
     }
@@ -729,8 +729,7 @@ Storage CpuBackend::nan_to_num(const Storage& a,
         break;
     default:
         // An integer or bool tensor holds nothing to replace.
-        if (nb != 0)
-            std::memcpy(dst, src, nb);
+        detail::copy_bytes_if_nonempty(dst, src, nb);
         break;
     }
     return Storage{CpuStorage{ptr, nb, dt}};

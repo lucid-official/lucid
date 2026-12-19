@@ -14,6 +14,7 @@
 #include <arm_neon.h>
 
 #include "../GradMask.h"
+#include "NullSafeBytes.h"
 #include "Parallel.h"
 
 namespace lucid::backend::cpu {
@@ -209,7 +210,7 @@ inline void layer_norm_bwd_row(const T* __restrict xb,
 template <typename T, typename RowFn>
 void reduce_norm_bwd_rows(
     T* param_grads, std::size_t param_stride, std::size_t outer, std::size_t N, RowFn&& row_fn) {
-    std::memset(param_grads, 0, param_stride * sizeof(T));
+    detail::zero_bytes(param_grads, param_stride * sizeof(T));
     if (outer == 0 || N == 0)
         return;
     const std::size_t grain = norm_grain(outer, N);
@@ -302,8 +303,8 @@ void layer_norm_backward(const T* x,
                                                      N);
         });
     }
-    std::memcpy(dgamma, combined.data(), N * sizeof(T));
-    std::memcpy(dbeta, combined.data() + N, N * sizeof(T));
+    detail::copy_bytes_if_nonempty(dgamma, combined.data(), N * sizeof(T));
+    detail::copy_bytes_if_nonempty(dbeta, combined.data() + N, N * sizeof(T));
 }
 
 template <typename T>

@@ -30,8 +30,7 @@ Storage CpuBackend::linalg_norm(const Storage& a,
 Storage CpuBackend::linalg_cholesky(const Storage& a, const Shape& shape, bool upper, Dtype dt) {
     const auto& cs = std::get<CpuStorage>(a);
     auto ptr = allocate_aligned_bytes(cs.nbytes, Device::CPU);
-    if (cs.nbytes > 0)
-        std::memcpy(ptr.get(), cs.ptr.get(), cs.nbytes);
+    detail::copy_bytes_if_nonempty(ptr.get(), cs.ptr.get(), cs.nbytes);
     const int n = static_cast<int>(shape[shape.size() - 1]);
     const std::int64_t batch = leading_matrix_batch_count(shape, 2);
     const std::size_t per_mat = static_cast<std::size_t>(n) * n;
@@ -58,8 +57,7 @@ Storage CpuBackend::linalg_cholesky(const Storage& a, const Shape& shape, bool u
 Storage CpuBackend::linalg_inv(const Storage& a, const Shape& shape, Dtype dt) {
     const auto& cs = std::get<CpuStorage>(a);
     auto ptr = allocate_aligned_bytes(cs.nbytes, Device::CPU);
-    if (cs.nbytes > 0)
-        std::memcpy(ptr.get(), cs.ptr.get(), cs.nbytes);
+    detail::copy_bytes_if_nonempty(ptr.get(), cs.ptr.get(), cs.nbytes);
     const int n = static_cast<int>(shape[shape.size() - 1]);
     const std::int64_t batch = leading_matrix_batch_count(shape, 2);
     const std::size_t per_mat = static_cast<std::size_t>(n) * n;
@@ -87,8 +85,7 @@ Storage CpuBackend::linalg_solve(
     const auto& a_cpu = std::get<CpuStorage>(a);
     const auto& b_cpu = std::get<CpuStorage>(b);
     auto out_ptr = allocate_aligned_bytes(b_cpu.nbytes, Device::CPU);
-    if (b_cpu.nbytes > 0)
-        std::memcpy(out_ptr.get(), b_cpu.ptr.get(), b_cpu.nbytes);
+    detail::copy_bytes_if_nonempty(out_ptr.get(), b_cpu.ptr.get(), b_cpu.nbytes);
 
     const int n = static_cast<int>(a_shape[a_shape.size() - 1]);
     const bool b_is_vec = (b_shape.size() == a_shape.size() - 1);
@@ -102,7 +99,7 @@ Storage CpuBackend::linalg_solve(
         const auto* a_p = reinterpret_cast<const float*>(a_cpu.ptr.get());
         auto* x_p = reinterpret_cast<float*>(out_ptr.get());
         for (std::int64_t bi = 0; bi < batch; ++bi) {
-            std::memcpy(A_local.data(), a_p + bi * a_per, a_per * sizeof(float));
+            detail::copy_bytes_if_nonempty(A_local.data(), a_p + bi * a_per, a_per * sizeof(float));
             cpu::lapack_solve_f32(A_local.data(), x_p + bi * b_per, n, nrhs, &info);
             check_lapack_info(info, "solve", bi, batch);
         }
@@ -111,7 +108,8 @@ Storage CpuBackend::linalg_solve(
         const auto* a_p = reinterpret_cast<const double*>(a_cpu.ptr.get());
         auto* x_p = reinterpret_cast<double*>(out_ptr.get());
         for (std::int64_t bi = 0; bi < batch; ++bi) {
-            std::memcpy(A_local.data(), a_p + bi * a_per, a_per * sizeof(double));
+            detail::copy_bytes_if_nonempty(A_local.data(), a_p + bi * a_per,
+                                           a_per * sizeof(double));
             cpu::lapack_solve_f64(A_local.data(), x_p + bi * b_per, n, nrhs, &info);
             check_lapack_info(info, "solve", bi, batch);
         }
@@ -140,7 +138,7 @@ Storage CpuBackend::linalg_matrix_power(const Storage& a, const Shape& shape, in
                 set_matrix_identity(result, n);
                 continue;
             }
-            std::memcpy(base.data(), in_p + b * per_mat, per_mat * sizeof(T));
+            detail::copy_bytes_if_nonempty(base.data(), in_p + b * per_mat, per_mat * sizeof(T));
             if (power < 0) {
                 int info = 0;
                 if constexpr (std::is_same_v<T, float>)
@@ -149,7 +147,7 @@ Storage CpuBackend::linalg_matrix_power(const Storage& a, const Shape& shape, in
                     cpu::lapack_inv_f64(base.data(), n, &info);
                 check_lapack_info(info, "matrix_power");
             }
-            std::memcpy(result, base.data(), per_mat * sizeof(T));
+            detail::copy_bytes_if_nonempty(result, base.data(), per_mat * sizeof(T));
             for (int i = 1; i < reps; ++i) {
                 if constexpr (std::is_same_v<T, float>)
                     cpu::sgemm(false, false, n, n, n, 1.0f, result, n, base.data(), n, 0.0f,
@@ -157,7 +155,7 @@ Storage CpuBackend::linalg_matrix_power(const Storage& a, const Shape& shape, in
                 else
                     cpu::dgemm(false, false, n, n, n, 1.0, result, n, base.data(), n, 0.0,
                                tmp.data(), n);
-                std::memcpy(result, tmp.data(), per_mat * sizeof(T));
+                detail::copy_bytes_if_nonempty(result, tmp.data(), per_mat * sizeof(T));
             }
         }
     };
@@ -522,8 +520,7 @@ Storage CpuBackend::linalg_solve_triangular(const Storage& a,
     const std::size_t b_per = static_cast<std::size_t>(n) * nrhs;
     // trsm solves in place, so the solution starts as a copy of B.
     auto out_ptr = allocate_aligned_bytes(b_cpu.nbytes, Device::CPU);
-    if (b_cpu.nbytes > 0)
-        std::memcpy(out_ptr.get(), b_cpu.ptr.get(), b_cpu.nbytes);
+    detail::copy_bytes_if_nonempty(out_ptr.get(), b_cpu.ptr.get(), b_cpu.nbytes);
     // One substitution per batch entry, in the dtype's own BLAS routine.
     auto solve = [&](auto tag, auto trsm) {
         using T = decltype(tag);
@@ -575,11 +572,11 @@ std::vector<Storage> CpuBackend::linalg_lstsq(
         ErrorBuilder("cpu_backend::linalg_lstsq").fail("B has fewer rows than A");
 
     auto b_ptr = allocate_aligned_bytes(b_nb, Device::CPU);
-    std::memset(b_ptr.get(), 0, b_nb);  // zero-pad to max(m,n)
+    detail::zero_bytes(b_ptr.get(), b_nb);  // zero-pad to max(m,n)
 
     int info = 0;
     if (dt == Dtype::F32) {
-        std::memcpy(a_ptr.get(), a_cpu.ptr.get(), a_nb);
+        detail::copy_bytes_if_nonempty(a_ptr.get(), a_cpu.ptr.get(), a_nb);
         // Copy B into first m rows
         auto* bp = reinterpret_cast<float*>(b_ptr.get());
         const auto* bsrc = reinterpret_cast<const float*>(b_cpu.ptr.get());
@@ -588,7 +585,7 @@ std::vector<Storage> CpuBackend::linalg_lstsq(
                 bp[r * nrhs + c] = bsrc[r * nrhs + c];
         cpu::lapack_lstsq_f32(reinterpret_cast<float*>(a_ptr.get()), bp, m, n, nrhs, &info);
     } else {
-        std::memcpy(a_ptr.get(), a_cpu.ptr.get(), a_nb);
+        detail::copy_bytes_if_nonempty(a_ptr.get(), a_cpu.ptr.get(), a_nb);
         auto* bp = reinterpret_cast<double*>(b_ptr.get());
         const auto* bsrc = reinterpret_cast<const double*>(b_cpu.ptr.get());
         for (int r = 0; r < m; ++r)
@@ -601,7 +598,7 @@ std::vector<Storage> CpuBackend::linalg_lstsq(
     // Solution shape: (n, nrhs) — first n rows of B
     std::size_t sol_nb = static_cast<std::size_t>(n) * nrhs * dtype_size(dt);
     auto sol_ptr = allocate_aligned_bytes(sol_nb, Device::CPU);
-    std::memcpy(sol_ptr.get(), b_ptr.get(), sol_nb);
+    detail::copy_bytes_if_nonempty(sol_ptr.get(), b_ptr.get(), sol_nb);
 
     return {Storage{CpuStorage{sol_ptr, sol_nb, dt}}};
 }
@@ -620,7 +617,7 @@ Storage CpuBackend::linalg_lu_solve(const Storage& LU,
     const std::int64_t batch = leading_matrix_batch_count(lu_shape, 2);
 
     auto out_ptr = allocate_aligned_bytes(b_cpu.nbytes, Device::CPU);
-    std::memcpy(out_ptr.get(), b_cpu.ptr.get(), b_cpu.nbytes);
+    detail::copy_bytes_if_nonempty(out_ptr.get(), b_cpu.ptr.get(), b_cpu.nbytes);
 
     const std::size_t lu_per = static_cast<std::size_t>(n) * n;
     const std::size_t b_per = static_cast<std::size_t>(n) * nrhs;
@@ -793,7 +790,7 @@ void CpuBackend::norm_typed(const T* in,
             const T av = std::abs(v);
             acc[o] = positive ? std::max(acc[o], av) : std::min(acc[o], av);
         });
-        std::memcpy(out, acc.data(), out_numel * sizeof(T));
+        detail::copy_bytes_if_nonempty(out, acc.data(), out_numel * sizeof(T));
         return;
     }
     if (ord == 0.0) {
@@ -802,7 +799,7 @@ void CpuBackend::norm_typed(const T* in,
             if (v != T{0})
                 acc[o] += T{1};
         });
-        std::memcpy(out, acc.data(), out_numel * sizeof(T));
+        detail::copy_bytes_if_nonempty(out, acc.data(), out_numel * sizeof(T));
         return;
     }
     std::vector<T> acc(out_numel, T{0});
@@ -823,7 +820,7 @@ void CpuBackend::norm_typed(const T* in,
         for (std::size_t i = 0; i < out_numel; ++i)
             acc[i] = std::pow(acc[i], inv_ord);
     }
-    std::memcpy(out, acc.data(), out_numel * sizeof(T));
+    detail::copy_bytes_if_nonempty(out, acc.data(), out_numel * sizeof(T));
 }
 
 std::int64_t CpuBackend::leading_matrix_batch_count(const Shape& shape, std::size_t mat_dims) {
@@ -852,7 +849,7 @@ void CpuBackend::require_finite_eig(const T* p, std::size_t n) {
 template <typename T>
 void CpuBackend::set_matrix_identity(T* out, int n) {
     const std::size_t total = static_cast<std::size_t>(n) * n;
-    std::memset(out, 0, total * sizeof(T));
+    detail::zero_bytes(out, total * sizeof(T));
     for (int i = 0; i < n; ++i)
         out[i * n + i] = T{1};
 }

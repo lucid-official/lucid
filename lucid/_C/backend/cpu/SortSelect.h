@@ -11,10 +11,10 @@
 #pragma once
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
 #include <numeric>
 #include <type_traits>
 #include <utility>
@@ -39,8 +39,7 @@ struct SortKeyTrait<float> {
             return descending ? 0u : 0xFFFFFFFFu;
         if (v == 0.0f)
             v = 0.0f;
-        std::uint32_t bits = 0;
-        std::memcpy(&bits, &v, sizeof(bits));
+        const auto bits = std::bit_cast<std::uint32_t>(v);
         const std::uint32_t k = (bits & 0x80000000u) ? ~bits : (bits ^ 0x80000000u);
         return descending ? ~k : k;
     }
@@ -54,8 +53,7 @@ struct SortKeyTrait<double> {
             return descending ? 0ull : ~0ull;
         if (v == 0.0)
             v = 0.0;
-        std::uint64_t bits = 0;
-        std::memcpy(&bits, &v, sizeof(bits));
+        const auto bits = std::bit_cast<std::uint64_t>(v);
         const std::uint64_t k = (bits & (1ull << 63)) ? ~bits : (bits ^ (1ull << 63));
         return descending ? ~k : k;
     }

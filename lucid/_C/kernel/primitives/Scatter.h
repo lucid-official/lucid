@@ -14,6 +14,7 @@
 #include <cstring>
 #include <vector>
 
+#include "../../backend/cpu/NullSafeBytes.h"
 #include "../../core/Allocator.h"
 #include "../../core/Dtype.h"
 #include "../../core/ErrorBuilder.h"
@@ -98,8 +99,8 @@ inline void scatter_add_cpu(T* dst,
 // numeric :data:`Dtype` since IEEE-754 zero and integer zero both have
 // all-zero byte representations.
 inline void zero_cpu_storage(CpuStorage& s) {
-    if (s.ptr && s.nbytes)
-        std::memset(s.ptr.get(), 0, s.nbytes);
+    if (s.ptr)
+        backend::detail::zero_bytes(s.ptr.get(), s.nbytes);
 }
 
 // Allocate a new zero-filled CpuStorage.
@@ -132,7 +133,7 @@ inline CpuStorage make_zero_cpu_storage(std::size_t numel, Dtype dt) {
     s.dtype = dt;
     s.nbytes = numel * dtype_size(dt);
     s.ptr = allocate_aligned_bytes(s.nbytes);
-    std::memset(s.ptr.get(), 0, s.nbytes);
+    backend::detail::zero_bytes(s.ptr.get(), s.nbytes);
     return s;
 }
 

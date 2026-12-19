@@ -43,7 +43,7 @@ Storage CpuBackend::ctc_loss_backward(const Storage& log_probs,
                            static_cast<std::size_t>(lp_shape[1]) *
                            static_cast<std::size_t>(lp_shape[2]) * dtype_size(dt);
     auto out_ptr = allocate_aligned_bytes(nb, Device::CPU);
-    std::memset(out_ptr.get(), 0, nb);
+    detail::zero_bytes(out_ptr.get(), nb);
     auto read = [dt](const CpuStorage& s, std::size_t i) -> double {
         if (dt == Dtype::F32)
             return static_cast<double>(reinterpret_cast<const float*>(s.ptr.get())[i]);
@@ -570,8 +570,7 @@ Storage CpuBackend::cross_entropy_backward(const Storage& saved_softmax,
     const std::size_t numel = static_cast<std::size_t>(n_batch) * channels * spatial;
     CpuStorage dx{allocate_aligned_bytes(numel * dtype_size(dt), Device::CPU),
                   numel * dtype_size(dt), dt};
-    if (dx.nbytes)
-        std::memset(dx.ptr.get(), 0, dx.nbytes);
+    detail::zero_bytes(dx.ptr.get(), dx.nbytes);
     const auto& sm = std::get<CpuStorage>(saved_softmax);
     const auto& ts = std::get<CpuStorage>(target);
     const auto& gs = std::get<CpuStorage>(grad);
@@ -689,8 +688,7 @@ Storage CpuBackend::nll_loss_backward(const Storage& target,
     const std::size_t numel = static_cast<std::size_t>(n_batch) * channels * spatial;
     CpuStorage dx{allocate_aligned_bytes(numel * dtype_size(dt), Device::CPU),
                   numel * dtype_size(dt), dt};
-    if (dx.nbytes)
-        std::memset(dx.ptr.get(), 0, dx.nbytes);
+    detail::zero_bytes(dx.ptr.get(), dx.nbytes);
     const auto& ts = std::get<CpuStorage>(target);
     const auto& gs = std::get<CpuStorage>(grad);
     const auto& vc = std::get<CpuStorage>(valid_count);
@@ -963,7 +961,7 @@ Storage CpuBackend::reduce_class_losses(const CpuStorage& losses,
     if (reduction == 0) {
         CpuStorage out{allocate_aligned_bytes(samples * dtype_size(dt), Device::CPU),
                        samples * dtype_size(dt), dt};
-        std::memcpy(out.ptr.get(), losses.ptr.get(), out.nbytes);
+        detail::copy_bytes_if_nonempty(out.ptr.get(), losses.ptr.get(), out.nbytes);
         return Storage{std::move(out)};
     }
     if (dt == Dtype::F32) {

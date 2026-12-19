@@ -21,6 +21,7 @@
 #include <Accelerate/Accelerate.h>
 
 #include "../../core/WrappingArith.h"
+#include "NullSafeBytes.h"
 
 namespace lucid::backend::cpu {
 
@@ -356,7 +357,7 @@ void vzconj_c64(const float* a, float* out, std::size_t n) {
     // An empty input leaves both buffers null; the imag view must not offset them.
     if (n == 0)
         return;
-    std::memcpy(out, a, n * 2 * sizeof(float));
+    detail::copy_bytes_if_nonempty(out, a, n * 2 * sizeof(float));
     vDSP_vneg(out + 1, 2, out + 1, 2, L(n));
 }
 

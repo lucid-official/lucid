@@ -113,7 +113,7 @@ Storage CpuBackend::gather(const Storage& a,
             std::int64_t c = (static_cast<int>(d) == axis) ? k : coord[d];
             a_flat += static_cast<std::size_t>(c) * static_cast<std::size_t>(a_stride[d]);
         }
-        std::memcpy(ptr.get() + out_flat * elem, as.ptr.get() + a_flat * elem, elem);
+        detail::copy_element(ptr.get(), out_flat, as.ptr.get(), a_flat, elem);
         for (std::ptrdiff_t d = static_cast<std::ptrdiff_t>(ndim) - 1; d >= 0; --d) {
             if (++coord[static_cast<std::size_t>(d)] < output_shape[static_cast<std::size_t>(d)]) {
                 break;
@@ -307,7 +307,7 @@ Storage CpuBackend::scatter_add_axis(const Storage& grad,
     const auto& idx_storage = std::get<CpuStorage>(indices);
     const std::size_t nbytes = shape_numel(output_shape) * dtype_size(dt);
     auto ptr = allocate_aligned_bytes(nbytes, Device::CPU);
-    std::memset(ptr.get(), 0, nbytes);
+    detail::zero_bytes(ptr.get(), nbytes);
     auto run = [&](auto* dst, const auto* gp) {
         cpu::scatter_add_axis_any_index(dst, gp, idx_storage, output_shape, grad_shape, axis);
     };
@@ -353,7 +353,7 @@ Storage CpuBackend::scatter_add(const Storage& base,
     const std::size_t nbytes = base_n * dtype_size(dt);
     auto ptr = allocate_aligned_bytes(nbytes, Device::CPU);
     // Start from a copy of base
-    std::memcpy(ptr.get(), cb.ptr.get(), std::min(nbytes, cb.nbytes));
+    detail::copy_bytes_if_nonempty(ptr.get(), cb.ptr.get(), std::min(nbytes, cb.nbytes));
 
     const int ndim = static_cast<int>(base_shape.size());
     if (dim < 0)
@@ -466,7 +466,7 @@ void CpuBackend::scatter_set_lines(std::byte* dst,
                                       "index out of range for the scattered axis", w.dim);
                 const std::size_t at =
                     w.outer_off[o] + static_cast<std::size_t>(tgt) * w.dim_stride + w.inner_off[j];
-                std::memcpy(dst + at * W, src + (row + j) * W, W);
+                detail::copy_bytes_if_nonempty(dst + at * W, src + (row + j) * W, W);
             }
         }
     }
@@ -503,8 +503,7 @@ Storage CpuBackend::scatter_reduce_loop(const Storage& base,
     const std::size_t base_n = shape_numel(base_shape);
     const std::size_t nbytes = base_n * dtype_size(dt);
     auto ptr = allocate_aligned_bytes(nbytes, Device::CPU);
-    if (nbytes > 0)
-        std::memcpy(ptr.get(), cb.ptr.get(), std::min(nbytes, cb.nbytes));
+    detail::copy_bytes_if_nonempty(ptr.get(), cb.ptr.get(), std::min(nbytes, cb.nbytes));
     if (count == 0)
         return Storage{CpuStorage{ptr, nbytes, dt}};
 
@@ -589,8 +588,7 @@ Storage CpuBackend::scatter_set(const Storage& base,
     const std::size_t esz = dtype_size(dt);
     const std::size_t nbytes = shape_numel(base_shape) * esz;
     auto ptr = allocate_aligned_bytes(nbytes, Device::CPU);
-    if (nbytes > 0)
-        std::memcpy(ptr.get(), cb.ptr.get(), std::min(nbytes, cb.nbytes));
+    detail::copy_bytes_if_nonempty(ptr.get(), cb.ptr.get(), std::min(nbytes, cb.nbytes));
     const std::size_t count = shape_numel(idx_shape);
     if (count == 0)
         return Storage{CpuStorage{ptr, nbytes, dt}};
@@ -636,7 +634,7 @@ Storage CpuBackend::masked_select_count(const Storage& mask, const Shape& shape,
         if (mp[i])
             ++count;
     auto out_ptr = allocate_aligned_bytes(sizeof(std::int64_t), Device::CPU);
-    std::memcpy(out_ptr.get(), &count, sizeof(std::int64_t));
+    detail::copy_bytes_if_nonempty(out_ptr.get(), &count, sizeof(std::int64_t));
     return Storage{CpuStorage{out_ptr, sizeof(std::int64_t), Dtype::I64}};
 }
 
@@ -659,7 +657,7 @@ Storage CpuBackend::masked_select(const Storage& a,
     std::size_t out_idx = 0;
     for (std::size_t i = 0; i < n; ++i) {
         if (mp[i]) {
-            std::memcpy(dst + out_idx * esz, src + i * esz, esz);
+            detail::copy_element(dst, out_idx, src, i, esz);
             ++out_idx;
         }
     }
@@ -677,7 +675,7 @@ Storage CpuBackend::one_hot_forward(const Storage& indices,
     const std::size_t M = shape_numel(indices_shape);
     const auto& is_ = std::get<CpuStorage>(indices);
     auto out_cpu = alloc_cpu(M * static_cast<std::size_t>(num_classes), out_dtype);
-    std::memset(out_cpu.ptr.get(), 0, out_cpu.nbytes);
+    detail::zero_bytes(out_cpu.ptr.get(), out_cpu.nbytes);
     const auto read_idx = cpu::real_index_reader("one_hot", is_);
     for (std::size_t i = 0; i < M; ++i) {
         // A class outside [0, num_classes) is refused, as the reference

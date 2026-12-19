@@ -194,8 +194,7 @@ Storage CpuBackend::max_pool_nd_backward(const Storage& grad_out,
     const auto& gc = std::get<CpuStorage>(grad_out);
     const auto& ac = std::get<CpuStorage>(saved_argmax);
     auto dx_cpu = alloc_cpu(static_cast<std::size_t>(B) * C * S_total, dt);
-    if (dx_cpu.nbytes)
-        std::memset(dx_cpu.ptr.get(), 0, dx_cpu.nbytes);
+    detail::zero_bytes(dx_cpu.ptr.get(), dx_cpu.nbytes);
     auto dispatch = [&](auto tag) {
         using T = decltype(tag);
         const T* gp = reinterpret_cast<const T*>(gc.ptr.get());
@@ -321,8 +320,7 @@ Storage CpuBackend::avg_pool_nd_backward(const Storage& grad_out,
             dt, detail::IntRounding::TowardZero);
     const auto& gc = std::get<CpuStorage>(grad_out);
     auto dx_cpu = alloc_cpu(static_cast<std::size_t>(B) * C * S_total, dt);
-    if (dx_cpu.nbytes)
-        std::memset(dx_cpu.ptr.get(), 0, dx_cpu.nbytes);
+    detail::zero_bytes(dx_cpu.ptr.get(), dx_cpu.nbytes);
     auto dispatch = [&](auto tag) {
         using T = decltype(tag);
         const T* gp = reinterpret_cast<const T*>(gc.ptr.get());
@@ -496,7 +494,7 @@ Storage CpuBackend::affine_grid_backward(
             dt);
     const auto& gs = std::get<CpuStorage>(grad_grid);
     auto dtheta = alloc_cpu(static_cast<std::size_t>(N) * 2 * 3, dt);
-    std::memset(dtheta.ptr.get(), 0, dtheta.nbytes);
+    detail::zero_bytes(dtheta.ptr.get(), dtheta.nbytes);
 
     auto x_norm_fn = [](int w, int W2, bool align, auto T_tag) {
         using T = decltype(T_tag);

@@ -28,6 +28,7 @@
 #include "../../core/Storage.h"
 #include "../IBackend.h"
 #include "../SamplePositions.h"
+#include "NullSafeBytes.h"
 #include "Parallel.h"
 
 namespace lucid::backend::cpu::interp {
@@ -117,7 +118,7 @@ void nearest_backward(const T* g, T* dx, const Request& r) {
         for (std::size_t p = begin; p < end; ++p) {
             const T* src = g + p * r.out.size();
             T* dst = dx + p * r.in.size();
-            std::memset(dst, 0, sizeof(T) * r.in.size());
+            detail::zero_bytes(dst, sizeof(T) * r.in.size());
             for (std::int64_t d = 0; d < r.out.d; ++d)
                 for (std::int64_t h = 0; h < r.out.h; ++h) {
                     T* row = dst + (zs[d] * r.in.h + ys[h]) * r.in.w;
@@ -192,7 +193,7 @@ void linear_backward(const T* g, T* dx, const Request& r) {
         for (std::size_t p = begin; p < end; ++p) {
             const T* src = g + p * r.out.size();
             T* dst = dx + p * r.in.size();
-            std::memset(dst, 0, sizeof(T) * r.in.size());
+            detail::zero_bytes(dst, sizeof(T) * r.in.size());
             for (std::int64_t d = 0; d < r.out.d; ++d) {
                 const auto& tz = plan.z[static_cast<std::size_t>(d)];
                 const std::int64_t zs[2] = {deep ? tz.lo : 0, deep ? tz.hi : 0};

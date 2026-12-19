@@ -19,6 +19,8 @@
 
 #include <Accelerate/Accelerate.h>
 
+#include "NullSafeBytes.h"
+
 namespace lucid::backend::cpu {
 
 namespace {
@@ -331,7 +333,7 @@ void lapack_qr_f32(const float* A, int m, int n, float* Q, float* R, int* info_o
     for (int i = 0; i < k; ++i)
         for (int j = i; j < n; ++j)
             R_row[i * n + j] = Ac[j * m + i];
-    std::memcpy(R, R_row.data(), R_row.size() * sizeof(float));
+    detail::copy_bytes_if_nonempty(R, R_row.data(), R_row.size() * sizeof(float));
 
     i32 K = k;
     lwork = -1;
@@ -378,7 +380,7 @@ void lapack_qr_f64(const double* A, int m, int n, double* Q, double* R, int* inf
     for (int i = 0; i < k; ++i)
         for (int j = i; j < n; ++j)
             R_row[i * n + j] = Ac[j * m + i];
-    std::memcpy(R, R_row.data(), R_row.size() * sizeof(double));
+    detail::copy_bytes_if_nonempty(R, R_row.data(), R_row.size() * sizeof(double));
 
     i32 K = k;
     lwork = -1;
@@ -437,7 +439,7 @@ void lapack_svd_f32(const float* A,
 
     colmajor_to_rowmajor_f32(Uc.data(), U_out, m, u_cols);
 
-    std::memcpy(S_out, Sv.data(), k * sizeof(float));
+    detail::copy_bytes_if_nonempty(S_out, Sv.data(), k * sizeof(float));
 
     colmajor_to_rowmajor_f32(Vtc.data(), Vt_out, vt_rows, n);
 
@@ -480,7 +482,7 @@ void lapack_svd_f64(const double* A,
     }
 
     colmajor_to_rowmajor_f64(Uc.data(), U_out, m, u_cols);
-    std::memcpy(S_out, Sv.data(), k * sizeof(double));
+    detail::copy_bytes_if_nonempty(S_out, Sv.data(), k * sizeof(double));
     colmajor_to_rowmajor_f64(Vtc.data(), Vt_out, vt_rows, n);
 
     *info_out = 0;

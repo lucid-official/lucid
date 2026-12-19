@@ -27,7 +27,7 @@ Storage CpuBackend::clone(const Storage& src, const Shape& shape, Dtype dt) {
     const auto& cs = std::get<CpuStorage>(src);
     std::size_t nb = cs.nbytes;
     auto ptr = allocate_aligned_bytes(nb, Device::CPU);
-    std::memcpy(ptr.get(), cs.ptr.get(), nb);
+    detail::copy_bytes_if_nonempty(ptr.get(), cs.ptr.get(), nb);
     return Storage{CpuStorage{ptr, nb, dt}};
 }
 
@@ -56,13 +56,13 @@ Storage CpuBackend::contiguous(const Storage& src,
         return Storage{CpuStorage{ptr, nbytes, dt}};
 
     if (already_contiguous && storage_offset == 0) {
-        std::memcpy(ptr.get(), cs.ptr.get(), nbytes);
+        detail::copy_bytes_if_nonempty(ptr.get(), cs.ptr.get(), nbytes);
         return Storage{CpuStorage{ptr, nbytes, dt}};
     }
 
     // Axes merged, runs memcpy'd, a 2-D transpose tiled (core/StridedCopy.h)
     // — this walked every element with a coordinate step and a memcpy.
-    strided::pack(cs.ptr.get() + storage_offset, ptr.get(), shape, stride, elem);
+    strided::pack(offset_or_null(cs.ptr.get(), storage_offset), ptr.get(), shape, stride, elem);
     return Storage{CpuStorage{ptr, nbytes, dt}};
 }
 
@@ -86,8 +86,7 @@ std::vector<Storage> CpuBackend::meshgrid(const std::vector<Storage>& xs,
         std::vector<std::int64_t> coord(N, 0);
         for (std::size_t f = 0; f < total; ++f) {
             const std::int64_t k = coord[carry_axis];
-            std::memcpy(ptr.get() + f * elem, cv.ptr.get() + static_cast<std::size_t>(k) * elem,
-                        elem);
+            detail::copy_element(ptr.get(), f, cv.ptr.get(), static_cast<std::size_t>(k), elem);
             for (std::ptrdiff_t d = static_cast<std::ptrdiff_t>(N) - 1; d >= 0; --d) {
                 if (++coord[static_cast<std::size_t>(d)] < out_shape[static_cast<std::size_t>(d)]) {
                     break;
@@ -402,7 +401,7 @@ void CpuBackend::cast_impl(
 #undef CAST_CASE
 
     if (src_dt == dst_dt) {
-        std::memcpy(dst, src, n * dtype_size(dst_dt));
+        detail::copy_bytes_if_nonempty(dst, src, n * dtype_size(dst_dt));
         return;
     }
     if (detail::is_half_like(src_dt) && dst_dt == Dtype::F32) {
@@ -585,7 +584,7 @@ Storage CpuBackend::eye(std::int64_t N, std::int64_t M, std::int64_t k, Dtype dt
         return detail::back_to_f16(eye(N, M, k, Dtype::F32), dt);
     std::size_t nb = static_cast<std::size_t>(N * M) * dtype_size(dt);
     auto ptr = allocate_aligned_bytes(nb, Device::CPU);
-    std::memset(ptr.get(), 0, nb);
+    detail::zero_bytes(ptr.get(), nb);
     auto set_one = [&](auto* p) {
         using T = std::remove_pointer_t<decltype(p)>;
         for (std::int64_t i = 0; i < N; ++i) {
@@ -643,7 +642,7 @@ Storage CpuBackend::diag(
         out_shape = {side, side};
         std::size_t nb = static_cast<std::size_t>(side * side) * elem;
         auto ptr = allocate_aligned_bytes(nb, Device::CPU);
-        std::memset(ptr.get(), 0, nb);
+        detail::zero_bytes(ptr.get(), nb);
         auto fill = [&](auto* dst, const auto* src) {
             using T = std::remove_pointer_t<decltype(dst)>;
             for (std::int64_t i = 0; i < L; ++i) {

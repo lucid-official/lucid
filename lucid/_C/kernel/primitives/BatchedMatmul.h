@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "../../backend/cpu/Blas.h"
+#include "../../backend/cpu/NullSafeBytes.h"
 #include "../../core/Allocator.h"
 #include "../../core/Dtype.h"
 #include "../../core/Error.h"
@@ -232,8 +233,7 @@ inline CpuStorage cpu_matmul_nd(const CpuStorage& a,
     out.nbytes = batch * o_step * dtype_size(dt);
     out.ptr = allocate_aligned_bytes(out.nbytes);
     if (M == 0 || N == 0 || K == 0) {
-        if (out.nbytes)
-            std::memset(out.ptr.get(), 0, out.nbytes);
+        backend::detail::zero_bytes(out.ptr.get(), out.nbytes);
         return out;
     }
     auto run = [&](auto type_tag) {

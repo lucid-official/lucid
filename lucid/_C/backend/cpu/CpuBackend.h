@@ -197,7 +197,7 @@ public:
         std::size_t n = shape_numel(shape);
         std::size_t nb = n * dtype_size(dt);
         auto ptr = allocate_aligned_bytes(nb, Device::CPU);
-        std::memset(ptr.get(), 0, nb);
+        detail::zero_bytes(ptr.get(), nb);
         return Storage{CpuStorage{ptr, nb, dt}};
     }
 

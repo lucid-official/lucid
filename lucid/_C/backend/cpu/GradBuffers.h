@@ -24,6 +24,7 @@
 #include "../../core/Shape.h"
 #include "../../core/Storage.h"
 #include "../GradMask.h"
+#include "NullSafeBytes.h"
 
 namespace lucid {
 namespace backend {
@@ -52,8 +53,7 @@ public:
 
     void zero() const noexcept {
         for (std::size_t i = 0; i < N; ++i)
-            if (nbytes_[i])
-                std::memset(ptr_[i].get(), 0, nbytes_[i]);
+            detail::zero_bytes(ptr_[i].get(), nbytes_[i]);
     }
 
     Storage take(std::size_t i) {

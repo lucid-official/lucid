@@ -35,7 +35,7 @@ Storage CpuBackend::embedding_bag_forward(const Storage& weight,
 
     std::size_t out_nb = static_cast<std::size_t>(B) * D * dtype_size(dt);
     auto out_ptr = allocate_aligned_bytes(out_nb, Device::CPU);
-    std::memset(out_ptr.get(), 0, out_nb);
+    detail::zero_bytes(out_ptr.get(), out_nb);
 
     const std::size_t esz = dtype_size(dt);
     const std::uint8_t* wp =
@@ -134,7 +134,7 @@ Storage CpuBackend::embedding_bag_backward(const Storage& grad_out,
 
     const std::size_t gw_nb = static_cast<std::size_t>(num_emb) * D * dtype_size(dt);
     auto gw_ptr = allocate_aligned_bytes(gw_nb, Device::CPU);
-    std::memset(gw_ptr.get(), 0, gw_nb);
+    detail::zero_bytes(gw_ptr.get(), gw_nb);
 
     auto run = [&](auto* tag) {
         using T = std::remove_pointer_t<decltype(tag)>;
@@ -210,10 +210,9 @@ std::vector<Storage> CpuBackend::sdpa_forward(const Storage& q,
                                               bool is_causal,
                                               bool need_weights,
                                               Dtype dt) {
-    // Accelerate has no half kernels, so the whole family widens at the door,
-    // reuses the float path and rounds once on the way out.  as_f32 /
-    // back_to_f16 key off each storage's own dtype, so a bool mask
-    // travels through untouched and an additive one widens with q/k/v.
+    // Accelerate has no half kernels, so the whole family widens at the door, reuses the float
+    // path and rounds once on the way out.  as_f32 / back_to_f16 key off each storage's own dtype,
+    // so a bool mask travels through untouched and an additive one widens with q/k/v.
     if (detail::is_half_like(dt)) {
         std::optional<Storage> mask32;
         return detail::back_to_f16(
@@ -259,12 +258,13 @@ std::vector<Storage> CpuBackend::sdpa_forward(const Storage& q,
         if (ms != nullptr) {
             const std::size_t offset = b * mask.slice_step;
             if (mask.keep) {
-                const auto* mp = reinterpret_cast<const std::uint8_t*>(ms->ptr.get()) + offset;
+                const auto* mp =
+                    offset_or_null(reinterpret_cast<const std::uint8_t*>(ms->ptr.get()), offset);
                 for (std::size_t i = 0; i < pb; ++i)
                     if (!mp[i])
                         Wb[i] = neg_inf;
             } else {
-                const auto* mp = reinterpret_cast<const T*>(ms->ptr.get()) + offset;
+                const auto* mp = offset_or_null(reinterpret_cast<const T*>(ms->ptr.get()), offset);
                 for (std::size_t i = 0; i < pb; ++i)
                     Wb[i] += mp[i];
             }
@@ -302,7 +302,7 @@ std::vector<Storage> CpuBackend::sdpa_forward(const Storage& q,
                     float* row = Wb + r * Lk;
                     const float m = cpu::vmaxval_f32(row, Lk);
                     if (!std::isfinite(m)) {
-                        std::memset(row, 0, Lk * sizeof(float));
+                        detail::zero_bytes(row, Lk * sizeof(float));
                         continue;
                     }
                     cpu::vsadd_f32(row, -m, row, Lk);
@@ -337,7 +337,7 @@ std::vector<Storage> CpuBackend::sdpa_forward(const Storage& q,
             double* row = Wp + r * Lk;
             const double m = cpu::vmaxval_f64(row, Lk);
             if (!std::isfinite(m)) {
-                std::memset(row, 0, Lk * sizeof(double));
+                detail::zero_bytes(row, Lk * sizeof(double));
                 continue;
             }
             cpu::vsadd_f64(row, -m, row, Lk);
@@ -550,9 +550,10 @@ Storage CpuBackend::embedding_forward(const Storage& weight,
         // checked this: the Python wrapper's host-side range check was
         // the only guard, and the engine op read past the allocation.
         const std::int64_t id = cpu::checked_row("embedding", read_idx(i), N);
-        std::byte* dst = out_cpu.ptr.get() + i * row_bytes;
-        const std::byte* src = ws.ptr.get() + static_cast<std::size_t>(id) * row_bytes;
-        std::memcpy(dst, src, row_bytes);
+        std::byte* dst = offset_or_null(out_cpu.ptr.get(), i * row_bytes);
+        const std::byte* src =
+            offset_or_null(ws.ptr.get(), static_cast<std::size_t>(id) * row_bytes);
+        detail::copy_bytes_if_nonempty(dst, src, row_bytes);
     }
     return Storage{std::move(out_cpu)};
 }
@@ -586,7 +587,7 @@ Storage CpuBackend::embedding_backward(const Storage& grad_out,
     // width would be misread the same way.
     const auto read_idx = cpu::index_reader("embedding_backward", is);
     auto dW = alloc_cpu(static_cast<std::size_t>(N) * static_cast<std::size_t>(D), dt);
-    std::memset(dW.ptr.get(), 0, dW.nbytes);
+    detail::zero_bytes(dW.ptr.get(), dW.nbytes);
     auto run = [&](auto tag) {
         using T = decltype(tag);
         const T* gp = reinterpret_cast<const T*>(gs.ptr.get());

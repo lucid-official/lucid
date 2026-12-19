@@ -506,6 +506,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `linalg.lu_factor`, `lu_factor_ex`, `lu`, `lu_solve`, `ldl_factor` and `ldl_factor_ex` raised `NotImplementedError` ("only F32/F64 supported") for a complex matrix, and the CPU `gather`/`diagonal` backward had no complex kernel, so `index_select`, `gather`, `diagonal` and `ldl_solve` of a complex tensor could not be differentiated on the CPU stream (LCD-1098).
 
+- route byte copy and zero through null-safe owners (LCD-1126)
+
 ### Added
 
 - expose Tracer.is_constant for a value kept past the call

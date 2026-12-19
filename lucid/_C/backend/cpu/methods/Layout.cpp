@@ -89,7 +89,7 @@ Storage CpuBackend::diagonal(
                     static_cast<std::size_t>(coord[d]) * static_cast<std::size_t>(a_stride[d]);
             const std::size_t out_flat =
                 o * static_cast<std::size_t>(L) + static_cast<std::size_t>(i);
-            std::memcpy(ptr.get() + out_flat * elem, as.ptr.get() + a_flat * elem, elem);
+            detail::copy_element(ptr.get(), out_flat, as.ptr.get(), a_flat, elem);
         }
     }
     return Storage{CpuStorage{ptr, nb, dt}};
@@ -216,7 +216,7 @@ Storage CpuBackend::roll(const Storage& a,
             any_shift = true;
     }
     if (!any_shift) {
-        std::memcpy(ptr.get(), as.ptr.get(), nb);
+        detail::copy_bytes_if_nonempty(ptr.get(), as.ptr.get(), nb);
         return Storage{CpuStorage{ptr, nb, dt}};
     }
 
@@ -241,13 +241,13 @@ Storage CpuBackend::roll(const Storage& a,
                 c += L;
             in_row_base += static_cast<std::size_t>(c) * static_cast<std::size_t>(stride[d]);
         }
-        auto* dst_row = ptr.get() + r * row_len * elem;
-        const auto* src_row = as.ptr.get() + in_row_base * elem;
+        auto* dst_row = offset_or_null(ptr.get(), r * row_len * elem);
+        const auto* src_row = offset_or_null(as.ptr.get(), in_row_base * elem);
         if (s_last == 0) {
-            std::memcpy(dst_row, src_row, row_len * elem);
+            detail::copy_bytes_if_nonempty(dst_row, src_row, row_len * elem);
         } else {
-            std::memcpy(dst_row, src_row + tail_len * elem, s_last * elem);
-            std::memcpy(dst_row + s_last * elem, src_row, tail_len * elem);
+            detail::copy_bytes_if_nonempty(dst_row, src_row + tail_len * elem, s_last * elem);
+            detail::copy_bytes_if_nonempty(dst_row + s_last * elem, src_row, tail_len * elem);
         }
         for (std::ptrdiff_t d = static_cast<std::ptrdiff_t>(ndim) - 2; d >= 0; --d) {
             if (++coord[static_cast<std::size_t>(d)] < shape[static_cast<std::size_t>(d)])
@@ -261,8 +261,7 @@ Storage CpuBackend::roll(const Storage& a,
 Storage CpuBackend::reshape(const Storage& a, const Shape&, const Shape&, Dtype dt) {
     const auto& as = std::get<CpuStorage>(a);
     auto ptr = allocate_aligned_bytes(as.nbytes, Device::CPU);
-    if (as.nbytes > 0)
-        std::memcpy(ptr.get(), as.ptr.get(), as.nbytes);
+    detail::copy_bytes_if_nonempty(ptr.get(), as.ptr.get(), as.nbytes);
     return Storage{CpuStorage{ptr, as.nbytes, dt}};
 }
 
@@ -662,7 +661,7 @@ Storage CpuBackend::unfold_dim(
                     // Destination: [o, l, j, s] in the output
                     const std::size_t dst_flat =
                         ((o * L + l) * inner + j) * static_cast<std::size_t>(size) + s;
-                    std::memcpy(dst_ptr + dst_flat * esz, src_ptr + src_flat * esz, esz);
+                    detail::copy_element(dst_ptr, dst_flat, src_ptr, src_flat, esz);
                 }
             }
         }
@@ -704,7 +703,7 @@ CpuBackend::flip(const Storage& a, const Shape& shape, const std::vector<int>& d
                 flip_dim[d] ? static_cast<std::size_t>(shape[d]) - 1 - coord : coord;
             src_idx += flipped * strides[d];
         }
-        std::memcpy(dst + flat * esz, src + src_idx * esz, esz);
+        detail::copy_element(dst, flat, src, src_idx, esz);
     }
     return Storage{CpuStorage{out_ptr, nb, dt}};
 }
@@ -820,7 +819,7 @@ Storage CpuBackend::tile(const Storage& a,
         for (std::size_t d = 0; d < nout; ++d)
             in_flat += static_cast<std::size_t>(coord[d] % padded[d]) *
                        static_cast<std::size_t>(in_stride[d]);
-        std::memcpy(ptr.get() + f * elem, cs.ptr.get() + in_flat * elem, elem);
+        detail::copy_element(ptr.get(), f, cs.ptr.get(), in_flat, elem);
         for (std::ptrdiff_t d = static_cast<std::ptrdiff_t>(nout) - 1; d >= 0; --d) {
             if (++coord[static_cast<std::size_t>(d)] < out_shape[static_cast<std::size_t>(d)])
                 break;

@@ -98,7 +98,7 @@ Storage CpuBackend::relu(const Storage& a, const Shape& shape, Dtype dt) {
         break;
     case Dtype::Bool:
         // Already non-negative; relu is the identity on a mask.
-        std::memcpy(ptr.get(), cs.ptr.get(), nb);
+        detail::copy_bytes_if_nonempty(ptr.get(), cs.ptr.get(), nb);
         break;
     default:
         ErrorBuilder("cpu_backend::relu").not_implemented("dtype not supported");

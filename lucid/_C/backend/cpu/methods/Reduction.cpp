@@ -391,7 +391,7 @@ Storage CpuBackend::trace_backward(const Storage& grad_out, const Shape& input_s
     const std::size_t total = static_cast<std::size_t>(M * N);
     const std::size_t nbytes = total * dtype_size(dt);
     auto ptr = allocate_aligned_bytes(nbytes, Device::CPU);
-    std::memset(ptr.get(), 0, nbytes);
+    detail::zero_bytes(ptr.get(), nbytes);
     auto fill = [&](auto* dst, const auto* gp) {
         for (std::int64_t i = 0; i < L; ++i)
             dst[i * N + i] = *gp;
@@ -699,8 +699,7 @@ Storage CpuBackend::reduce_grad_to_shape(const Storage& grad,
         const auto& src = std::get<CpuStorage>(grad);
         std::size_t nb = src.nbytes;
         auto ptr = allocate_aligned_bytes(nb, Device::CPU);
-        if (nb > 0)
-            std::memcpy(ptr.get(), src.ptr.get(), nb);
+        detail::copy_bytes_if_nonempty(ptr.get(), src.ptr.get(), nb);
         return Storage{CpuStorage{ptr, nb, dt}};
     }
 
@@ -813,7 +812,7 @@ Storage CpuBackend::reduce_broadcast(const Storage& grad,
     std::size_t in_numel = shape_numel(input_shape);
     std::size_t nb = in_numel * dtype_size(dt);
     auto ptr = allocate_aligned_bytes(nb, Device::CPU);
-    std::memset(ptr.get(), 0, nb);
+    detail::zero_bytes(ptr.get(), nb);
     const BroadcastPlan plan = plan_broadcast(input_shape, output_shape);
 
     // The broadcast's runs, read backwards; see sum_broadcast_runs for
@@ -857,7 +856,7 @@ Storage CpuBackend::histogram_forward(const Storage& input,
     const double step = (hi - lo) / static_cast<double>(bins);
     CpuStorage counts = alloc_cpu(static_cast<std::size_t>(bins), Dtype::F64);
     auto* dst = reinterpret_cast<double*>(counts.ptr.get());
-    std::memset(dst, 0, counts.nbytes);
+    detail::zero_bytes(dst, counts.nbytes);
     auto read_val = [&](std::size_t i) -> double {
         switch (input_dtype) {
         case Dtype::F32:

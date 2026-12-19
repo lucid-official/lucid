@@ -41,7 +41,7 @@ Storage CpuBackend::nn_fold(const Storage& x,
     const int W_pad = outW + 2 * pW;
     const std::size_t total_out = static_cast<std::size_t>(N) * C * outH * outW;
     auto out_ptr = allocate_aligned_bytes(total_out * dtype_size(dt), Device::CPU);
-    std::memset(out_ptr.get(), 0, total_out * dtype_size(dt));
+    detail::zero_bytes(out_ptr.get(), total_out * dtype_size(dt));
 
     // Block counts must use the *effective* (dilated) kernel extent.  Using
     // the raw kernel size overcounts blocks whenever dilation > 1, which
@@ -127,8 +127,7 @@ Storage CpuBackend::conv_transpose_nd_forward(const Storage& x,
 
     CpuStorage out_cpu = alloc_cpu(static_cast<std::size_t>(B) * Cout * O_total, dt);
     CpuStorage cols_cpu = alloc_cpu(static_cast<std::size_t>(K_flat_g) * S_total, dt);
-    if (out_cpu.nbytes)
-        std::memset(out_cpu.ptr.get(), 0, out_cpu.nbytes);
+    detail::zero_bytes(out_cpu.ptr.get(), out_cpu.nbytes);
 
     const auto& x_cpu = std::get<CpuStorage>(x);
     const auto& W_cpu = std::get<CpuStorage>(W);
@@ -586,8 +585,7 @@ Storage CpuBackend::unfold_backward(const Storage& grad_out,
     }
 
     CpuStorage dx_cpu = alloc_cpu(static_cast<std::size_t>(B) * C * S_total, dt);
-    if (dx_cpu.nbytes)
-        std::memset(dx_cpu.ptr.get(), 0, dx_cpu.nbytes);
+    detail::zero_bytes(dx_cpu.ptr.get(), dx_cpu.nbytes);
     const auto& g_cpu = std::get<CpuStorage>(grad_out);
 
     for (int bi = 0; bi < B; ++bi) {

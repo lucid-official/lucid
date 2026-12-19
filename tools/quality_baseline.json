@@ -1185,7 +1185,7 @@
     "lucid/_C/backend/cpu/methods/Factory.cpp": 1,
     "lucid/_C/backend/cpu/methods/Indexing.cpp": 2,
     "lucid/_C/backend/cpu/methods/Layout.cpp": 17,
-    "lucid/_C/backend/cpu/methods/Linalg.cpp": 2,
+    "lucid/_C/backend/cpu/methods/Linalg.cpp": 1,
     "lucid/_C/backend/cpu/methods/Loss.cpp": 7,
     "lucid/_C/backend/cpu/methods/Matmul.cpp": 1,
     "lucid/_C/backend/cpu/methods/Norm.cpp": 9,

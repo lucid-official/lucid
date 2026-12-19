@@ -1,4 +1,5 @@
 """A buffer's pointer is offset through ``offset_or_null`` or the site has been reviewed (LCD-1047).
+The raw byte routines go through the null-safe owners (LCD-1126).
 
 An empty CPU tensor's buffer is null.  ``<buffer>.ptr.get() + offset`` with a non-zero offset on it
 is undefined behaviour even when nothing is read through the result; the nightly UBSan job found
@@ -18,6 +19,14 @@ They are covered by behaviour instead, under UBSan: ``ops/test_zero_extent_cpu_k
 zero-length axis in every position of every reduction, normalisation, scan and sort the CPU has,
 ``tensor/test_empty_view_buffers.py`` does the same for views at an offset, and
 ``linalg/test_p_norm_cpu_kernel.py`` for the kernel where this was found.
+
+The other half of the rule is the byte routines.  ``std::memset`` / ``std::memcpy`` declare their
+pointer arguments non-null whatever the count, so ``memcpy(dst, nullptr, 0)`` on an empty tensor's
+buffer is undefined behaviour too.  LCD-1119 routed the layout kernels through
+``detail::zero_bytes`` / ``detail::copy_bytes_if_nonempty`` and left the other families; LCD-1126
+finished it, and ``backend/cpu`` and ``kernel`` now hold *no* raw call outside
+``backend/cpu/NullSafeBytes.h`` and no reviewed raw offset.  A copy into a stack scalar goes through
+the owner as well: its count is a constant, so the guard folds away.
 """
 
 import re
@@ -30,24 +39,6 @@ RAW_OFFSET = re.compile(r"\.get\(\)\)?\s*[-+]\s*[^=\s]")
 
 #: file (relative to ``lucid/_C``) -> (reviewed count, why those are safe)
 REVIEWED: dict[str, tuple[int, str]] = {
-    "backend/cpu/methods/Factory.cpp": (
-        2,
-        "``contiguous`` returns for ``nbytes == 0`` first; ``meshgrid`` loops over the output",
-    ),
-    "backend/cpu/methods/Indexing.cpp": (
-        1,
-        "``gather``'s coordinate walk, over the output's elements after the index is checked",
-    ),
-    "backend/cpu/methods/Layout.cpp": (
-        4,
-        "offsets are products with the tensor's own extents (0 when it is empty) or sit in loops "
-        "over its elements; remaining layout ops use ``offset_or_null`` (LCD-1119)",
-    ),
-    "backend/cpu/methods/Sequence.cpp": (
-        4,
-        "an attention mask's slice offset is a multiple of ``Lq * Lk``; embedding rows are "
-        "indexed after the id is checked against the table",
-    ),
     "bindings/bind_tensor.cpp": (1, "an address (``uintptr_t``) plus an integer, not a pointer"),
     "core/TensorImpl.cpp": (
         13,
@@ -58,6 +49,41 @@ REVIEWED: dict[str, tuple[int, str]] = {
     ),
     "ops/utils/InplaceGraph.cpp": (2, "loops over index lists that are empty for an empty tensor"),
 }
+
+
+#: ``memset`` / ``memcpy`` / ``memmove`` (and the other ``mem*`` readers and writers) called, bare,
+#: through ``std::`` or as a compiler builtin.
+RAW_BYTE_ROUTINE = re.compile(
+    r"(?<![\w.>])(?:__builtin_)?(?:std::)?(?:memset|memcpy|memmove|memcmp|memchr|memccpy)\s*\("
+)
+
+#: The layers whose buffers are CPU tensors' and so may be null.
+COMPUTE_LAYERS = ("backend/cpu/", "kernel/")
+
+#: The only file allowed to call the raw routines there.
+BYTE_ROUTINE_OWNER = "backend/cpu/NullSafeBytes.h"
+
+#: The owner functions, each of which must be defined exactly once.  The first two are the guards
+#: (they skip a zero count); ``copy_element`` is the element-indexed copy built on them.
+GUARDING_OWNERS = ("zero_bytes", "copy_bytes_if_nonempty")
+BYTE_OWNERS = (*GUARDING_OWNERS, "copy_element")
+
+
+def _code(path: Path) -> list[str]:
+    """``path``'s lines with ``/* */`` and ``//`` comments removed."""
+    text = re.sub(
+        r"/\*.*?\*/", lambda m: "\n" * m.group(0).count("\n"), path.read_text("utf-8"), flags=re.S
+    )
+    return [line.split("//")[0] for line in text.splitlines()]
+
+
+def _sources(*prefixes: str) -> list[Path]:
+    return [
+        path
+        for path in sorted(ENGINE.rglob("*"))
+        if path.suffix in {".h", ".cpp", ".mm"}
+        and path.relative_to(ENGINE).as_posix().startswith(prefixes)
+    ]
 
 
 def _raw_offsets() -> dict[str, int]:
@@ -93,3 +119,45 @@ def test_the_helper_is_the_only_definition_of_the_rule() -> None:
         if re.search(r"\bT\*\s+offset_or_null\s*\(", path.read_text(encoding="utf-8"))
     ]
     assert definitions == ["core/PointerOffset.h"]
+
+
+def test_no_raw_byte_routine_outside_the_null_safe_owners() -> None:
+    """``backend/cpu`` and ``kernel`` never call ``memset`` / ``memcpy`` themselves.
+
+    The owners skip a zero count, so an empty tensor's null buffer never reaches the C routine
+    (``nonnull`` argument, undefined behaviour even for 0 bytes).  A site that "cannot be empty"
+    is the one this guard exists for: ``eye(0)``, ``clone`` of an empty tensor, a zero-row
+    embedding gradient and a zero-batch ``affine_grid`` backward all were.
+    """
+    found = {
+        f"{path.relative_to(ENGINE).as_posix()}:{number}": line.strip()
+        for path in _sources(*COMPUTE_LAYERS)
+        if path.relative_to(ENGINE).as_posix() != BYTE_ROUTINE_OWNER
+        for number, line in enumerate(_code(path), start=1)
+        if RAW_BYTE_ROUTINE.search(line)
+    }
+    assert not found, (
+        "a raw byte routine was called on a buffer that may be null; use "
+        "``detail::zero_bytes`` / ``detail::copy_bytes_if_nonempty`` "
+        "(backend/cpu/NullSafeBytes.h; ``backend::detail::`` from ``kernel``):\n"
+        + "\n".join(f"  {where}: {line}" for where, line in found.items())
+    )
+
+
+def test_the_byte_routine_owner_is_the_only_definition_and_still_guards() -> None:
+    owner = (ENGINE / BYTE_ROUTINE_OWNER).read_text(encoding="utf-8")
+    for name in BYTE_OWNERS:
+        definitions = [
+            path.relative_to(ENGINE).as_posix()
+            for path in _sources("")
+            if re.search(rf"\bvoid\s+{name}\s*\(", "\n".join(_code(path)))
+        ]
+        assert definitions == [BYTE_ROUTINE_OWNER], f"{name} is defined in {definitions}"
+    # the guard itself: dropping the ``nb > 0`` test turns the owners back into raw calls
+    assert len(re.findall(r"if\s*\(\s*nb\s*>\s*0\s*\)", owner)) == len(GUARDING_OWNERS)
+
+
+def test_the_compute_layers_carry_no_reviewed_raw_offset() -> None:
+    """Reviewed raw offsets are for the core and the bindings; a kernel uses ``offset_or_null``."""
+    under_review = [name for name in REVIEWED if name.startswith(COMPUTE_LAYERS)]
+    assert not under_review, f"route these through offset_or_null instead: {under_review}"
