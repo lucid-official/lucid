@@ -64,7 +64,7 @@ from lucid.models._utils._detection_results import (
 )
 from lucid.models.vision.yolo._weights import YOLOV3TinyWeights, YOLOV3Weights
 from lucid.models._utils._common import apply_overrides, check_non_negative, check_positive
-from lucid.models.vision.yolo._config_check import check_yolo_head
+from lucid.models.vision._common._yolo import check_yolo_head
 import lucid.weights as weights_mod
 
 # ---------------------------------------------------------------------------

@@ -10,11 +10,12 @@ from dataclasses import dataclass, field
 from typing import ClassVar, Literal, override
 
 from lucid.models._meta import model_family_meta
-from lucid.models._utils._common import check_positive
+from lucid.models._utils._common import check_dropout, check_positive
 from lucid.models.generative._common._config import (
     GenerativeModelConfig,
     check_ode_solver,
     check_sample_space_channels,
+    check_unet_group_widths,
     check_unet_trunk,
 )
 
@@ -155,7 +156,8 @@ class FlowMatchingConfig(GenerativeModelConfig):
     dropout : float, default=0.0
         Dropout inside residual blocks.
     resnet_groups : int, default=32
-        GroupNorm groups; clamped down when a stage has fewer channels.
+        GroupNorm groups; every stage width ``base_channels * channel_mult[i]``
+        must be a multiple of it (every GroupNorm input is a sum of stage widths).
     path : {"ot", "diffusion"}, default="ot"
         Which conditional probability path the regression target comes
         from.  Both are trained by the same objective — that equivalence
@@ -239,12 +241,16 @@ class FlowMatchingConfig(GenerativeModelConfig):
         super().__post_init__()
         check_positive(type(self).__name__, num_head_channels=self.num_head_channels)
         check_unet_trunk(self)
+        # Every GroupNorm input is a sum of stage widths, so the groups must divide the widths.
+        check_unet_group_widths(self)
         check_sample_space_channels(self.in_channels, self.out_channels, "the velocity field")
-        if self.sigma_min < 0.0 or self.sigma_min >= 1.0:
-            raise ValueError(f"sigma_min must lie in [0, 1), got {self.sigma_min}")
-        if not 0.0 < self.beta_min < self.beta_max:
+        owner = type(self).__name__
+        # The target path ends at noise of std sigma_min: [0, 1), and 0 is the plain linear path.
+        check_dropout(owner, sigma_min=self.sigma_min)
+        check_positive(owner, beta_min=self.beta_min, beta_max=self.beta_max)
+        if not self.beta_min < self.beta_max:
             raise ValueError(
-                f"require 0 < beta_min < beta_max, got " f"min={self.beta_min}, max={self.beta_max}"
+                f"require 0 < beta_min < beta_max, got min={self.beta_min}, max={self.beta_max}"
             )
         check_ode_solver(self)
 

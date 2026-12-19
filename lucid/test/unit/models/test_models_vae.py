@@ -205,7 +205,7 @@ class TestHierarchicalVAEConfig:
             VAEConfig(latent_dim=(8, 16), down_block_channels=(16, 32, 64))
 
     def test_zero_entry_rejected(self) -> None:
-        with pytest.raises(ValueError, match="latent_dim entries"):
+        with pytest.raises(ValueError, match=r"latent_dim\[1\] must be positive"):
             VAEConfig(latent_dim=(8, 0, 16), down_block_channels=(16, 32, 64), sample_size=32)
 
 

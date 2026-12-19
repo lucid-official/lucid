@@ -84,7 +84,6 @@ def _assert_finite(x: lucid.Tensor, shape: tuple[int, ...]) -> None:
 
 class TestNICE:
     CONFIG = dict(
-        sample_size=8,
         in_channels=1,
         input_dim=64,
         num_coupling_layers=2,

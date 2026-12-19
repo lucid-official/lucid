@@ -30,12 +30,17 @@ against 100% in float32 and under autocast).  The optimizer, EMA and
 sample-queue push rate are training-loop settings, not model settings.
 """
 
-import math
 from dataclasses import dataclass
 from typing import ClassVar, override
 
 from lucid.models._meta import model_family_meta
-from lucid.models._utils._common import check_non_negative, check_positive
+from lucid.models._utils._common import (
+    check_divisible,
+    check_finite,
+    check_non_negative,
+    check_positive,
+    check_probability,
+)
 from lucid.models.generative._common._config import (
     GenerativeModelConfig,
     check_patch_grid,
@@ -321,32 +326,32 @@ class DriftingConfig(GenerativeModelConfig):
     def _check_counts(self) -> None:
         """Refuse a zero model dimension, or a negative count that may be zero."""
         owner = type(self).__name__
+        check_positive(owner, mlp_ratio=self.mlp_ratio)
         check_positive(owner, **{name: getattr(self, name) for name in _POSITIVE_COUNTS})
         check_non_negative(owner, **{name: getattr(self, name) for name in _NON_NEGATIVE_COUNTS})
 
     def _check_rope(self) -> None:
         """Refuse an odd head width under RoPE, which rotates feature pairs."""
-        if self.use_rope and self.head_dim % 2 != 0:
-            raise ValueError(
-                f"use_rope rotates feature pairs, so the head width must be even; "
-                f"got hidden_size={self.hidden_size} over num_heads={self.num_heads}"
+        if self.use_rope:
+            check_divisible(
+                type(self).__name__, "head_dim", self.head_dim, "the rotary pair width", 2
             )
 
     def _check_drift_kernel(self) -> None:
         """Refuse kernel temperatures or a guidance distribution Alg. 2 cannot use."""
-        if not self.temperatures or any(t <= 0.0 for t in self.temperatures):
+        owner = type(self).__name__
+        if not self.temperatures:
+            raise ValueError(f"{owner}: temperatures must name at least one kernel temperature")
+        check_positive(owner, **{f"temperatures[{i}]": t for i, t in enumerate(self.temperatures)})
+        check_positive(owner, cfg_min=self.cfg_min, cfg_max=self.cfg_max)
+        if self.cfg_min > self.cfg_max:
             raise ValueError(
-                f"temperatures must be non-empty and positive, got {self.temperatures}"
-            )
-        if not 0.0 < self.cfg_min <= self.cfg_max:
-            raise ValueError(
-                f"the guidance range must satisfy 0 < cfg_min <= cfg_max, "
+                f"{owner}: the guidance range must satisfy cfg_min <= cfg_max, "
                 f"got [{self.cfg_min}, {self.cfg_max}]"
             )
-        if not math.isfinite(self.neg_cfg_pw):
-            raise ValueError(f"neg_cfg_pw must be finite, got {self.neg_cfg_pw}")
-        if not 0.0 <= self.no_cfg_frac <= 1.0:
-            raise ValueError(f"no_cfg_frac is a probability, got {self.no_cfg_frac}")
+        # alpha^-k on a bounded interval is a density for any real k.
+        check_finite(owner, neg_cfg_pw=self.neg_cfg_pw)
+        check_probability(owner, no_cfg_frac=self.no_cfg_frac)
 
     def _check_feature_sets(self) -> None:
         """Refuse a block stride or a pooling side no feature map can be cut by (A.5)."""
@@ -372,11 +377,13 @@ class DriftingConfig(GenerativeModelConfig):
         if any(n <= 0 for n in self.mae_layers):
             raise ValueError(f"mae_layers entries must be positive, got {self.mae_layers}")
         side = patch_grid_side(self.sample_size)
-        if self.mae_input_patch_size <= 0 or side % self.mae_input_patch_size != 0:
-            raise ValueError(
-                f"mae_input_patch_size must be positive and divide sample_size {side}, "
-                f"got {self.mae_input_patch_size}"
-            )
+        check_divisible(
+            type(self).__name__,
+            "sample_size",
+            side,
+            "mae_input_patch_size",
+            self.mae_input_patch_size,
+        )
 
     def _check_convnext(self) -> None:
         """Refuse ConvNeXt-V2 features for a sample that is not an RGB image."""

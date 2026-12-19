@@ -197,14 +197,12 @@ _ZERO_OK: dict[tuple[str, str], str] = {
     # an index, a label or a derived value, not a size
     ("FCNConfig", "ignore_index"): "a class index (and -100 is the usual 'ignore')",
     ("YOLOV3Config", "anchor_masks"): "an index into the anchor table",
-    ("NICEConfig", "sample_size"): "overwritten from input_dim in __post_init__",
 }
 _ZERO_OK |= dict.fromkeys(_TOKEN_SITES, "a token id")
 
 #: ``(config, field)`` where a negative value is legitimate.
 _NEGATIVE_OK: dict[tuple[str, str], str] = {
     ("FCNConfig", "ignore_index"): "a class index (and -100 is the usual 'ignore')",
-    ("NICEConfig", "sample_size"): "overwritten from input_dim in __post_init__",
 }
 _NEGATIVE_OK |= dict.fromkeys(
     _PAD_FROM_END, "a padding_idx, which counts from the end of the table"
@@ -649,7 +647,7 @@ _FLOAT_DOMAINS: dict[str, _Domain] = {
     "slow_target_fraction": (PROB, "the share of the slow target mixed in"),
     "actor_grad_mix": (PROB, "the share of the dynamics gradient"),
     **dict.fromkeys(
-        ("ratio_t_equals_s", "ratio_r_not_t", "guidance_mix", "no_cfg_frac"),
+        ("ratio_t_equals_s", "ratio_r_not_t", "no_cfg_frac"),
         (PROB, "a sampling fraction"),
     ),
     "code_reset_threshold": (PROB, "a fraction of a code's fair share of the batch"),
@@ -668,7 +666,6 @@ _FLOAT_DOMAINS: dict[str, _Domain] = {
             "layer_norm_eps",
             "bn_eps",
             "langevin_eps",
-            "time_eps",
             "adaptive_weight_eps",
             "atol",
             "rtol",
@@ -782,7 +779,6 @@ _FLOAT_DOMAINS: dict[str, _Domain] = {
             "se_ratio",
             "cfg_min",
             "cfg_max",
-            "neg_cfg_pw",
             "guidance_scale",
             "return_low",
             "return_high",
@@ -794,11 +790,19 @@ _FLOAT_DOMAINS: dict[str, _Domain] = {
         ("gap_mean", "p_mean", "lognorm_mean", "s_mean", "t_mean", "latent_mean"),
         (FINITE, "the mean of a (log-)normal draw or a latent statistic"),
     ),
+    # t is drawn from [time_eps, 1]; 0 is the exact endpoint and the config has always taken it.
+    "time_eps": (NONNEG, "the smallest t drawn; the config accepts [0, 1)"),
+    # A negative exponent makes alpha^-k rise with alpha, which is still a density on the
+    # bounded [cfg_min, cfg_max]; k = 0 is the uniform draw.  Only non-finite is meaningless.
+    "neg_cfg_pw": (FINITE, "the exponent of a power-law draw on a bounded interval"),
 }
 
 #: Where the same name means something else in one family.
 _FLOAT_OVERRIDES: dict[tuple[str, str], _Domain] = {
     ("FlowMatchingConfig", "sigma_min"): (NONNEG, "exactly 0 is the plain linear path"),
+    # kappa mixes the model's own conditional field into the target; the config has always let
+    # any value below 1 through and no lower bound is cited, so none is invented here.
+    ("MeanFlowConfig", "guidance_mix"): (FINITE, "an unbounded-below mixing weight, capped at 1"),
 }
 
 #: A tuple field that defaults to ``None``: the exemplar to put the bad entry into.

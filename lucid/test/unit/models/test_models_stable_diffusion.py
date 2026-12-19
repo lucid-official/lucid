@@ -71,7 +71,7 @@ class TestConfig:
             _tiny(vae_block_out_channels=(32, 64, 64, 64))
 
     def test_a_latent_the_unet_cannot_halve_is_refused(self) -> None:
-        with pytest.raises(ValueError, match="cannot survive"):
+        with pytest.raises(ValueError, match="the latent side"):
             _tiny(sample_size=4, unet_block_out_channels=(32, 64, 64))
 
     def test_widths_must_divide_the_norm_groups(self) -> None:
@@ -435,9 +435,9 @@ class TestTheAssembledModel:
         scaled = model.encode_image(images, sample=False)
         raw = model.vae.encode(images).mode()
         ratio = float((scaled / raw).abs().mean().item())
-        assert ratio == pytest.approx(
-            0.18215, rel=1e-4
-        ), f"the latent scale is {ratio}, not the released 0.18215"
+        assert ratio == pytest.approx(0.18215, rel=1e-4), (
+            f"the latent scale is {ratio}, not the released 0.18215"
+        )
 
     def test_generation_returns_an_image(self) -> None:
         lucid.manual_seed(0)
@@ -610,7 +610,7 @@ class TestTimestepEmbedding:
         """The first U-Net width is the embedding's, split into two halves."""
         from lucid.models.generative.stable_diffusion._config import StableDiffusionConfig
 
-        with pytest.raises(ValueError, match="even"):
+        with pytest.raises(ValueError, match="the cosine/sine split"):
             StableDiffusionConfig(
                 unet_block_out_channels=(7, 14), norm_num_groups=1, attention_head_dim=7
             )

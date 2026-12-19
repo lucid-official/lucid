@@ -162,11 +162,18 @@ class ScoreSDEConfig(GenerativeModelConfig):
         owner = type(self).__name__
         if self.sde_type not in ("vp", "ve", "subvp"):
             raise ValueError(f"sde_type must be 'vp', 've' or 'subvp', got {self.sde_type!r}")
-        if not 0.0 < self.sigma_min < self.sigma_max:
+        check_positive(
+            owner,
+            sigma_min=self.sigma_min,
+            sigma_max=self.sigma_max,
+            beta_min=self.beta_min,
+            beta_max=self.beta_max,
+        )
+        if not self.sigma_min < self.sigma_max:
             raise ValueError(
                 f"need 0 < sigma_min < sigma_max, got {self.sigma_min}, {self.sigma_max}"
             )
-        if not 0.0 < self.beta_min < self.beta_max:
+        if not self.beta_min < self.beta_max:
             raise ValueError(f"need 0 < beta_min < beta_max, got {self.beta_min}, {self.beta_max}")
         check_positive(owner, num_scales=self.num_scales, snr=self.snr, num_heads=self.num_heads)
         check_non_negative(owner, corrector_steps=self.corrector_steps)

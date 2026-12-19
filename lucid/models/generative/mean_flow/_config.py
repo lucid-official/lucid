@@ -20,6 +20,12 @@ from dataclasses import dataclass
 from typing import ClassVar, Literal, override
 
 from lucid.models._meta import model_family_meta
+from lucid.models._utils._common import (
+    check_finite,
+    check_non_negative,
+    check_positive,
+    check_probability,
+)
 from lucid.models.generative._common._config import (
     GenerativeModelConfig,
     check_transformer_backbone,
@@ -248,15 +254,18 @@ class MeanFlowConfig(GenerativeModelConfig):
         super().__post_init__()
         check_transformer_backbone(self)
         check_sample_space_channels(self.in_channels, self.out_channels, "the average velocity")
-        if not 0.0 <= self.ratio_r_not_t <= 1.0:
-            raise ValueError(f"ratio_r_not_t is a probability, got {self.ratio_r_not_t}")
-        if not 0.0 <= self.class_dropout <= 1.0:
-            raise ValueError(f"class_dropout is a probability, got {self.class_dropout}")
-        if self.adaptive_weight_eps <= 0.0:
-            raise ValueError(
-                f"adaptive_weight_eps must be positive — it exists to keep the "
-                f"weight finite at zero error, got {self.adaptive_weight_eps}"
-            )
+        owner = type(self).__name__
+        check_probability(owner, ratio_r_not_t=self.ratio_r_not_t, class_dropout=self.class_dropout)
+        # adaptive_weight_eps keeps the weight finite at zero error.
+        check_positive(
+            owner, lognorm_std=self.lognorm_std, adaptive_weight_eps=self.adaptive_weight_eps
+        )
+        check_finite(owner, lognorm_mean=self.lognorm_mean, guidance_mix=self.guidance_mix)
+        check_non_negative(
+            owner,
+            adaptive_weight_power=self.adaptive_weight_power,
+            guidance_scale=self.guidance_scale,
+        )
         if self.guidance_mix >= 1.0:
             raise ValueError(
                 f"guidance_mix must be below 1 — the effective scale is "

@@ -1,5 +1,6 @@
 """Unit tests for NICE (Dinh et al., 2014) — first flow family in the zoo."""
 
+import dataclasses
 import math
 
 import pytest
@@ -58,8 +59,20 @@ class TestNICEConfig:
         assert cfg.in_channels == 1 and cfg.out_channels == 1
         assert cfg.sample_size == (1, 3_072)
 
+    def test_sample_size_is_derived_so_it_cannot_conflict(self) -> None:
+        """A value passed in used to be replaced silently; now there is nowhere to pass it."""
+        with pytest.raises(TypeError, match="sample_size"):
+            NICEConfig(input_dim=784, sample_size=(28, 28))  # type: ignore[call-arg]
+
+    def test_derived_sample_size_follows_replace_and_survives_a_round_trip(self) -> None:
+        cfg = NICEConfig(input_dim=64)
+        assert dataclasses.replace(cfg, input_dim=128).sample_size == (1, 128)
+        assert NICEConfig.from_dict(cfg.to_dict()) == cfg
+
     def test_odd_input_dim_rejected(self) -> None:
-        with pytest.raises(ValueError, match="must be even"):
+        with pytest.raises(
+            ValueError, match=r"input_dim \(9\) must be divisible by the coupling split \(2\)"
+        ):
             NICEConfig(input_dim=9)
 
     def test_non_positive_input_dim_rejected(self) -> None:

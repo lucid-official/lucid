@@ -31,6 +31,7 @@ from dataclasses import dataclass
 from typing import ClassVar, override
 
 from lucid.models._meta import model_family_meta
+from lucid.models._utils._common import check_divisible, check_non_negative, check_positive
 from lucid.models.generative._common._config import (
     GenerativeActivation,
     GenerativeModelConfig,
@@ -325,22 +326,27 @@ class GenieConfig(GenerativeModelConfig):
         ]
         for stack in self._STACKS:
             positive += [f"{stack}_layers", f"{stack}_dim", f"{stack}_heads"]
-        for name in positive:
-            value = getattr(self, name)
-            if value < 1:
-                raise ValueError(f"{name} must be positive, got {value}")
+        owner = type(self).__name__
+        check_positive(
+            owner,
+            mlp_ratio=self.mlp_ratio,
+            temperature=self.temperature,
+            **{name: getattr(self, name) for name in positive},
+        )
 
         for stack in self._STACKS:
             head_dim = getattr(self, f"{stack}_head_dim")
-            dim = getattr(self, f"{stack}_dim")
-            heads = getattr(self, f"{stack}_heads")
-            if head_dim is None and dim % heads != 0:
-                raise ValueError(
-                    f"{stack}_dim={dim} is not divisible by {stack}_heads={heads}; "
-                    f"set {stack}_head_dim to size the heads explicitly"
+            if head_dim is None:
+                # Without an explicit head width the heads split the model width.
+                check_divisible(
+                    owner,
+                    f"{stack}_dim",
+                    getattr(self, f"{stack}_dim"),
+                    f"{stack}_heads",
+                    getattr(self, f"{stack}_heads"),
                 )
-            if head_dim is not None and head_dim < 1:
-                raise ValueError(f"{stack}_head_dim must be positive, got {head_dim}")
+            else:
+                check_positive(owner, **{f"{stack}_head_dim": head_dim})
 
         if self.num_frames < 2:
             raise ValueError(
@@ -352,11 +358,8 @@ class GenieConfig(GenerativeModelConfig):
                 f"one latent action is no choice at all; num_latent_actions "
                 f"must be at least 2, got {self.num_latent_actions}"
             )
-        if self.mlp_ratio <= 0.0:
-            raise ValueError(f"mlp_ratio must be positive, got {self.mlp_ratio}")
         check_sample_space_channels(self.in_channels, self.out_channels, "every decoder's frame")
-        if self.commitment_cost < 0.0:
-            raise ValueError(f"commitment_cost must be non-negative, got {self.commitment_cost}")
+        check_non_negative(owner, commitment_cost=self.commitment_cost)
         if not 0.0 <= self.code_reset_threshold <= 1.0:
             raise ValueError(
                 f"code_reset_threshold is a fraction of a code's fair share, "
@@ -367,8 +370,6 @@ class GenieConfig(GenerativeModelConfig):
                 f"mask rates must satisfy 0 < mask_ratio_min <= mask_ratio_max "
                 f"<= 1, got {self.mask_ratio_min} and {self.mask_ratio_max}"
             )
-        if self.temperature <= 0.0:
-            raise ValueError(f"temperature must be positive, got {self.temperature}")
 
 
 def _grid(frame: tuple[int, int], patch: int) -> tuple[int, int]:

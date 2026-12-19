@@ -17,6 +17,7 @@ from dataclasses import dataclass, field
 from typing import ClassVar, Literal, override
 
 from lucid.models._meta import model_family_meta
+from lucid.models._utils._common import check_non_negative, check_positive
 from lucid.models.generative._common._config import (
     GenerativeModelConfig,
     check_ode_solver,
@@ -301,10 +302,9 @@ class RectifiedFlowConfig(GenerativeModelConfig):
         check_sample_space_channels(self.in_channels, self.out_channels, "the velocity field")
         if not self.fir_kernel or any(k <= 0 for k in self.fir_kernel):
             raise ValueError(f"fir_kernel taps must be positive, got {self.fir_kernel}")
-        if self.fourier_scale <= 0.0:
-            raise ValueError(f"fourier_scale must be positive, got {self.fourier_scale}")
-        if self.init_scale < 0.0:
-            raise ValueError(f"init_scale must be non-negative, got {self.init_scale}")
+        owner = type(self).__name__
+        check_positive(owner, fourier_scale=self.fourier_scale)
+        check_non_negative(owner, init_scale=self.init_scale)
         # ``bool`` is a subtype of ``int``, so a stray ``True`` would sail
         # through an ``isinstance(..., int)`` test and silently mean k = 1.
         schedule = self.t_schedule
@@ -320,8 +320,7 @@ class RectifiedFlowConfig(GenerativeModelConfig):
                 )
         elif schedule not in ("uniform", "t0", "t1"):
             raise ValueError(
-                f"t_schedule must be 'uniform', 't0', 't1' or an integer "
-                f"k > 1, got {schedule!r}"
+                f"t_schedule must be 'uniform', 't0', 't1' or an integer k > 1, got {schedule!r}"
             )
         if not 0.0 <= self.time_eps < 1.0:
             raise ValueError(f"time_eps must lie in [0, 1), got {self.time_eps}")

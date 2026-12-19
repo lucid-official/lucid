@@ -20,9 +20,11 @@ from dataclasses import dataclass, field
 from typing import ClassVar, Literal, override
 
 from lucid.models._meta import model_family_meta
+from lucid.models._utils._common import check_non_negative, check_positive
 from lucid.models.generative._common._config import (
     GenerativeModelConfig,
     check_sample_space_channels,
+    check_sample_tiles,
 )
 
 
@@ -149,10 +151,8 @@ class VAEConfig(GenerativeModelConfig):
         check_sample_space_channels(self.in_channels, self.out_channels, "the reconstruction")
         if not self.down_block_channels:
             raise ValueError("down_block_channels must have at least one stage")
-        if any(c <= 0 for c in self.down_block_channels):
-            raise ValueError(
-                f"down_block_channels entries must be positive, got {self.down_block_channels}"
-            )
+        owner = type(self).__name__
+        check_positive(owner, down_block_channels=self.down_block_channels)
 
         # Validate latent_dim per mode.
         if isinstance(self.latent_dim, tuple):
@@ -163,26 +163,13 @@ class VAEConfig(GenerativeModelConfig):
                     f"len(down_block_channels) ({len(self.latent_dim)} vs {L}); "
                     f"HVAE assigns one z per encoder stage."
                 )
-            if any(d <= 0 for d in self.latent_dim):
-                raise ValueError(f"latent_dim entries must be positive, got {self.latent_dim}")
-        else:
-            if self.latent_dim <= 0:
-                raise ValueError(f"latent_dim must be positive, got {self.latent_dim}")
-
-        if self.kl_weight < 0.0:
-            raise ValueError(f"kl_weight must be ≥ 0, got {self.kl_weight}")
+        check_positive(owner, latent_dim=self.latent_dim)
+        check_non_negative(owner, kl_weight=self.kl_weight)
 
         # Sample size must divide cleanly by the total downsampling factor.
-        if isinstance(self.sample_size, tuple):
-            h, w = self.sample_size
-        else:
-            h = w = self.sample_size
-        factor = 2 ** len(self.down_block_channels)
-        if h % factor != 0 or w % factor != 0:
-            raise ValueError(
-                f"sample_size {self.sample_size} must be divisible by 2 ** "
-                f"len(down_block_channels) = {factor}"
-            )
+        check_sample_tiles(
+            self, "2 ** len(down_block_channels)", 2 ** len(self.down_block_channels)
+        )
 
     @property
     def is_hierarchical(self) -> bool:

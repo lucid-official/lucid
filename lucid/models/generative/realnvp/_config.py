@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from typing import ClassVar, override
 
 from lucid.models._meta import model_family_meta
-from lucid.models._utils._common import check_positive
+from lucid.models._utils._common import check_divisible, check_positive
 from lucid.models.generative._common._config import (
     FlowPrior,
     GenerativeActivation,
@@ -199,19 +199,15 @@ class RealNVPConfig(NormalizingFlowConfig):
         if not 0.0 < self.data_constraint < 1.0:
             raise ValueError(f"data_constraint must lie in (0, 1), got {self.data_constraint}")
 
+        # Every scale but the last squeezes the spatial extent in half.
         h, w = self.image_shape[1:]
         factor = 2 ** (self.num_scales - 1)
-        if h % factor != 0 or w % factor != 0:
-            raise ValueError(
-                f"sample_size {self.sample_size} must be divisible by "
-                f"2 ** (num_scales - 1) = {factor} — every scale but the last "
-                f"squeezes the spatial extent in half"
-            )
-        if (h // factor) % 2 != 0 and self.num_scales > 1:
-            raise ValueError(
-                f"sample_size {self.sample_size} leaves an odd {h // factor}-px "
-                f"final scale; the checkerboard mask needs an even extent"
-            )
+        owner = type(self).__name__
+        check_divisible(owner, "sample_size[0]", h, "2 ** (num_scales - 1)", factor)
+        check_divisible(owner, "sample_size[1]", w, "2 ** (num_scales - 1)", factor)
+        if self.num_scales > 1:
+            # The checkerboard mask of the final scale needs an even extent.
+            check_divisible(owner, "the final-scale extent", h // factor, "the mask period", 2)
 
     @property
     def image_shape(self) -> tuple[int, int, int]:

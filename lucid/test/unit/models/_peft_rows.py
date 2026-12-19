@@ -226,7 +226,6 @@ _GENERATIVE: Final[list[ZooRow]] = [
     _row(
         "nice_mnist",
         dict(
-            sample_size=8,
             in_channels=1,
             input_dim=64,
             num_coupling_layers=2,

@@ -7,10 +7,11 @@ config with per-dataset defaults covers all four reported models
 (MNIST / TFD / SVHN / CIFAR-10).
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import ClassVar, Literal, override
 
 from lucid.models._meta import model_family_meta
+from lucid.models._utils._common import check_divisible, check_positive
 from lucid.models.generative._common._config import GenerativeActivation, NormalizingFlowConfig
 
 
@@ -123,8 +124,10 @@ class NICEConfig(NormalizingFlowConfig):
         dimensional knob, and the spatial fields inherited from
         :class:`GenerativeModelConfig` (``sample_size``, ``in_channels``,
         ``out_channels``) hold the equivalent vector encoding rather than
-        an image shape the sources never state: ``sample_size`` is pinned
-        to ``(1, input_dim)``, and channels other than 1 are refused.
+        an image shape the sources never state: ``sample_size`` is derived
+        as ``(1, input_dim)`` and is not a constructor argument (passing one
+        is a ``TypeError``, where it used to be replaced without a word), and
+        channels other than 1 are refused.
 
     Examples
     --------
@@ -141,6 +144,10 @@ class NICEConfig(NormalizingFlowConfig):
     # The flat-vector encoding: one channel in, one out.
     in_channels: int = 1
     out_channels: int = 1
+    # Derived from ``input_dim`` in ``__post_init__``, so it is not an input: a value
+    # passed here was overwritten silently (LCD-1132).  ``replace(cfg, input_dim=n)``
+    # re-derives it, and ``from_dict`` skips the key ``to_dict`` wrote.
+    sample_size: int | tuple[int, int] = field(init=False, default=32)
 
     # Paper Figure 3, MNIST column.
     input_dim: int = 784
@@ -158,8 +165,8 @@ class NICEConfig(NormalizingFlowConfig):
 
     @override
     def __post_init__(self) -> None:
-        if self.input_dim <= 0:
-            raise ValueError(f"input_dim must be positive, got {self.input_dim}")
+        owner = type(self).__name__
+        check_positive(owner, input_dim=self.input_dim)
 
         # The channel counts are refused rather than pinned: a value other
         # than the flat encoding's was accepted and silently replaced
@@ -174,21 +181,15 @@ class NICEConfig(NormalizingFlowConfig):
         object.__setattr__(self, "sample_size", (1, self.input_dim))
 
         super().__post_init__()
-        if self.num_coupling_layers <= 0:
-            raise ValueError(
-                f"num_coupling_layers must be positive, got {self.num_coupling_layers}"
-            )
-        if self.num_hidden_layers <= 0:
-            raise ValueError(f"num_hidden_layers must be positive, got {self.num_hidden_layers}")
-        if self.hidden_dim <= 0:
-            raise ValueError(f"hidden_dim must be positive, got {self.hidden_dim}")
-        if self.init_range <= 0.0:
-            raise ValueError(f"init_range must be positive, got {self.init_range}")
-        if self.input_dim % 2 != 0:
-            raise ValueError(
-                f"input_dim must be even, got {self.input_dim} — every coupling "
-                f"layer splits the sample in half"
-            )
+        check_positive(
+            owner,
+            num_coupling_layers=self.num_coupling_layers,
+            num_hidden_layers=self.num_hidden_layers,
+            hidden_dim=self.hidden_dim,
+            init_range=self.init_range,
+        )
+        # Every coupling layer splits the sample in half.
+        check_divisible(owner, "input_dim", self.input_dim, "the coupling split", 2)
 
     @property
     def split(self) -> int:

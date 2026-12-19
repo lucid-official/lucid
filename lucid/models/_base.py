@@ -164,6 +164,8 @@ class ModelConfig(ABC):
             ``architectures`` (the saved model class, which
             :meth:`PretrainedModel.save_pretrained` records beside the
             fields) are silently stripped — neither is a constructor arg.
+            So is the value of a derived field (``init=False``), which
+            ``__post_init__`` recomputes.
 
         Returns
         -------
@@ -208,6 +210,10 @@ class ModelConfig(ABC):
             )
             for k in unknown:
                 del copy[k]
+        # A derived field (``init=False``) is recomputed by ``__post_init__``;
+        # ``to_dict`` wrote its value, and the constructor does not take it.
+        for name in [n for n in copy if not cls_fields[n].init]:
+            del copy[name]
         for name, val in list(copy.items()):
             if isinstance(val, list):
                 f = cls_fields[name]

@@ -21,7 +21,7 @@ from dataclasses import dataclass
 from typing import ClassVar, override
 
 from lucid.models._meta import model_family_meta
-from lucid.models._utils._common import check_non_negative, check_positive
+from lucid.models._utils._common import check_finite, check_non_negative, check_positive
 from lucid.models.generative._common._config import (
     GenerativeModelConfig,
     check_sample_space_channels,
@@ -424,17 +424,14 @@ class DIAMONDConfig(GenerativeModelConfig):
             )
         if self.denoise_steps < 1:
             raise ValueError(f"denoise_steps must be positive, got {self.denoise_steps}")
-        if self.sigma_offset_noise < 0.0:
-            raise ValueError(
-                f"sigma_offset_noise is a standard deviation, got " f"{self.sigma_offset_noise}"
-            )
+        owner = type(self).__name__
+        # sigma_offset_noise is a standard deviation, sigma_data scales the
+        # preconditioners, and the sigma sampler is log-normal in (p_mean, p_std).
+        check_non_negative(owner, sigma_offset_noise=self.sigma_offset_noise)
+        check_positive(owner, sigma_data=self.sigma_data, p_std=self.p_std)
+        check_finite(owner, p_mean=self.p_mean)
         if self.reward_frames < 1:
             raise ValueError(f"reward_frames must be positive, got {self.reward_frames}")
-        if self.sigma_data <= 0.0:
-            raise ValueError(
-                f"sigma_data scales the preconditioners and must be "
-                f"positive, got {self.sigma_data}"
-            )
 
     def _check_agent_scalars(self) -> None:
         """Refuse an actor-critic knob outside its domain."""
@@ -444,9 +441,10 @@ class DIAMONDConfig(GenerativeModelConfig):
             raise ValueError(f"gamma is a discount factor, got {self.gamma}")
         if not 0.0 <= self.lambda_ <= 1.0:
             raise ValueError(f"lambda_ is a mixing weight, got {self.lambda_}")
+        check_non_negative(type(self).__name__, entropy_weight=self.entropy_weight)
         if self.horizon < 2:
             raise ValueError(
-                f"lambda-returns need at least two imagined states, got " f"horizon={self.horizon}"
+                f"lambda-returns need at least two imagined states, got horizon={self.horizon}"
             )
         if self.burn_in < 0:
             raise ValueError(f"burn_in cannot be negative, got {self.burn_in}")

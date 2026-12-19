@@ -176,11 +176,14 @@ class NCSNConfig(GenerativeModelConfig):
             num_noise_levels=self.num_noise_levels,
             langevin_steps=self.langevin_steps,
         )
-        if not 0.0 < self.sigma_min < self.sigma_max:
+        check_positive(
+            owner,
+            sigma_min=self.sigma_min,
+            sigma_max=self.sigma_max,
+            langevin_eps=self.langevin_eps,
+        )
+        if not self.sigma_min < self.sigma_max:
             raise ValueError(
-                f"require 0 < sigma_min < sigma_max, got "
-                f"min={self.sigma_min}, max={self.sigma_max}"
+                f"require 0 < sigma_min < sigma_max, got min={self.sigma_min}, max={self.sigma_max}"
             )
-        if self.langevin_eps <= 0:
-            raise ValueError(f"langevin_eps must be positive, got {self.langevin_eps}")
         check_unet_stages(self)

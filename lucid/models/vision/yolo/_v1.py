@@ -45,7 +45,7 @@ from lucid.models._meta import model_family_meta
 from lucid.models._output import ObjectDetectionOutput
 from lucid.models._registry import register_model
 from lucid.models._utils._detection import batched_nms, box_iou
-from lucid.models.vision.yolo._config_check import check_yolo_head
+from lucid.models.vision._common._yolo import check_yolo_head
 from lucid.models._utils._detection_results import (
     check_per_image,
     detection_result,

@@ -197,6 +197,8 @@ __all__ = [
     "check_noise_prediction_channels",
     "check_unet_trunk",
     "check_unet_stages",
+    "check_sample_tiles",
+    "check_unet_group_widths",
     "check_ode_solver",
     "check_imagination_agent",
 ]
@@ -447,12 +449,8 @@ def check_patch_grid(
     side = patch_grid_side(sample_size)
     # A partial patch has no token to live in.
     check_divisible(owner, "sample_size", side, "patch_size", patch_size)
-    if hidden_size % 4 != 0:
-        raise ValueError(
-            f"{owner}: hidden_size must be divisible by 4 — the positional table "
-            f"splits it into sine and cosine over each of two axes, got "
-            f"{hidden_size}"
-        )
+    # The positional table splits the width into sine and cosine over each of two axes.
+    check_divisible(owner, "hidden_size", hidden_size, "the positional table's four parts", 4)
     check_divisible(owner, "hidden_size", hidden_size, "num_heads", num_heads)
 
 
@@ -473,6 +471,8 @@ class _TransformerBackboneConfig(Protocol):
     def frequency_embedding_size(self) -> int: ...
     @property
     def num_classes(self) -> int: ...
+    @property
+    def mlp_ratio(self) -> float: ...
 
 
 def patch_token_count(config: _TransformerBackboneConfig) -> int:
@@ -501,22 +501,23 @@ def check_transformer_backbone(config: _TransformerBackboneConfig) -> None:
 
     The patch grid (:func:`check_patch_grid`), a positive ``depth`` and
     ``num_classes`` (the label table has ``num_classes + 1`` rows, the extra
-    one the classifier-free-guidance null), and an even, positive
-    ``frequency_embedding_size`` (the timestep sinusoid is half cosine, half
-    sine) — the checks DiT, MeanFlow and TVM make first, once.
+    one the classifier-free-guidance null), a positive ``mlp_ratio``, and an
+    even, positive ``frequency_embedding_size`` (the timestep sinusoid is half
+    cosine, half sine) — the checks DiT, MeanFlow and TVM make first, once.
 
     Parameters
     ----------
     config : DiTConfig or MeanFlowConfig or TVMConfig
         A config with ``sample_size``, ``patch_size``, ``hidden_size``,
-        ``num_heads``, ``depth``, ``num_classes`` and
+        ``num_heads``, ``depth``, ``num_classes``, ``mlp_ratio`` and
         ``frequency_embedding_size``.
 
     Raises
     ------
     ValueError
-        As :func:`check_patch_grid`, or if ``depth``, ``num_classes`` or
-        ``frequency_embedding_size`` is not positive, or the last is odd.
+        As :func:`check_patch_grid`, or if ``depth``, ``num_classes``,
+        ``mlp_ratio`` or ``frequency_embedding_size`` is not positive, or the
+        last is odd.
     """
     owner = type(config).__name__
     check_positive(
@@ -527,15 +528,19 @@ def check_transformer_backbone(config: _TransformerBackboneConfig) -> None:
         depth=config.depth,
         num_classes=config.num_classes,
         frequency_embedding_size=config.frequency_embedding_size,
+        mlp_ratio=config.mlp_ratio,
     )
     check_patch_grid(
         owner, config.sample_size, config.patch_size, config.hidden_size, config.num_heads
     )
-    if config.frequency_embedding_size % 2 != 0:
-        raise ValueError(
-            f"{owner}: frequency_embedding_size must be even — the sinusoid "
-            f"splits it into cosine and sine, got {config.frequency_embedding_size}"
-        )
+    # The sinusoid is half cosine, half sine.
+    check_divisible(
+        owner,
+        "frequency_embedding_size",
+        config.frequency_embedding_size,
+        "the cosine/sine split",
+        2,
+    )
 
 
 # ── fields that live in the sample's own space ───────────────────────────────
@@ -660,6 +665,63 @@ def check_unet_trunk(config: _UNetTrunkConfig) -> None:
     check_dropout(owner, dropout=config.dropout)
 
 
+class _SampleConfig(Protocol):
+    """A config that knows its frame as ``(height, width)`` (read-only view)."""
+
+    @property
+    def sample_hw(self) -> tuple[int, int]: ...
+
+
+def check_sample_tiles(config: _SampleConfig, by_name: str, by: int) -> None:
+    """Refuse a sample whose sides a stride stack cannot tile.
+
+    A stack of stride-2 stages shrinks each side by ``by`` (the product of
+    its strides), so a side that is not a multiple of it changes the shape
+    the decoder hands back, or crops a border.  U-Nets, the VAE and the
+    VQ-VAE all read the same rule, so they refuse it here.
+
+    Parameters
+    ----------
+    config : GenerativeModelConfig
+        A config with ``sample_size``.
+    by_name : str
+        What ``by`` is made of, named in the message.
+    by : int
+        The total downsampling factor.
+
+    Raises
+    ------
+    ValueError
+        If ``by`` is not positive or a side is not a multiple of it.
+    """
+    owner = type(config).__name__
+    for axis, side in enumerate(config.sample_hw):
+        check_divisible(owner, f"sample_size[{axis}]", side, by_name, by)
+
+
+def check_unet_group_widths(config: _UNetTrunkConfig) -> None:
+    """Refuse a stage width that does not split into ``resnet_groups`` GroupNorm groups.
+
+    Parameters
+    ----------
+    config : DDPMConfig or NCSNConfig or ScoreSDEConfig
+        A config with ``base_channels``, ``channel_mult`` and ``resnet_groups``.
+
+    Raises
+    ------
+    ValueError
+        If ``base_channels * mult`` is not a multiple of ``resnet_groups``.
+    """
+    for i, mult in enumerate(config.channel_mult):
+        check_divisible(
+            type(config).__name__,
+            f"stage_channels[{i}]",
+            config.base_channels * mult,
+            "resnet_groups",
+            config.resnet_groups,
+        )
+
+
 def check_unet_stages(config: _UNetTrunkConfig) -> None:
     """Refuse a sample or stage width the U-Net's down/up path cannot tile.
 
@@ -678,18 +740,8 @@ def check_unet_stages(config: _UNetTrunkConfig) -> None:
     ValueError
         If a side or a stage width does not divide as above.
     """
-    owner = type(config).__name__
-    factor = 2 ** (len(config.channel_mult) - 1)
-    for axis, side in enumerate(config.sample_hw):
-        check_divisible(owner, f"sample_size[{axis}]", side, "2 ** (len(channel_mult) - 1)", factor)
-    for i, mult in enumerate(config.channel_mult):
-        check_divisible(
-            owner,
-            f"stage_channels[{i}]",
-            config.base_channels * mult,
-            "resnet_groups",
-            config.resnet_groups,
-        )
+    check_sample_tiles(config, "2 ** (len(channel_mult) - 1)", 2 ** (len(config.channel_mult) - 1))
+    check_unet_group_widths(config)
 
 
 # ── the ODE solver of the continuous-flow families ───────────────────────────

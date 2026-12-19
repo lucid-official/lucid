@@ -15,9 +15,11 @@ from dataclasses import dataclass
 from typing import ClassVar, Literal, override
 
 from lucid.models._meta import model_family_meta
+from lucid.models._utils._common import check_non_negative, check_positive
 from lucid.models.generative._common._config import (
     GenerativeModelConfig,
     check_sample_space_channels,
+    check_sample_tiles,
 )
 
 
@@ -181,47 +183,29 @@ class VQVAEConfig(GenerativeModelConfig):
     def __post_init__(self) -> None:
         super().__post_init__()
         check_sample_space_channels(self.in_channels, self.out_channels, "the reconstruction")
-        if self.num_embeddings <= 0:
-            raise ValueError(f"num_embeddings must be positive, got {self.num_embeddings}")
-        if self.embedding_dim <= 0:
-            raise ValueError(f"embedding_dim must be positive, got {self.embedding_dim}")
-        if self.hidden_channels <= 0:
-            raise ValueError(f"hidden_channels must be positive, got {self.hidden_channels}")
-        if self.num_downsample_layers <= 0:
-            raise ValueError(
-                "num_downsample_layers must be at least 1, got " f"{self.num_downsample_layers}"
-            )
-        if self.num_residual_layers < 0:
-            raise ValueError(
-                "num_residual_layers must be non-negative, got " f"{self.num_residual_layers}"
-            )
-        if self.residual_hidden_channels <= 0:
-            raise ValueError(
-                "residual_hidden_channels must be positive, got " f"{self.residual_hidden_channels}"
-            )
-        if self.commitment_cost < 0.0:
-            raise ValueError(f"commitment_cost must be non-negative, got {self.commitment_cost}")
+        owner = type(self).__name__
+        check_positive(
+            owner,
+            num_embeddings=self.num_embeddings,
+            embedding_dim=self.embedding_dim,
+            hidden_channels=self.hidden_channels,
+            num_downsample_layers=self.num_downsample_layers,
+            residual_hidden_channels=self.residual_hidden_channels,
+        )
+        check_non_negative(
+            owner,
+            num_residual_layers=self.num_residual_layers,
+            commitment_cost=self.commitment_cost,
+        )
 
         # A stride-2 stack that does not evenly divide the input silently
         # changes the reconstruction's shape, so reject it at config time
         # rather than at the decoder's output.
-        factor = 2**self.num_downsample_layers
-        h, w = self._spatial_size()
-        if h % factor or w % factor:
-            raise ValueError(
-                f"sample_size {self.sample_size} must be divisible by "
-                f"2 ** num_downsample_layers ({factor}) in both dimensions"
-            )
-
-    def _spatial_size(self) -> tuple[int, int]:
-        """Return ``sample_size`` normalised to an explicit ``(H, W)``."""
-        if isinstance(self.sample_size, tuple):
-            return self.sample_size
-        return int(self.sample_size), int(self.sample_size)
+        check_sample_tiles(self, "2 ** num_downsample_layers", 2**self.num_downsample_layers)
 
     @property
     def latent_grid_size(self) -> tuple[int, int]:
         """Spatial ``(H, W)`` of the discrete latent field."""
         factor = 2**self.num_downsample_layers
-        h, w = self._spatial_size()
+        h, w = self.sample_hw
         return h // factor, w // factor

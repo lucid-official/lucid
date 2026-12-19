@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from typing import ClassVar, Literal, override
 
 from lucid.models._meta import model_family_meta
+from lucid.models._utils._common import check_finite, check_positive, check_probability
 from lucid.models.generative._common._config import (
     GenerativeModelConfig,
     check_transformer_backbone,
@@ -320,16 +321,14 @@ class TVMConfig(GenerativeModelConfig):
 
     def _check_guidance(self) -> None:
         """Class dropout is a probability; ``w`` and its range are positive."""
-        if not 0.0 <= self.class_dropout <= 1.0:
-            raise ValueError(f"class_dropout is a probability, got {self.class_dropout}")
-        if self.guidance_scale <= 0.0:
-            raise ValueError(
-                f"guidance_scale must be positive — the network is conditioned "
-                f"on its reciprocal, got {self.guidance_scale}"
-            )
+        owner = type(self).__name__
+        check_probability(owner, class_dropout=self.class_dropout)
+        # The network is conditioned on the reciprocal of the guidance scale.
+        check_positive(owner, guidance_scale=self.guidance_scale)
         if self.guidance_range is not None:
+            check_positive(owner, guidance_range=self.guidance_range)
             low, high = self.guidance_range
-            if not 0.0 < low <= high:
+            if not low <= high:
                 raise ValueError(
                     f"guidance_range must be an ordered pair of positive "
                     f"weights, got {self.guidance_range}"
@@ -337,11 +336,10 @@ class TVMConfig(GenerativeModelConfig):
 
     def _check_times(self) -> None:
         """Logit-normal spreads are positive; the ``s = t`` share is a probability."""
-        for name in ("gap_std", "t_std", "s_std"):
-            if getattr(self, name) <= 0.0:
-                raise ValueError(f"{name} must be positive, got {getattr(self, name)}")
-        if not 0.0 <= self.ratio_t_equals_s <= 1.0:
-            raise ValueError(f"ratio_t_equals_s is a probability, got {self.ratio_t_equals_s}")
+        owner = type(self).__name__
+        check_positive(owner, gap_std=self.gap_std, t_std=self.t_std, s_std=self.s_std)
+        check_finite(owner, gap_mean=self.gap_mean, t_mean=self.t_mean, s_mean=self.s_mean)
+        check_probability(owner, ratio_t_equals_s=self.ratio_t_equals_s)
 
     def _check_latent(self) -> None:
         """Output channels match the latent's; each channel's whitening is valid."""
@@ -352,8 +350,8 @@ class TVMConfig(GenerativeModelConfig):
                 f"({self.in_channels}), got {len(self.latent_mean)} and "
                 f"{len(self.latent_std)}"
             )
-        if any(value <= 0.0 for value in self.latent_std):
-            raise ValueError(f"latent_std must be positive, got {self.latent_std}")
+        check_finite(type(self).__name__, latent_mean=self.latent_mean)
+        check_positive(type(self).__name__, latent_std=self.latent_std)
 
     def _check_averages(self) -> None:
         """Both EMA rates lie in ``[0, 1)``; the evaluation one may be absent."""

@@ -86,7 +86,7 @@ class TestRealNVPConfig:
 
     def test_odd_final_scale_rejected(self) -> None:
         # 24 / 2 ** 3 = 3 — an odd final extent has no checkerboard.
-        with pytest.raises(ValueError, match="odd"):
+        with pytest.raises(ValueError, match="final-scale extent"):
             RealNVPConfig(sample_size=24, num_scales=4)
 
     def test_data_constraint_range(self) -> None:
@@ -314,9 +314,9 @@ class TestRealNVPTraining:
 
         final = model(batch(32))
         assert final.loss is not None and first is not None
-        assert (
-            float(final.loss.item()) < first
-        ), f"bits/dim did not improve: {first} → {float(final.loss.item())}"
+        assert float(final.loss.item()) < first, (
+            f"bits/dim did not improve: {first} → {float(final.loss.item())}"
+        )
 
 
 # ─────────────────────────────────────────────────────────────────────────────

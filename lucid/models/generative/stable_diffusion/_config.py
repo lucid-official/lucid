@@ -4,7 +4,12 @@ from dataclasses import dataclass
 from typing import ClassVar, override
 
 from lucid.models._meta import model_family_meta
-from lucid.models._utils._common import check_non_negative, check_positive
+from lucid.models._utils._common import (
+    check_divisible,
+    check_non_negative,
+    check_positive,
+    check_stage_divisible,
+)
 from lucid.models.generative._common._config import (
     BetaSchedule,
     DiffusionModelConfig,
@@ -14,15 +19,13 @@ from lucid.models.generative._common._config import (
 __all__ = ["StableDiffusionConfig"]
 
 
-def _check_unet_widths(widths: tuple[int, ...], head_dim: int) -> None:
+def _check_unet_widths(owner: str, widths: tuple[int, ...], head_dim: int) -> None:
     """Refuse U-Net widths the attention heads or the timestep embedding split unevenly."""
-    if widths[0] % 2:
-        raise ValueError(
-            f"the first U-Net width {widths[0]} is the timestep embedding's, "
-            f"which splits into cosine and sine halves: it must be even"
-        )
-    if any(w % head_dim != 0 for w in widths):
-        raise ValueError(f"attention_head_dim {head_dim} must divide every U-Net width {widths}")
+    # The first width is the timestep embedding's: half cosine, half sine.
+    check_divisible(owner, "unet_block_out_channels[0]", widths[0], "the cosine/sine split", 2)
+    check_stage_divisible(
+        owner, "unet_block_out_channels", widths, "attention_head_dim", (head_dim,) * len(widths)
+    )
 
 
 @model_family_meta(
@@ -243,28 +246,25 @@ class StableDiffusionConfig(DiffusionModelConfig):
             raise TypeError(
                 f"sample_size must be a square int for this family, got {self.sample_size}"
             )
-        if self.sample_size % self.downsample_factor != 0:
-            raise ValueError(
-                f"sample_size {self.sample_size} is not divisible by "
-                f"downsample_factor {self.downsample_factor}"
-            )
-        latent = self.latent_size
-        if latent % 2 ** (len(self.unet_block_out_channels) - 1) != 0:
-            raise ValueError(
-                f"the U-Net halves its input {len(self.unet_block_out_channels) - 1} "
-                f"times, which a latent of {latent} cannot survive"
-            )
+        check_divisible(
+            owner, "sample_size", self.sample_size, "downsample_factor", self.downsample_factor
+        )
+        # The U-Net halves its input once per stage but the last.
+        check_divisible(
+            owner,
+            "the latent side",
+            self.latent_size,
+            "2 ** (len(unet_block_out_channels) - 1)",
+            2 ** (len(self.unet_block_out_channels) - 1),
+        )
         for name, widths in (
             ("vae_block_out_channels", self.vae_block_out_channels),
             ("unet_block_out_channels", self.unet_block_out_channels),
         ):
-            bad = [w for w in widths if w % self.norm_num_groups != 0]
-            if bad:
-                raise ValueError(
-                    f"every width in {name} must be divisible by "
-                    f"norm_num_groups={self.norm_num_groups}, got {bad}"
-                )
-        _check_unet_widths(self.unet_block_out_channels, self.attention_head_dim)
+            check_stage_divisible(
+                owner, name, widths, "norm_num_groups", (self.norm_num_groups,) * len(widths)
+            )
+        _check_unet_widths(owner, self.unet_block_out_channels, self.attention_head_dim)
         if self.beta_schedule not in ("linear", "scaled_linear"):
             raise ValueError(
                 f"beta_schedule must be 'linear' or 'scaled_linear', got {self.beta_schedule!r}"

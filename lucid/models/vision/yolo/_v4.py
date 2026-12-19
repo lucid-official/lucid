@@ -73,7 +73,7 @@ from lucid.models.vision.yolo._v3 import (
     _scale_priors,
 )
 from lucid.models._utils._common import apply_overrides, check_positive
-from lucid.models.vision.yolo._config_check import check_yolo_head
+from lucid.models.vision._common._yolo import check_yolo_head
 from lucid.models._utils._detection_results import check_per_image
 
 _IGNORE_IOU_THRESH = 0.7
