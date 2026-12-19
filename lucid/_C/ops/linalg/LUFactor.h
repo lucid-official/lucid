@@ -25,9 +25,10 @@
 //
 // Notes
 // -----
-// - The CPU stream dispatches to LAPACK ``sgetrf_``/``dgetrf_`` via
-//   ``IBackend::linalg_lu_factor()``.  The GPU stream round-trips
-//   through MLX-on-CPU because Accelerate LAPACK is FP32/FP64 only.
+// - The CPU stream dispatches to LAPACK ``sgetrf_``/``dgetrf_`` (``cgetrf_``/
+//   ``zgetrf_`` for ``C64``/``C128``) via ``IBackend::linalg_lu_factor()``.
+//   The GPU stream runs the CPU backend's LAPACK and uploads the result; it
+//   holds ``C64`` only, MLX having no ``complex128``.
 // - A singular matrix is factored: its packed $U$ has a zero on the
 //   diagonal and ``info`` says where (``getrf``'s own code).
 // - **No autograd**: the differentiable LU backward is not wired.
@@ -54,7 +55,7 @@ namespace lucid {
 // Parameters
 // ----------
 // a : const TensorImplPtr&
-//     Square float tensor of shape ``(..., n, n)``.  Leading dimensions
+//     Float or complex tensor of shape ``(..., m, n)``.  Leading dimensions
 //     are treated as independent batch axes — one factorisation is
 //     produced per batch element.
 //
@@ -80,7 +81,7 @@ namespace lucid {
 // Raises
 // ------
 // LucidError
-//     When ``a`` is below 2-D or not float-typed.  A singular matrix is
+//     When ``a`` is below 2-D or not float- or complex-typed.  A singular matrix is
 //     reported through ``info``, never raised.
 //
 // See Also
@@ -90,7 +91,7 @@ namespace lucid {
 //
 // References
 // ----------
-// LAPACK ``sgetrf``/``dgetrf``; *LAPACK Users' Guide* §2.5.
+// LAPACK ``sgetrf``/``dgetrf``/``cgetrf``/``zgetrf``; *LAPACK Users' Guide* §2.5.
 LUCID_API std::vector<TensorImplPtr> lu_factor_op(const TensorImplPtr& a);
 
 }  // namespace lucid

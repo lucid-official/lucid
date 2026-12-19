@@ -555,6 +555,9 @@ def ldl_factor(input: Tensor, *, hermitian: bool = False) -> tuple[Tensor, Tenso
 
         A \,=\, L\,D\,L^\top,
 
+    and the same for a complex *symmetric* :math:`A = A^\top` (``complex64`` /
+    ``complex128``, ``hermitian=False``) — the transpose is not conjugated.
+
     where :math:`L` is unit-lower-triangular and :math:`D` is
     block-diagonal with :math:`1 \times 1` or :math:`2 \times 2`
     blocks.  Unlike :func:`cholesky`, this factorization exists for
@@ -567,7 +570,9 @@ def ldl_factor(input: Tensor, *, hermitian: bool = False) -> tuple[Tensor, Tenso
     hermitian : bool, keyword-only, optional
         Whether a complex ``input`` is Hermitian rather than symmetric.  A real
         ``input`` is both, so either value factors it the same.  Default
-        ``False``, as the reference's.
+        ``False``, as the reference's.  ``True`` on a complex ``input`` raises
+        :class:`NotImplementedError`: it asks for the Hermitian
+        :math:`A = L D L^H` (LAPACK ``hetrf``), which the engine does not have.
 
     Returns
     -------
@@ -617,8 +622,7 @@ def ldl_factor(input: Tensor, *, hermitian: bool = False) -> tuple[Tensor, Tenso
     >>> piv
     tensor([1, 2], dtype=lucid.int32)
     """
-    del hermitian  # only real input is factored, where it changes nothing
-    LD, pivots, _ = _ldl_factor_ex(input, check_errors=True, op="ldl_factor")
+    LD, pivots, _ = _ldl_factor_ex(input, check_errors=True, op="ldl_factor", hermitian=hermitian)
     return _LdlFactorResult(LD, pivots)
 
 
@@ -642,7 +646,8 @@ def ldl_factor_ex(
     input : Tensor
         Symmetric / Hermitian matrix of shape ``(*, n, n)``.
     hermitian : bool, keyword-only, optional
-        As :func:`ldl_factor`.  Default ``False``.
+        As :func:`ldl_factor`, including its refusal of ``True`` on a complex
+        ``input``.  Default ``False``.
     check_errors : bool, keyword-only, optional
         If ``True``, raise :class:`LinAlgError` for the first failed matrix
         instead of reporting it through ``info``.
@@ -660,7 +665,8 @@ def ldl_factor_ex(
     ``LD`` differentiates as :func:`ldl_factor`'s does — the reference
     framework does not differentiate it.  A matrix whose ``info`` is
     non-zero receives no gradient, as a failed matrix of the other
-    ``*_ex`` variants does.
+    ``*_ex`` variants does.  A complex ``LD`` has no derivative: its backward
+    raises :class:`NotImplementedError`, as the reference's does for every dtype.
 
     Examples
     --------
@@ -670,21 +676,33 @@ def ldl_factor_ex(
     >>> int(info)
     1
     """
-    del hermitian  # only real input is factored, where it changes nothing
-    return _ldl_factor_ex(input, check_errors=check_errors, op="ldl_factor_ex")
+    return _ldl_factor_ex(input, check_errors=check_errors, op="ldl_factor_ex", hermitian=hermitian)
 
 
-def _ldl_factor_ex(A: Tensor, *, check_errors: bool, op: str) -> _LdlFactorExResult:
+def _ldl_factor_ex(
+    A: Tensor, *, check_errors: bool, op: str, hermitian: bool
+) -> _LdlFactorExResult:
     """``(LD, pivots, info)``, ``info`` being ``sytrf``'s own code from the
     kernel; ``check_errors`` raises for the first matrix it marks.  The
-    kernel takes real input only, for which symmetric and Hermitian are one
-    and the same, so ``hermitian`` has nothing to choose here."""
+    kernel is the symmetric ``A = L D Lᵀ``: for a real ``A`` that is also the
+    Hermitian one, so ``hermitian`` chooses nothing; for a complex ``A`` it
+    does, and only ``False`` has a kernel."""
+    if hermitian and A.is_complex():
+        raise NotImplementedError(
+            f"{op}: hermitian=True on a complex matrix needs the Hermitian factorization "
+            "A = L D Lᴴ (LAPACK hetrf), which the engine does not have yet; "
+            "hermitian=False factors the complex symmetric A = L D Lᵀ"
+        )
     ld_impl, piv_impl, info_impl = _la.ldl_factor(_unwrap(A))
     LD, pivots, info = lucid.tril(_wrap(ld_impl)), _wrap(piv_impl), _wrap(info_impl)
     if check_errors:
         _raise_ex_failure(op, info, _zero_block_reason)
     if A.requires_grad and _C_engine.grad_enabled():
-        tracked = _LDLFactorGrad.apply(A, LD, pivots, info)
+        tracked = (
+            _LDLFactorComplexGrad.apply(A, LD)
+            if A.is_complex()
+            else _LDLFactorGrad.apply(A, LD, pivots, info)
+        )
         assert isinstance(tracked, Tensor)
         LD = tracked
     return _LdlFactorExResult(LD, pivots, info)
@@ -780,6 +798,30 @@ class _LDLFactorGrad(Function):
         G = lucid.matmul(lucid.matmul(P.mT, 0.5 * (Z + Z.mT)), P)
         grad = 2.0 * lucid.tril(G) - lucid.diag_embed(G.diagonal(dim1=-2, dim2=-1))
         return lucid.where(failed, lucid.zeros_like(grad), grad), None, None, None
+
+
+@final
+class _LDLFactorComplexGrad(Function):
+    """The packed factor of a complex symmetric ``ldl_factor``, which has no derivative.
+
+    The reference defines none, for any dtype, and raises on backward.  A detached
+    factor would train nothing without a word, so it stays attached to ``A`` and
+    the backward says so.  The real formula (:class:`_LDLFactorGrad`) needs the
+    inverse of ``D``, and ``inv`` has no complex kernel to give it.
+    """
+
+    @override
+    @staticmethod
+    def forward(ctx: FunctionCtx, A: Tensor, LD: Tensor) -> Tensor:
+        return LD.detach()
+
+    @override
+    @staticmethod
+    def backward(ctx: FunctionCtx, grad_out: Tensor) -> tuple[Tensor, None]:
+        raise NotImplementedError(
+            "ldl_factor: a complex matrix has no derivative yet (the reference defines none "
+            "either); factor it under lucid.no_grad() or take the real and imaginary parts apart"
+        )
 
 
 def _complete_svd_basis(factor: Tensor, full_dim: int, k: int, *, columns: bool) -> Tensor:
@@ -1096,7 +1138,9 @@ def _lu_solve_general(
     if left and not adjoint:
         return _wrap(_la.lu_solve(_unwrap(LU), _unwrap(piv), _unwrap(B)))
     if not left:
-        return _lu_solve_general(LU, piv, B.mT, left=True, adjoint=not adjoint).mT
+        # X A = B  <=>  Aᴴ Xᴴ = Bᴴ, so the transposed problem is the *adjoint* solve
+        # (the plain transpose for a real dtype).
+        return _lu_solve_general(LU, piv, B.mH, left=True, adjoint=not adjoint).mH
     lu_sh = tuple(int(s) for s in LU.shape)
     b_sh = tuple(int(s) for s in B.shape)
     if len(lu_sh) < 2 or lu_sh[-1] != lu_sh[-2]:
@@ -1114,8 +1158,8 @@ def _lu_solve_general(
     eye = lucid.eye(n, dtype=LU.dtype, device=LU.device)
     L = lucid.tril(LU, -1) + eye
     U = lucid.triu(LU)
-    y = solve_triangular(U.mT, B, upper=False)
-    z = solve_triangular(L.mT, y, upper=True, unitriangular=True)
+    y = solve_triangular(U.mH, B, upper=False)
+    z = solve_triangular(L.mH, y, upper=True, unitriangular=True)
     return lucid.matmul(P, z)
 
 

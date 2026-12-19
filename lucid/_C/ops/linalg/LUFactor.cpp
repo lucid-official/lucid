@@ -1,7 +1,7 @@
 // lucid/_C/ops/linalg/LUFactor.cpp
 //
 // Implements lu_factor_op: LU factorisation with partial pivoting via
-// IBackend::linalg_lu_factor() → LAPACK sgetrf_/dgetrf_.
+// IBackend::linalg_lu_factor() → LAPACK sgetrf_/dgetrf_/cgetrf_/zgetrf_.
 
 #include "LUFactor.h"
 
@@ -21,7 +21,8 @@ namespace lucid {
 
 std::vector<TensorImplPtr> lu_factor_op(const TensorImplPtr& a) {
     using namespace linalg_detail;
-    Validator::input(a, "lu_factor.a").float_only();
+    auto check = Validator::input(a, "lu_factor.a");
+    float_or_complex(check, a);
     if (a->shape().size() < 2)
         ErrorBuilder("lu_factor.a").invalid_argument("input must be at least 2-D");
 

@@ -51,12 +51,6 @@ TensorImplPtr solve_triangular_aligned(const TensorImplPtr& a,
     return out;
 }
 
-// The solve takes a complex operand (BLAS ``ctrsm`` / ``ztrsm``).  Any other
-// dtype the substitution cannot take keeps ``float_only``'s refusal.
-Validator& float_or_complex(Validator& v, const TensorImplPtr& t) {
-    return (t && is_complex(t->dtype())) ? v.non_null() : v.float_only();
-}
-
 // dB = A⁻ᵀ G and dA = Π(-dB Xᵀ), with Π the triangle the forward read.  On a
 // complex dtype this is the real-dtype formula, and the callers conjugate
 // around it (``autograd/ComplexGrad.h``), which makes it A⁻ᴴ G and -dB Xᴴ.

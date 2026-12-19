@@ -48,10 +48,13 @@ def _lu_solve_packed(LU: Tensor, pivots: Tensor, B: Tensor) -> Tensor:
 
 
 def _square_lu_backward(L: Tensor, U: Tensor, gL: Tensor, gU: Tensor) -> Tensor:
-    """``L⁻ᵀ · (tril(Lᵀ gL, -1) + triu(gU Uᵀ)) · U⁻ᵀ`` for square, triangular ``L``, ``U``."""
-    M = lucid.tril(lucid.matmul(L.mT, gL), -1) + lucid.triu(lucid.matmul(gU, U.mT))
-    X = solve_triangular(U.mT, M, upper=False, left=False)
-    return solve_triangular(L.mT, X, upper=True, unitriangular=True)
+    """``L⁻ᴴ · (tril(Lᴴ gL, -1) + triu(gU Uᴴ)) · U⁻ᴴ`` for square, triangular ``L``, ``U``.
+
+    ``ᴴ`` is the conjugate transpose, which is the plain one for a real dtype.
+    """
+    M = lucid.tril(lucid.matmul(L.mH, gL), -1) + lucid.triu(lucid.matmul(gU, U.mH))
+    X = solve_triangular(U.mH, M, upper=False, left=False)
+    return solve_triangular(L.mH, X, upper=True, unitriangular=True)
 
 
 @final
@@ -63,13 +66,16 @@ class _LUFactorGrad(Function):
     ``gL = tril(G, -1)`` and ``gU = triu(G)`` read off the packed gradient,
     the reference framework's backward for a square ``A`` is::
 
-        dA = P · L⁻ᵀ · (tril(Lᵀ gL, -1) + triu(gU Uᵀ)) · U⁻ᵀ
+        dA = P · L⁻ᴴ · (tril(Lᴴ gL, -1) + triu(gU Uᴴ)) · U⁻ᴴ
+
+    with ``ᴴ`` the conjugate transpose — the plain transpose for a real ``A`` —
+    ``P`` being real in either case.
 
     A rectangular ``A`` splits the square factorisation off and carries the
     rest.  Wide (``m < n``, ``U = [U₁ | U₂]``): ``U₂ = L⁻¹ A₂``, so
-    ``dA₂ = L⁻ᵀ gU₂`` and ``L`` also receives ``-dA₂ U₂ᵀ``; the square rule
+    ``dA₂ = L⁻ᴴ gU₂`` and ``L`` also receives ``-dA₂ U₂ᴴ``; the square rule
     runs on ``(L, U₁)``.  Tall (``m > n``, ``L = [L₁; L₂]``): ``L₂ = A₂ U⁻¹``,
-    so ``dA₂ = gL₂ U⁻ᵀ`` and ``U`` also receives ``-L₂ᵀ dA₂``; the square rule
+    so ``dA₂ = gL₂ U⁻ᴴ`` and ``U`` also receives ``-L₂ᴴ dA₂``; the square rule
     runs on ``(L₁, U)``.
 
     The triangular solves go through the differentiable solve, and ``L`` and
@@ -99,13 +105,13 @@ class _LUFactorGrad(Function):
             dA = _square_lu_backward(L, U, gL, gU)
         elif m < n:
             U2 = U[..., :, k:]
-            dA2 = solve_triangular(L.mT, gU[..., :, k:], upper=True, unitriangular=True)
-            dA1 = _square_lu_backward(L, U[..., :, :k], gL - dA2 @ U2.mT, gU[..., :, :k])
+            dA2 = solve_triangular(L.mH, gU[..., :, k:], upper=True, unitriangular=True)
+            dA1 = _square_lu_backward(L, U[..., :, :k], gL - dA2 @ U2.mH, gU[..., :, :k])
             dA = lucid.cat([dA1, dA2], dim=-1)
         else:
             L2 = L[..., k:, :]
-            dA2 = solve_triangular(U.mT, gL[..., k:, :], upper=False, left=False)
-            dA1 = _square_lu_backward(L[..., :k, :], U, gL[..., :k, :], gU - L2.mT @ dA2)
+            dA2 = solve_triangular(U.mH, gL[..., k:, :], upper=False, left=False)
+            dA1 = _square_lu_backward(L[..., :k, :], U, gL[..., :k, :], gU - L2.mH @ dA2)
             dA = lucid.cat([dA1, dA2], dim=-2)
         return lucid.matmul(P, dA), None, None
 

@@ -11,9 +11,13 @@
 // written as $A = LBL^\top$ ($B$ for "block-diagonal").
 //
 // Forward dispatches to ``IBackend::linalg_ldl_factor``, which calls LAPACK
-// ``*sytrf`` (``ssytrf`` / ``dsytrf``) on the CPU path using the Bunch-Kaufman
-// diagonal-pivoting strategy.  The GPU path falls back to the CPU kernel
-// because MLX does not expose ``*sytrf`` natively.
+// ``*sytrf`` (``ssytrf`` / ``dsytrf`` / ``csytrf`` / ``zsytrf``) on the CPU path
+// using the Bunch-Kaufman diagonal-pivoting strategy.  The GPU path falls back
+// to the CPU kernel because MLX does not expose ``*sytrf`` natively.
+//
+// A complex input is factored as a complex *symmetric* matrix,
+// $A = L D L^\top$ with no conjugation.  The Hermitian $A = L D L^H$
+// (``*hetrf``) has no kernel here: the op takes no ``hermitian`` flag.
 //
 // Output packing follows the LAPACK convention:
 // - The packed factor matrix has the same shape as the input ``(..., N, N)``.
@@ -58,9 +62,9 @@ namespace lucid {
 // Parameters
 // ----------
 // a : TensorImplPtr
-//     Square symmetric matrix of shape ``(..., N, N)`` with dtype ``F32`` or
-//     ``F64``.  The matrix need not be positive definite; only the lower
-//     triangle is read.
+//     Square symmetric matrix of shape ``(..., N, N)`` with dtype ``F32``,
+//     ``F64``, ``C64`` or ``C128``.  The matrix need not be positive definite;
+//     only the lower triangle is read.
 //
 // Returns
 // -------
@@ -97,7 +101,8 @@ namespace lucid {
 // Raises
 // ------
 // LucidError
-//     If ``a`` is not at least 2-D, not square, or has a non-float dtype.
+//     If ``a`` is not at least 2-D, not square, or has a dtype that is neither
+//     float nor complex.
 //     A singular $D$ completes the factorisation and is reported through
 //     ``info``, never raised.
 //

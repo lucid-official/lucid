@@ -45,6 +45,7 @@
 #include "../../core/Shape.h"
 #include "../../core/Storage.h"
 #include "../../core/TensorImpl.h"
+#include "../../core/Validate.h"
 #include "../../core/fwd.h"
 #include "../../kernel/BinaryKernel.h"
 #include "../utils/Layout.h"
@@ -214,6 +215,23 @@ inline void require_solver_dtype(Dtype dt, const char* op) {
     if (is_integral(dt))
         throw_dtype_refusal(op, dt, DtypeRefusal::Guard, CastHint::Floating);
     require_float(dt, op);
+}
+
+// The complex-aware sibling of :func:`require_solver_dtype`, for a solver whose
+// kernel also has a complex LAPACK routine (``getrf`` / ``sytrf``): a complex
+// dtype passes, every other dtype is judged exactly as before.
+inline void require_solver_dtype_or_complex(Dtype dt, const char* op) {
+    if (!is_complex(dt))
+        require_solver_dtype(dt, op);
+}
+
+// The dtype check of a solver with a complex kernel (``getrf`` / ``getrs`` /
+// ``trsm``): a complex operand is accepted, any other dtype keeps
+// ``float_only``'s refusal.  The schema-less solvers use
+// :func:`require_solver_dtype_or_complex`; this is the same rule for the ones
+// that already validate through a :class:`Validator`.
+inline Validator& float_or_complex(Validator& v, const TensorImplPtr& t) {
+    return (t && is_complex(t->dtype())) ? v.non_null() : v.float_only();
 }
 
 // Whether the trailing matrix of ``sh`` has no entries.

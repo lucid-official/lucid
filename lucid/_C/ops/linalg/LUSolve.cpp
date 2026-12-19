@@ -6,6 +6,7 @@
 // those aligned operands.
 #include "LUSolve.h"
 
+#include "../../autograd/ComplexGrad.h"
 #include "../../backend/Dispatcher.h"
 #include "../../core/ErrorBuilder.h"
 #include "../../core/GradMode.h"
@@ -61,7 +62,9 @@ TensorImplPtr permutation_of(const TensorImplPtr& LU, const TensorImplPtr& pivot
 // dB = A⁻ᵀ G and dLU = triu(R) + tril(L⁻ᵀ R Uᵀ, -1) with R = -U⁻ᵀ G Xᵀ.
 //
 // The triangular solves read LUᵀ: its lower triangle is Uᵀ, its upper
-// triangle with a unit diagonal is Lᵀ — the same packing LAPACK uses.
+// triangle with a unit diagonal is Lᵀ — the same packing LAPACK uses.  On a
+// complex dtype this is the real-dtype formula, and the callers conjugate
+// around it (``autograd/ComplexGrad.h``), which makes it A⁻ᴴ G and R = -Y Xᴴ.
 std::vector<TensorImplPtr> lu_solve_adjoint(const TensorImplPtr& LU,
                                             const TensorImplPtr& pivots,
                                             const TensorImplPtr& x,
@@ -83,10 +86,12 @@ std::vector<Storage> LUSolveBackward::apply(Storage grad_out) {
     NoGradGuard ng;
     using ::lucid::helpers::fresh;
     auto LU = fresh(Storage{saved_inputs_[0]}, input_shapes_[0], dtype_, device_);
-    auto G = fresh(std::move(grad_out), out_shape_, dtype_, device_);
+    auto G =
+        fresh(conj_if_complex(grad_out, out_shape_, dtype_, device_), out_shape_, dtype_, device_);
     auto X = fresh(Storage{saved_output_}, out_shape_, dtype_, device_);
     auto grads = lu_solve_adjoint(LU, pivots_, X, G);
-    return {grads[0]->storage(), grads[1]->storage()};
+    return {conj_if_complex(grads[0]->storage(), input_shapes_[0], dtype_, device_),
+            conj_if_complex(grads[1]->storage(), input_shapes_[1], dtype_, device_)};
 }
 
 std::vector<TensorImplPtr> LUSolveBackward::apply_for_graph(const TensorImplPtr& grad_out) {
@@ -96,7 +101,8 @@ std::vector<TensorImplPtr> LUSolveBackward::apply_for_graph(const TensorImplPtr&
         ErrorBuilder("lu_solve").fail("graph-mode backward is missing its saved inputs");
     // X recomputed so its own dependence on LU and B is recorded.
     auto x = lu_solve_aligned(LU, pivots_, b);
-    return lu_solve_adjoint(LU, pivots_, x, grad_out);
+    auto grads = lu_solve_adjoint(LU, pivots_, x, conj_if_complex(grad_out));
+    return {conj_if_complex(grads[0]), conj_if_complex(grads[1])};
 }
 
 void LUSolveBackward::validate_versions() {
@@ -111,7 +117,8 @@ lu_solve_op(const TensorImplPtr& LU, const TensorImplPtr& pivots, const TensorIm
     using namespace linalg_detail;
     Validator::input(LU, "lu_solve.LU").non_null();
     check_schema_dtype(LUSolveBackward::schema_v1, LU->dtype());
-    Validator::input(LU, "lu_solve.LU").float_only();
+    auto check_lu = Validator::input(LU, "lu_solve.LU");
+    float_or_complex(check_lu, LU);
     // LAPACK's ``ipiv`` is ``const int*``, so the buffer is read 32 bits at
     // a time whatever dtype it arrived as.  Only checking for null let
     // three separate failures through: an int8 or bool pivot vector was
@@ -122,7 +129,8 @@ lu_solve_op(const TensorImplPtr& LU, const TensorImplPtr& pivots, const TensorIm
     Validator::input(pivots, "lu_solve.pivots").non_null().dtype_eq(Dtype::I32);
     Validator::input(b, "lu_solve.b").non_null();
     check_schema_dtype(LUSolveBackward::schema_v1, b->dtype());
-    Validator::input(b, "lu_solve.b").float_only();
+    auto check_b = Validator::input(b, "lu_solve.b");
+    float_or_complex(check_b, b);
     Validator::pair(LU, b, "lu_solve").same_dtype().same_device();
     Validator::pair(LU, pivots, "lu_solve").same_device();
 
