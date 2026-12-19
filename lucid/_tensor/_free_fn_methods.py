@@ -24,6 +24,7 @@ from collections.abc import Callable, Sequence
 
 from lucid._C import engine as _C_engine
 
+from lucid._scalar_args import _as_int
 from lucid._tensor.tensor import Tensor
 
 #: ``x.<name>(...)`` is ``lucid.<name>(x, ...)``: the composites among the
@@ -202,11 +203,8 @@ def _polygamma(self: Tensor, n: int) -> Tensor:
 def _parse_sum_to_size_target(
     size: tuple[int | Sequence[int], ...], src: tuple[int, ...]
 ) -> tuple[int, ...]:
-    target = (
-        tuple(int(s) for s in size[0])
-        if len(size) == 1 and isinstance(size[0], Sequence)
-        else tuple(int(s) for s in size if isinstance(s, int))
-    )
+    sizes = size[0] if len(size) == 1 and isinstance(size[0], Sequence) else size
+    target = tuple(_as_int("sum_to_size", "size", s, sized=True, in_list=True) for s in sizes)
     lead = len(src) - len(target)
     if lead < 0 or any(ts != ss and ts != 1 for ts, ss in zip(target, src[lead:], strict=True)):
         raise _C_engine.ShapeMismatch(f"size {list(target)} is not expandable to size {list(src)}.")
@@ -309,11 +307,7 @@ def _swapdims_(self: Tensor, dim0: int, dim1: int) -> Tensor:
 def _squeeze_(self: Tensor, dim: int | Sequence[int] | None = None) -> Tensor:
     """In-place version of :meth:`Tensor.squeeze`."""
     return _rebind_view_inplace(
-        self,
-        "squeeze_",
-        lambda x: (
-            x.squeeze() if dim is None else x.squeeze(dim if isinstance(dim, int) else list(dim))
-        ),
+        self, "squeeze_", lambda x: x.squeeze(list(dim) if isinstance(dim, Sequence) else dim)
     )
 
 

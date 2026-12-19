@@ -512,6 +512,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - a size beyond int64 is a TypeError (LCD-1128)
 
+- size, stride, unfold, sum_to_size read ints via the owner
+
 ### Added
 
 - expose Tracer.is_constant for a value kept past the call

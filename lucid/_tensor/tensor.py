@@ -46,6 +46,7 @@ from lucid._device import device as _device_cls, _device_from_engine
 from lucid._dispatch import _read_grad, _set_grad, _set_requires_grad, _swap_data, _wrap
 from lucid._factories.creation import zeros as _zeros, ones as _ones, empty as _empty, full as _full
 from lucid._factories.converters import tensor as _tensor_fn, _to_impl, _refuse_dlpack_of_grad
+from lucid._scalar_args import _as_int, _as_ints
 from lucid._scalar_cast import scale_factors
 from lucid._tensor._pickle import _reduce_tensor
 
@@ -821,9 +822,7 @@ class Tensor:
             \text{numel} = \prod_{i=0}^{d-1} \text{size}(i).
         """
         s = tuple(self._impl.shape)
-        if dim is not None:
-            return s[dim]
-        return s
+        return s if dim is None else s[_as_int("size", "dim", dim)]
 
     def is_contiguous(self) -> bool:
         r"""Return ``True`` if the tensor's data is stored contiguously in memory.
@@ -1835,6 +1834,7 @@ class Tensor:
         (3, 3)
         >>> # windows: [0,1,2], [2,3,4], [4,5,6]
         """
+        dimension, size, step = _as_ints("unfold", dimension=dimension, size=size, step=step)
         return _wrap(_C_engine.unfold_dim(self._impl, dimension, size, step))
 
     @property
@@ -2441,9 +2441,7 @@ class Tensor:
         byte_strides: list[int] = list(self._impl.stride)
         itemsz: int = self.dtype.itemsize
         elem_strides = tuple(s // itemsz for s in byte_strides)
-        if dim is None:
-            return elem_strides
-        return elem_strides[dim]
+        return elem_strides if dim is None else elem_strides[_as_int("stride", "dim", dim)]
 
     def data_ptr(self) -> int:
         r"""Return the address of the first element as an integer.
