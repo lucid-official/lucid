@@ -658,6 +658,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - shared range checks for floats and token ids (LCD-1132)
 
+- hold text token ids to the vocabulary (LCD-1132)
+
 ### Performance
 
 - Drop the redundant Python `contiguous` call in `Tensor.copy_` so non-contiguous views pack straight into dense destinations (64 MiB `x.copy_(y.t())` peak rise drops from 64.16 MB to 0.11 MB on Mac Studio, and broadcast `x.copy_(y)` from 128.16 MB to 64.14 MB), while hardening overlapping CPU strided copies, `memmove` self-copies, Metal `SharedStorage` isolation, `write_into_shared` packing, and `assign_from` leaf tracking, and correcting six stale GPU-private engine comments (LCD-1016).

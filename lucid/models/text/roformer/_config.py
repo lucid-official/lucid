@@ -100,6 +100,9 @@ class RoFormerConfig(LanguageModelConfig):
     """
 
     model_type: ClassVar[str] = "roformer"
+    # The embedding table is built with ``padding_idx=pad_token_id``, so a negative id counts
+    # back from the last row.
+    signed_token_ids: ClassVar[tuple[str, ...]] = ("pad_token_id",)
 
     # RoFormer-base in the paper: L=12, H=768, A=12, intermediate=3072.
     vocab_size: int = 50_000

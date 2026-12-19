@@ -12,10 +12,16 @@ decision — if only one family uses it, keep it in that family's config.
 """
 
 from dataclasses import dataclass
+from collections.abc import Mapping
 from typing import ClassVar, Literal, Protocol
 
 from lucid.models._base import ModelConfig
-from lucid.models._utils._common import check_divisible, check_dropout, check_positive
+from lucid.models._utils._common import (
+    check_divisible,
+    check_dropout,
+    check_positive,
+    check_token_ids,
+)
 
 # Activation alias accepted by every text family — narrower than the full
 # nn.functional surface so misspellings raise a Literal error early.
@@ -75,6 +81,16 @@ class LanguageModelConfig(ModelConfig):
 
     model_type: ClassVar[str] = "language_model"
 
+    #: The special-token id fields held to the vocabulary (a family adds its own).
+    token_id_fields: ClassVar[tuple[str, ...]] = ("pad_token_id", "bos_token_id", "eos_token_id")
+    #: Of those, the ones the model hands to ``Embedding(padding_idx=...)``, which counts a
+    #: negative index from the end of the table: ``[-vocab_size, vocab_size)`` instead of
+    #: ``[0, vocab_size)``.
+    signed_token_ids: ClassVar[tuple[str, ...]] = ()
+    #: ``{field: reason}`` for an id the check skips.  Empty by design; an entry is a debt
+    #: and the sweep test pins the whole set, so it cannot spread unnoticed.
+    unchecked_token_ids: ClassVar[Mapping[str, str]] = {}
+
     # Vocabulary / dimensions
     vocab_size: int = 30_522
     hidden_size: int = 768
@@ -101,11 +117,13 @@ class LanguageModelConfig(ModelConfig):
     tie_word_embeddings: bool = True
     use_cache: bool = True
 
+    @property
+    def token_vocab_size(self) -> int:
+        """The number of rows the special-token ids index (the decoder's, for a seq2seq model)."""
+        return self.vocab_size
+
     def __post_init__(self) -> None:
         owner = type(self).__name__
-        # Token ids are not checked here: 0 is a real id, and holding one
-        # against the vocabulary is the family's call (T5 does it for
-        # ``decoder_start_token_id``).
         check_positive(
             owner,
             vocab_size=self.vocab_size,
@@ -121,6 +139,16 @@ class LanguageModelConfig(ModelConfig):
         )
         check_dropout(
             owner, hidden_dropout=self.hidden_dropout, attention_dropout=self.attention_dropout
+        )
+        check_token_ids(
+            owner,
+            self.token_vocab_size,
+            from_end=self.signed_token_ids,
+            **{
+                name: getattr(self, name)
+                for name in self.token_id_fields
+                if name not in self.unchecked_token_ids
+            },
         )
 
 

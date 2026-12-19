@@ -115,6 +115,10 @@ class T5Config(LanguageModelConfig):
     """
 
     model_type: ClassVar[str] = "t5"
+    token_id_fields: ClassVar[tuple[str, ...]] = (
+        *LanguageModelConfig.token_id_fields,
+        "decoder_start_token_id",
+    )
 
     # T5-Small — Raffel et al. (2020) §3.7 and the released checkpoint.
     vocab_size: int = 32_128
@@ -156,11 +160,6 @@ class T5Config(LanguageModelConfig):
                 "relative_attention_max_distance must exceed the exact range "
                 f"({buckets // 2} positions for {buckets} buckets), got "
                 f"{self.relative_attention_max_distance}"
-            )
-        if not 0 <= self.decoder_start_token_id < self.vocab_size:
-            raise ValueError(
-                f"decoder_start_token_id must be a token id below vocab_size "
-                f"{self.vocab_size}, got {self.decoder_start_token_id}"
             )
         if self.initializer_factor <= 0.0:
             raise ValueError(f"initializer_factor must be positive, got {self.initializer_factor}")

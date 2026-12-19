@@ -7,6 +7,7 @@ knobs — see :mod:`lucid.models.text.gpt2._model` for the architectural
 choices that follow from them.
 """
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import ClassVar, override
 
@@ -15,6 +16,11 @@ from lucid.models.text._common._config import (
     LanguageModelConfig,
     TextActivation,
     check_classifier_head,
+)
+
+
+_DEFAULT_ID_DEBT = (
+    "defaults to 50256 whatever vocab_size is; call sites to fix (LCD-1132 follow-up)"
 )
 
 
@@ -80,6 +86,13 @@ class GPT2Config(LanguageModelConfig):
     """
 
     model_type: ClassVar[str] = "gpt2"
+    # The published defaults (50256, the last id of the 50257 vocabulary) are kept when a
+    # test or a fine-tune shrinks ``vocab_size``.  Dozens of call sites do that, so the
+    # range check waits for the follow-up to LCD-1132 that fixes them; delete this entry then.
+    unchecked_token_ids: ClassVar[Mapping[str, str]] = {
+        "bos_token_id": _DEFAULT_ID_DEBT,
+        "eos_token_id": _DEFAULT_ID_DEBT,
+    }
 
     # GPT-2 small (124M) defaults.
     vocab_size: int = 50_257  # BPE merges from the official release

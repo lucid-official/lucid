@@ -51,6 +51,8 @@ from lucid.models.generative.flow_matching import FlowMatchingConfig
 from lucid.models.generative.neural_ode import NeuralODEConfig
 from lucid.models.generative.rectified_flow import RectifiedFlowConfig
 from lucid.models.text.bert import BERTConfig
+from lucid.models.text.t5 import T5Config
+from lucid.models.text.transformer import TransformerConfig
 from lucid.models.vision._common import _detection_transformer, _rcnn
 from lucid.models.vision.detr import DETRConfig
 from lucid.models.vision.mask2former import Mask2FormerConfig
@@ -137,13 +139,15 @@ _SITE_FIELDS = {(c.__name__, field) for c, field, _ in _SITES}
 # says exactly where a refusal is *not* the rule, and why.
 # ---------------------------------------------------------------------------
 
-#: A token id: 0 is a real id.  Whether an id lies inside the vocabulary is the family's
-#: call (T5 holds ``decoder_start_token_id`` to ``[0, vocab_size)``), and ``pad_token_id``
-#: becomes ``Embedding(padding_idx=...)``, where a negative index counts back from the end.
+#: A token id: 0 is a real id.  Ids are held to ``[0, vocab_size)`` (see the token-id section
+#: below), so -1 is refused too, except where the id is handed to ``Embedding(padding_idx=...)``.
 _TOKEN_IDS = {"pad_token_id", "bos_token_id", "eos_token_id", "decoder_start_token_id"}
 _TOKEN_SITES = {key for key in _SITE_FIELDS if key[1] in _TOKEN_IDS}
-#: The ids the config does not range-check, so a negative one is accepted too.
-_UNCHECKED_TOKEN_SITES = {key for key in _TOKEN_SITES if key[1] != "decoder_start_token_id"}
+#: ``pad_token_id`` becomes ``Embedding(padding_idx=...)``, where a negative index counts from the end.
+_PAD_FROM_END = {("BERTConfig", "pad_token_id"), ("RoFormerConfig", "pad_token_id")}
+#: The one named debt: GPT-2's ``bos``/``eos`` default to 50256 whatever ``vocab_size`` is, and
+#: dozens of tests shrink the vocabulary and keep them.  Pinned, so it cannot spread quietly.
+_UNCHECKED_TOKEN_IDS = {("GPT2Config", "bos_token_id"), ("GPT2Config", "eos_token_id")}
 
 #: ``(config, field)`` where ``0`` builds the model and means "none" (or "no stage").
 _ZERO_OK: dict[tuple[str, str], str] = {
@@ -202,7 +206,10 @@ _NEGATIVE_OK: dict[tuple[str, str], str] = {
     ("FCNConfig", "ignore_index"): "a class index (and -100 is the usual 'ignore')",
     ("NICEConfig", "sample_size"): "overwritten from input_dim in __post_init__",
 }
-_NEGATIVE_OK |= dict.fromkeys(_UNCHECKED_TOKEN_SITES, "a token id, not range-checked here")
+_NEGATIVE_OK |= dict.fromkeys(
+    _PAD_FROM_END, "a padding_idx, which counts from the end of the table"
+)
+_NEGATIVE_OK |= dict.fromkeys(_UNCHECKED_TOKEN_IDS, "named exemption, see test_the_unchecked_ids")
 
 
 def test_the_sweep_sees_the_whole_zoo() -> None:
@@ -505,3 +512,72 @@ def test_check_token_ids_lets_a_padding_row_count_from_the_end() -> None:
             ValueError, match=rf"pad_token_id must be a token id in \[-100, 100\), got {bad}"
         ):
             check_token_ids("Cfg", 100, from_end=("pad_token_id",), pad_token_id=bad)
+
+
+# ---------------------------------------------------------------------------
+# Token ids are rows of the vocabulary
+# ---------------------------------------------------------------------------
+
+_TEXT_CONFIGS = [c for c in _CONFIGS if hasattr(c, "token_id_fields")]
+
+
+def test_the_token_id_sweep_sees_the_text_zoo() -> None:
+    """A guard on the guard: every text config, with the id fields each one holds."""
+    assert {c.__name__ for c in _TEXT_CONFIGS} >= {
+        "LanguageModelConfig",
+        "BERTConfig",
+        "GPTConfig",
+        "GPT2Config",
+        "RoFormerConfig",
+        "T5Config",
+        "TransformerConfig",
+    }
+    assert {name for c in _TEXT_CONFIGS for name in c.token_id_fields} == _TOKEN_IDS
+    assert "decoder_start_token_id" in T5Config.token_id_fields
+
+
+def test_the_unchecked_ids_are_exactly_the_named_gpt2_debt() -> None:
+    """A skip is a ClassVar with a reason; adding one anywhere else fails here."""
+    held = {
+        (c.__name__, name): reason
+        for c in _TEXT_CONFIGS
+        for name, reason in c.unchecked_token_ids.items()
+    }
+    assert set(held) == _UNCHECKED_TOKEN_IDS
+    assert all("LCD-1132 follow-up" in reason for reason in held.values())
+    assert {(c.__name__, n) for c in _TEXT_CONFIGS for n in c.signed_token_ids} == _PAD_FROM_END
+
+
+@pytest.mark.parametrize("config_class", _TEXT_CONFIGS, ids=lambda c: c.__name__)
+def test_every_token_id_is_a_row_of_the_vocabulary(config_class: type[ModelConfig]) -> None:
+    """An id at or past ``vocab_size`` is refused where it is written, not at the embedding lookup
+    (on Metal an out-of-range row reads ``nan``); the last row is accepted."""
+    vocab = config_class().vocab_size  # type: ignore[attr-defined]
+    wrong: list[str] = []
+    for name in config_class.token_id_fields:  # type: ignore[attr-defined]
+        key = (config_class.__name__, name)
+        exempt = key in _UNCHECKED_TOKEN_IDS
+        from_end = key in _PAD_FROM_END
+        for bad in (vocab, vocab + 1, 10 * vocab, -vocab - 1 if from_end else -1):
+            if exempt != (_outcome(config_class, name, bad) == "accepted"):
+                wrong.append(f"{name}={bad} should be {'accepted' if exempt else 'refused'}")
+        for good in (0, vocab - 1, -vocab if from_end else 0):
+            if _outcome(config_class, name, good) != "accepted":
+                wrong.append(f"{name}={good} should be accepted")
+    assert wrong == []
+
+
+def test_the_transformer_ids_index_the_decoder_vocabulary() -> None:
+    """The decoder emits, pads and stops on them, so a smaller target vocabulary bounds them."""
+    TransformerConfig(decoder_vocab_size=50, share_embeddings=False, eos_token_id=49)
+    with pytest.raises(ValueError, match=r"eos_token_id must be a token id in \[0, 50\), got 50"):
+        TransformerConfig(decoder_vocab_size=50, share_embeddings=False, eos_token_id=50)
+    with pytest.raises(ValueError, match="decoder_vocab_size must be positive"):
+        TransformerConfig(decoder_vocab_size=-1)
+
+
+def test_t5_shares_one_rule_for_all_four_ids() -> None:
+    with pytest.raises(
+        ValueError, match=r"decoder_start_token_id must be a token id in \[0, 32128\)"
+    ):
+        T5Config(decoder_start_token_id=32128)

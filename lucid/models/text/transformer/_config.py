@@ -141,13 +141,14 @@ class TransformerConfig(LanguageModelConfig):
 
     @override
     def __post_init__(self) -> None:
-        super().__post_init__()
         owner = type(self).__name__
+        # Before the shared check: the special-token ids index the decoder's vocabulary.
         check_positive(
             owner,
             num_decoder_layers=self.num_decoder_layers,
             decoder_vocab_size=self.decoder_vocab_size,
         )
+        super().__post_init__()
         check_classifier_head(self)
         if self.share_embeddings:
             tgt_v = self.decoder_vocab_size or self.vocab_size
@@ -156,6 +157,12 @@ class TransformerConfig(LanguageModelConfig):
                     "share_embeddings=True requires decoder_vocab_size == vocab_size "
                     f"(or None), got src={self.vocab_size} / tgt={tgt_v}"
                 )
+
+    @property
+    @override
+    def token_vocab_size(self) -> int:
+        """The decoder emits, pads and stops on the special tokens, so they index its vocabulary."""
+        return self.effective_decoder_vocab_size
 
     @property
     def effective_decoder_vocab_size(self) -> int:

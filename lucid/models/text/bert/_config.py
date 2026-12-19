@@ -144,6 +144,9 @@ class BERTConfig(LanguageModelConfig):
     """
 
     model_type: ClassVar[str] = "bert"
+    # The embedding table is built with ``padding_idx=pad_token_id``, so a negative id counts
+    # back from the last row.
+    signed_token_ids: ClassVar[tuple[str, ...]] = ("pad_token_id",)
 
     # BERT defaults match ``bert-base-uncased`` for vocab + layer counts.
     vocab_size: int = 30_522
