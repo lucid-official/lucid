@@ -130,6 +130,11 @@ public:
     // ``inputs`` vector and a single-element ``outputs`` vector.
     // Phase 1.2 backfills ``inputs`` from the autograd wiring site
     // and may append additional outputs for multi-output ops.
+    //
+    // The node it leaves is unwired until :func:`on_op_io`, so a throw in
+    // between strands it.  Mint through :class:`OpScopeFull` or
+    // :class:`PendingNode`, which pop an unwired node when an exception
+    // unwinds past them; a bare call has no one to do that.
     void on_op_enter(std::string_view name, Device device, Dtype dtype, Shape shape);
 
     // Wires the input/output TensorImpl identities of the most recently
@@ -805,6 +810,21 @@ private:
     Tracer* saved_;
 };
 
+// Installs ``tracer`` as the calling thread's for a scope, and puts back the one it
+// replaced on any exit, a throw included.
+class TracerInstall {
+public:
+    explicit TracerInstall(Tracer& tracer) : saved_(current_tracer()) {
+        set_current_tracer(&tracer);
+    }
+    ~TracerInstall() { set_current_tracer(saved_); }
+    TracerInstall(const TracerInstall&) = delete;
+    TracerInstall& operator=(const TracerInstall&) = delete;
+
+private:
+    Tracer* saved_;
+};
+
 // The two hooks every entry point outside the op dispatcher owes the
 // active tracer, if one is installed.  A binding that hands Python a
 // tensor's values (``item`` / ``tolist`` / ``numpy`` / bytes / a DLPack
@@ -858,5 +878,37 @@ void on_scope_enter(const void* scope,
                     Shape shape);
 
 }  // namespace detail
+
+// A trace node an op minted by hand and has not wired yet.
+//
+// An op that records itself without an :class:`OpScopeFull` (the fused
+// low-precision GEMM) holds one of these from the point it mints the node to the
+// point it wires it.  Constructing it mints the node; destroying it while an
+// exception is unwinding past it pops the node if nothing wired it, and gives
+// back the id when it was the last one drawn.  A refused op then leaves the trace
+// as if it had not run.  :class:`OpScopeFull` applies the same rule to its own
+// node (``settle`` in Tracer.cpp), so the two cannot disagree.  A normal exit
+// keeps the node whatever it holds: an op that returns before wiring (a factory)
+// records nothing more, and that is not a refusal.
+//
+// Notes
+// -----
+// The node is judged by the exceptions in flight when it was minted, not by zero,
+// so one minted during another's unwinding (from a destructor) is kept on a
+// normal exit.  Non-copyable and local to one function: ``tracer`` must outlive it,
+// which holds for any op running under the installed tracer.
+class PendingNode {
+public:
+    PendingNode(Tracer& tracer, std::string_view name, Device device, Dtype dtype, Shape shape);
+    ~PendingNode();
+
+    PendingNode(const PendingNode&) = delete;
+    PendingNode& operator=(const PendingNode&) = delete;
+
+private:
+    Tracer* tracer_;
+    int uncaught_;
+    TensorId out_id_;
+};
 
 }  // namespace lucid::compile

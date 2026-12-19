@@ -510,10 +510,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Integer and real scalar arguments across the rest of the Python surface go through the single owner `lucid._scalar_args`, which keeps the reference's two integer parsers apart: the plain one (a Python `int`, a NumPy integer or a 0-d integer tensor) and the size/index/list one (`sized=True`, which also reads a one-element tensor of any shape, an array and an `__index__` object). `dim`, counts and offsets of `unsqueeze`, `cat`, `stack`, `transpose`, `topk`, `chunk`, `narrow`, `tril`/`triu`, `sort`, `cumsum`, `softmax`, `select` and the rest no longer pass through `int(dim)`; `Tensor.size`/`stride`/`unfold`/`sum_to_size`, `lucid.fft.*` (`n`, `s`, `dim`, `d`), `nn.Conv*` modules (NumPy integer kernels), `func.vmap`/`jacrev` `chunk_size` (an `int8` value wrapped and never finished), `nn.init.sparse_`/`dirac_`, `cross_entropy`/`nll_loss` `ignore_index`, `vander`, `vecdot`, `one_hot`, `group_norm` and the convolution `groups` read through it too. `special.polygamma(n)`, `special.multigammaln(p)` and `diff(n=)` with an integer beyond int64 raise instead of hanging. The class guard now enumerates 697 live parameters over 12 modules (LCD-1128).
 
-
-
-
-
+- pop unwired trace nodes via PendingNode (LCD-1125)
 
 ### Added
 

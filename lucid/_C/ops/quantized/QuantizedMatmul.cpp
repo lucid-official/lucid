@@ -174,10 +174,14 @@ TensorImplPtr quantized_matmul_op(const TensorImplPtr& x,
     // so baking its result is harmless and keeps that path compilable.
     //
     // The node must exist before wire_autograd, whose own on_op_io would
-    // otherwise attach this op's I/O to the previous op's node.
+    // otherwise attach this op's I/O to the previous op's node.  ``pending``
+    // owns it until the final on_op_io: the refusals below (and any throw in
+    // wire_autograd) unwind through it, which pops the node instead of leaving
+    // an unwired ``quantized_matmul`` behind in the trace (LCD-1125).
     auto* tracer = ::lucid::compile::current_tracer();
+    std::optional<::lucid::compile::PendingNode> pending;
     if (tracer)
-        tracer->on_op_enter("quantized_matmul", Device::GPU, x->dtype(), result->shape());
+        pending.emplace(*tracer, "quantized_matmul", Device::GPU, x->dtype(), result->shape());
 
     if (GradMode::is_enabled() && x->requires_grad()) {
         w->check_not_inference_saved("quantized_matmul");

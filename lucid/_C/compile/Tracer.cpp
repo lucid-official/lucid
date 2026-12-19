@@ -956,7 +956,7 @@ void Tracer::on_derived(std::string_view name,
             return;
         }
     }
-    on_op_enter(name, out->device(), out->dtype(), out->shape());
+    const PendingNode node(*this, name, out->device(), out->dtype(), out->shape());
     on_op_io(srcs, out);
 }
 
@@ -1127,6 +1127,31 @@ struct ScopeAccess {
     }
 };
 
+}  // namespace detail
+
+namespace {
+
+// Mints the node an op enters with and answers its id.  ``on_op_enter`` always
+// appends one node with one output, so the last node's first output is it.
+TensorId mint(Tracer& tracer, std::string_view name, Device device, Dtype dtype, Shape shape) {
+    tracer.on_op_enter(name, device, dtype, std::move(shape));
+    return tracer.graph().ops.back().outputs[0].id;
+}
+
+// The one unwind rule, for every way a node is minted (OpScopeFull's frame, a
+// PendingNode): an exception unwinding past a node nothing has wired means its op
+// was refused, and it leaves no node behind.  ``uncaught`` is the count of
+// exceptions in flight at the mint, so a node minted during another's unwinding is
+// not mistaken for a refusal on a normal exit.
+void settle(Tracer& tracer, TensorId out_id, int uncaught) noexcept {
+    if (std::uncaught_exceptions() > uncaught)
+        detail::ScopeAccess::abort_unwired(tracer, out_id);
+}
+
+}  // namespace
+
+namespace detail {
+
 namespace {
 
 void on_scope_exit(const OpScope* scope) noexcept {
@@ -1141,8 +1166,7 @@ void on_scope_exit(const OpScope* scope) noexcept {
             g_pending_scopes.erase(it);
         if (g_pending_scopes.empty())
             lucid::detail::set_op_scope_exit_hook(nullptr);
-        if (std::uncaught_exceptions() > entry.uncaught)
-            ScopeAccess::abort_unwired(*entry.tracer, entry.out_id);
+        settle(*entry.tracer, entry.out_id, entry.uncaught);
         return;
     }
 }
@@ -1156,15 +1180,22 @@ void on_scope_enter(const void* scope,
                     Dtype dtype,
                     Shape shape) {
     g_pending_scopes.reserve(g_pending_scopes.size() + 1);
-    tracer->on_op_enter(name, device, dtype, std::move(shape));
-    const auto& ops = tracer->graph().ops;
-    if (ops.empty() || ops.back().outputs.empty())
-        return;
-    g_pending_scopes.push_back(
-        PendingScope{scope, tracer, ops.back().outputs[0].id, std::uncaught_exceptions()});
+    const int uncaught = std::uncaught_exceptions();
+    const TensorId out_id = mint(*tracer, name, device, dtype, std::move(shape));
+    g_pending_scopes.push_back(PendingScope{scope, tracer, out_id, uncaught});
     lucid::detail::set_op_scope_exit_hook(&on_scope_exit);
 }
 
 }  // namespace detail
+
+PendingNode::PendingNode(
+    Tracer& tracer, std::string_view name, Device device, Dtype dtype, Shape shape)
+    : tracer_(&tracer),
+      uncaught_(std::uncaught_exceptions()),
+      out_id_(mint(tracer, name, device, dtype, std::move(shape))) {}
+
+PendingNode::~PendingNode() {
+    settle(*tracer_, out_id_, uncaught_);
+}
 
 }  // namespace lucid::compile
