@@ -496,7 +496,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - CPU integer arithmetic wraps modulo 2^N at the dtype's width through one helper (`core/WrappingArith.h`) instead of the signed C++ operators, whose overflow is undefined behaviour. The nightly UBSan job had stopped on `vadd_i32` (integer `addmm`) since 12-04. Integer `add`, `sub`, `mul`, floor `div`, `neg`, `abs`, `square`, `cube`, `pow`, `cumsum`, `cumprod`, `trace`, int64 `sum`/`mean`, `scatter_add`, scatter `prod` and the repeat/tile gradients now compute in an unsigned word; results are unchanged wherever nothing overflowed (LCD-1123).
 - `neg`, `abs`, `square` and `trace` of an `int64` tensor on the CPU are exact. They went through `double`, so a value above 2^53 lost its low bits and `neg(INT64_MIN)` returned `INT64_MAX` (LCD-1123).
 
-- a tensor with no grad_fn is a leaf (LCD-1124)
+- A tensor whose graph was cut is a leaf again. `Tensor.copy_` of a constant over a tracked tensor, the view-family members an in-place write re-derives, and the non-differentiable in-place path cleared `grad_fn` and `requires_grad` but left `is_leaf` at `False`, so `requires_grad_(True)` was silently ignored and a later `backward()` raised "does not require grad". The leaf flag now follows `grad_fn` in one place (`TensorImpl::is_leaf` / `set_grad_fn` / `clear_grad_fn`); the `Tensor.copy_` docstring writes its equation as a `.. math::` block (LCD-1124).
 
 ### Added
 
