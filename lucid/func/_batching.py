@@ -19,6 +19,7 @@ from typing import ClassVar, Final, final, override
 
 import lucid
 from lucid._ctx import _RandomnessGuard
+from lucid._scalar_args import _as_int
 from lucid._tensor.tensor import Tensor
 from lucid.func._pytree import Node, StructureError, TreeSpec, tree_flatten
 from lucid.func._randomness import Draws, Randomness
@@ -435,10 +436,12 @@ class Vmap(Transform[..., PyTree]):
         chunk_size: int | None,
         strategy: str,
     ) -> None:
-        if chunk_size is not None and chunk_size <= 0:
-            raise ValueError(
-                f"vmap: chunk_size should be None or greater than 0. (got {chunk_size})"
-            )
+        if chunk_size is not None:
+            chunk_size = _as_int("vmap", "chunk_size", chunk_size, sized=True)
+            if chunk_size <= 0:
+                raise ValueError(
+                    f"vmap: chunk_size should be None or greater than 0. (got {chunk_size})"
+                )
         super().__init__(func)
         self.in_dims = _InDims(in_dims)
         self._outputs = _Outputs(out_dims)

@@ -518,6 +518,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - read n, s, dim and d through the scalar owner (LCD-1128)
 
+- vmap/jacrev read chunk_size through the owner (LCD-1128)
+
 ### Added
 
 - expose Tracer.is_constant for a value kept past the call

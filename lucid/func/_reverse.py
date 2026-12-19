@@ -10,6 +10,7 @@ intermediate of the derivative outside, and has to carry its graph out.
 from collections.abc import Callable
 from typing import ClassVar, override
 
+from lucid._scalar_args import _as_int
 from lucid._tensor.tensor import Tensor
 from lucid.autograd._backward import grad as _autograd_grad
 from lucid.autograd._functional import hessian as _hessian, jacobian as _jacobian
@@ -205,7 +206,7 @@ class Jacrev[**P](Transform[P, PyTree]):
         has_aux: bool,
         chunk_size: int | None,
     ) -> None:
-        if chunk_size is not None and chunk_size <= 0:
+        if chunk_size is not None and _as_int("jacrev", "chunk_size", chunk_size, sized=True) <= 0:
             raise ValueError("jacrev: chunk_size must be positive")
         super().__init__(func)
         self.argnums = argnums
