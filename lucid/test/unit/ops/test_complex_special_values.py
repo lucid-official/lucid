@@ -12,10 +12,15 @@ pairs, compared with the reference lane by lane (a NaN beside an infinity is che
 Gradients are compared too: the gradient of ``pow`` at a zero base multiplies by ``inf + nan j``
 (``dtype/test_complex_kernel_tables.py``).
 
+A Python number divided by a complex tensor (``2.5 / a``) is, in the reference, ``a.reciprocal() *
+2.5``: at a divisor that is zero in both lanes that is ``nan + nan j``, where the quotient of a 0-d
+tensor by it is ``inf + nan j``.  ``Tensor.__rtruediv__`` takes the reference's route for a complex
+tensor, and ``CpuBackend::reciprocal`` runs the reference's ``1 / z``.
+
 Two differences are not CPU kernel arithmetic and stay strict expected failures:
 
-* MLX's complex divide (Metal) answers NaN where the reference's answers an infinity, and its
-  ``cumprod`` differs at 16 pairs.
+* MLX's complex divide and reciprocal (Metal) answer NaN where the reference's answer an infinity,
+  and its ``cumprod`` differs at 16 pairs.
 * Accelerate's ``cblas_cgemm`` / ``cblas_zgemm`` takes a different path for a 1x1 product, and
   there it is not the plain formula at an infinite or NaN operand (544 of the 2401 pairs differ in
   which lane is NaN).  At ``(49, 1) @ (1, 49)`` it is the plain formula, and the reference's own
@@ -54,6 +59,10 @@ _TOL = {"complex64": {"rtol": 2e-4, "atol": 2e-5}, "complex128": {"rtol": 1e-11,
 _METAL_DIV = (
     "LCD-1091: MLX's complex divide answers NaN where the reference answers an infinity "
     "(416 of the 2401 pairs); the CPU stream follows the reference"
+)
+_METAL_RECIPROCAL = (
+    "LCD-1091: MLX's complex reciprocal answers NaN where the reference answers an infinity "
+    "(980 of the 2401 pairs); the CPU stream follows the reference"
 )
 _CPU_GEMM = (
     "LCD-1091: Accelerate cblas_cgemm / cblas_zgemm takes a different path for a 1x1 product, "
@@ -108,7 +117,10 @@ _CASES = [
     _Case("div", lambda lib, a, b, dev: a / b, metal_xfail=_METAL_DIV),
     _Case("mul-real-scalar", lambda lib, a, b, dev: a * 2.5),
     _Case("div-by-real-scalar", lambda lib, a, b, dev: a / 2.5),
-    _Case("real-scalar-div", lambda lib, a, b, dev: 2.5 / a, metal_xfail=_METAL_DIV),
+    # The reference reflects a Python number as ``a.reciprocal() * number``, not as a quotient: the
+    # two differ at a divisor that is zero in both lanes (``__rtruediv__``).
+    _Case("real-scalar-div", lambda lib, a, b, dev: 2.5 / a, metal_xfail=_METAL_RECIPROCAL),
+    _Case("complex-scalar-div", lambda lib, a, b, dev: (1 + 2j) / a, metal_xfail=_METAL_RECIPROCAL),
     _Case("prod", lambda lib, a, b, dev: lib.prod(_pairs_stack(lib, a, b), dim=1)),
     _Case(
         "cumprod",
@@ -248,6 +260,25 @@ def test_complex_gradient_matches_the_reference_at_every_special_pair(
 
     for g, w in zip(grads(lucid), grads(ref), strict=True):
         _assert_same(g, w, name)
+
+
+@pytest.mark.parity
+@pytest.mark.parametrize(("device", "dtype"), _PLACEMENTS)
+def test_number_over_complex_gradient_matches_the_reference(
+    ref: ModuleType, device: str, dtype: lucid.dtype
+) -> None:
+    """``2.5 / a`` is a reciprocal and a product, so its gradient runs through both nodes."""
+    name = str(dtype).removeprefix("lucid.")
+    rng = np.random.default_rng(0)
+    values = (rng.standard_normal(64) + 1j * rng.standard_normal(64)).astype(np.complex128)
+
+    def grad(lib: ModuleType) -> np.ndarray:
+        a = _tensor(lib, values, name, device).requires_grad_(True)
+        out = (2.5 - 1.5j) / a
+        loss = lib.real(out).sum() + lib.imag(out).sum()
+        return _numpy(lib.autograd.grad(loss, [a])[0])
+
+    _assert_same(grad(lucid), grad(ref), name)
 
 
 @pytest.mark.parametrize(("device", "dtype"), _PLACEMENTS)
