@@ -14,6 +14,8 @@
 
 #include "Profiler.h"
 
+#include <atomic>
+
 #include "MemoryStats.h"
 
 namespace lucid {
@@ -23,11 +25,27 @@ namespace {
 thread_local Profiler* g_current = nullptr;
 // Per-thread exit hook for active traced OpScopeFull frames.
 thread_local detail::OpScopeExitHook g_exit_hook = nullptr;
+// How many threads have a hook installed.  ~OpScope reads this plain global
+// first, so an op with no tracer open anywhere (nearly all of them) never
+// touches the thread-local slot above, which is a call into the TLV thunk on
+// this platform.  A thread that dies with its hook installed leaves the count
+// raised; every op then pays the lookup the gate saves, which is all.
+std::atomic<int> g_exit_hook_threads{0};
+
+// The thread-local read, kept out of line: inlined next to the gate, the
+// optimiser runs the thunk call before the branch (it is free of side effects),
+// which is the cost the gate is there to avoid.
+[[gnu::noinline]] void run_exit_hook(const OpScope* scope) noexcept {
+    if (g_exit_hook != nullptr)
+        g_exit_hook(scope);
+}
 }  // namespace
 
 namespace detail {
 
 void set_op_scope_exit_hook(OpScopeExitHook fn) noexcept {
+    if ((g_exit_hook == nullptr) != (fn == nullptr))
+        g_exit_hook_threads.fetch_add(fn != nullptr ? 1 : -1, std::memory_order_relaxed);
     g_exit_hook = fn;
 }
 
@@ -88,8 +106,8 @@ OpScope::OpScope(std::string_view name, Device device, Dtype dtype, Shape shape)
 
 // Finalises timing and memory fields and forwards the event to the Profiler.
 OpScope::~OpScope() {
-    if (g_exit_hook)
-        g_exit_hook(this);
+    if (g_exit_hook_threads.load(std::memory_order_relaxed) != 0) [[unlikely]]
+        run_exit_hook(this);
     if (!sink_)
         return;
     const auto now = std::chrono::steady_clock::now();
