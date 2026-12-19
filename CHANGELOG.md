@@ -506,9 +506,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `linalg.lu_factor`, `lu_factor_ex`, `lu`, `lu_solve`, `ldl_factor` and `ldl_factor_ex` raised `NotImplementedError` ("only F32/F64 supported") for a complex matrix, and the CPU `gather`/`diagonal` backward had no complex kernel, so `index_select`, `gather`, `diagonal` and `ldl_solve` of a complex tensor could not be differentiated on the CPU stream (LCD-1098).
 
-- route byte copy and zero through null-safe owners (LCD-1126)
+- The CPU engine no longer calls `memset`/`memcpy` on the null buffer of an empty tensor or adds an offset to it, finishing the LCD-1119 sweep over every CPU backend method, the LAPACK/vDSP/norm helpers and the kernel primitives. Newly covered: `sdpa` with a zero key length, `embedding` with a zero width, and `zeros`/`eye`/`diag`/`clone` of an empty shape. Every byte copy and zeroing in `backend/cpu` and `kernel` now goes through `backend/cpu/NullSafeBytes.h`; `test_engine_pointer_offsets.py` fails on any raw `memset`/`memcpy`/`memmove` outside it, and `check_cpp_layers` rule 9 also rejects a bare `PhantomMode::set_enabled` (LCD-1126).
 
-- guard PhantomMode::set_enabled in tls-setter rule (LCD-1126)
 
 ### Added
 
