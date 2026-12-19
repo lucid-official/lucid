@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, NamedTuple
 
 from lucid._C import engine as _C_engine
 from lucid._dispatch import _unwrap, _wrap
+from lucid._scalar_args import _as_int
 from lucid.nn.functional._spatial_args import (
     _add_batch_axis,
     _conv_padding,
@@ -70,6 +71,7 @@ def _convnd(
     _require_positive(s, op, "stride")
     d = _ntuple(args.dilation, n, op, "dilation")
     _require_positive(d, op, "dilation")
+    groups = _as_int(op, "groups", args.groups, sized=True)
     kernel = _weight_kernel(weight, n, op)
     before, after = _conv_padding(args.padding, kernel, s, d, op)
     xb, unbatched = _add_batch_axis(x, n)
@@ -80,7 +82,7 @@ def _convnd(
         xb = _pad(xb, tuple(flat), mode=_PAD_MODE[padding_mode])
         before = (0,) * n
     b = _unwrap(bias) if bias is not None else None
-    out = _wrap(_CONV[n](_unwrap(xb), _unwrap(weight), b, *s, *before, *d, args.groups))
+    out = _wrap(_CONV[n](_unwrap(xb), _unwrap(weight), b, *s, *before, *d, groups))
     return _drop_batch_axis(out, unbatched)
 
 
@@ -104,6 +106,7 @@ def _conv_transposend(
     _require_non_negative(p, op, "padding")
     out_pad = _ntuple(output_padding, n, op, "output_padding")
     _check_output_padding(op, out_pad, s, d)
+    groups = _as_int(op, "groups", args.groups, sized=True)
     _weight_kernel(weight, n, op)  # only to refuse an empty kernel
     xb, unbatched = _add_batch_axis(x, n)
     wi = _unwrap(weight)
@@ -113,8 +116,8 @@ def _conv_transposend(
     if bias is not None:
         b = _unwrap(bias)
     else:
-        b = _C_engine.zeros([int(wi.shape[1]) * args.groups], wi.dtype, wi.device)
-    out = _wrap(_CONV_TRANSPOSE[n](_unwrap(xb), wi, b, *s, *p, *out_pad, *d, args.groups))
+        b = _C_engine.zeros([int(wi.shape[1]) * groups], wi.dtype, wi.device)
+    out = _wrap(_CONV_TRANSPOSE[n](_unwrap(xb), wi, b, *s, *p, *out_pad, *d, groups))
     return _drop_batch_axis(out, unbatched)
 
 

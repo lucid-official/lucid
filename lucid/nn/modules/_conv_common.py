@@ -5,6 +5,7 @@ from typing import ClassVar, override
 
 from lucid._C import engine as _C_engine
 from lucid._factories.creation import empty
+from lucid._scalar_args import _as_int
 from lucid._tensor.tensor import Tensor
 from lucid._types import DeviceLike, DTypeLike, _Size2d, _Size3d
 import lucid.nn.init as init
@@ -19,10 +20,13 @@ def _ntuple(v: int | Sequence[int], n: int, name: str) -> tuple[int, ...]:
     One int, or a sequence of one, is repeated; otherwise the sequence must
     have ``n``.  ``kernel_size`` is the exception: the reference spreads no
     one-element kernel across a 2-D or 3-D window, so it must have ``n``.
+    Each size is read through :func:`lucid._scalar_args._as_int` (a NumPy
+    integer or a one-element integer tensor is a size, a bool or a float is not).
     """
-    if isinstance(v, int):
-        return (v,) * n
-    values = tuple(v)
+    op = f"conv{n}d"
+    if not isinstance(v, Sequence):
+        return (_as_int(op, name, v, sized=True),) * n
+    values = tuple(_as_int(op, name, e, sized=True, in_list=True) for e in v)
     if len(values) == 1 and name != "kernel_size":
         return values * n
     if len(values) != n:

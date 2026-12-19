@@ -16,6 +16,7 @@ import lucid as _lucid
 from lucid import _promotion
 from lucid._C import engine as _C_engine
 from lucid._ops._bool_refusal import refuse as _refuse
+from lucid._scalar_args import _as_float, _as_int
 
 if TYPE_CHECKING:
     from lucid._tensor.tensor import Tensor
@@ -981,6 +982,8 @@ def sparse_(
     """
     if tensor.ndim != 2:
         raise ValueError("sparse_() requires a 2D tensor")
+    sparsity = _as_float("sparse_", "sparsity", sparsity)
+    std = _as_float("sparse_", "std", std)
     if not 0.0 <= sparsity <= 1.0:
         raise ValueError(f"sparsity must be in [0, 1], got {sparsity!r}")
     _refuse("sparse_", tensor)
@@ -1060,6 +1063,7 @@ def dirac_(tensor: Tensor, groups: int = 1) -> Tensor:
     """
     if tensor.ndim not in (3, 4, 5):
         raise ValueError(f"dirac_() expects a 3/4/5-D tensor; got ndim={tensor.ndim}")
+    groups = _as_int("dirac_", "groups", groups, sized=True)
     out_ch: int = int(tensor.shape[0])
     in_ch_per_group: int = int(tensor.shape[1])
     if out_ch % groups != 0:

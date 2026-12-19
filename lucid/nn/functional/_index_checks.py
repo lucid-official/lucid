@@ -264,7 +264,7 @@ def _class_targets(
     """
     index = _class_index(target)
     if ignore_index is not None:
-        counted = index != ignore_index
+        counted = index != _as_int(op, "ignore_index", ignore_index, sized=True)
     clamped, usable = _in_range(index, num_classes, counted)
     if target.device == "cpu" or _strict_index():
         _refuse(index, usable, lambda v: f"{op}: Target {v} is out of bounds.")
@@ -400,7 +400,7 @@ def _padding_row(padding_idx: int | None, rows: int, op: str) -> int | None:
     """
     if padding_idx is None:
         return None
-    padding_idx = _as_int(op, "padding_idx", padding_idx)
+    padding_idx = _as_int(op, "padding_idx", padding_idx, sized=True)
     if not -rows <= padding_idx < rows:
         raise ValueError(f"{op}: padding_idx must be within [-{rows}, {rows}); got {padding_idx}")
     return padding_idx + rows if padding_idx < 0 else padding_idx

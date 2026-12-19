@@ -250,6 +250,7 @@ def _check_group_norm(num_groups: int, num_channels: int) -> int:
         ValueError: ``num_groups`` is not positive, or does not divide
             ``num_channels``.
     """
+    num_groups = _as_int("group_norm", "num_groups", num_groups)
     if num_groups <= 0:
         raise ValueError(f"num_groups must be positive, got {num_groups}")
     if num_channels % num_groups != 0:
@@ -333,7 +334,8 @@ def group_norm(
         if bias is not None
         else _unwrap(zeros(C, device=input.device, dtype=input.dtype))
     )
-    return _wrap(_C_engine.nn.group_norm(_unwrap(input), w, b, num_groups, eps))
+    groups = _as_int("group_norm", "num_groups", num_groups)
+    return _wrap(_C_engine.nn.group_norm(_unwrap(input), w, b, groups, eps))
 
 
 def rms_norm(
@@ -684,7 +686,7 @@ def local_response_norm(
     >>> y.shape
     (1, 96, 27, 27)
     """
-    size = _as_int("local_response_norm", "size", size)
+    size = _as_int("local_response_norm", "size", size, sized=True)
     xi = _unwrap(input)
     if len(xi.shape) < 3:
         raise _C_engine.InvalidArgument(

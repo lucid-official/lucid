@@ -38,8 +38,8 @@ def _ntuple(value: int | Sequence[int], n: int, op: str, arg: str) -> tuple[int,
     reaching the engine.
     """
     if isinstance(value, SupportsIndex):
-        return (_as_int(op, arg, value),) * n
-    items = tuple(_as_int(op, arg, v) for v in value)
+        return (_as_int(op, arg, value, sized=True),) * n
+    items = tuple(_as_int(op, arg, v, sized=True, in_list=True) for v in value)
     if len(items) == 1:
         items = items * n
     if len(items) != n:

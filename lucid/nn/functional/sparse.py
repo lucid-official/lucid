@@ -9,6 +9,7 @@ from lucid._C import engine as _C_engine
 from lucid._dispatch import _unwrap, _wrap
 from lucid._ops._autocast import _autocast_suspended
 from lucid._ops._bool_refusal import refuse as _refuse
+from lucid._scalar_args import _as_int
 from lucid._unsupported import unsupported_if
 from lucid.nn.functional._index_checks import _check_indices, _check_table, _padding_index
 from lucid.nn.functional.activations import straight_through
@@ -405,6 +406,7 @@ def one_hot(input: Tensor, num_classes: int = -1) -> Tensor:
             f"one_hot: input must be an int64 tensor, got {input.dtype}; "
             "cast with .to(lucid.int64) first"
         )
+    num_classes = _as_int("one_hot", "num_classes", num_classes)
     if num_classes != -1 and num_classes <= 0:
         raise _C_engine.InvalidArgument(
             f"one_hot: num_classes must be positive, or -1 to infer it, " f"got {num_classes}"

@@ -514,6 +514,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - size, stride, unfold, sum_to_size read ints via the owner
 
+- read functional, init and conv-module integers via the owner
+
 ### Added
 
 - expose Tracer.is_constant for a value kept past the call

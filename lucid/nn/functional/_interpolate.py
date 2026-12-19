@@ -387,8 +387,8 @@ def _size_per_axis(size: int | Sequence[int], spatial: list[int]) -> list[int]:
     0-d integer tensor counts and a float or a bool does not.
     """
     if isinstance(size, SupportsIndex):
-        return [_as_int("interpolate", "size", size)] * len(spatial)
-    entries = [_as_int("interpolate", "size", v) for v in size]
+        return [_as_int("interpolate", "size", size, sized=True)] * len(spatial)
+    entries = [_as_int("interpolate", "size", v, sized=True, in_list=True) for v in size]
     if len(entries) != len(spatial):
         raise _C_engine.InvalidArgument(
             f"interpolate: size {tuple(size)} has {len(entries)} entries for an "

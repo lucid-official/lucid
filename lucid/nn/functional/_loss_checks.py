@@ -64,7 +64,7 @@ from lucid._tensor_args import GUARD_FRAMES
 from lucid import _promotion
 from lucid._C import engine as _C_engine
 from lucid._dispatch import _unwrap
-from lucid._scalar_args import _read_tensor_scalar
+from lucid._scalar_args import _as_int, _read_tensor_scalar
 from lucid._ops._bool_refusal import bool_refusal, refusal
 from lucid._tensor._indexing import broadcast_shapes
 from lucid._types import Reduction, ReductionKL
@@ -799,7 +799,7 @@ def _check_cross_entropy_target(
             f"{op}: a target of the input's shape holds class probabilities "
             f"and must be floating point, got {target.dtype}"
         )
-    elif ignore_index >= 0:
+    elif _as_int(op, "ignore_index", ignore_index, sized=True) >= 0:
         raise _C_engine.InvalidArgument(
             f"{op}: ignore_index is not supported for a target of class probabilities"
         )
