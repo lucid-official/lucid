@@ -35,12 +35,18 @@ def _assign(grad: _C_engine.TensorImpl, value: _C_engine.TensorImpl, name: str) 
     """Write ``value`` into ``grad``'s buffer: ``Tensor.copy_``'s write, by itself.
 
     When ``value`` carries no graph, a graph-mode or leaf ``grad`` is detached
-    in place as it is written.  ``value`` has ``grad``'s shape, dtype and
-    device.
+    in place as it is written — stated here, by dropping its ``requires_grad``
+    first, because the engine keeps a tensor that requires grad in the graph
+    and refuses a source with none (:func:`~lucid.autograd._overwritten.land`
+    is how a tracked tensor is overwritten on purpose).  A gradient is not a
+    step of the computation: the writers of this module replace what it
+    holds.  ``value`` has ``grad``'s shape, dtype and device.
     """
-    if grad.requires_grad and grad.grad_fn is None:
+    if grad.requires_grad and (grad.grad_fn is None or value.grad_fn is None):
         grad._set_requires_grad(False)
-    if not value.requires_grad and value.grad_fn is None and grad.grad_fn is not None:
+    if value.grad_fn is None and grad.grad_fn is not None:
+        # The engine drops the stale ``grad_fn`` of a tensor that no longer
+        # requires grad, but only while autograd records.
         with enable_grad():
             grad.assign_from(value, name)
         return
