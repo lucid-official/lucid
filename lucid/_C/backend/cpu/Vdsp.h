@@ -855,6 +855,23 @@ LUCID_INTERNAL void vzadd_c64(const float* a, const float* b, float* out, std::s
 LUCID_INTERNAL void vzsub_c64(const float* a, const float* b, float* out, std::size_t n);
 LUCID_INTERNAL void vzdiv_c64(const float* a, const float* b, float* out, std::size_t n);
 
+// Complex reciprocal on interleaved storage, ``out_i = 1 / a_i``.
+//
+// The quotient of ``1 + 0i`` by each element under ``complex_div``'s rule
+// (ComplexArith.h), so a zero divisor gives ``inf + nan i`` the way the
+// reference's reciprocal does.  ``vzrec_c128`` is the double-precision twin.
+//
+// Parameters
+// ----------
+// a : const float*
+//     Interleaved complex input, length $2n$ floats.
+// out : float*
+//     Interleaved complex output, length $2n$ floats.
+// n : std::size_t
+//     Number of *complex* elements (NOT floats).
+LUCID_INTERNAL void vzrec_c64(const float* a, float* out, std::size_t n);
+LUCID_INTERNAL void vzrec_c128(const double* a, double* out, std::size_t n);
+
 // Complex C64 conjugation on interleaved storage.
 //
 // Returns the complex conjugate of an interleaved complex64 vector by

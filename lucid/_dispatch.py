@@ -470,6 +470,24 @@ def _wrap(impl: _C_engine.TensorImpl) -> Tensor:
     return obj
 
 
+def _reflected_true_divide(tensor: Tensor, other: object) -> Tensor:
+    """``other / tensor``, the reflected form of true division.
+
+    The reference reflects a Python number on a complex tensor as
+    ``tensor.reciprocal() * other``, not as the quotient ``other / tensor``: the
+    two differ at a divisor that is zero in both lanes (``nan + nan j`` against
+    ``inf + nan j``).  A 0-d tensor takes the quotient (``__truediv__``), so only
+    a number reaches the reciprocal route, and only on a complex dtype.
+    """
+    if _promotion.is_complex(tensor._impl.dtype):
+        number = _promotion.as_number(other)
+        if isinstance(number, _promotion.NUMBER):
+            a, b = _binary_operands(_C_engine.reciprocal(tensor._impl), number, opmath=True)
+            return _wrap(_C_engine.mul(a, b))
+    a, b = _binary_operands(other, tensor, true_div=True, opmath=True)
+    return _wrap(_C_engine.div(a, b))
+
+
 def normalize_factory_kwargs(
     dt: dtype | type[dtype] | _C_engine.Dtype | str | None = None,
     dev: device | _C_engine.Device | str | None = None,

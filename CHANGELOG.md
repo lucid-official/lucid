@@ -533,6 +533,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - complex multiply/divide follow the reference (LCD-1091)
 
+- number / complex tensor is reciprocal * number (LCD-1091)
+
 ### Added
 
 - expose Tracer.is_constant for a value kept past the call

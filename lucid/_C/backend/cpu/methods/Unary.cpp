@@ -300,7 +300,13 @@ Storage CpuBackend::reciprocal(const Storage& a, const Shape& shape, Dtype dt) {
     std::size_t n = shape_numel(shape);
     std::size_t nb = n * dtype_size(dt);
     auto ptr = allocate_aligned_bytes(nb, Device::CPU);
-    if (dt == Dtype::F32)
+    if (dt == Dtype::C64)
+        cpu::vzrec_c64(reinterpret_cast<const float*>(cs.ptr.get()),
+                       reinterpret_cast<float*>(ptr.get()), n);
+    else if (dt == Dtype::C128)
+        cpu::vzrec_c128(reinterpret_cast<const double*>(cs.ptr.get()),
+                        reinterpret_cast<double*>(ptr.get()), n);
+    else if (dt == Dtype::F32)
         cpu::vrec_f32(reinterpret_cast<const float*>(cs.ptr.get()),
                       reinterpret_cast<float*>(ptr.get()), n);
     else if (dt == Dtype::F64)

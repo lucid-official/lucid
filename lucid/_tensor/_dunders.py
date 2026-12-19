@@ -11,6 +11,7 @@ from lucid._C import engine as _C_engine
 from lucid import _promotion
 from lucid._dispatch import (
     _binary_operands,
+    _reflected_true_divide,
     _refuse_bool_subtraction,
     _scalar_power,
     _unwrap_or_scalar,
@@ -462,8 +463,7 @@ def __rtruediv__(self: Tensor, other: TensorOrScalar) -> Tensor:
     >>> 20 / a
     tensor([10.,  5.,  4.])
     """
-    a, b = _binary_operands(other, self, true_div=True, opmath=True)
-    return _wrap(_C_engine.div(a, b))
+    return _reflected_true_divide(self, other)
 
 
 def __itruediv__(self: Tensor, other: TensorOrScalar) -> Tensor:

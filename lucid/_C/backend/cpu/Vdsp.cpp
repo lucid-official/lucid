@@ -327,6 +327,17 @@ void zv_binary(const Scalar* a, const Scalar* b, Scalar* out, std::size_t n, Op 
         oc[i] = op(ac[i], bc[i]);
 }
 
+// ``out[i] = 1 / a[i]`` over interleaved complex values: the quotient of ``1 + 0i`` by the
+// element, the reference's reciprocal (ComplexArith.h), not ``std::complex``'s.
+template <typename Scalar>
+void zv_reciprocal(const Scalar* a, Scalar* out, std::size_t n) {
+    const auto* ac = reinterpret_cast<const std::complex<Scalar>*>(a);
+    auto* oc = reinterpret_cast<std::complex<Scalar>*>(out);
+    const std::complex<Scalar> one(Scalar(1), Scalar(0));
+    for (std::size_t i = 0; i < n; ++i)
+        oc[i] = complex_div(one, ac[i]);
+}
+
 }  // namespace
 
 void vzmul_c64(const float* a, const float* b, float* out, std::size_t n) {
@@ -378,6 +389,14 @@ void vzdiv_c128(const double* a, const double* b, double* out, std::size_t n) {
     zv_binary(a, b, out, n, [](const std::complex<double>& x, const std::complex<double>& y) {
         return complex_div(x, y);
     });
+}
+
+void vzrec_c64(const float* a, float* out, std::size_t n) {
+    zv_reciprocal(a, out, n);
+}
+
+void vzrec_c128(const double* a, double* out, std::size_t n) {
+    zv_reciprocal(a, out, n);
 }
 
 }  // namespace lucid::backend::cpu

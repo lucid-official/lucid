@@ -67,6 +67,20 @@ TEST(ComplexArith, QuotientFollowsTheReferenceAtSpecialDivisors) {
     expect_same(cpu::complex_div(C{1, 1}, C{0, 0}), C{kInf, kInf});
 }
 
+// ``1 / z`` is the reference's reciprocal, and ``2.5 / z`` for a Python scalar is its reciprocal
+// times ``2.5 + 0j``: at a zero divisor the first is ``inf + nan j`` and the second ``nan + nan j``
+// (``inf * 0`` in the imaginary lane), where the quotient ``(2.5 + 0j) / z`` stays ``inf + nan j``.
+TEST(ComplexArith, ReciprocalOfZeroIsInfPlusNaNAndTimesARealScalarIsNaN) {
+    const C one{1, 0};
+    for (const C zero : {C{0, 0}, C{0, -0.0}}) {
+        const C r = cpu::complex_div(one, zero);
+        expect_same(r, C{kInf, kNan});
+        expect_same(cpu::complex_mul(r, C{2.5, 0}), C{kNan, kNan});
+        expect_same(cpu::complex_div(C{2.5, 0}, zero), C{kInf, kNan});
+    }
+    expect_same(cpu::complex_div(one, C{-0.0, 0}), C{-kInf, kNan});
+}
+
 TEST(ComplexArith, QuotientOfFiniteValuesIsTheTextbookOne) {
     const C q = cpu::complex_div(C{5, 5}, C{3, -1});
     EXPECT_DOUBLE_EQ(q.real(), 1.0);
