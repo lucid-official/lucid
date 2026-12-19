@@ -15,11 +15,18 @@ from dataclasses import dataclass
 from typing import ClassVar, override
 
 from lucid.models._meta import model_family_meta
+from lucid.models._utils._common import (
+    check_divisible,
+    check_dropout,
+    check_non_negative,
+    check_positive,
+)
 from lucid.models.generative._common._config import (
     DenseInit,
     GenerativeActivation,
     WorldModelConfig,
     check_dense_init,
+    check_imagination_agent,
 )
 
 #: The released scaling ladder, ``name -> (deter, hidden, classes, depth, units)``.
@@ -332,20 +339,8 @@ class DreamerV3Config(WorldModelConfig):
     @override
     def __post_init__(self) -> None:
         super().__post_init__()
-        for name, value in (
-            ("discrete", self.discrete),
-            ("horizon", self.horizon),
-            ("num_bins", self.num_bins),
-            ("reward_hidden", self.reward_hidden),
-            ("reward_layers", self.reward_layers),
-            ("actor_hidden", self.actor_hidden),
-            ("actor_layers", self.actor_layers),
-            ("value_hidden", self.value_hidden),
-            ("value_layers", self.value_layers),
-            ("pcont_layers", self.pcont_layers),
-        ):
-            if value < 1:
-                raise ValueError(f"{name} must be at least 1, got {value}")
+        owner = type(self).__name__
+        check_imagination_agent(self)
         if self.discrete < 2:
             raise ValueError(f"discrete must be at least 2, got {self.discrete}")
         if self.num_bins < 2:
@@ -355,18 +350,9 @@ class DreamerV3Config(WorldModelConfig):
             )
         if self.blocks < 1:
             raise ValueError(f"blocks must be at least 1, got {self.blocks}")
-        if self.deter_size % self.blocks:
-            raise ValueError(
-                f"blocks must divide deter_size, got {self.deter_size} and " f"{self.blocks}"
-            )
-        if not 0.0 <= self.unimix < 1.0:
-            raise ValueError(f"unimix must be in [0, 1), got {self.unimix}")
-        if not 0.0 < self.discount <= 1.0:
-            raise ValueError(f"discount must be in (0, 1], got {self.discount}")
-        if not 0.0 <= self.lambda_ <= 1.0:
-            raise ValueError(f"lambda_ must be in [0, 1], got {self.lambda_}")
-        if self.bin_range <= 0.0:
-            raise ValueError(f"bin_range must be positive, got {self.bin_range}")
+        check_divisible(owner, "deter_size", self.deter_size, "blocks", self.blocks)
+        check_dropout(owner, unimix=self.unimix)  # a share in [0, 1), like a drop rate
+        check_positive(owner, bin_range=self.bin_range, actor_max_std=self.actor_max_std)
         if not 0.0 <= self.return_low < self.return_high <= 100.0:
             raise ValueError(
                 f"percentiles must satisfy 0 <= low < high <= 100, got "
@@ -376,28 +362,25 @@ class DreamerV3Config(WorldModelConfig):
             raise ValueError(f"critic_ema must be in (0, 1], got {self.critic_ema}")
         if not 0.0 <= self.return_ema_decay < 1.0:
             raise ValueError(f"return_ema_decay must be in [0, 1), got {self.return_ema_decay}")
-        for label, scale in (
-            ("dyn_scale", self.dyn_scale),
-            ("rep_scale", self.rep_scale),
-            ("pred_scale", self.pred_scale),
-            ("actor_entropy", self.actor_entropy),
-            ("critic_slowreg", self.critic_slowreg),
-            ("replay_value_scale", self.replay_value_scale),
-            ("pcont_scale", self.pcont_scale),
-        ):
-            if scale < 0.0:
-                raise ValueError(f"{label} must be non-negative, got {scale}")
+        check_non_negative(
+            owner,
+            dyn_scale=self.dyn_scale,
+            rep_scale=self.rep_scale,
+            pred_scale=self.pred_scale,
+            actor_entropy=self.actor_entropy,
+            critic_slowreg=self.critic_slowreg,
+            replay_value_scale=self.replay_value_scale,
+            actor_outscale=self.actor_outscale,
+        )
         if self.action_space not in ("continuous", "discrete"):
             raise ValueError(
-                f"action_space must be 'continuous' or 'discrete', got " f"{self.action_space!r}"
+                f"action_space must be 'continuous' or 'discrete', got {self.action_space!r}"
             )
         check_dense_init(self.dense_init)
         self._validate_actor_head()
 
     def _validate_actor_head(self) -> None:
         """Reject a policy head the actor could not be built from."""
-        if self.actor_outscale < 0.0:
-            raise ValueError(f"actor_outscale must be non-negative, got {self.actor_outscale}")
         if self.action_space == "continuous" and self.actor_max_std < self.actor_min_std:
             raise ValueError(
                 f"actor_max_std must be at least actor_min_std, got "

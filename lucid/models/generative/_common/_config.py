@@ -18,7 +18,13 @@ from dataclasses import dataclass
 from typing import ClassVar, Literal, Protocol, get_args, override
 
 from lucid.models._base import ModelConfig
-from lucid.models._utils._common import check_divisible, check_dropout, check_positive
+from lucid.models._utils._common import (
+    check_divisible,
+    check_dropout,
+    check_non_negative,
+    check_positive,
+    check_probability,
+)
 
 # Activation alias accepted by every generative family.  Diffusion U-Nets
 # typically use SiLU (Swish); VAEs use either SiLU or ReLU; the world
@@ -192,6 +198,7 @@ __all__ = [
     "check_unet_trunk",
     "check_unet_stages",
     "check_ode_solver",
+    "check_imagination_agent",
 ]
 
 
@@ -320,21 +327,17 @@ class WorldModelConfig(GenerativeModelConfig):
         # read, in the reconstruction term of every family's bound.
         check_sample_space_channels(self.in_channels, self.out_channels, "the decoded frame")
 
-        for name, value in (
-            ("action_dim", self.action_dim),
-            ("stoch_size", self.stoch_size),
-            ("deter_size", self.deter_size),
-            ("hidden_size", self.hidden_size),
-            ("cnn_depth", self.cnn_depth),
-        ):
-            if value <= 0:
-                raise ValueError(f"{name} must be positive, got {value}")
-        if self.min_std <= 0.0:
-            raise ValueError(f"min_std must be positive, got {self.min_std}")
-        if self.free_nats < 0.0:
-            raise ValueError(f"free_nats must be non-negative, got {self.free_nats}")
-        if self.kl_weight < 0.0:
-            raise ValueError(f"kl_weight must be non-negative, got {self.kl_weight}")
+        owner = type(self).__name__
+        check_positive(
+            owner,
+            action_dim=self.action_dim,
+            stoch_size=self.stoch_size,
+            deter_size=self.deter_size,
+            hidden_size=self.hidden_size,
+            cnn_depth=self.cnn_depth,
+            min_std=self.min_std,
+        )
+        check_non_negative(owner, free_nats=self.free_nats, kl_weight=self.kl_weight)
 
     @property
     def embed_size(self) -> int:
@@ -722,11 +725,77 @@ def check_ode_solver(config: _ODESolverConfig) -> None:
         If ``rtol`` or ``atol`` is not positive, or ``exact_trace_max_dim``
         is below 1.
     """
-    if config.rtol <= 0.0 or config.atol <= 0.0:
-        raise ValueError(
-            f"solver tolerances must be positive, got rtol={config.rtol}, atol={config.atol}"
-        )
-    if config.exact_trace_max_dim < 1:
-        raise ValueError(
-            f"exact_trace_max_dim must be at least 1, got {config.exact_trace_max_dim}"
-        )
+    check_positive(
+        type(config).__name__,
+        rtol=config.rtol,
+        atol=config.atol,
+        exact_trace_max_dim=config.exact_trace_max_dim,
+    )
+
+
+class _ImaginationAgentConfig(Protocol):
+    """The actor-critic fields Dreamer, Dreamer-v2 and Dreamer-v3 share (read-only views)."""
+
+    @property
+    def horizon(self) -> int: ...
+    @property
+    def reward_hidden(self) -> int: ...
+    @property
+    def reward_layers(self) -> int: ...
+    @property
+    def actor_hidden(self) -> int: ...
+    @property
+    def actor_layers(self) -> int: ...
+    @property
+    def value_hidden(self) -> int: ...
+    @property
+    def value_layers(self) -> int: ...
+    @property
+    def pcont_layers(self) -> int: ...
+    @property
+    def discount(self) -> float: ...
+    @property
+    def lambda_(self) -> float: ...
+    @property
+    def actor_min_std(self) -> float: ...
+    @property
+    def pcont_scale(self) -> float: ...
+
+
+def check_imagination_agent(config: _ImaginationAgentConfig) -> None:
+    """Refuse an imagination agent whose heads or return weights cannot be built.
+
+    Dreamer, Dreamer-v2 and Dreamer-v3 learn an actor and a critic on
+    latent rollouts and share the sizes of those heads, the discount of the
+    return, its :math:`\\lambda`, the policy's std floor and the weight of the
+    continuation head.
+
+    Parameters
+    ----------
+    config : DreamerConfig or DreamerV2Config or DreamerV3Config
+        A config with the actor-critic fields.
+
+    Raises
+    ------
+    ValueError
+        If a rollout length or head size is not positive, ``discount`` is
+        outside ``(0, 1]``, ``lambda_`` is outside ``[0, 1]``, ``actor_min_std``
+        is not positive, or ``pcont_scale`` is negative (``nan`` and ``inf``
+        included).
+    """
+    owner = type(config).__name__
+    check_positive(
+        owner,
+        horizon=config.horizon,
+        reward_hidden=config.reward_hidden,
+        reward_layers=config.reward_layers,
+        actor_hidden=config.actor_hidden,
+        actor_layers=config.actor_layers,
+        value_hidden=config.value_hidden,
+        value_layers=config.value_layers,
+        pcont_layers=config.pcont_layers,
+        discount=config.discount,
+        actor_min_std=config.actor_min_std,
+    )
+    check_probability(owner, discount=config.discount, lambda_=config.lambda_)
+    check_non_negative(owner, pcont_scale=config.pcont_scale)

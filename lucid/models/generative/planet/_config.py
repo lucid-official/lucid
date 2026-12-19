@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from typing import ClassVar, override
 
 from lucid.models._meta import model_family_meta
+from lucid.models._utils._common import check_non_negative
 from lucid.models.generative._common._config import GenerativeActivation, WorldModelConfig
 
 
@@ -169,14 +170,9 @@ class PlaNetConfig(WorldModelConfig):
                 "overshoot_distance must be at least 1 (1 disables overshooting) "
                 f"or None for the full sequence, got {self.overshoot_distance}"
             )
-        if self.overshoot_weight < 0.0:
-            raise ValueError(f"overshoot_weight must be non-negative, got {self.overshoot_weight}")
-        if self.reward_loss_scale < 0.0:
-            raise ValueError(
-                f"reward_loss_scale must be non-negative, got {self.reward_loss_scale}"
-            )
-        if self.overshoot_reward_weight < 0.0:
-            raise ValueError(
-                "overshoot_reward_weight must be non-negative, got "
-                f"{self.overshoot_reward_weight}"
-            )
+        check_non_negative(
+            type(self).__name__,
+            overshoot_weight=self.overshoot_weight,
+            reward_loss_scale=self.reward_loss_scale,
+            overshoot_reward_weight=self.overshoot_reward_weight,
+        )

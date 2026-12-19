@@ -15,7 +15,12 @@ from dataclasses import dataclass
 from typing import ClassVar, Literal, override
 
 from lucid.models._meta import model_family_meta
-from lucid.models.generative._common._config import GenerativeActivation, WorldModelConfig
+from lucid.models._utils._common import check_non_negative, check_positive
+from lucid.models.generative._common._config import (
+    GenerativeActivation,
+    WorldModelConfig,
+    check_imagination_agent,
+)
 
 #: How the actor's gradient is estimated.  ``"dynamics"`` backpropagates
 #: through the learned transition, as Dreamer does; ``"reinforce"`` uses the
@@ -251,41 +256,23 @@ class DreamerV2Config(WorldModelConfig):
     @override
     def __post_init__(self) -> None:
         super().__post_init__()
-        for name, value in (
-            ("discrete", self.discrete),
-            ("horizon", self.horizon),
-            ("reward_hidden", self.reward_hidden),
-            ("reward_layers", self.reward_layers),
-            ("actor_hidden", self.actor_hidden),
-            ("actor_layers", self.actor_layers),
-            ("value_hidden", self.value_hidden),
-            ("value_layers", self.value_layers),
-            ("pcont_layers", self.pcont_layers),
-            ("slow_target_update", self.slow_target_update),
-        ):
-            if value < 1:
-                raise ValueError(f"{name} must be at least 1, got {value}")
+        owner = type(self).__name__
+        check_imagination_agent(self)
+        check_positive(owner, slow_target_update=self.slow_target_update)
         if self.discrete < 2:
             raise ValueError(
                 f"discrete must be at least 2 — a one-class categorical carries "
                 f"no information; got {self.discrete}"
             )
-        if not 0.0 < self.discount <= 1.0:
-            raise ValueError(f"discount must be in (0, 1], got {self.discount}")
-        if not 0.0 <= self.lambda_ <= 1.0:
-            raise ValueError(f"lambda_ must be in [0, 1], got {self.lambda_}")
         if not 0.0 <= self.kl_balance <= 1.0:
             raise ValueError(f"kl_balance must be in [0, 1], got {self.kl_balance}")
         if not 0.0 <= self.actor_grad_mix <= 1.0:
             raise ValueError(f"actor_grad_mix must be in [0, 1], got {self.actor_grad_mix}")
         if not 0.0 < self.slow_target_fraction <= 1.0:
             raise ValueError(
-                f"slow_target_fraction must be in (0, 1], got " f"{self.slow_target_fraction}"
+                f"slow_target_fraction must be in (0, 1], got {self.slow_target_fraction}"
             )
-        if self.actor_entropy < 0.0:
-            raise ValueError(f"actor_entropy must be non-negative, got {self.actor_entropy}")
-        if self.pcont_scale < 0.0:
-            raise ValueError(f"pcont_scale must be non-negative, got {self.pcont_scale}")
+        check_non_negative(owner, actor_entropy=self.actor_entropy)
 
     @property
     def resolved_actor_grad(self) -> ActorGradient:

@@ -15,7 +15,12 @@ from dataclasses import dataclass
 from typing import ClassVar, override
 
 from lucid.models._meta import model_family_meta
-from lucid.models.generative._common._config import GenerativeActivation, WorldModelConfig
+from lucid.models._utils._common import check_positive
+from lucid.models.generative._common._config import (
+    GenerativeActivation,
+    WorldModelConfig,
+    check_imagination_agent,
+)
 
 
 @model_family_meta(
@@ -226,27 +231,11 @@ class DreamerConfig(WorldModelConfig):
         super().__post_init__()
         if self.action_space not in ("continuous", "discrete"):
             raise ValueError(
-                f"action_space must be 'continuous' or 'discrete', got " f"{self.action_space!r}"
+                f"action_space must be 'continuous' or 'discrete', got {self.action_space!r}"
             )
-        for name, value in (
-            ("horizon", self.horizon),
-            ("actor_hidden", self.actor_hidden),
-            ("actor_layers", self.actor_layers),
-            ("value_hidden", self.value_hidden),
-            ("value_layers", self.value_layers),
-            ("reward_hidden", self.reward_hidden),
-            ("reward_layers", self.reward_layers),
-            ("pcont_layers", self.pcont_layers),
-        ):
-            if value < 1:
-                raise ValueError(f"{name} must be at least 1, got {value}")
-        if not 0.0 < self.discount <= 1.0:
-            raise ValueError(f"discount must be in (0, 1], got {self.discount}")
-        if not 0.0 <= self.lambda_ <= 1.0:
-            raise ValueError(f"lambda_ must be in [0, 1], got {self.lambda_}")
-        if self.actor_min_std <= 0.0:
-            raise ValueError(f"actor_min_std must be positive, got {self.actor_min_std}")
-        if self.pcont_scale < 0.0:
-            raise ValueError(f"pcont_scale must be non-negative, got {self.pcont_scale}")
-        if self.actor_mean_scale <= 0.0:
-            raise ValueError(f"actor_mean_scale must be positive, got {self.actor_mean_scale}")
+        check_imagination_agent(self)
+        check_positive(
+            type(self).__name__,
+            actor_mean_scale=self.actor_mean_scale,
+            actor_init_std=self.actor_init_std,
+        )
