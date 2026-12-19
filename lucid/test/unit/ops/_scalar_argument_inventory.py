@@ -1,13 +1,17 @@
-"""Who answers for each live ``int`` / ``float`` parameter of the public API (LCD-1122).
+"""Who answers for each live ``int`` / ``float`` parameter of the public API (LCD-1122, LCD-1128).
 
-``live_scalar_parameters()`` walks the public callables of ``lucid``, ``lucid.nn.functional``,
-``lucid.linalg``, ``lucid.special`` and ``lucid.signal.windows`` and keeps every parameter annotated
-as an integer (``int``, ``int | None``), a real (``float``, ``float | None``, ``int | float``
-and the like), or an integer-or-sequence (``int | tuple[int, ...]``, ``int | Sequence[int]``).
-Each is answered for in one of two ways:
+``live_scalar_parameters()`` walks the public callables of ``lucid``, ``lucid.Tensor`` (its
+methods), ``lucid.nn.functional``, ``lucid.linalg``, ``lucid.special``, ``lucid.signal.windows``,
+``lucid.fft``, ``lucid.nn.init``, ``lucid.nn.utils``, ``lucid.func``, ``lucid.einops`` and
+``lucid.autograd`` and keeps every parameter annotated as an integer (``int``, ``int | None``), a
+real (``float``, ``float | None``, ``int | float`` and the like), or an integer-or-sequence
+(``int | tuple[int, ...]``, ``int | Sequence[int]``).  Each is answered for in one of three ways:
 
 * it is a pair of ``_scalar_argument_table.py`` (``PAIRS`` / ``REAL_PAIRS``), run with every integer
   width, NumPy scalars and the reference by ``test_scalar_argument_coercion.py``; or
+* it is a Tensor method (or its in-place twin) whose free function has such a pair: the test file
+  runs the table again with the op spelled as the method (``TestTensorMethodsAreTheSameEntryPoint``);
+  or
 * it is listed in :data:`OTHER_ANSWERS` under the reason the table need not hold it.
 
 ``test_scalar_argument_coercion.py`` requires the union to equal the live set exactly and pins its
@@ -22,24 +26,37 @@ import types
 import typing
 
 import lucid
+import lucid.autograd
+import lucid.einops
+import lucid.fft
+import lucid.func
 import lucid.linalg
 import lucid.nn.functional
+import lucid.nn.init
+import lucid.nn.utils
 import lucid.signal.windows
 import lucid.special
 
-_MODULES: tuple[tuple[str, types.ModuleType], ...] = (
+_MODULES: tuple[tuple[str, types.ModuleType | type], ...] = (
     ("lucid", lucid),
+    ("Tensor", lucid.Tensor),
     ("F", lucid.nn.functional),
     ("linalg", lucid.linalg),
     ("special", lucid.special),
     ("signal.windows", lucid.signal.windows),
+    ("fft", lucid.fft),
+    ("nn.init", lucid.nn.init),
+    ("nn.utils", lucid.nn.utils),
+    ("func", lucid.func),
+    ("einops", lucid.einops),
+    ("autograd", lucid.autograd),
 )
 _SEQUENCES = (tuple, list, collections.abc.Sequence)
 _UNIONS = (typing.Union, types.UnionType)
 
 #: How many live parameters the enumeration finds.  A new public op with an integer or real
 #: parameter raises it; update it together with the table or ``OTHER_ANSWERS``.
-LIVE_COUNT = 447
+LIVE_COUNT = 697
 
 
 def _is_int_sequence(annotation: object) -> bool:
@@ -94,14 +111,23 @@ def live_scalar_parameters() -> dict[str, str]:
     return found
 
 
-#: Table keys whose annotation is a wider union than :func:`classify` reads (``int | float | str |
-#: None`` for an order, a nested sequence for ``tensordot``'s ``dims``): real parameters all the
-#: same, so the guard checks they exist, not that the enumeration found them.
+#: Table keys the enumeration cannot see, though the parameter is live: the annotation is a wider
+#: union than :func:`classify` reads (``int | float | str | None`` for an order), or the op is made
+#: by the registry and has no annotation at all (``unsqueeze``, ``cat``, ``stack``, ``unbind``,
+#: ``diagonal``).  The guard checks they exist, not that the enumeration found them.
 OUT_OF_ENUMERATION: tuple[str, ...] = (
     "linalg.cond:p",
     "linalg.matrix_norm:ord",
     "linalg.norm:ord",
+    "lucid.cat:dim",
+    "lucid.concat:dim",
+    "lucid.diagonal:dim1",
+    "lucid.diagonal:dim2",
+    "lucid.diagonal:offset",
     "lucid.gradient:spacing",
+    "lucid.stack:dim",
+    "lucid.unbind:dim",
+    "lucid.unsqueeze:dim",
 )
 
 #: reason -> (why the table need not hold them, the live parameters it covers)
@@ -181,9 +207,102 @@ OTHER_ANSWERS: dict[str, tuple[str, tuple[str, ...]]] = {
             "lucid.baddbmm:alpha",
             "lucid.baddbmm:beta",
             "lucid.index_add:alpha",
-            "lucid.index_fill:value",
-            "lucid.masked_fill:value",
             "lucid.rsub:alpha",
+        ),
+    ),
+    "scale_factor_methods": (
+        (
+            "the tensor-method and in-place spellings of the scale-factor ops: `x.addmm(...)`, "
+            "`x.addr_(...)` read `alpha` / `beta` / `value` through the same "
+            "`lucid._scalar_cast.scale_factors` as the free function, and the sweep above runs "
+            "the method and in-place rows (`addmm-method`, `addr_`, `addmv_`, `addbmm_`, "
+            "`baddbmm_`, `addcmul-method`, `addcdiv-method`, `index_add_`)."
+        ),
+        (
+            "Tensor.addbmm:alpha",
+            "Tensor.addbmm:beta",
+            "Tensor.addbmm_:alpha",
+            "Tensor.addbmm_:beta",
+            "Tensor.addcdiv:value",
+            "Tensor.addcdiv_:value",
+            "Tensor.addcmul:value",
+            "Tensor.addcmul_:value",
+            "Tensor.addmm:alpha",
+            "Tensor.addmm:beta",
+            "Tensor.addmm_:alpha",
+            "Tensor.addmm_:beta",
+            "Tensor.addmv:alpha",
+            "Tensor.addmv:beta",
+            "Tensor.addmv_:alpha",
+            "Tensor.addmv_:beta",
+            "Tensor.addr:alpha",
+            "Tensor.addr:beta",
+            "Tensor.addr_:alpha",
+            "Tensor.addr_:beta",
+            "Tensor.baddbmm:alpha",
+            "Tensor.baddbmm:beta",
+            "Tensor.baddbmm_:alpha",
+            "Tensor.baddbmm_:beta",
+            "Tensor.index_add:alpha",
+            "Tensor.index_add_:alpha",
+        ),
+    ),
+    "alias": (
+        (
+            "a name without the trailing underscore bound to the very same function object "
+            "(`constant = constant_`): the underscore function's pair answers for it, and "
+            "`test_aliases_are_the_function_they_name` checks the identity."
+        ),
+        (
+            "nn.init.constant:val",
+            "nn.init.dirac:groups",
+            "nn.init.kaiming_normal:a",
+            "nn.init.kaiming_uniform:a",
+            "nn.init.normal:mean",
+            "nn.init.normal:std",
+            "nn.init.orthogonal:gain",
+            "nn.init.sparse:sparsity",
+            "nn.init.sparse:std",
+            "nn.init.uniform:a",
+            "nn.init.uniform:b",
+            "nn.init.xavier_normal:gain",
+            "nn.init.xavier_uniform:gain",
+            "nn.utils.clip_grad_norm:max_norm",
+            "nn.utils.clip_grad_norm:norm_type",
+        ),
+    ),
+    "negative_slope": (
+        (
+            "`a` of the Kaiming initialisers and `param` of `calculate_gain` are the negative slope "
+            "of a named nonlinearity, checked against the activation's name; both libraries refuse "
+            "a 0-d tensor there (`ValueError`), so there is no tensor reading to hold."
+        ),
+        ("nn.init.calculate_gain:param", "nn.init.kaiming_normal_:a", "nn.init.kaiming_uniform_:a"),
+    ),
+    "unrouted": (
+        (
+            "read by the module's own Python code, not through `_scalar_args`; the answers were "
+            "probed against the reference when this inventory was extended (LCD-1128) and differ "
+            "per op (a bool or a float is taken here where the reference refuses it, a NumPy or "
+            "0-d integer is taken by both, `func`'s `argnums` refuses both with another class), "
+            "so no single rule is pinned: each is a candidate for the next sweep."
+        ),
+        (
+            "Tensor.random_:from_",
+            "Tensor.random_:to",
+            "einops.rearrange:axes_lengths",
+            "einops.reduce:axes_lengths",
+            "einops.repeat:axes_lengths",
+            "func.grad:argnums",
+            "func.grad_and_value:argnums",
+            "func.hessian:argnums",
+            "func.jacfwd:argnums",
+            "func.jacrev:argnums",
+            "nn.utils.pad_packed_sequence:total_length",
+            "nn.utils.spectral_norm:dim",
+            "nn.utils.spectral_norm:eps",
+            "nn.utils.spectral_norm:n_power_iterations",
+            "nn.utils.weight_norm:dim",
         ),
     ),
     "inplace_twin": (
