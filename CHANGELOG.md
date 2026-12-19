@@ -493,7 +493,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Remaining vision, multimodal, and generative model configs now refuse negative counts, zero widths, and non-divisible attention heads at construction via the shared helpers in `lucid.models._utils._common`: `DETRConfig`, `MaskFormerConfig`, and `Mask2FormerConfig` check `d_model % n_head` and `num_queries > 0`; `FasterRCNNConfig`, `MaskRCNNConfig`, `FastRCNNConfig`, and `RCNNConfig` validate RPN/RoI counts (sharing `vision/_common/_rcnn.validate_fpn_rcnn_config` while keeping `context_pad=0` and `roi_sampling_ratio=0` accepted); and `CLIPConfig`, `ScoreSDEConfig`, `StableDiffusionConfig`, `DIAMONDConfig`, and `check_patch_grid` refuse negative/zero depths, widths, and divisors (LCD-1118).
 
-- wrap signed integer arithmetic through one helper (LCD-1123)
+- CPU integer arithmetic wraps modulo 2^N at the dtype's width through one helper (`core/WrappingArith.h`) instead of the signed C++ operators, whose overflow is undefined behaviour. The nightly UBSan job had stopped on `vadd_i32` (integer `addmm`) since 12-04. Integer `add`, `sub`, `mul`, floor `div`, `neg`, `abs`, `square`, `cube`, `pow`, `cumsum`, `cumprod`, `trace`, int64 `sum`/`mean`, `scatter_add`, scatter `prod` and the repeat/tile gradients now compute in an unsigned word; results are unchanged wherever nothing overflowed (LCD-1123).
+- `neg`, `abs`, `square` and `trace` of an `int64` tensor on the CPU are exact. They went through `double`, so a value above 2^53 lost its low bits and `neg(INT64_MIN)` returned `INT64_MAX` (LCD-1123).
 
 ### Added
 
@@ -618,7 +619,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `CLIPModel` and `CLIPForZeroShotImageClassification` now support `get_input_embeddings()`, `set_input_embeddings()`, and `resize_token_embeddings()`, declaring `_input_embeddings = "textual.token_embedding"` and initializing newly added rows at CLIP's `std=0.02` when `mean_resizing=False`. Callers growing the vocabulary must keep `[EOS]` as the highest token id in each caption because CLIP locates `[EOS]` with `argmax` (LCD-1120).
 
-- add wrapping signed-integer arithmetic helper (LCD-1123)
 
 ### Performance
 
@@ -753,7 +753,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Behaviour change:** `lucid.peft` now sees BERT's and RoFormer's masked-LM decoder as the output head, so `target_modules="all-linear"` leaves an untied one unadapted, as it already did for `lm_head` (LCD-1111).
 - `is_model` takes `name: object` (it answers `False` for anything that is not a registered name); a `pathlib.Path` given to `from_pretrained` now reaches the directory branch (LCD-1111).
 - **Behaviour change:** Swin's patch-embedding stem zero-pads right and bottom when height or width is not a multiple of `patch_size`, matching the `transformers` reference instead of silently dropping border pixels; inputs already on the patch grid are bit-identical (LCD-1115).
-- share UnsignedWord between IntGemm and wrap (LCD-1123)
 
 ---
 
