@@ -582,6 +582,25 @@ void refuse_custom_function_output_write(const TensorImpl& t, const char* name) 
     }
 }
 
+// A tensor in the graph stays there when it is overwritten, with the
+// derivative of the write: zero toward its old position, the source's
+// gradient to the source.  That is a backward node, which this layer cannot
+// build (core may not include autograd), and the graph handling of
+// assign_from can only adopt the source's — so a source with none would cut
+// the tensor out of the graph, which the reference never does.  The caller
+// hands over a source that carries the write's node
+// (``lucid.autograd._overwritten.land``), or the write is refused, before it
+// changes a value.
+void refuse_graphless_source_for_tracked(const TensorImpl& t,
+                                         const TensorImpl& source,
+                                         const char* name) {
+    if (GradMode::is_enabled() && t.requires_grad() && !source.grad_fn())
+        ErrorBuilder(name).fail(
+            "a tensor in the autograd graph needs a source that carries the derivative of the "
+            "write — one with no graph would cut it out of the graph; route the write through "
+            "lucid.autograd._overwritten.land");
+}
+
 void init_family_base(const std::shared_ptr<TensorImpl>& base,
                       std::shared_ptr<ViewFamily>& family,
                       std::optional<AutogradMeta>& autograd,
@@ -1072,7 +1091,7 @@ void TensorImpl::write_through(const TensorImpl& src, const char* name) {
     check_write_through_target(*this, src, name);
     // Before the trace learns of the write: a refused one never happened.
     // The caller (inplace::write_result or assign_inplace_op) bumps the
-    // version once in adopt_graph_position / detach_and_bump.
+    // version once in adopt_graph_position / overwrite_and_bump.
     if (absorbs_phantom_write(storage_, src.raw_storage(), name))
         return;
     note_inplace_write(*this, src);
@@ -2492,6 +2511,7 @@ void TensorImpl::assign_from(const TensorImpl& other, const char* name) {
         ErrorBuilder(name).fail("a leaf tensor that requires grad cannot be assigned in place — "
                                 "wrap the call in no_grad, or build a new tensor");
     refuse_custom_function_output_write(*this, name);
+    refuse_graphless_source_for_tracked(*this, other, name);
     // A write through a detached alias (``.data``) is untracked by design:
     // the values change and autograd is not told, as with the reference's
     // ``.data`` — refused only when the source carries a graph, which such
@@ -2530,12 +2550,12 @@ void TensorImpl::assign_from(const TensorImpl& other, const char* name) {
         set_requires_grad(true);
         set_leaf(false);
     } else if (grad_fn()) {
-        // A constant overwrote the values: cut the graph.  The tensor is a
-        // leaf again (set_grad_fn(nullptr) says so), so ``requires_grad_`` can
-        // arm it afresh.
+        // Only a tensor that no longer requires grad gets here (one that does
+        // was refused above): the accumulator it kept from an earlier graph
+        // reads nothing now.  It is a leaf again (set_grad_fn(nullptr) says
+        // so), so ``requires_grad_`` can arm it afresh.
         set_grad_fn(nullptr);
         set_grad_output_nr(0);
-        set_requires_grad(false);
     }
 }
 

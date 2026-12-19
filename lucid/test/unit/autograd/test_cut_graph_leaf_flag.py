@@ -1,10 +1,10 @@
-"""A tensor whose graph was cut is a leaf again, and can be armed afresh (LCD-1124).
+"""A tensor with no ``grad_fn`` is a leaf, and can be armed afresh (LCD-1124).
 
 ``is_leaf`` is stored next to ``grad_fn`` and the two drifted: a write that
 took a tensor off the graph (``copy_`` of a constant over a tracked tensor,
-the family members an in-place write re-derives, ``detach_and_bump``) cleared
-``grad_fn`` and ``requires_grad`` and left ``is_leaf`` at ``False``.  The
-tensor then reported "not a leaf, no grad_fn", and ``requires_grad_(True)``
+the family members an in-place write re-derives, ``overwrite_and_bump``)
+cleared ``grad_fn`` and ``requires_grad`` and left ``is_leaf`` at ``False``.
+The tensor then reported "not a leaf, no grad_fn", and ``requires_grad_(True)``
 was ignored for it — a later ``backward`` raised "does not require grad".
 Without a ``grad_fn`` a tensor is a leaf, whichever write cut it.
 
@@ -12,11 +12,13 @@ Every case below walks one sequence: a tensor takes a graph from ``w``, a
 constant is written over it, ``requires_grad_(True)`` is asked of it and a
 backward runs.  The state and the gradient are held after each step.
 
-The reference keeps a tensor in its graph when a constant is copied over it
-(``CopyBackwards`` with a zero derivative), where Lucid's ``copy_`` cuts it
-off; ``fill_`` and ``zero_`` stay tracked in both.  So ``copy_`` is checked
-against Lucid's own contract, and the parity twin covers the writes the two
-agree on.
+An overwrite no longer cuts a tensor that is in the graph (LCD-1130): ``copy_``
+of a constant, like ``fill_`` and ``zero_``, leaves it tracked with a zero
+derivative, as the reference does (``CopyBackwards``), so ``detach_`` is the one
+write in the list that takes a tensor off its graph and leaves a leaf.  The
+guard over every in-place writer is ``test_inplace_write_stays_in_graph``; this
+file holds the leaf flag of what a cut leaves behind, and every write below is
+also walked in the reference.
 """
 
 from collections.abc import Callable
@@ -34,16 +36,13 @@ _TRACK: dict[str, Write] = {
     "mul_": lambda buf, w: buf.mul_(w),
 }
 
-# name -> (the write, whether it cuts the tensor off the graph in Lucid).
+# name -> (the write, whether it cuts the tensor off the graph).
 _OVERWRITE: dict[str, tuple[Write, bool]] = {
-    "copy_": (lambda buf, c: buf.copy_(c), True),
+    "copy_": (lambda buf, c: buf.copy_(c), False),
     "detach_": (lambda buf, c: buf.detach_(), True),
     "fill_": (lambda buf, c: buf.fill_(5.0), False),
     "zero_": (lambda buf, c: buf.zero_(), False),
 }
-
-# The writes the reference answers the same way, state and gradient.
-_SHARED_WITH_REFERENCE = ("detach_", "fill_", "zero_")
 
 _TWO_PER_ELEMENT = [2.0, 2.0, 2.0]
 _ZERO = [0.0, 0.0, 0.0]
@@ -107,7 +106,7 @@ def test_overwrite_then_arm_again(track: str, overwrite: str, device: str) -> No
 
 
 @pytest.mark.parity
-@pytest.mark.parametrize("overwrite", _SHARED_WITH_REFERENCE)
+@pytest.mark.parametrize("overwrite", sorted(_OVERWRITE))
 @pytest.mark.parametrize("track", sorted(_TRACK))
 def test_the_same_walk_in_the_reference(
     ref: ModuleType, track: str, overwrite: str, device: str
@@ -117,34 +116,52 @@ def test_the_same_walk_in_the_reference(
 
 
 # A write over a tensor with live views re-derives every member's graph; a
-# member the write covered and a constant filled is cut, and is a leaf too.
-# name -> (the member written, its shape, the members the write cut).
-_FAMILY_WRITES: dict[str, tuple[str, tuple[int, ...], tuple[str, ...]]] = {
-    "the base": ("base", (4,), ("base", "head", "grid")),
-    "a reshape of the base": ("grid", (2, 2), ("base", "head", "grid")),
-    "a slice of the base": ("head", (2,), ("head",)),
+# member the write covered stays tracked, as the reference keeps it, with a
+# zero derivative toward the values the write replaced.
+# name -> (the member written, its shape).
+_FAMILY_WRITES: dict[str, tuple[str, tuple[int, ...]]] = {
+    "the base": ("base", (4,)),
+    "a reshape of the base": ("grid", (2, 2)),
+    "a slice of the base": ("head", (2,)),
 }
-_FAMILY_CUTS = [
-    (name, member) for name, (_, _, cut) in sorted(_FAMILY_WRITES.items()) for member in cut
-]
+_FAMILY_MEMBERS = ("base", "head", "grid")
 
 
-@pytest.mark.parametrize(("write", "member"), _FAMILY_CUTS)
-def test_a_cut_family_member_arms_again(write: str, member: str, device: str) -> None:
-    w = lucid.tensor([1.0, 2.0, 3.0, 4.0], requires_grad=True, device=device)
+def _walk_family(lib: ModuleType, device: str, write: str, member: str) -> list[object]:
+    w = lib.tensor([1.0, 2.0, 3.0, 4.0], requires_grad=True, device=device)
     base = w * 2
     family = {"base": base, "head": base[:2], "grid": base.reshape(2, 2)}
-    target, shape, _ = _FAMILY_WRITES[write]
-    family[target].copy_(lucid.ones(*shape, device=device))
+    target, shape = _FAMILY_WRITES[write]
+    family[target].copy_(lib.ones(*shape, device=device))
 
     t = family[member]
-    assert _state(t) == _FRESH_LEAF
+    seen: list[object] = [_state(t)]
     t.requires_grad_(True)
-    assert _state(t) == _ARMED_LEAF
+    seen.append(_state(t))
     (t * 2).sum().backward()
-    assert t.grad is not None
-    assert t.grad.tolist() == (lucid.ones(*t.shape) * 2).tolist()
-    assert w.grad is None
+    seen.append(_grads(t, w))
+    return seen
+
+
+@pytest.mark.parametrize("member", _FAMILY_MEMBERS)
+@pytest.mark.parametrize("write", sorted(_FAMILY_WRITES))
+def test_a_written_family_member_stays_tracked(write: str, member: str, device: str) -> None:
+    seen = _walk_family(lucid, device, write, member)
+    assert seen[:2] == [_TRACKED, _TRACKED]
+    # The written part sends nothing back; the rest of the base still does.
+    through = [0.0, 0.0, 4.0, 4.0]
+    expected = {"base": through, "head": [0.0, 0.0, 0.0, 0.0], "grid": through}
+    flat = [0.0, 0.0, 0.0, 0.0]
+    assert seen[2] == (None, expected[member] if write == "a slice of the base" else flat)
+
+
+@pytest.mark.parity
+@pytest.mark.parametrize("member", _FAMILY_MEMBERS)
+@pytest.mark.parametrize("write", sorted(_FAMILY_WRITES))
+def test_the_same_family_walk_in_the_reference(
+    ref: ModuleType, write: str, member: str, device: str
+) -> None:
+    assert _walk_family(lucid, device, write, member) == _walk_family(ref, "cpu", write, member)
 
 
 def test_a_slice_write_leaves_the_base_tracked(device: str) -> None:

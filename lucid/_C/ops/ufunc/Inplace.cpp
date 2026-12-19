@@ -151,7 +151,7 @@ assign_inplace_op(const TensorImplPtr& a, const TensorImplPtr& value, const std:
     inplace::refuse_on_leaf(a, name.c_str());
     a->write_through(*value, name.c_str());
     if (!inplace::adopt_graph_position(a, value))
-        inplace::detach_and_bump(a);
+        inplace::overwrite_and_bump(a);
     return a;
 }
 

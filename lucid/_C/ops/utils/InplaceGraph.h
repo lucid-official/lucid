@@ -179,25 +179,38 @@ inline bool adopt_graph_position(const TensorImplPtr& a, const TensorImplPtr& ou
     return true;
 }
 
+// ``a`` stays in the graph, whatever was written over it (:func:`overwrite_and_bump`).
+//
+// Its contents no longer depend on what they were, so the node it takes
+// answers with a zero gradient toward its old position — the reference's
+// ``CopyBackwards`` / ``FillBackward`` for a constant.  Leaving the old
+// grad_fn in place would answer with the gradient of whatever produced
+// ``a``, unchanged; cutting it, as this used to, ended the graph for a loss
+// built from ``a`` ("does not require grad" at ``backward()``) where the
+// reference differentiates it.  Not a ``LUCID_API`` symbol: it is the
+// engine's own bookkeeping, defined with the node it builds.
+void keep_in_graph(const TensorImplPtr& a);
+
 // What to do when there was no graph position to adopt.
 //
-// Nothing to adopt means the op is not differentiable — ``ceil``,
-// ``floor``, ``round`` and ``sign`` all end the graph.  ``a``'s contents
-// no longer depend on what they were, so leaving its old grad_fn in place
-// answers with the gradient of whatever produced ``a``, unchanged.  Cut
-// it, which is the out-of-place convention — and cut its views with it,
-// since they read the same constant values.
+// Nothing to adopt means the values written carry no graph — a constant
+// copied over ``a`` (:func:`assign_inplace_op`), an op with no derivative.
+// A tensor in the graph is *kept* there with a zero derivative
+// (:func:`keep_in_graph`), as the reference keeps it, and its views follow
+// it; one that is not has no graph to keep, and a leftover accumulator is
+// dropped.
 //
 // Only under an active GradMode: inside ``no_grad`` the write is an
 // ordinary mutation of a tensor belonging to a graph built earlier, and
-// severing it there would lose a chain the caller means to keep — the
+// touching its graph there would lose a chain the caller means to keep — the
 // version counter guards that case, and it still runs.
-inline void detach_and_bump(const TensorImplPtr& a) {
+inline void overwrite_and_bump(const TensorImplPtr& a) {
     if (GradMode::is_enabled()) {
-        if (a->grad_fn()) {
+        if (a->requires_grad()) {
+            keep_in_graph(a);
+        } else if (a->grad_fn()) {
             a->set_grad_fn(nullptr);
             a->set_grad_output_nr(0);
-            a->set_requires_grad(false);
         }
         if (a->is_aliased())
             rebase_views(a);
@@ -218,7 +231,7 @@ inline void detach_and_bump(const TensorImplPtr& a) {
 //   Taking ``out``'s dtype instead, ``int64.exp_()`` turned the tensor into
 //   float32 where the reference raises;
 // * ``a`` takes ``out``'s place in the graph (:func:`adopt_graph_position`),
-//   or leaves it when ``out`` has none (:func:`detach_and_bump`).
+//   or leaves it when ``out`` has none (:func:`overwrite_and_bump`).
 TensorImplPtr write_result(const TensorImplPtr& a, TensorImplPtr out, const char* name);
 
 // Run an in-place op: ``forward()`` computes the result from a stand-in for

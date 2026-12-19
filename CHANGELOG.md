@@ -527,6 +527,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `F.avg_pool2d` / `avg_pool3d` `divisor_override`, `F.pixel_shuffle` / `pixel_unshuffle` factors, `F.channel_shuffle` `groups` and `F.multi_head_attention_forward` `embed_dim_to_check` / `num_heads` read their integers through the shared scalar-argument owner: a bool, a float or a many-element tensor is refused with `TypeError`, as the reference refuses it. (LCD-1128)
 
+- an in-place write keeps a tracked tensor in the graph
+
 ### Added
 
 - expose Tracer.is_constant for a value kept past the call

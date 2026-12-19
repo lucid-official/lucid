@@ -597,6 +597,20 @@ void rebase_views(const TensorImplPtr& a) {
     }
 }
 
+void keep_in_graph(const TensorImplPtr& a) {
+    const auto len = static_cast<std::int64_t>(shape_numel(lane_shape(a->shape(), a->dtype())));
+    if (len == 0)
+        return;  // no element to carry a gradient: the graph is what it was
+    // Every element rewritten: the whole run of ``a`` copied over itself.  The
+    // old position is handed zeros, and no source edge is wired — what was
+    // written has no graph to feed.
+    attach(a, a, /*covered=*/false, /*differentiable=*/false,
+           std::make_shared<CopySlicesBackward>(a->shape(), a->shape(), 0, 0, len, a->dtype(),
+                                                a->dtype(), a->device()));
+    if (a->retains_grad())
+        retain_grad(a);
+}
+
 namespace {
 
 // A dtype's rung on the ladder an in-place write may not move down — the
@@ -638,7 +652,7 @@ TensorImplPtr write_result(const TensorImplPtr& a, TensorImplPtr out, const char
     // saved ``a`` before this write that its values moved.  This op's own
     // node is not one of them: it holds the snapshot, whose count is its own.
     if (!adopt_graph_position(a, out))
-        detach_and_bump(a);
+        overwrite_and_bump(a);
     return a;
 }
 

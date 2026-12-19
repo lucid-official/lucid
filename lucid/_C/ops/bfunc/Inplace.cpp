@@ -47,7 +47,7 @@ namespace {
 //
 // The forward runs against a snapshot of a (inplace::snapshot), so this op's
 // own node keeps the values a held before the write.  a's version is bumped
-// either way (inplace::adopt_graph_position or inplace::detach_and_bump),
+// either way (inplace::adopt_graph_position or inplace::overwrite_and_bump),
 // which is what tells another node that saved a that its values moved.
 template <typename Fn>
 TensorImplPtr

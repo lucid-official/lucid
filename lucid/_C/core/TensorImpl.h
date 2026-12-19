@@ -1241,9 +1241,14 @@ public:
     // Here it is the assignment: the values are overwritten, so the
     // tensor's place in the graph becomes the *source's* where there is
     // one — that is what routes the gradient to ``z`` in
-    // ``y.copy_(z)`` — and ends where there is not.  A leaf that
-    // requires grad is refused for the same reason every other in-place
-    // op refuses one.
+    // ``y.copy_(z)``.  A tensor with no graph of its own and a source
+    // with none stays out of it.  A tensor *in* the graph stays there
+    // (the reference keeps it, with a zero derivative toward its old
+    // position), which takes a backward node this layer cannot build:
+    // its source must carry one — ``lucid.autograd._overwritten.land``
+    // wraps any source so — and a source without is refused before a value
+    // changes.  A leaf that requires grad is refused for the same reason
+    // every other in-place op refuses one.
     void assign_from(const TensorImpl& other, const char* name);
 
     // Clears the accumulated gradient.
