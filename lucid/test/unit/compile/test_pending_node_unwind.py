@@ -14,7 +14,8 @@ What is held here:
 - a real op that nests one scope in another (``einsum`` calls ``matmul``/``reshape``) and is
   refused after an inner op has already recorded itself, so the refused node is not the last in
   the graph (the erase-from-the-middle branch) and, in the other case, so that an inner scope and
-  its outer one both unwind;
+  its outer one both unwind.  An id goes back to the graph only when the popped node drew the last
+  one; a node erased from the middle leaves its id spent, so the next op draws an id no node holds;
 - a source scan that lists every raw ``on_op_enter`` caller, so a new one cannot mint a node
   that nothing unwinds.  ``lucid/_C/test/compile/test_pending_node.cpp`` runs the same rule on
   ``PendingNode`` and ``OpScopeFull`` directly.
@@ -51,6 +52,19 @@ def _names(tracer: _C_engine.compile.Tracer) -> list[str]:
     return [node.name for node in tracer.graph.ops]
 
 
+def _record_and_expect_a_fresh_id(tracer: _C_engine.compile.Tracer, probe: lucid.Tensor) -> None:
+    """Records one more op and checks its output id is none a node already holds.
+
+    The unwind gives an id back only when the popped node drew the last one.  A node erased from the
+    middle keeps its id spent, because a later live node (or its feed) already holds ids above it.
+    """
+    held = {
+        i for node in tracer.graph.ops for i in (*node.inputs, *(out.id for out in node.outputs))
+    }
+    lucid.neg(probe)
+    assert tracer.graph.ops[-1].outputs[0].id not in held
+
+
 # ── quantized_matmul ─────────────────────────────────────────────────────────
 
 
@@ -84,7 +98,7 @@ def test_a_refused_quantized_matmul_leaves_no_node(refused: str) -> None:
             _qgemm.quantized_matmul(x, operand["w"], operand["scales"], operand["biases"])
         assert tracer.op_count() == before, _names(tracer)
         assert _unwired(tracer) == []
-        lucid.neg(probe)
+        _record_and_expect_a_fresh_id(tracer, probe)
         assert tracer.op_count() == before + 1, "the trace stopped recording after the refusal"
     assert _names(tracer) == ["relu", "neg"]
 
@@ -126,7 +140,7 @@ def test_an_inner_scope_and_its_outer_one_both_unwind(device: str) -> None:
         assert "einsum" not in names and "matmul" not in names, names
         assert names[0] == "relu" and len(names) > 1, "the inner nodes the op recorded stay"
         assert _unwired(tracer) == []
-        lucid.neg(probe)
+        _record_and_expect_a_fresh_id(tracer, probe)
     assert _names(tracer)[-1] == "neg"
 
 
@@ -145,7 +159,7 @@ def test_a_refusal_after_an_inner_op_finished_erases_the_outer_node_from_the_mid
         assert "einsum" not in names, names
         assert "matmul" in names, "the first contraction ran before the refusal"
         assert _unwired(tracer) == []
-        lucid.neg(probe)
+        _record_and_expect_a_fresh_id(tracer, probe)
     assert _names(tracer)[-1] == "neg"
 
 

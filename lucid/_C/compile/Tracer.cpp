@@ -1142,7 +1142,9 @@ TensorId mint(Tracer& tracer, std::string_view name, Device device, Dtype dtype,
 // PendingNode): an exception unwinding past a node nothing has wired means its op
 // was refused, and it leaves no node behind.  ``uncaught`` is the count of
 // exceptions in flight at the mint, so a node minted during another's unwinding is
-// not mistaken for a refusal on a normal exit.
+// not mistaken for a refusal on a normal exit.  The node's id goes back to the
+// graph only when it was the last one drawn (``abort_unwired``): a node erased
+// from the middle leaves its id spent, as later nodes and feeds hold ids above it.
 void settle(Tracer& tracer, TensorId out_id, int uncaught) noexcept {
     if (std::uncaught_exceptions() > uncaught)
         detail::ScopeAccess::abort_unwired(tracer, out_id);

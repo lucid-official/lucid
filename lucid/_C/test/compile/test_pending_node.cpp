@@ -73,6 +73,21 @@ struct TestTrace {
         EXPECT_TRUE(tracer.graph().ops.empty());
         EXPECT_EQ(tracer.graph().next_id, first);
     }
+    // After a refused frame that was not the last to draw an id: the unwind left ``next_id`` where
+    // the throw found it (``spent``; wiring draws feed ids too, so it is not a count of nodes), and
+    // a node minted next takes exactly that id, above every id a live node holds.
+    void expect_spent_ids_stay_spent(std::int64_t spent) {
+        EXPECT_EQ(tracer.graph().next_id, spent);
+        tracer.on_op_enter("again", Device::CPU, Dtype::F32, Shape{2});
+        const auto& ops = tracer.graph().ops;
+        EXPECT_EQ(ops.back().outputs[0].id, spent);
+        for (std::size_t i = 0; i + 1 < ops.size(); ++i) {
+            for (const auto& held : ops[i].inputs)
+                EXPECT_LT(held, spent);
+            for (const auto& held : ops[i].outputs)
+                EXPECT_LT(held.id, spent);
+        }
+    }
 };
 
 // A destructor that runs while an exception unwinds is not the refused op: what
@@ -127,17 +142,20 @@ TEST(PendingNode, NestedFramesAllPopAndGiveBackEveryId) {
 
 TEST(PendingNode, ARefusedFrameBelowAFinishedOneIsErasedFromTheMiddle) {
     TestTrace t;
+    std::int64_t spent = 0;
     refused([&] {
         PendingFrame outer(t.tracer, "outer");
         {
             PendingFrame inner(t.tracer, "inner");
             t.wire();
         }
+        spent = t.tracer.graph().next_id;
         throw Refused();
     });
     EXPECT_EQ(t.names(), (Names{"inner"}));
-    // ``inner`` drew the last id, so the outer one is not the last and stays spent.
-    EXPECT_EQ(t.tracer.graph().next_id, t.first + 2);
+    // ``outer`` is not the last node to have drawn an id (``inner`` and its feed came after), so
+    // erasing it gives nothing back: reusing its id could collide with a live node's.
+    t.expect_spent_ids_stay_spent(spent);
 }
 
 TEST(PendingNode, ANodeMintedWhileAnotherExceptionUnwindsIsKeptOnANormalExit) {
@@ -176,16 +194,18 @@ TEST(OpScopeFullUnwind, NestedScopesAllPop) {
 TEST(OpScopeFullUnwind, ARefusedScopeBelowAFinishedOneIsErasedFromTheMiddle) {
     TestTrace t;
     compile::TracerInstall install(t.tracer);
+    std::int64_t spent = 0;
     refused([&] {
         ScopeFrame outer("outer");
         {
             ScopeFrame inner("inner");
             t.wire();
         }
+        spent = t.tracer.graph().next_id;
         throw Refused();
     });
     EXPECT_EQ(t.names(), (Names{"inner"}));
-    EXPECT_EQ(t.tracer.graph().next_id, t.first + 2);
+    t.expect_spent_ids_stay_spent(spent);
 }
 
 TEST(OpScopeFullUnwind, AScopeAndAPendingNodeSettleTogetherInEitherOrder) {
