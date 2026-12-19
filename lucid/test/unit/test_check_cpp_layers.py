@@ -146,7 +146,8 @@ def test_real_engine_tree_passes() -> None:
             "mlx-compile",
             "compile",
         ),
-        # 9. LCD-1045: bare TLS setters outside GradMode.*, Tracer.*, and bindings/
+        # 9. LCD-1045 / LCD-1126: bare TLS setters outside GradMode.*, Tracer.*, PhantomMode.h
+        #    and bindings/
         (
             "core/BadGrad.cpp",
             "void f() { GradMode::set_enabled(false); }\n",
@@ -182,6 +183,24 @@ def test_real_engine_tree_passes() -> None:
             "void f() { GradMode::set_enabled(true); }\n",
             "tls-setter",
             "GradMode::set_enabled",
+        ),
+        (
+            "nn/BadPhantom.cpp",
+            "void f() { PhantomMode::set_enabled(true); }\n",
+            "tls-setter",
+            "PhantomMode::set_enabled",
+        ),
+        (
+            "ops/utils/BadPhantomQualified.cpp",
+            "void f() { lucid::PhantomMode::set_enabled(false); }\n",
+            "tls-setter",
+            "PhantomMode::set_enabled",
+        ),
+        (
+            "core/GradMode.cpp",
+            "void f() { PhantomMode::set_enabled(true); }\n",
+            "tls-setter",
+            "PhantomMode::set_enabled",
         ),
     ],
 )
@@ -252,9 +271,15 @@ def test_canonical_owner_files_and_downward_includes_are_allowed(tmp_path: Path)
     _write(
         engine,
         "core/OtherMode.cpp",
-        "// GradMode::set_enabled(false) set_current_tracer(nullptr) in a comment are ignored\n"
+        "// GradMode::set_enabled(false) PhantomMode::set_enabled(true) in a comment are ignored\n"
         'const char* doc = "GradMode::set_enabled(false) set_inference_enabled(true)";\n'
-        "void f() { PhantomMode::set_enabled(false); Determinism::set_enabled(true); }\n",
+        "void f() { Determinism::set_enabled(true); PhantomModeGuard guard(true); }\n",
+    )
+    _write(
+        engine,
+        "core/PhantomMode.h",
+        "struct PhantomModeGuard { explicit PhantomModeGuard(bool on) { "
+        "PhantomMode::set_enabled(on); } };\n",
     )
     _write(
         engine,
@@ -270,7 +295,7 @@ def test_canonical_owner_files_and_downward_includes_are_allowed(tmp_path: Path)
         "bindings/bind_ops.cpp",
         '#include "../nn/Linear.cpp"\n'
         "void bind() { GradMode::set_enabled(true); set_inference_enabled(false); "
-        "set_current_tracer(nullptr); }\n",
+        "set_current_tracer(nullptr); PhantomMode::set_enabled(true); }\n",
     )
 
     new_violations, stale, _ = check_cpp_layers.scan_engine(engine, allowlist={})

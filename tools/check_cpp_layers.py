@@ -56,12 +56,13 @@ Enforces the C++ architecture invariants documented in ``obsidian/DEVELOPMENT.md
 
 9. ``tls-setter``:
    Bare thread-local state setters (``GradMode::set_enabled(``,
-   ``set_inference_enabled(``, ``set_current_tracer(``) are only permitted in
-   their guard/state owners (``core/GradMode.*``, ``compile/Tracer.*``) and
-   Python bindings (``bindings/``).  Manual save/restore pairs around a call
-   that can throw leave thread-local state corrupted on unwind (LCD-1042,
-   LCD-1045); use ``NoGradGuard``, ``GradModeGuard``, or
-   ``compile::TracerDetach`` instead.
+   ``set_inference_enabled(``, ``set_current_tracer(``,
+   ``PhantomMode::set_enabled(``) are only permitted in their guard/state
+   owners (``core/GradMode.*``, ``compile/Tracer.*``, ``core/PhantomMode.h``)
+   and Python bindings (``bindings/``).  Manual save/restore pairs around a
+   call that can throw leave thread-local state corrupted on unwind (LCD-1042,
+   LCD-1045, LCD-1126); use ``NoGradGuard``, ``GradModeGuard``,
+   ``compile::TracerDetach`` or ``PhantomModeGuard`` instead.
 
 Existing legacy violations are recorded in ``_ALLOWLIST`` with a date and issue
 citation. The allow-list is a strict ratchet: any new violation OR any stale
@@ -106,6 +107,7 @@ LAPACK_IMPL = "backend/cpu/Lapack.cpp"
 SHAPELESS_OWNER = "backend/gpu/ShapelessFused.h"
 GRAD_MODE_OWNERS = frozenset({"core/GradMode.h", "core/GradMode.cpp"})
 TRACER_OWNERS = frozenset({"compile/Tracer.h", "compile/Tracer.cpp"})
+PHANTOM_MODE_OWNERS = frozenset({"core/PhantomMode.h"})
 
 # Dated allow-list of legacy violations:
 #   (rel_path, rule, target) -> (date_added, issue_and_reason)
@@ -276,7 +278,8 @@ _MLX_COMPILE = re.compile(r"\b(?:mlx(?:::core)?|mx)::compile\b|(?<![\w.>])compil
 # guard/state owner files and Python bindings so throwing paths cannot skip a
 # manual restore.
 _TLS_SETTER = re.compile(
-    r"\b(?P<sym>(?:GradMode::\s*)?set_inference_enabled|GradMode::\s*set_enabled|set_current_tracer)\s*\("
+    r"\b(?P<sym>(?:GradMode::\s*)?set_inference_enabled|GradMode::\s*set_enabled"
+    r"|PhantomMode::\s*set_enabled|set_current_tracer)\s*\("
 )
 
 
@@ -546,6 +549,9 @@ def _check_tls_setters(rel_posix: str, code: str) -> list[Violation]:
         elif raw == "GradMode::set_enabled":
             target, owners = "GradMode::set_enabled", GRAD_MODE_OWNERS
             guard = "NoGradGuard / GradModeGuard"
+        elif raw == "PhantomMode::set_enabled":
+            target, owners = "PhantomMode::set_enabled", PHANTOM_MODE_OWNERS
+            guard = "PhantomModeGuard"
         else:
             target, owners = "set_current_tracer", TRACER_OWNERS
             guard = "compile::TracerDetach"
@@ -558,7 +564,7 @@ def _check_tls_setters(rel_posix: str, code: str) -> list[Violation]:
                 "tls-setter",
                 target,
                 f"bare '{target}(' outside its owner / bindings/ risks skipping restore on throw "
-                f"(LCD-1042, LCD-1045); use {guard}",
+                f"(LCD-1042, LCD-1045, LCD-1126); use {guard}",
             )
         )
     return out
