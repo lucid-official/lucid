@@ -33,7 +33,9 @@ integer).  A role with no row of its own takes the op's primary one.  A row says
 for each of bool, the signed integers and the signed integers narrower than int64
 (the reference's ``avg_pool`` and ``one_hot`` take int64 and refuse the rest), the
 class the reference raises and the cast to name -- or nothing, where the reference
-answers.
+answers.  A row may also name the complex dtypes (``complexes=``) of an op whose reference kernel is
+real-valued -- Lucid would otherwise cast the operand to a float and drop its imaginary part -- and
+the entry asks for them with :func:`refuse_complex`.
 
 The owner is one per ``(op, dtype)``: the engine's for the dtypes its schema declares and
 Python's for the rest (``rms_norm``, ``embedding_bag``, ``solve`` and ``inv`` are the engine's
@@ -392,9 +394,12 @@ _DECLARED: tuple[Row, ...] = (
     _row("triplet_margin_with_distance_loss", bool=GUARD_FLOATING),
     # Resampling.  ``affine_grid`` checks ``theta`` in Python (a ``ValueError``).
     _row("interpolate", bool=KERNEL_FLOATING, ints=KERNEL_FLOATING),
-    # The image is the engine's (``refuse_declared``); the grid is a dtype guard of the entry's.
-    _row("grid_sample", "grid", bool=GUARD_FLOATING, ints=GUARD_FLOATING),
-    _row("affine_grid", bool=INVALID_FLOATING, ints=INVALID_FLOATING),
+    # The image's bool and integers are the engine's (``refuse_declared``) and its complex the
+    # entry's: a real-valued kernel that used to be handed the real part.  The grid is a dtype
+    # guard of the entry's throughout.
+    _row("grid_sample", complexes=KERNEL_FLOATING),
+    _row("grid_sample", "grid", bool=GUARD_FLOATING, ints=GUARD_FLOATING, complexes=GUARD_FLOATING),
+    _row("affine_grid", bool=INVALID_FLOATING, ints=INVALID_FLOATING, complexes=INVALID_FLOATING),
 )
 
 

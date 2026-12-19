@@ -11,6 +11,7 @@ from lucid._dispatch import _unwrap, _wrap
 from lucid._ops._autocast import _autocast_entry
 from lucid._ops._bool_refusal import (
     refuse as _refuse,
+    refuse_complex as _refuse_complex,
     refuse_declared as _refuse_declared,
     refuse_integral as _refuse_integral,
 )
@@ -18,7 +19,6 @@ from lucid._ops._reduce import _require_floating
 from lucid._scalar_args import _as_int
 from lucid.nn.functional._inplace import _keep_in_graph
 from lucid.nn.functional._grid_sampling import (
-    _as_real,
     affine_grid_3d as _affine_grid_3d,
     check_options as _check_options,
     composite_grid_sample as _composite_grid_sample,
@@ -211,6 +211,11 @@ def grid_sample(
         Unknown ``mode`` / ``padding_mode``, an input that is not 4-D or
         5-D, ``"bicubic"`` with a 5-D input, or a grid whose shape does
         not fit the input.
+    NotImplementedError
+        ``input`` is a bool, integer or complex tensor, as in the reference
+        framework (the sampler is real-valued: a complex input is refused,
+        not read as its real part).  A bool, integer or complex ``grid`` is
+        a dtype ``RuntimeError``.
 
     Examples
     --------
@@ -224,18 +229,18 @@ def grid_sample(
     (1, 3, 32, 32)
     """
     _check_options(input, mode, padding_mode)
-    # The image is the engine schema's to refuse (the entry reaches the engine on some paths only);
-    # the grid is the entry's own, a dtype guard where the image is a kernel's.
+    # The image's bool and integers are the engine schema's to refuse (the entry reaches the engine
+    # on some paths only); its complex and the grid are the entry's own -- the grid a dtype guard
+    # where the image is a kernel's.  A complex operand is refused, not read as its real part.
     _refuse_declared("grid_sample", input)
+    _refuse_complex("grid_sample", input)
     _refuse("grid_sample", grid, "grid")
+    _refuse_complex("grid_sample", grid, "grid")
     ac = align_corners if align_corners is not None else False
     # The row applies once, here, for every path: the reflection that runs
     # before the kernel computed its coordinates at the grid's half
-    # precision, and the composite applied no row at all.  The operands are made
-    # real first, so a float32 one beside a half one does not meet the body with
-    # autocast already off.
-    operands = [_unwrap(_as_real(t)) for t in (input, grid)]
-    with _autocast_entry("grid_sample", *operands) as (xi, gi):
+    # precision, and the composite applied no row at all.
+    with _autocast_entry("grid_sample", _unwrap(input), _unwrap(grid)) as (xi, gi):
         return _grid_sample(_wrap(xi), _wrap(gi), mode, padding_mode, ac)
 
 
@@ -308,8 +313,9 @@ def affine_grid(
     Raises
     ------
     ValueError
-        ``size`` has neither 4 nor 5 entries, or ``theta`` is not
-        ``(N, 2, 3)`` / ``(N, 3, 4)`` to match it.
+        ``size`` has neither 4 nor 5 entries, ``theta`` is not
+        ``(N, 2, 3)`` / ``(N, 3, 4)`` to match it, or ``theta`` is a bool,
+        integer or complex tensor.
 
     Notes
     -----
@@ -327,6 +333,7 @@ def affine_grid(
     (1, 4, 4, 2)
     """
     _refuse("affine_grid", theta)
+    _refuse_complex("affine_grid", theta)
     ac = align_corners if align_corners is not None else False
     sz = [int(s) for s in size]
     if len(sz) not in (4, 5):

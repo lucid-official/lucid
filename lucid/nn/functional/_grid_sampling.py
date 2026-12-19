@@ -505,25 +505,6 @@ def check_options(x: Tensor, mode: str, padding_mode: str) -> None:
         raise ValueError("grid_sample: mode 'bicubic' supports only 4-D input")
 
 
-def _as_real(t: Tensor) -> Tensor:
-    """Cast a complex tensor to float32, which drops its imaginary part.
-
-    A bool or integer operand never gets here: the entries refuse one first, as the reference
-    does (``refuse_declared`` / ``refuse`` in :mod:`lucid.nn.functional.sampling`).
-
-    Parameters
-    ----------
-    t : Tensor
-        Input or grid.
-
-    Returns
-    -------
-    Tensor
-        A float32 copy of ``t`` if it is complex, ``t`` itself otherwise.
-    """
-    return t.to(_lucid.float32) if t.is_complex() else t
-
-
 def opmath(x: Tensor, grid: Tensor) -> tuple[Tensor, Tensor]:
     """``x`` and ``grid`` in the dtype the composite parts sample in.
 
@@ -607,8 +588,6 @@ def composite_grid_sample(
     Tensor
         ``(N, C, *out_spatial)`` samples.
     """
-    x = _as_real(x)
-    grid = _as_real(grid)
     _check_operands(x, grid)
     out_dtype = x.dtype
     x, grid = opmath(x, grid)
@@ -698,7 +677,6 @@ def reflect_grid(x: Tensor, grid: Tensor, align_corners: bool, nearest: bool) ->
         a grid of any other shape is returned as it is, for the kernel to
         refuse by name.
     """
-    grid = _as_real(grid)
     if x.ndim != 4 or grid.ndim != 4 or int(grid.shape[-1]) != 2:
         return grid
     sizes = (int(x.shape[3]), int(x.shape[2]))
@@ -764,7 +742,6 @@ def affine_grid_3d(theta: Tensor, size: list[int], align_corners: bool) -> Tenso
         raise ValueError(
             f"affine_grid: a 5-D size needs theta of shape ({n}, 3, 4), got {tuple(theta.shape)}"
         )
-    theta = _as_real(theta)
     xs = _base_axis(w, align_corners, theta).reshape(1, 1, w).expand(d, h, w)
     ys = _base_axis(h, align_corners, theta).reshape(1, h, 1).expand(d, h, w)
     zs = _base_axis(d, align_corners, theta).reshape(d, 1, 1).expand(d, h, w)
