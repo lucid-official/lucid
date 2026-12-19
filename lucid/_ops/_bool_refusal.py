@@ -843,6 +843,38 @@ def refuse_complex(op: str, operand: object, role: str = "") -> None:
         _check(op, code, role)
 
 
+def engine_declines_integer(op: str, operand: object) -> bool:
+    """Whether the engine's schema for ``op`` turns away ``operand`` as a signed integer.
+
+    For an entry the reference answers an integer where the engine's op refuses it, and that
+    has another route to the answer (``max_pool1d`` with its indices: the reference pools
+    through the 2-D kernel, the engine's 1-D one has no integer instantiation).  The entry asks
+    here whether to take that route instead of copying the engine's list.  A bool is not an
+    integer to this question: the reference refuses it wherever the engine does.
+
+    Parameters
+    ----------
+    op : str
+        The op whose engine schema to ask.
+    operand : object
+        The operand to look at.  A float, a complex, a bool, a non-tensor and an op with no
+        schema answer ``False``.
+
+    Returns
+    -------
+    bool
+        ``True`` when the schema refuses the operand's integer dtype.
+    """
+    impl = _promotion.try_unwrap(operand)
+    if impl is None:
+        return False
+    code = impl.dtype_code
+    if code <= BOOL_CODE or code > LAST_INTEGRAL_CODE:
+        return False
+    rules = engine_refusals().get(op)
+    return rules is not None and rules[code] is not None
+
+
 def refuse_unless_bool(op: str, operand: object, role: str = "") -> None:
     """Raise ``op``'s refusal when ``operand`` is a tensor of any dtype but bool.
 

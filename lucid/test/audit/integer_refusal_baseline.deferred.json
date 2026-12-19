@@ -54,11 +54,6 @@
       "reason": "no integer kernel: CPU raises NotImplementedError (F32/F64 only), Metal the backend's InvalidArgument; the reference answers (an integer matmul)",
       "cpu": {"int8": "over-refuse", "int16": "over-refuse", "int32": "over-refuse", "int64": "over-refuse"},
       "metal": {"int8": "over-refuse", "int16": "over-refuse", "int32": "over-refuse", "int64": "over-refuse"}
-    },
-    "F.max_pool1d_with_indices": {
-      "reason": "Lucid refuses every integer max_pool1d form; the reference refuses max_pool1d at integer widths yet answers max_pool1d_with_indices",
-      "cpu": {"int8": "over-refuse", "int16": "over-refuse", "int32": "over-refuse", "int64": "over-refuse"},
-      "metal": {"int8": "over-refuse", "int16": "over-refuse", "int32": "over-refuse", "int64": "over-refuse"}
     }
   }
 }

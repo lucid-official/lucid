@@ -20,7 +20,7 @@ from lucid import _promotion
 from lucid._C import engine as _C_engine
 from lucid._dispatch import _unwrap, _wrap
 from lucid._ops._autocast import _autocast_entry, _autocast_suspended
-from lucid._ops._bool_refusal import refuse
+from lucid._ops._bool_refusal import engine_declines_integer, refuse
 from lucid._scalar_args import _as_int
 from lucid._tensor.tensor import Tensor
 from lucid.nn.functional._spatial_args import (
@@ -252,6 +252,18 @@ def _adaptive_pool_python(x: Tensor, output_size: tuple[int, ...], reduce: str) 
     return _lucid.stack(values, dim=-1).reshape(*x.shape[:lead], *output_size)
 
 
+def _reads_windows(xb: Tensor, g: _PoolGeometry, return_indices: bool) -> bool:
+    """Whether ``_max_pool`` gathers the windows itself instead of calling the engine kernel.
+
+    The engine kernel pools undilated windows, and its 1-D form has no integer instantiation:
+    the reference refuses the plain 1-D pool at an integer width yet answers the form that
+    reports its indices, which it pools through the 2-D kernel.
+    """
+    return any(d != 1 for d in g.dilation) or (
+        return_indices and engine_declines_integer(f"max_pool{len(g.kernel)}d", xb)
+    )
+
+
 @overload
 def _max_pool(
     x: Tensor, g: _PoolGeometry, ceil_mode: bool, return_indices: Literal[False]
@@ -271,11 +283,11 @@ def _max_pool(
 
     The engine kernel pools undilated windows.  A dilated window is
     gathered from :func:`_pool_windows` and reduced here; the indices come
-    from the same windows either way.
+    from the same windows either way (:func:`_reads_windows` says when).
     """
     n = len(g.kernel)
     xb, unbatched = _add_batch_axis(x, n)
-    if any(d != 1 for d in g.dilation):
+    if _reads_windows(xb, g, return_indices):
         if xb.ndim != n + 2:
             raise _C_engine.InvalidArgument(
                 f"max_pool{n}d: expected {n + 1}D or {n + 2}D input, got {x.ndim}D"
