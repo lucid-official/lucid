@@ -514,6 +514,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - list contract symbols that have no verdict (LCD-1066)
 
+- read pool and shuffle integers via the owner (LCD-1128)
+
 ### Added
 
 - expose Tracer.is_constant for a value kept past the call

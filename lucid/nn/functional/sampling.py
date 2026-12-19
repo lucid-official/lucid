@@ -15,6 +15,7 @@ from lucid._ops._bool_refusal import (
     refuse_integral as _refuse_integral,
 )
 from lucid._ops._reduce import _require_floating
+from lucid._scalar_args import _as_int
 from lucid.nn.functional._inplace import _keep_in_graph
 from lucid.nn.functional._grid_sampling import (
     _as_real,
@@ -37,6 +38,9 @@ if TYPE_CHECKING:
 # sampled by the composite, or rewritten (reflection) before it gets there.
 _KERNEL_MODES = {"bilinear": 0, "nearest": 1}
 _KERNEL_PADDINGS = {"zeros": 0, "border": 1}
+
+# The op name its argument errors are reported under.
+_MHA = "multi_head_attention_forward"
 
 
 def interpolate(
@@ -927,7 +931,7 @@ def pixel_shuffle(input: Tensor, upscale_factor: int) -> Tensor:
     >>> y.shape
     (1, 3, 16, 16)
     """
-    r: int = int(upscale_factor)
+    r: int = _as_int("pixel_shuffle", "upscale_factor", upscale_factor)
     if r <= 0:
         raise _C_engine.InvalidArgument(
             f"pixel_shuffle: upscale_factor must be a positive integer, got {r}"
@@ -988,7 +992,7 @@ def pixel_unshuffle(input: Tensor, downscale_factor: int) -> Tensor:
     >>> y.shape
     (1, 12, 8, 8)
     """
-    r: int = int(downscale_factor)
+    r: int = _as_int("pixel_unshuffle", "downscale_factor", downscale_factor)
     if r <= 0:
         raise _C_engine.InvalidArgument(
             f"pixel_unshuffle: downscale_factor must be a positive integer, got {r}"
@@ -1157,7 +1161,7 @@ def multi_head_attention_forward(
 
     # Separate Q/K/V weights are how keys and values of their own widths
     # reach the attention; the module takes those widths as kdim / vdim.
-    kdim = vdim = int(embed_dim_to_check)
+    kdim = vdim = embed_dim = _as_int(_MHA, "embed_dim_to_check", embed_dim_to_check, sized=True)
     if use_separate_proj_weight:
         if q_proj_weight is None or k_proj_weight is None or v_proj_weight is None:
             raise _C_engine.InvalidArgument(
@@ -1171,8 +1175,8 @@ def multi_head_attention_forward(
     # fallback parameters match the caller's inputs without a round-trip
     # ``mha.to(...)`` copy.
     mha: MultiheadAttention = MultiheadAttention(
-        embed_dim=int(embed_dim_to_check),
-        num_heads=int(num_heads),
+        embed_dim=embed_dim,
+        num_heads=_as_int(_MHA, "num_heads", num_heads, sized=True),
         dropout=float(dropout_p),
         bias=in_proj_bias is not None or out_proj_bias is not None,
         add_bias_kv=bias_k is not None,
@@ -1286,22 +1290,23 @@ def channel_shuffle(input: Tensor, groups: int) -> Tensor:
             f"channel_shuffle: expected at least 2-D input (N, C, *), got "
             f"shape {tuple(input.shape)}"
         )
-    if int(groups) <= 0:
+    groups = _as_int("channel_shuffle", "groups", groups, sized=True)
+    if groups <= 0:
         raise _C_engine.InvalidArgument(
             f"channel_shuffle: groups must be a positive integer, got {groups}"
         )
     n = int(input.shape[0])
     c = int(input.shape[1])
-    if c % int(groups) != 0:
+    if c % groups != 0:
         raise _C_engine.InvalidArgument(
             f"channel_shuffle: channel count {c} not divisible by groups " f"{groups}"
         )
-    ch_per_group = c // int(groups)
+    ch_per_group = c // groups
     spatial = list(input.shape[2:])
 
     # (N, groups, C/groups, *spatial) → (N, C/groups, groups, *spatial) →
     # flatten the two leading channel-related axes back into a single ``C``.
-    reshaped = input.reshape(n, int(groups), ch_per_group, *spatial)
+    reshaped = input.reshape(n, groups, ch_per_group, *spatial)
     perm = [0, 2, 1] + list(range(3, 3 + len(spatial)))
     transposed = reshaped.permute(*perm)
     return transposed.reshape(n, c, *spatial)

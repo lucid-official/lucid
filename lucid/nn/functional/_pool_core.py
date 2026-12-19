@@ -337,24 +337,29 @@ def _avg_pool(
     window's sum over the given divisor.
     """
     n = len(g.kernel)
-    if divisor_override is not None and int(divisor_override) == 0:
+    divisor = (
+        None
+        if divisor_override is None
+        else _as_int(f"avg_pool{n}d", "divisor_override", divisor_override)
+    )
+    if divisor == 0:
         raise _C_engine.InvalidArgument(f"avg_pool{n}d: divisor_override must not be zero")
     xb, unbatched = _add_batch_axis(x, n)
-    cip = count_include_pad or divisor_override is not None
+    cip = count_include_pad or divisor is not None
     out = _wrap(_AVG_POOL[n](_unwrap(xb), *g.kernel, *g.stride, *g.padding, ceil_mode, cip))
-    if divisor_override is not None:
+    if divisor is not None:
         sizes = _padded_window_sizes(
             tuple(int(v) for v in xb.shape[2:]), g, tuple(int(v) for v in out.shape[2:])
         )
         if all(v == k for axis, k in zip(sizes, g.kernel, strict=True) for v in axis):
-            out = out * (math.prod(g.kernel) / int(divisor_override))
+            out = out * (math.prod(g.kernel) / divisor)
         else:
             for d, axis in enumerate(sizes):
                 shape = [1] * n
                 shape[d] = len(axis)
                 count = _lucid.tensor(axis, dtype=out.dtype, device=out.device)
                 out = out * count.reshape(*shape)
-            out = out / int(divisor_override)
+            out = out / divisor
     return _drop_batch_axis(out, unbatched)
 
 

@@ -26,20 +26,6 @@ INT_WIDTHS = ("int8", "int16", "int32", "int64")
 #: width, NumPy integers) serves every pair.
 INT8_MAX = 127
 
-#: Read through ``int()`` until the LCD-1128 patch for ``_pool_core.py`` and ``sampling.py`` lands
-#: (LCD-1066 holds both files).  Drop the set, and its two uses, with the patch.
-PENDING_PATCH: frozenset[str] = frozenset(
-    {
-        "F.avg_pool2d:divisor_override",
-        "F.avg_pool3d:divisor_override",
-        "F.channel_shuffle:groups",
-        "F.multi_head_attention_forward:embed_dim_to_check",
-        "F.multi_head_attention_forward:num_heads",
-        "F.pixel_shuffle:upscale_factor",
-        "F.pixel_unshuffle:downscale_factor",
-    }
-)
-
 #: Integer pairs read through ``_as_int`` that still take more than an integer, and why.  Every
 #: other integer pair is ``strict``: a bool, a float, a float tensor, a many-element tensor and a
 #: bool tensor are refused with ``TypeError``, as the reference refuses them.
@@ -51,10 +37,6 @@ LENIENT: dict[str, str] = {
     "lucid.dsplit:indices_or_sections": "a tensor with dimensions is a list of split points",
     "F.multi_margin_loss:p": "a Scalar for the reference (1 or 2): a real is read, not refused",
     "linalg.tensorinv:ind": "read in lucid/linalg/_ex.py, held by LCD-1098's branch until it lands",
-    **dict.fromkeys(
-        PENDING_PATCH,
-        "still read through int(): the file is held by LCD-1066's branch until it lands",
-    ),
 }
 
 #: Integer pairs read as the reference's size / index / list parser reads them (``_as_int(...,

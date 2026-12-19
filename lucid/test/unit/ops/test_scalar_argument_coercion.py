@@ -48,7 +48,6 @@ from lucid.test.unit.ops._scalar_argument_table import (
     INT8_MAX,
     INT_WIDTHS,
     LENIENT,
-    PENDING_PATCH,
     PAIRS,
     REAL_PAIRS,
     SIZED,
@@ -533,8 +532,6 @@ class TestSpellingsAgainstReference:
     @pytest.mark.parametrize("spelling", list(_SPELLINGS))
     @pytest.mark.parametrize("pair", _ON_REFERENCE, ids=_ids(_ON_REFERENCE))
     def test_same_acceptance(self, ref: object, pair: Pair, spelling: str) -> None:
-        if pair.key in PENDING_PATCH:
-            pytest.skip("read through int() until the LCD-1128 patch for the held files lands")
         mine, theirs = Side(lucid, "cpu"), Side(ref, "cpu")
         if _accepts(theirs, pair, spelling):
             assert _accepts(mine, pair, spelling), "the reference reads it, Lucid refuses"
