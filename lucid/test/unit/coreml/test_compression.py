@@ -32,7 +32,7 @@ import lucid.nn.functional as F
 import lucid.coreml as cml
 from lucid._C import engine as _C_engine
 from lucid._dispatch import _unwrap
-from lucid.coreml import _weights
+from lucid.coreml import _optimize, _weights
 
 pytestmark = pytest.mark.skipif(
     not hasattr(_C_engine, "coreml"), reason="the engine was built without the Core ML writer"
@@ -233,6 +233,28 @@ class TestWhatIsLeftAlone:
     def test_a_ratio_outside_the_range_is_refused(self, ratio: float) -> None:
         with pytest.raises(ValueError):
             cml.Sparsify(ratio=ratio)
+
+
+class TestAHalfWeightIsThresholdedThroughFloat32:
+    """``quantile`` has no half kernel, as in the reference: the cutoff of a float16 or bfloat16
+    weight is read from its float32 copy, which holds the same values."""
+
+    @pytest.mark.parametrize("dtype", ["float16", "bfloat16"])
+    def test_the_export_sparsifies_a_half_weight_as_its_float32_copy(self, dtype: str) -> None:
+        lucid.manual_seed(0)
+        weight = lucid.randn(64, 64).to(getattr(lucid, dtype))
+        got = _weights._sparsify_weight(weight, 0.5)
+        want = _weights._sparsify_weight(weight.float(), 0.5)
+        assert got is not None and want is not None
+        assert got[1:] == want[1:]
+
+    @pytest.mark.parametrize("dtype", ["float16", "bfloat16"])
+    def test_training_masks_a_half_weight_as_its_float32_copy(self, dtype: str) -> None:
+        lucid.manual_seed(0)
+        weight = lucid.randn(64, 64).to(getattr(lucid, dtype))
+        got = _optimize._Mask(weight, 0.5).keep.float()
+        want = _optimize._Mask(weight.float(), 0.5).keep.float()
+        assert got.tolist() == want.tolist()
 
 
 class TestAStochasticForwardIsRefused:

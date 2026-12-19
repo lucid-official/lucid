@@ -39,6 +39,7 @@ from lucid.coreml._weights import (
     _QUANTIZE_MIN_ELEMENTS,
     _assign,
     _edge_table,
+    _magnitude_cutoff,
     _palette_groups,
     _palettes_for,
 )
@@ -131,8 +132,7 @@ class _Mask:
         self.keep = self._fit(weight)
 
     def _fit(self, weight: Tensor) -> Tensor:
-        flat = weight.reshape(-1).abs()
-        threshold = float(lucid.quantile(flat, self.ratio).item())
+        threshold = _magnitude_cutoff(weight.reshape(-1), self.ratio)
         return (weight.abs() > threshold).to(weight.dtype)
 
     def refit(self, weight: Tensor) -> None:

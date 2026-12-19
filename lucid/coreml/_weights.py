@@ -410,6 +410,18 @@ def _palettize_weight(tensor: Tensor, bits: int) -> tuple[bytes, Tensor, list[in
     )
 
 
+def _magnitude_cutoff(values: Tensor, ratio: float) -> float:
+    """The ``ratio`` quantile of ``values``' magnitudes: pruning keeps what lies above it.
+
+    ``quantile`` has no half kernel, as in the reference, so a float16 or bfloat16 weight is
+    read through float32; the comparison with the cutoff stays in the weight's own dtype.
+    """
+    magnitude = values.abs()
+    if magnitude.dtype in (lucid.float16, lucid.bfloat16):
+        magnitude = magnitude.float()
+    return float(lucid.quantile(magnitude, ratio).item())
+
+
 def _sparsify_weight(tensor: Tensor, ratio: float) -> tuple[Tensor, bytes, int] | None:
     """A weight as its surviving values plus one bit per element.
 
@@ -421,7 +433,7 @@ def _sparsify_weight(tensor: Tensor, ratio: float) -> tuple[Tensor, bytes, int] 
     if int(tensor.numel()) < _QUANTIZE_MIN_ELEMENTS:
         return None
     flat = tensor.reshape(-1)
-    threshold = float(lucid.quantile(flat.abs(), ratio).item())
+    threshold = _magnitude_cutoff(flat, ratio)
     keep = flat.abs() > threshold
     kept = int(keep.to(lucid.int64).sum().item())
     if kept == int(flat.numel()) or kept == 0:

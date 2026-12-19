@@ -522,6 +522,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - refuse half histograms, complex or half quantiles (LCD-1066)
 
+- read a half weight's pruning cutoff via float32 (LCD-1066)
+
 ### Added
 
 - expose Tracer.is_constant for a value kept past the call
