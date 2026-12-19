@@ -5,6 +5,7 @@ from typing import ClassVar
 
 from lucid.models._base import ModelConfig
 from lucid.models._meta import model_family_meta
+from lucid.models._utils._common import check_divisible, check_positive
 
 
 @model_family_meta(
@@ -118,51 +119,34 @@ class VJEPA2ACConfig(ModelConfig):
         return self.token_grid[1] * self.token_grid[2]
 
     def __post_init__(self) -> None:
-        positive = (
-            "image_size",
-            "patch_size",
-            "tubelet_size",
-            "num_frames",
-            "in_channels",
-            "encoder_dim",
-            "encoder_depth",
-            "encoder_heads",
-            "predictor_dim",
-            "predictor_depth",
-            "predictor_heads",
-            "action_dim",
-            "state_dim",
-            "extrinsics_dim",
+        owner = type(self).__name__
+        check_positive(
+            owner,
+            image_size=self.image_size,
+            patch_size=self.patch_size,
+            tubelet_size=self.tubelet_size,
+            num_frames=self.num_frames,
+            in_channels=self.in_channels,
+            encoder_dim=self.encoder_dim,
+            encoder_depth=self.encoder_depth,
+            encoder_heads=self.encoder_heads,
+            predictor_dim=self.predictor_dim,
+            predictor_depth=self.predictor_depth,
+            predictor_heads=self.predictor_heads,
+            action_dim=self.action_dim,
+            state_dim=self.state_dim,
+            extrinsics_dim=self.extrinsics_dim,
+            mlp_ratio=self.mlp_ratio,
+            predictor_mlp_ratio=self.predictor_mlp_ratio,
+            layer_norm_eps=self.layer_norm_eps,
+            init_std=self.init_std,
+            rope_base=self.rope_base,
         )
-        for name in positive:
-            value = int(getattr(self, name))
-            if value < 1:
-                raise ValueError(f"{name} must be positive, got {value}")
-        if self.image_size % self.patch_size != 0:
-            raise ValueError(
-                "image_size must be divisible by patch_size, got "
-                f"{self.image_size} and {self.patch_size}"
-            )
-        if self.encoder_dim % self.encoder_heads != 0:
-            raise ValueError(
-                "encoder_dim must be divisible by encoder_heads, got "
-                f"{self.encoder_dim} and {self.encoder_heads}"
-            )
-        if self.predictor_dim % self.predictor_heads != 0:
-            raise ValueError(
-                "predictor_dim must be divisible by predictor_heads, got "
-                f"{self.predictor_dim} and {self.predictor_heads}"
-            )
-        if self.mlp_ratio <= 0.0:
-            raise ValueError(f"mlp_ratio must be positive, got {self.mlp_ratio}")
-        if self.predictor_mlp_ratio <= 0.0:
-            raise ValueError(
-                "predictor_mlp_ratio must be positive, got " f"{self.predictor_mlp_ratio}"
-            )
-        if self.layer_norm_eps <= 0.0 or self.init_std <= 0.0:
-            raise ValueError("layer_norm_eps and init_std must be positive")
-        if self.rope_base <= 0.0:
-            raise ValueError(f"rope_base must be positive, got {self.rope_base}")
+        check_divisible(owner, "image_size", self.image_size, "patch_size", self.patch_size)
+        check_divisible(owner, "encoder_dim", self.encoder_dim, "encoder_heads", self.encoder_heads)
+        check_divisible(
+            owner, "predictor_dim", self.predictor_dim, "predictor_heads", self.predictor_heads
+        )
         if self.use_extrinsics and self.extrinsics_dim <= 0:
             raise ValueError("extrinsics_dim must be positive when enabled")
 

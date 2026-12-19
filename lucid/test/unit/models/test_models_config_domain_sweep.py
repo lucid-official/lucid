@@ -581,3 +581,313 @@ def test_t5_shares_one_rule_for_all_four_ids() -> None:
         ValueError, match=r"decoder_start_token_id must be a token id in \[0, 32128\)"
     ):
         T5Config(decoder_start_token_id=32128)
+
+
+# ---------------------------------------------------------------------------
+# Float fields: classified by what the number *means*, then every class is probed
+# ---------------------------------------------------------------------------
+
+PROB, OPEN_PROB, POS, NONNEG, FINITE = (
+    "probability",
+    "open_probability",
+    "positive",
+    "non_negative",
+    "finite",
+)
+
+#: Per class, the values that are outside it.  A config may refuse more (a paper that needs
+#: ``0 < discount <= 1`` says so itself); this is the floor every float field has to clear.
+_BAD: dict[str, tuple[float, ...]] = {
+    PROB: (math.nan, math.inf, -math.inf, -0.1, 1.1),
+    OPEN_PROB: (math.nan, math.inf, -math.inf, -0.1, 0.0, 1.0, 1.1),
+    POS: (math.nan, math.inf, -math.inf, -1.0, 0.0),
+    NONNEG: (math.nan, math.inf, -math.inf, -1.0),
+    FINITE: (math.nan, math.inf, -math.inf),
+}
+
+_Domain = tuple[str, str]
+
+#: By *meaning*, with the reason; a name that two families read differently has an entry in
+#: ``_FLOAT_OVERRIDES`` below.  The list is checked for completeness: a float field added to any
+#: config that is not classified here fails ``test_every_float_field_is_classified``.
+_FLOAT_DOMAINS: dict[str, _Domain] = {
+    # --- a share, a threshold or a probability: [0, 1] ---------------------------------------
+    **dict.fromkeys(
+        (
+            "bbox_reg_iou_thresh",
+            "bg_iou_thresh_lo",
+            "fg_iou_thresh",
+            "iou_bg_thresh",
+            "iou_fg_thresh",
+            "roi_bg_iou_thresh",
+            "roi_fg_iou_thresh",
+            "rpn_bg_iou_thresh",
+            "rpn_fg_iou_thresh",
+        ),
+        (PROB, "an IoU threshold"),
+    ),
+    **dict.fromkeys(("nms_thresh", "rpn_nms_thresh"), (PROB, "an IoU threshold for suppression")),
+    **dict.fromkeys(
+        ("score_thresh", "rpn_score_thresh", "mask_thresh"),
+        (PROB, "a cut-off on a sigmoid / softmax output"),
+    ),
+    **dict.fromkeys(
+        ("positive_fraction", "roi_positive_fraction", "rpn_positive_fraction"),
+        (PROB, "the positive share of a sampled batch"),
+    ),
+    "importance_sample_ratio": (PROB, "the share of points drawn by importance"),
+    "focal_alpha": (PROB, "the focal-loss class-balance weight"),
+    **dict.fromkeys(("mask_ratio_min", "mask_ratio_max"), (PROB, "the masked share of tokens")),
+    "label_smoothing": (PROB, "the share of target mass moved to the other classes"),
+    "unimix": (PROB, "the share of a uniform distribution mixed into the categorical"),
+    **dict.fromkeys(
+        ("critic_ema", "return_ema_decay", "target_ema_decay", "eval_ema_decay", "bn_momentum"),
+        (PROB, "an EMA rate"),
+    ),
+    **dict.fromkeys(("discount", "lambda_", "gamma"), (PROB, "a discount / lambda-return factor")),
+    "kl_balance": (PROB, "the share of the KL on the prior side"),
+    "slow_target_fraction": (PROB, "the share of the slow target mixed in"),
+    "actor_grad_mix": (PROB, "the share of the dynamics gradient"),
+    **dict.fromkeys(
+        ("ratio_t_equals_s", "ratio_r_not_t", "guidance_mix", "no_cfg_frac"),
+        (PROB, "a sampling fraction"),
+    ),
+    "code_reset_threshold": (PROB, "a fraction of a code's fair share of the batch"),
+    "data_constraint": (PROB, "the width of the logit squash, as a share of [0, 1]"),
+    **dict.fromkeys(
+        ("ema", "context_scale", "target_scale", "short_range_scale", "long_range_scale"),
+        (PROB, "an (low, high) pair of fractions"),
+    ),
+    "guidance_interval": (PROB, "the span of t in [0, 1] guidance is applied over"),
+    **dict.fromkeys(("beta_start", "beta_end"), (PROB, "a per-step noise rate of a schedule")),
+    # --- a probability that goes through a logit: (0, 1) -------------------------------------
+    "focal_prior_prob": (OPEN_PROB, "the class-head prior; the bias is -log((1 - p) / p)"),
+    # --- a scale, a ratio, a tolerance, a temperature: > 0 -----------------------------------
+    **dict.fromkeys(
+        (
+            "layer_norm_eps",
+            "bn_eps",
+            "langevin_eps",
+            "time_eps",
+            "adaptive_weight_eps",
+            "atol",
+            "rtol",
+        ),
+        (POS, "an epsilon or a tolerance"),
+    ),
+    **dict.fromkeys(
+        ("initializer_range", "init_std", "init_range", "initializer_factor"),
+        (POS, "the spread of the weight initialiser"),
+    ),
+    **dict.fromkeys(
+        (
+            "mlp_ratio",
+            "mlp_ratios",
+            "predictor_mlp_ratio",
+            "swin_mlp_ratio",
+            "attn_ratio",
+            "block_ratio",
+            "bottle_ratio",
+            "expand_ratio",
+            "branch_ratio",
+            "rd_ratio",
+            "oversample_ratio",
+        ),
+        (POS, "a width ratio: the layer it sizes would be empty"),
+    ),
+    **dict.fromkeys(
+        ("width_mult", "depth_mult", "backbone_width_coeff", "backbone_depth_coeff"),
+        (POS, "a scale factor on widths / depths"),
+    ),
+    **dict.fromkeys(
+        (
+            "anchors",
+            "anchor_ratios",
+            "anchor_scales",
+            "rpn_anchor_ratios",
+            "bbox_reg_weights",
+            "spatial_scale",
+            "img_scale",
+            "aspect_ratio",
+            "target_aspect",
+        ),
+        (POS, "a box size, aspect ratio or scale"),
+    ),
+    **dict.fromkeys(("temperature", "temperatures"), (POS, "a softmax temperature")),
+    **dict.fromkeys(
+        ("logit_scale_init", "logit_scale_max"),
+        (POS, "CLIP's tau, stored as log(1/tau), and its cap"),
+    ),
+    **dict.fromkeys(
+        ("rope_base", "rotary_base"), (POS, "the frequency base of a rotary embedding")
+    ),
+    "fourier_scale": (POS, "the std of the Fourier time features"),
+    **dict.fromkeys(
+        ("sigma_data", "sigma_max", "sigma_min", "snr", "beta_min", "beta_max"),
+        (POS, "a noise scale or a rate of a score-based SDE"),
+    ),
+    **dict.fromkeys(
+        ("actor_init_std", "actor_min_std", "actor_max_std", "min_std", "actor_mean_scale"),
+        (POS, "the std / scale of a policy distribution"),
+    ),
+    **dict.fromkeys(
+        ("lognorm_std", "p_std", "s_std", "t_std", "gap_std", "latent_std"),
+        (POS, "the std of a sampled distribution"),
+    ),
+    "bin_range": (POS, "the half-width of the two-hot support"),
+    "ema_schedule_scale": (POS, "the horizon of the target-encoder momentum ramp"),
+    "smooth_l1_beta": (POS, "the quadratic/linear crossover of the Smooth-L1 loss"),
+    "guidance_range": (POS, "(w_min, w_max): beta = 1 / w is drawn from it"),
+    # --- a weight, a floor, a power, a gain where 0 switches the term off: >= 0 -----------------
+    **dict.fromkeys(
+        (
+            "box_loss_weight",
+            "class_weight",
+            "dice_weight",
+            "mask_weight",
+            "no_object_weight",
+            "entropy_weight",
+            "kl_weight",
+            "overshoot_reward_weight",
+            "overshoot_weight",
+            "reward_loss_scale",
+            "pcont_scale",
+            "lambda_coord",
+            "lambda_noobj",
+            "dyn_scale",
+            "rep_scale",
+            "pred_scale",
+            "replay_value_scale",
+            "critic_slowreg",
+            "vlb_weight",
+            "actor_entropy",
+            "commitment_cost",
+        ),
+        (NONNEG, "a loss weight; 0 drops the term"),
+    ),
+    **dict.fromkeys(
+        (
+            "free_nats",
+            "rpn_min_size",
+            "focal_gamma",
+            "adaptive_weight_power",
+            "sigma_offset_noise",
+            "layer_scale_init",
+            "init_scale",
+            "backbone_bn_eps",
+            "actor_outscale",
+            "scale_a",
+            "scale_b",
+            "scale_c",
+            "se_ratio",
+            "cfg_min",
+            "cfg_max",
+            "neg_cfg_pw",
+            "guidance_scale",
+            "return_low",
+            "return_high",
+        ),
+        (NONNEG, "a floor, gain, power or percentile; 0 is the off position"),
+    ),
+    # --- a location: any real ------------------------------------------------------------------
+    **dict.fromkeys(
+        ("gap_mean", "p_mean", "lognorm_mean", "s_mean", "t_mean", "latent_mean"),
+        (FINITE, "the mean of a (log-)normal draw or a latent statistic"),
+    ),
+}
+
+#: Where the same name means something else in one family.
+_FLOAT_OVERRIDES: dict[tuple[str, str], _Domain] = {
+    ("FlowMatchingConfig", "sigma_min"): (NONNEG, "exactly 0 is the plain linear path"),
+}
+
+#: A tuple field that defaults to ``None``: the exemplar to put the bad entry into.
+_FLOAT_EXEMPLARS: dict[tuple[str, str], tuple[float, ...]] = {
+    ("TVMConfig", "guidance_range"): (1.0, 2.0),
+}
+
+
+def _float_leaves(value: object, path: _Path = ()) -> list[_Path]:
+    """Index path of every ``float`` inside a nested tuple (``bool`` and ``int`` are not)."""
+    if isinstance(value, float):
+        return [path]
+    if isinstance(value, tuple):
+        return [leaf for i, item in enumerate(value) for leaf in _float_leaves(item, (*path, i))]
+    return []
+
+
+def _float_sites() -> list[_Site]:
+    """Every ``(config, field, path)`` that holds a ``float`` outside the dropout family."""
+    rates = set(_RATES)
+    sites: list[_Site] = []
+    for config_class in _CONFIGS:
+        default = config_class()
+        for field in dataclasses.fields(config_class):
+            if not field.init or (config_class, field.name) in rates:
+                continue
+            value = getattr(default, field.name)
+            value = _FLOAT_EXEMPLARS.get((config_class.__name__, field.name), value)
+            sites += [(config_class, field.name, path) for path in _float_leaves(value)]
+    return sites
+
+
+_FLOAT_SITES = _float_sites()
+
+
+def _domain_of(config_class: type[ModelConfig], field: str) -> _Domain | None:
+    return _FLOAT_OVERRIDES.get((config_class.__name__, field)) or _FLOAT_DOMAINS.get(field)
+
+
+def test_every_float_field_is_classified() -> None:
+    """A new float field has to say what its number means; none is left to chance."""
+    loose = sorted({f"{c.__name__}.{f}" for c, f, _ in _FLOAT_SITES if _domain_of(c, f) is None})
+    assert loose == []
+    used = {f for _, f, _ in _FLOAT_SITES}
+    assert [name for name in _FLOAT_DOMAINS if name not in used] == []
+    assert [key for key in _FLOAT_OVERRIDES if key[1] not in used] == []
+    assert {domain for domain, _ in _FLOAT_DOMAINS.values()} == set(_BAD)
+
+
+def test_the_float_sweep_sees_the_whole_zoo() -> None:
+    """A guard on the guard: float sites from every domain, every class, none missed."""
+    fields = {(c.__name__, f) for c, f, _ in _FLOAT_SITES}
+    assert {
+        ("BERTConfig", "layer_norm_eps"),
+        ("BERTConfig", "initializer_range"),
+        ("ViTConfig", "mlp_ratio"),
+        ("EfficientDetConfig", "focal_prior_prob"),
+        ("FasterRCNNConfig", "rpn_nms_thresh"),
+        ("DETRConfig", "score_thresh"),
+        ("CLIPConfig", "logit_scale_init"),
+        ("DreamerV3Config", "discount"),
+        ("DIAMONDConfig", "p_mean"),
+        ("VJEPAConfig", "ema"),
+        ("CSPNetConfig", "expand_ratio"),
+    } <= fields
+    assert {c.__module__.split(".")[2] for c, _, _ in _FLOAT_SITES} == {
+        "vision",
+        "text",
+        "generative",
+        "multimodal",
+    }
+    assert len({c for c, _, _ in _FLOAT_SITES}) >= 60
+    assert len(_FLOAT_SITES) >= 300
+
+
+@pytest.mark.parametrize("config_class", _CONFIGS, ids=_CONFIG_IDS)
+def test_every_float_field_refuses_what_is_outside_its_class(
+    config_class: type[ModelConfig],
+) -> None:
+    """``eps=-1`` and ``iou_thresh=1.5`` built a model that misbehaves later; ``nan`` and ``inf``
+    passed every ``<= 0`` comparison.  Each field is probed with the values outside its class."""
+    default = config_class()
+    wrong: list[str] = []
+    for cls, field, path in _FLOAT_SITES:
+        if cls is not config_class:
+            continue
+        domain, _ = _domain_of(cls, field) or ("", "")
+        base = _FLOAT_EXEMPLARS.get((cls.__name__, field), getattr(default, field))
+        for bad in _BAD[domain]:
+            if _outcome(cls, field, _with_leaf(base, path, bad)) != "refused":
+                wrong.append(f"{_label(field, path)}={bad} ({domain}) was not refused")
+    assert wrong == []

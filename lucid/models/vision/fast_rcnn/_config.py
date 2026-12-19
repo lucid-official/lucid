@@ -5,7 +5,7 @@ from typing import ClassVar
 
 from lucid.models._base import ModelConfig
 from lucid.models._meta import model_family_meta
-from lucid.models._utils._common import check_dropout, check_positive
+from lucid.models._utils._common import check_dropout, check_positive, check_probability
 
 
 @model_family_meta(
@@ -136,5 +136,14 @@ class FastRCNNConfig(ModelConfig):
             spatial_scale=self.spatial_scale,
             max_detections=self.max_detections,
             batch_size_per_image=self.batch_size_per_image,
+            bbox_reg_weights=self.bbox_reg_weights,
         )
         check_dropout(owner, dropout=self.dropout)
+        check_probability(
+            owner,
+            score_thresh=self.score_thresh,
+            nms_thresh=self.nms_thresh,
+            positive_fraction=self.positive_fraction,
+            fg_iou_thresh=self.fg_iou_thresh,
+            bg_iou_thresh_lo=self.bg_iou_thresh_lo,
+        )

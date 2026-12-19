@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from typing import ClassVar, Literal, override
 
 from lucid.models._meta import model_family_meta
-from lucid.models._utils._common import check_positive
+from lucid.models._utils._common import check_divisible, check_positive
 from lucid.models.text._common._config import LanguageModelConfig, check_classifier_head
 
 
@@ -138,15 +138,20 @@ class RoFormerConfig(LanguageModelConfig):
         super().__post_init__()
         owner = type(self).__name__
         check_positive(
-            owner, embedding_size=self.embedding_size, type_vocab_size=self.type_vocab_size
+            owner,
+            embedding_size=self.embedding_size,
+            type_vocab_size=self.type_vocab_size,
+            rotary_base=self.rotary_base,
         )
         check_classifier_head(self)
-        head_dim = self.hidden_size // self.num_attention_heads
-        if head_dim % 2 != 0:
-            raise ValueError(
-                f"RoFormer requires an even head_dim (hidden_size / num_attention_heads); "
-                f"got head_dim={head_dim}."
-            )
+        # RoPE rotates the head's dimensions in pairs.
+        check_divisible(
+            owner,
+            "head_dim",
+            self.hidden_size // self.num_attention_heads,
+            "the rotary pair width",
+            2,
+        )
         if self.rotary_base <= 1.0:
             raise ValueError(
                 f"rotary_base must be > 1 for RoPE to make sense, got {self.rotary_base}"

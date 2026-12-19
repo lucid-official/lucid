@@ -10,6 +10,7 @@ from lucid.models._utils._common import (
     check_dropout,
     check_non_negative,
     check_positive,
+    check_probability,
     check_stage_divisible,
     check_stage_lengths,
 )
@@ -208,7 +209,17 @@ class Mask2FormerConfig(ModelConfig):
             train_num_points=self.train_num_points,
             common_stride=self.common_stride,
             feature_strides=self.feature_strides,
+            swin_mlp_ratio=self.swin_mlp_ratio,
+            oversample_ratio=self.oversample_ratio,
         )
+        check_non_negative(
+            owner,
+            class_weight=self.class_weight,
+            mask_weight=self.mask_weight,
+            dice_weight=self.dice_weight,
+            no_object_weight=self.no_object_weight,
+        )
+        check_probability(owner, importance_sample_ratio=self.importance_sample_ratio)
         check_divisible(owner, "d_model", self.d_model, "n_head", self.n_head)
         # Each Swin stage doubles ``swin_embed_dim``, and its window attention
         # splits that width across the stage's own head count (as ``SwinConfig``).

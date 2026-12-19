@@ -5,7 +5,12 @@ from typing import ClassVar
 
 from lucid.models._base import ModelConfig
 from lucid.models._meta import model_family_meta
-from lucid.models._utils._common import check_non_negative, check_positive
+from lucid.models._utils._common import (
+    check_non_negative,
+    check_open_probability,
+    check_positive,
+    check_probability,
+)
 
 
 @model_family_meta(
@@ -203,7 +208,24 @@ class EfficientDetConfig(ModelConfig):
             anchor_base_sizes=self.anchor_base_sizes,
             image_size=self.image_size,
             max_detections=self.max_detections,
+            backbone_width_coeff=self.backbone_width_coeff,
+            backbone_depth_coeff=self.backbone_depth_coeff,
+            anchor_scales=self.anchor_scales,
+            anchor_ratios=self.anchor_ratios,
         )
+        check_non_negative(
+            owner, focal_gamma=self.focal_gamma, box_loss_weight=self.box_loss_weight
+        )
+        check_probability(
+            owner,
+            focal_alpha=self.focal_alpha,
+            iou_fg_thresh=self.iou_fg_thresh,
+            iou_bg_thresh=self.iou_bg_thresh,
+            score_thresh=self.score_thresh,
+            nms_thresh=self.nms_thresh,
+        )
+        # The class head's bias is -log((1 - p) / p), undefined at either end.
+        check_open_probability(owner, focal_prior_prob=self.focal_prior_prob)
         # ``phi`` only labels the compound-scaling row the config was built from
         # (D0 is ``phi=0``); the model reads the fields it set, never ``phi``.
         check_non_negative(

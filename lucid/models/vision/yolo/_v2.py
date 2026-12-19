@@ -82,7 +82,8 @@ from lucid.models._utils._detection_results import (
 )
 from lucid.models.vision.yolo._v1 import _threshold_by_class
 from lucid.models.vision.yolo._weights import YOLOV2Weights
-from lucid.models._utils._common import apply_overrides, check_positive
+from lucid.models._utils._common import apply_overrides, check_non_negative, check_positive
+from lucid.models.vision.yolo._config_check import check_yolo_head
 import lucid.weights as weights_mod
 
 if TYPE_CHECKING:
@@ -206,13 +207,13 @@ class YOLOV2Config(ModelConfig):
     def __post_init__(self) -> None:
         if len(self.anchors) != self.num_anchors:
             raise ValueError(
-                f"anchors length ({len(self.anchors)}) must equal "
-                f"num_anchors ({self.num_anchors})"
+                f"anchors length ({len(self.anchors)}) must equal num_anchors ({self.num_anchors})"
             )
         object.__setattr__(self, "anchors", tuple((float(a), float(b)) for a, b in self.anchors))
         owner = type(self).__name__
-        check_positive(owner, num_classes=self.num_classes, in_channels=self.in_channels)
-        check_positive(owner, num_anchors=self.num_anchors)
+        check_yolo_head(self)
+        check_positive(owner, num_anchors=self.num_anchors, anchors=self.anchors)
+        check_non_negative(owner, lambda_coord=self.lambda_coord)
 
 
 # ---------------------------------------------------------------------------

@@ -5,7 +5,7 @@ from typing import ClassVar
 
 from lucid.models._base import ModelConfig
 from lucid.models._meta import model_family_meta
-from lucid.models._utils._common import check_non_negative, check_positive
+from lucid.models._utils._common import check_non_negative, check_positive, check_probability
 from lucid.models.vision._common._rcnn import validate_fpn_rcnn_config
 
 
@@ -198,3 +198,4 @@ class MaskRCNNConfig(ModelConfig):
             mask_predictor_hidden=self.mask_predictor_hidden,
         )
         check_non_negative(owner, mask_num_convs=self.mask_num_convs)
+        check_probability(owner, mask_thresh=self.mask_thresh)

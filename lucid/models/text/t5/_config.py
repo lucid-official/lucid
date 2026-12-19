@@ -146,7 +146,10 @@ class T5Config(LanguageModelConfig):
     def __post_init__(self) -> None:
         super().__post_init__()
         check_positive(
-            type(self).__name__, head_dim=self.head_dim, num_decoder_layers=self.num_decoder_layers
+            type(self).__name__,
+            head_dim=self.head_dim,
+            num_decoder_layers=self.num_decoder_layers,
+            initializer_factor=self.initializer_factor,
         )
         buckets = self.relative_attention_num_buckets
         if buckets < 4:
@@ -161,8 +164,6 @@ class T5Config(LanguageModelConfig):
                 f"({buckets // 2} positions for {buckets} buckets), got "
                 f"{self.relative_attention_max_distance}"
             )
-        if self.initializer_factor <= 0.0:
-            raise ValueError(f"initializer_factor must be positive, got {self.initializer_factor}")
 
     @property
     def inner_dim(self) -> int:

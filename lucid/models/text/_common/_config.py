@@ -133,6 +133,7 @@ class LanguageModelConfig(ModelConfig):
             intermediate_size=self.intermediate_size,
             max_position_embeddings=self.max_position_embeddings,
             layer_norm_eps=self.layer_norm_eps,
+            initializer_range=self.initializer_range,
         )
         check_divisible(
             owner, "hidden_size", self.hidden_size, "num_attention_heads", self.num_attention_heads

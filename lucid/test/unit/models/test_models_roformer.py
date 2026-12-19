@@ -65,7 +65,7 @@ class TestRoFormerConfig:
 
     def test_odd_head_dim_rejected(self) -> None:
         # head_dim = 30 / 6 = 5 → odd
-        with pytest.raises(ValueError, match="even head_dim"):
+        with pytest.raises(ValueError, match=r"head_dim \(5\) must be divisible by the rotary pair width \(2\)"):
             RoFormerConfig(hidden_size=30, num_attention_heads=6)
 
     def test_rotary_base_invariant(self) -> None:

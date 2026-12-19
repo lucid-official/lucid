@@ -73,6 +73,7 @@ from lucid.models.vision.yolo._v3 import (
     _scale_priors,
 )
 from lucid.models._utils._common import apply_overrides, check_positive
+from lucid.models.vision.yolo._config_check import check_yolo_head
 from lucid.models._utils._detection_results import check_per_image
 
 _IGNORE_IOU_THRESH = 0.7
@@ -205,13 +206,8 @@ class YOLOV4Config(ModelConfig):
                 f"{len(self.strides)} strides {self.strides}"
             )
         owner = type(self).__name__
-        check_positive(
-            owner,
-            num_classes=self.num_classes,
-            in_channels=self.in_channels,
-            strides=self.strides,
-            anchors=self.anchors,
-        )
+        check_yolo_head(self)
+        check_positive(owner, strides=self.strides, anchors=self.anchors)
 
 
 # ---------------------------------------------------------------------------
@@ -826,7 +822,6 @@ def _yolov4_loss(
             # CIoU loss for positive anchors.  Decode σ(t_x)/σ(t_y)/exp(t_w)/
             # exp(t_h) with tensor ops so the gradient reaches the box channels.
             if pos_cells:
-
                 tx, ty, tw, th = [
                     lucid.cat([pred_b[a, r, c, j].reshape(1) for (a, r, c) in pos_cells])
                     for j in range(4)

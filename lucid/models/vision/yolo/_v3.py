@@ -63,7 +63,8 @@ from lucid.models._utils._detection_results import (
     empty_detection_result,
 )
 from lucid.models.vision.yolo._weights import YOLOV3TinyWeights, YOLOV3Weights
-from lucid.models._utils._common import apply_overrides, check_positive
+from lucid.models._utils._common import apply_overrides, check_non_negative, check_positive
+from lucid.models.vision.yolo._config_check import check_yolo_head
 import lucid.weights as weights_mod
 
 # ---------------------------------------------------------------------------
@@ -186,13 +187,9 @@ class YOLOV3Config(ModelConfig):
         object.__setattr__(self, "anchor_masks", tuple(tuple(m) for m in self.anchor_masks))
         _check_scale_table(type(self).__name__, self.anchors, self.strides, self.anchor_masks)
         owner = type(self).__name__
-        check_positive(
-            owner,
-            num_classes=self.num_classes,
-            in_channels=self.in_channels,
-            strides=self.strides,
-            anchors=self.anchors,
-        )
+        check_yolo_head(self)
+        check_positive(owner, strides=self.strides, anchors=self.anchors)
+        check_non_negative(owner, lambda_coord=self.lambda_coord)
 
 
 def _check_scale_table(

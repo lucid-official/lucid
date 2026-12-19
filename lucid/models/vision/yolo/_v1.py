@@ -45,6 +45,7 @@ from lucid.models._meta import model_family_meta
 from lucid.models._output import ObjectDetectionOutput
 from lucid.models._registry import register_model
 from lucid.models._utils._detection import batched_nms, box_iou
+from lucid.models.vision.yolo._config_check import check_yolo_head
 from lucid.models._utils._detection_results import (
     check_per_image,
     detection_result,
@@ -52,6 +53,7 @@ from lucid.models._utils._detection_results import (
 )
 from lucid.models._utils._common import (
     apply_overrides,
+    check_non_negative,
     check_positive,
     reject_unavailable_pretrained,
 )
@@ -220,8 +222,9 @@ class YOLOConfig(ModelConfig):
 
     def __post_init__(self) -> None:
         owner = type(self).__name__
-        check_positive(owner, num_classes=self.num_classes, in_channels=self.in_channels)
+        check_yolo_head(self)
         check_positive(owner, split_size=self.split_size, num_boxes=self.num_boxes)
+        check_non_negative(owner, lambda_coord=self.lambda_coord)
 
 
 # ---------------------------------------------------------------------------

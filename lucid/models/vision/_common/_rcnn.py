@@ -2,7 +2,12 @@
 
 from typing import Protocol
 
-from lucid.models._utils._common import check_non_negative, check_positive, check_residual_layers
+from lucid.models._utils._common import (
+    check_non_negative,
+    check_positive,
+    check_probability,
+    check_residual_layers,
+)
 
 __all__ = ["validate_fpn_rcnn_config"]
 
@@ -34,6 +39,12 @@ class _FPNRCNNConfig(Protocol):
     @property
     def rpn_min_size(self) -> float: ...
     @property
+    def rpn_nms_thresh(self) -> float: ...
+    @property
+    def rpn_score_thresh(self) -> float: ...
+    @property
+    def rpn_positive_fraction(self) -> float: ...
+    @property
     def rpn_fg_iou_thresh(self) -> float: ...
     @property
     def rpn_bg_iou_thresh(self) -> float: ...
@@ -46,7 +57,15 @@ class _FPNRCNNConfig(Protocol):
     @property
     def roi_bg_iou_thresh(self) -> float: ...
     @property
+    def roi_positive_fraction(self) -> float: ...
+    @property
     def roi_batch_size_per_image(self) -> int: ...
+    @property
+    def score_thresh(self) -> float: ...
+    @property
+    def nms_thresh(self) -> float: ...
+    @property
+    def bbox_reg_weights(self) -> tuple[float, float, float, float]: ...
     @property
     def canonical_scale(self) -> int: ...
     @property
@@ -76,6 +95,19 @@ def validate_fpn_rcnn_config(cfg: _FPNRCNNConfig) -> None:
             f"and the backbone emits {FPN_LEVELS} (P2-P6); got "
             f"{len(cfg.rpn_anchor_sizes)}: {cfg.rpn_anchor_sizes}"
         )
+    check_probability(
+        owner,
+        rpn_fg_iou_thresh=cfg.rpn_fg_iou_thresh,
+        rpn_bg_iou_thresh=cfg.rpn_bg_iou_thresh,
+        rpn_nms_thresh=cfg.rpn_nms_thresh,
+        rpn_score_thresh=cfg.rpn_score_thresh,
+        rpn_positive_fraction=cfg.rpn_positive_fraction,
+        roi_fg_iou_thresh=cfg.roi_fg_iou_thresh,
+        roi_bg_iou_thresh=cfg.roi_bg_iou_thresh,
+        roi_positive_fraction=cfg.roi_positive_fraction,
+        score_thresh=cfg.score_thresh,
+        nms_thresh=cfg.nms_thresh,
+    )
     for name in ("rpn", "roi"):
         fg = float(getattr(cfg, f"{name}_fg_iou_thresh"))
         bg = float(getattr(cfg, f"{name}_bg_iou_thresh"))
@@ -94,6 +126,7 @@ def validate_fpn_rcnn_config(cfg: _FPNRCNNConfig) -> None:
         fpn_out_channels=cfg.fpn_out_channels,
         rpn_anchor_sizes=cfg.rpn_anchor_sizes,
         rpn_anchor_ratios=cfg.rpn_anchor_ratios,
+        bbox_reg_weights=cfg.bbox_reg_weights,
         rpn_pre_nms_top_n=cfg.rpn_pre_nms_top_n,
         rpn_post_nms_top_n=cfg.rpn_post_nms_top_n,
         rpn_batch_size_per_image=cfg.rpn_batch_size_per_image,

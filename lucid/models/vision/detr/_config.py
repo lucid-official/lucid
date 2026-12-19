@@ -5,6 +5,7 @@ from typing import ClassVar
 
 from lucid.models._base import ModelConfig
 from lucid.models._meta import model_family_meta
+from lucid.models._utils._common import check_probability
 from lucid.models.vision._common._detection_transformer import validate_detection_transformer_config
 
 
@@ -146,3 +147,4 @@ class DETRConfig(ModelConfig):
         validate_detection_transformer_config(
             self, num_bbox_layers=self.num_bbox_layers, bbox_hidden_dim=self.bbox_hidden_dim
         )
+        check_probability(type(self).__name__, score_thresh=self.score_thresh)

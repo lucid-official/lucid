@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from typing import ClassVar, override
 
 from lucid.models._meta import model_family_meta
-from lucid.models._utils._common import check_positive
+from lucid.models._utils._common import check_positive, check_probability
 from lucid.models.text._common._config import (
     LanguageModelConfig,
     TextActivation,
@@ -150,6 +150,7 @@ class TransformerConfig(LanguageModelConfig):
         )
         super().__post_init__()
         check_classifier_head(self)
+        check_probability(owner, label_smoothing=self.label_smoothing)
         if self.share_embeddings:
             tgt_v = self.decoder_vocab_size or self.vocab_size
             if tgt_v != self.vocab_size:
