@@ -508,17 +508,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The CPU engine no longer calls `memset`/`memcpy` on the null buffer of an empty tensor or adds an offset to it, finishing the LCD-1119 sweep over every CPU backend method, the LAPACK/vDSP/norm helpers and the kernel primitives. Newly covered: `sdpa` with a zero key length, `embedding` with a zero width, and `zeros`/`eye`/`diag`/`clone` of an empty shape. Every byte copy and zeroing in `backend/cpu` and `kernel` now goes through `backend/cpu/NullSafeBytes.h`; `test_engine_pointer_offsets.py` fails on any raw `memset`/`memcpy`/`memmove` outside it, and `check_cpp_layers` rule 9 also rejects a bare `PhantomMode::set_enabled` (LCD-1126).
 
-- read dims, counts and offsets via one owner (LCD-1128)
+- Integer and real scalar arguments across the rest of the Python surface go through the single owner `lucid._scalar_args`, which keeps the reference's two integer parsers apart: the plain one (a Python `int`, a NumPy integer or a 0-d integer tensor) and the size/index/list one (`sized=True`, which also reads a one-element tensor of any shape, an array and an `__index__` object). `dim`, counts and offsets of `unsqueeze`, `cat`, `stack`, `transpose`, `topk`, `chunk`, `narrow`, `tril`/`triu`, `sort`, `cumsum`, `softmax`, `select` and the rest no longer pass through `int(dim)`; `Tensor.size`/`stride`/`unfold`/`sum_to_size`, `lucid.fft.*` (`n`, `s`, `dim`, `d`), `nn.Conv*` modules (NumPy integer kernels), `func.vmap`/`jacrev` `chunk_size` (an `int8` value wrapped and never finished), `nn.init.sparse_`/`dirac_`, `cross_entropy`/`nll_loss` `ignore_index`, `vander`, `vecdot`, `one_hot`, `group_norm` and the convolution `groups` read through it too. `special.polygamma(n)`, `special.multigammaln(p)` and `diff(n=)` with an integer beyond int64 raise instead of hanging. The class guard now enumerates 697 live parameters over 12 modules (LCD-1128).
 
-- a size beyond int64 is a TypeError (LCD-1128)
 
-- size, stride, unfold, sum_to_size read ints via the owner
 
-- read functional, init and conv-module integers via the owner
 
-- read n, s, dim and d through the scalar owner (LCD-1128)
 
-- vmap/jacrev read chunk_size through the owner (LCD-1128)
 
 ### Added
 
@@ -696,6 +691,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Behaviour change:** where an op reads an integer argument, a Python `bool`, a float and a string raise `TypeError`, as the reference does. Before, `unsqueeze(True)`, `transpose(x, True, 0)`, `topk(x, True)`, `Tensor.size(True)`, `cross_entropy(..., ignore_index=True)` and `nn.init.dirac_(groups=True)` read the bool as 1, and `sum_to_size(1.5, 3)` dropped the float. `linspace`/`logspace` `steps` no longer accept a one-element 1-D tensor, a 0-d NumPy array or an `__index__` object. A size beyond int64 in `zeros`, `ones`, `empty`, `full`, `rand` and the other size-list factories is a `TypeError` (was `ValueError` after LCD-1122). A `bool` tensor as an integer is a `TypeError` for a plain parameter and `InvalidArgument` for a size/index one (LCD-1128).
 - `linalg.lu_factor`, `lu_factor_ex`, `lu` and `lu_solve` take `complex64` and `complex128`, forward and backward, on the CPU (Accelerate `?getrf`/`?getrs`) and on Metal (the linalg MLX-on-CPU carve-out, `complex64` only). The gradients use the conjugate transpose, as the reference does. `ldl_factor`, `ldl_factor_ex` and `ldl_solve` take complex for `hermitian=False` (`?sytrf`, `A = L D Lᵀ`); `hermitian=True` on a complex matrix raises `NotImplementedError` naming the missing `?hetrf` (tracked in LCD-1131), and a complex `ldl_factor` result has no derivative, as in the reference (LCD-1098).
 - **Behaviour change:** configs that used to construct now raise `ValueError`: `-1` was accepted in 96 integer fields across 30 configs and `0` in 181 fields across 45 (BERT, GPT, GPT-2, RoFormer, Transformer, T5, DiT, MeanFlow, TVM, DDPM, NCSN, ScoreSDE, Flow Matching, Rectified Flow, RealNVP, EfficientDet, EfficientFormer, FCN, InceptionNeXt, PVT, YOLOv3/v4 strides and anchors, Faster/Mask R-CNN, Mask2Former, …); dropout-family rates outside `[0, 1)` (including `1.0` and `NaN`) in about 35 vision configs plus the text and generative ones; a Mask2Former Swin width its head count does not divide. Zero stays legal where it means "none" (a zero-depth stage, `num_encoder_layers=0`, `phi=0`), and all 502 registered default configs construct. Internal: `check_patch_grid` takes the config class name first, and `validate_fpn_rcnn_config` loses its unused `fpn_levels=` (LCD-1129).
 - **Behaviour change:** where these ops read an integer argument, a Python `bool`, a float, a floating tensor and a tensor with several elements raise `TypeError`, and a one-element `bool` tensor raises `InvalidArgument`, as the reference does. Before, some were accepted: `bincount(minlength=True)` returned a result, `histogram2d`/`histogramdd(bins=)` misread a float or tensor, the pooling and convolution arguments passed a `bool` or float to the engine, and `linalg.matrix_power(x, True)` returned a result. An integer outside the 64-bit range is a `ValueError` (was a binding `TypeError`). `multinomial` range errors are `InvalidArgument` (still a `ValueError`) (LCD-1122).
