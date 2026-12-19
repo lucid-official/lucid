@@ -7,6 +7,7 @@ from lucid.models._base import ModelConfig
 from lucid.models._meta import model_family_meta
 from lucid.models._utils._common import (
     check_choice,
+    check_dropout,
     check_each_choice,
     check_non_negative,
     check_positive,
@@ -196,6 +197,7 @@ class CSPNetConfig(ModelConfig):
                 )
         owner = type(self).__name__
         check_positive(owner, num_classes=self.num_classes, in_channels=self.in_channels)
+        check_dropout(owner, dropout=self.dropout)
         check_positive(
             owner,
             stem_out_chs=self.stem_out_chs,

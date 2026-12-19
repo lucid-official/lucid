@@ -205,7 +205,13 @@ class YOLOV4Config(ModelConfig):
                 f"{len(self.strides)} strides {self.strides}"
             )
         owner = type(self).__name__
-        check_positive(owner, num_classes=self.num_classes, in_channels=self.in_channels)
+        check_positive(
+            owner,
+            num_classes=self.num_classes,
+            in_channels=self.in_channels,
+            strides=self.strides,
+            anchors=self.anchors,
+        )
 
 
 # ---------------------------------------------------------------------------

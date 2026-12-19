@@ -4,6 +4,8 @@ from typing import Protocol
 
 from lucid.models._utils._common import check_non_negative, check_positive, check_residual_layers
 
+__all__ = ["validate_fpn_rcnn_config"]
+
 # P2-P5 from the FPN plus its max-pooled P6.
 FPN_LEVELS = 5
 
@@ -48,18 +50,18 @@ class _FPNRCNNConfig(Protocol):
     @property
     def canonical_scale(self) -> int: ...
     @property
+    def canonical_level(self) -> int: ...
+    @property
     def max_detections(self) -> int: ...
 
 
-def validate_fpn_rcnn_config(cfg: _FPNRCNNConfig, *, fpn_levels: int = FPN_LEVELS) -> None:
+def validate_fpn_rcnn_config(cfg: _FPNRCNNConfig) -> None:
     """Validate the FPN backbone, RPN, and shared RoI fields of an R-CNN config.
 
     Parameters
     ----------
     cfg : _FPNRCNNConfig
         Frozen configuration instance (``FasterRCNNConfig`` or ``MaskRCNNConfig``).
-    fpn_levels : int, default=5
-        Number of FPN output levels (P2–P6) paired with ``rpn_anchor_sizes``.
 
     Raises
     ------
@@ -68,10 +70,10 @@ def validate_fpn_rcnn_config(cfg: _FPNRCNNConfig, *, fpn_levels: int = FPN_LEVEL
         are outside their valid domain.
     """
     owner = type(cfg).__name__
-    if len(cfg.rpn_anchor_sizes) != fpn_levels:
+    if len(cfg.rpn_anchor_sizes) != FPN_LEVELS:
         raise ValueError(
             f"{owner}: rpn_anchor_sizes holds one anchor size per FPN level "
-            f"and the backbone emits {fpn_levels} (P2-P6); got "
+            f"and the backbone emits {FPN_LEVELS} (P2-P6); got "
             f"{len(cfg.rpn_anchor_sizes)}: {cfg.rpn_anchor_sizes}"
         )
     for name in ("rpn", "roi"):
@@ -97,6 +99,7 @@ def validate_fpn_rcnn_config(cfg: _FPNRCNNConfig, *, fpn_levels: int = FPN_LEVEL
         rpn_batch_size_per_image=cfg.rpn_batch_size_per_image,
         roi_batch_size_per_image=cfg.roi_batch_size_per_image,
         canonical_scale=cfg.canonical_scale,
+        canonical_level=cfg.canonical_level,
         max_detections=cfg.max_detections,
     )
     check_residual_layers(owner, backbone_layers=cfg.backbone_layers)

@@ -5,12 +5,7 @@ from typing import ClassVar
 
 from lucid.models._base import ModelConfig
 from lucid.models._meta import model_family_meta
-from lucid.models._utils._common import (
-    check_divisible,
-    check_non_negative,
-    check_positive,
-    check_residual_layers,
-)
+from lucid.models.vision._common._detection_transformer import validate_detection_transformer_config
 
 
 @model_family_meta(
@@ -147,22 +142,7 @@ class DETRConfig(ModelConfig):
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "backbone_layers", tuple(self.backbone_layers))
-        owner = type(self).__name__
-        check_positive(owner, num_classes=self.num_classes, in_channels=self.in_channels)
         # A box MLP of ``n`` layers is ``n`` linears; below one it builds one.
-        check_positive(
-            owner,
-            num_queries=self.num_queries,
-            num_bbox_layers=self.num_bbox_layers,
-            d_model=self.d_model,
-            n_head=self.n_head,
-            dim_feedforward=self.dim_feedforward,
-            bbox_hidden_dim=self.bbox_hidden_dim,
+        validate_detection_transformer_config(
+            self, num_bbox_layers=self.num_bbox_layers, bbox_hidden_dim=self.bbox_hidden_dim
         )
-        check_divisible(owner, "d_model", self.d_model, "n_head", self.n_head)
-        check_non_negative(
-            owner,
-            num_encoder_layers=self.num_encoder_layers,
-            num_decoder_layers=self.num_decoder_layers,
-        )
-        check_residual_layers(owner, backbone_layers=self.backbone_layers)

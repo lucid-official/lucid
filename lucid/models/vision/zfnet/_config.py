@@ -5,7 +5,7 @@ from typing import ClassVar
 
 from lucid.models._base import ModelConfig
 from lucid.models._meta import model_family_meta
-from lucid.models._utils._common import check_positive
+from lucid.models._utils._common import check_dropout, check_positive
 
 
 @model_family_meta(
@@ -74,3 +74,4 @@ class ZFNetConfig(ModelConfig):
     def __post_init__(self) -> None:
         owner = type(self).__name__
         check_positive(owner, num_classes=self.num_classes, in_channels=self.in_channels)
+        check_dropout(owner, dropout=self.dropout)

@@ -5,7 +5,7 @@ from typing import ClassVar
 
 from lucid.models._base import ModelConfig
 from lucid.models._meta import model_family_meta
-from lucid.models._utils._common import check_positive
+from lucid.models._utils._common import check_dropout, check_positive
 
 
 @model_family_meta(
@@ -137,3 +137,4 @@ class FastRCNNConfig(ModelConfig):
             max_detections=self.max_detections,
             batch_size_per_image=self.batch_size_per_image,
         )
+        check_dropout(owner, dropout=self.dropout)

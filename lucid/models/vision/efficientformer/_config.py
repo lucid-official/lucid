@@ -5,7 +5,12 @@ from typing import ClassVar
 
 from lucid.models._base import ModelConfig
 from lucid.models._meta import model_family_meta
-from lucid.models._utils._common import check_non_negative, check_positive, check_stage_lengths
+from lucid.models._utils._common import (
+    check_dropout,
+    check_non_negative,
+    check_positive,
+    check_stage_lengths,
+)
 
 
 @model_family_meta(
@@ -181,5 +186,13 @@ class EfficientFormerConfig(ModelConfig):
             owner, depths=self.depths, embed_dims=self.embed_dims, mlp_ratios=self.mlp_ratios
         )
         check_positive(owner, num_classes=self.num_classes, in_channels=self.in_channels)
-        check_positive(owner, embed_dims=self.embed_dims)
+        check_dropout(owner, drop_path_rate=self.drop_path_rate)
+        check_positive(
+            owner,
+            embed_dims=self.embed_dims,
+            pool_size=self.pool_size,
+            key_dim=self.key_dim,
+            num_heads=self.num_heads,
+            resolution=self.resolution,
+        )
         check_non_negative(owner, depths=self.depths, num_vit=self.num_vit)

@@ -5,7 +5,12 @@ from typing import ClassVar
 
 from lucid.models._base import ModelConfig
 from lucid.models._meta import model_family_meta
-from lucid.models._utils._common import check_non_negative, check_positive, check_stage_lengths
+from lucid.models._utils._common import (
+    check_dropout,
+    check_non_negative,
+    check_positive,
+    check_stage_lengths,
+)
 
 
 @model_family_meta(
@@ -165,5 +170,12 @@ class InceptionNeXtConfig(ModelConfig):
             )
         object.__setattr__(self, "mlp_ratios", ratios)
         check_positive(owner, num_classes=self.num_classes, in_channels=self.in_channels)
-        check_positive(owner, dims=self.dims)
+        check_dropout(owner, drop_path_rate=self.drop_path_rate, drop_rate=self.drop_rate)
+        check_positive(
+            owner,
+            dims=self.dims,
+            mlp_ratios=self.mlp_ratios,
+            band_kernel=self.band_kernel,
+            square_kernel=self.square_kernel,
+        )
         check_non_negative(owner, depths=self.depths)

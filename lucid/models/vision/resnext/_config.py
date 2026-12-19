@@ -5,7 +5,7 @@ from typing import ClassVar
 
 from lucid.models._base import ModelConfig
 from lucid.models._meta import model_family_meta
-from lucid.models._utils._common import check_positive, check_residual_layers
+from lucid.models._utils._common import check_dropout, check_positive, check_residual_layers
 
 
 @model_family_meta(
@@ -93,4 +93,5 @@ class ResNeXtConfig(ModelConfig):
         owner = type(self).__name__
         check_positive(owner, cardinality=self.cardinality, width_per_group=self.width_per_group)
         check_positive(owner, num_classes=self.num_classes, in_channels=self.in_channels)
+        check_dropout(owner, dropout=self.dropout)
         check_residual_layers(owner, layers=self.layers)

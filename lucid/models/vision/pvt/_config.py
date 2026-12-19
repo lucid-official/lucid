@@ -6,6 +6,7 @@ from typing import ClassVar
 from lucid.models._base import ModelConfig
 from lucid.models._meta import model_family_meta
 from lucid.models._utils._common import (
+    check_dropout,
     check_non_negative,
     check_positive,
     check_stage_divisible,
@@ -168,8 +169,14 @@ class PVTConfig(ModelConfig):
             mlp_ratios=self.mlp_ratios,
         )
         check_positive(owner, num_classes=self.num_classes, in_channels=self.in_channels)
+        check_dropout(owner, drop_path_rate=self.drop_path_rate)
         check_positive(
-            owner, embed_dims=self.embed_dims, num_heads=self.num_heads, mlp_ratios=self.mlp_ratios
+            owner,
+            embed_dims=self.embed_dims,
+            num_heads=self.num_heads,
+            mlp_ratios=self.mlp_ratios,
+            sr_ratios=self.sr_ratios,
+            linear_pool_size=self.linear_pool_size,
         )
         check_non_negative(owner, depths=self.depths)
         check_stage_divisible(owner, "embed_dims", self.embed_dims, "num_heads", self.num_heads)

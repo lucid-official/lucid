@@ -5,7 +5,7 @@ from typing import ClassVar
 
 from lucid.models._base import ModelConfig
 from lucid.models._meta import model_family_meta
-from lucid.models._utils._common import check_choice, check_positive
+from lucid.models._utils._common import check_choice, check_dropout, check_positive
 
 #: Residual block counts of each backbone the config names.  The one table:
 #: the config accepts its keys, the model builds from its values.
@@ -132,5 +132,12 @@ class FCNConfig(ModelConfig):
                 f"does not build; only the single-scale head is implemented."
             )
         owner = type(self).__name__
-        check_positive(owner, num_classes=self.num_classes, in_channels=self.in_channels)
+        check_positive(
+            owner,
+            num_classes=self.num_classes,
+            in_channels=self.in_channels,
+            classifier_hidden_channels=self.classifier_hidden_channels,
+            aux_hidden_channels=self.aux_hidden_channels,
+        )
+        check_dropout(owner, dropout=self.dropout)
         check_choice(owner, "backbone", self.backbone, tuple(_BACKBONE_LAYERS))

@@ -186,7 +186,13 @@ class YOLOV3Config(ModelConfig):
         object.__setattr__(self, "anchor_masks", tuple(tuple(m) for m in self.anchor_masks))
         _check_scale_table(type(self).__name__, self.anchors, self.strides, self.anchor_masks)
         owner = type(self).__name__
-        check_positive(owner, num_classes=self.num_classes, in_channels=self.in_channels)
+        check_positive(
+            owner,
+            num_classes=self.num_classes,
+            in_channels=self.in_channels,
+            strides=self.strides,
+            anchors=self.anchors,
+        )
 
 
 def _check_scale_table(

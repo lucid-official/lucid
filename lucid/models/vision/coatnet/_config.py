@@ -5,7 +5,12 @@ from typing import ClassVar
 
 from lucid.models._base import ModelConfig
 from lucid.models._meta import model_family_meta
-from lucid.models._utils._common import check_divisible, check_positive, check_stage_lengths
+from lucid.models._utils._common import (
+    check_divisible,
+    check_dropout,
+    check_positive,
+    check_stage_lengths,
+)
 
 
 @model_family_meta(
@@ -179,11 +184,13 @@ class CoAtNetConfig(ModelConfig):
         check_stage_lengths(owner, count=4, blocks_per_stage=self.blocks_per_stage, dims=self.dims)
         check_stage_lengths(owner, count=2, attn_heads=self.attn_heads)
         check_positive(owner, num_classes=self.num_classes, in_channels=self.in_channels)
+        check_dropout(owner, dropout=self.dropout, drop_path_rate=self.drop_path_rate)
         check_positive(
             owner,
             image_size=self.image_size,
             stem_width=self.stem_width,
             mbconv_expand=self.mbconv_expand,
+            head_hidden_size=self.head_hidden_size,
             blocks_per_stage=self.blocks_per_stage,
             dims=self.dims,
             attn_heads=self.attn_heads,

@@ -5,7 +5,7 @@ from typing import ClassVar, Literal, get_args
 
 from lucid.models._base import ModelConfig
 from lucid.models._meta import model_family_meta
-from lucid.models._utils._common import check_choice, check_positive
+from lucid.models._utils._common import check_choice, check_dropout, check_positive
 
 # The accepted values live here once: the field annotations and the
 # ``__post_init__`` refusal both read them.
@@ -128,6 +128,7 @@ class UNetConfig(ModelConfig):
     def __post_init__(self) -> None:
         owner = type(self).__name__
         check_positive(owner, num_classes=self.num_classes, in_channels=self.in_channels)
+        check_dropout(owner, dropout=self.dropout)
         check_positive(owner, base_channels=self.base_channels, depth=self.depth)
         check_choice(owner, "dim", self.dim, get_args(_Dim))
         check_choice(owner, "block", self.block, get_args(_Block))

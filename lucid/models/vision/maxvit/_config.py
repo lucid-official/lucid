@@ -7,6 +7,7 @@ from lucid.models._base import ModelConfig
 from lucid.models._meta import model_family_meta
 from lucid.models._utils._common import (
     check_divisible,
+    check_dropout,
     check_non_negative,
     check_positive,
     check_stage_lengths,
@@ -156,9 +157,11 @@ class MaxViTConfig(ModelConfig):
         object.__setattr__(self, "dims", tuple(self.dims))
         owner = type(self).__name__
         check_positive(owner, num_classes=self.num_classes, in_channels=self.in_channels)
+        check_dropout(owner, drop_path_rate=self.drop_path_rate)
         check_positive(
             owner,
             dims=self.dims,
+            stem_width=self.stem_width,
             head_dim=self.head_dim,
             window_size=self.window_size,
             mlp_ratio=self.mlp_ratio,

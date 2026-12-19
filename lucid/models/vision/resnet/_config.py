@@ -5,7 +5,7 @@ from typing import ClassVar
 
 from lucid.models._base import ModelConfig
 from lucid.models._meta import model_family_meta
-from lucid.models._utils._common import check_positive, check_stage_lengths
+from lucid.models._utils._common import check_dropout, check_positive, check_stage_lengths
 
 
 @model_family_meta(
@@ -209,6 +209,7 @@ class ResNetConfig(ModelConfig):
         # requested depth is refused instead.
         check_stage_lengths(owner, count=4, layers=self.layers, hidden_sizes=self.hidden_sizes)
         check_positive(owner, num_classes=self.num_classes, in_channels=self.in_channels)
+        check_dropout(owner, dropout=self.dropout)
         check_positive(
             owner,
             layers=self.layers,

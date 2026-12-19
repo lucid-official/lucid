@@ -5,7 +5,7 @@ from typing import ClassVar
 
 from lucid.models._base import ModelConfig
 from lucid.models._meta import model_family_meta
-from lucid.models._utils._common import check_non_negative, check_positive
+from lucid.models._utils._common import check_dropout, check_non_negative, check_positive
 
 
 @model_family_meta(
@@ -91,6 +91,7 @@ class DenseNetConfig(ModelConfig):
         object.__setattr__(self, "block_config", tuple(self.block_config))
         owner = type(self).__name__
         check_positive(owner, num_classes=self.num_classes, in_channels=self.in_channels)
+        check_dropout(owner, dropout_rate=self.dropout_rate)
         check_positive(
             owner,
             growth_rate=self.growth_rate,

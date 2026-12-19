@@ -194,8 +194,21 @@ class EfficientDetConfig(ModelConfig):
         object.__setattr__(self, "anchor_ratios", tuple(self.anchor_ratios))
         object.__setattr__(self, "anchor_base_sizes", tuple(self.anchor_base_sizes))
         owner = type(self).__name__
-        check_positive(owner, num_classes=self.num_classes, in_channels=self.in_channels)
-        check_non_negative(owner, fpn_repeats=self.fpn_repeats, head_repeats=self.head_repeats)
+        check_positive(
+            owner,
+            num_classes=self.num_classes,
+            in_channels=self.in_channels,
+            backbone_in_channels=self.backbone_in_channels,
+            fpn_channels=self.fpn_channels,
+            anchor_base_sizes=self.anchor_base_sizes,
+            image_size=self.image_size,
+            max_detections=self.max_detections,
+        )
+        # ``phi`` only labels the compound-scaling row the config was built from
+        # (D0 is ``phi=0``); the model reads the fields it set, never ``phi``.
+        check_non_negative(
+            owner, phi=self.phi, fpn_repeats=self.fpn_repeats, head_repeats=self.head_repeats
+        )
 
 
 # ---------------------------------------------------------------------------
