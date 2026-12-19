@@ -499,8 +499,6 @@ std::vector<Storage> CpuBackend::linalg_svd(const Storage& a,
 }
 
 std::vector<Storage> CpuBackend::linalg_lu_factor(const Storage& a, const Shape& shape, Dtype dt) {
-    if (dt != Dtype::F32 && dt != Dtype::F64)
-        ErrorBuilder("cpu_backend::linalg_lu_factor").not_implemented("only F32/F64 supported");
     if (shape.size() < 2)
         ErrorBuilder("cpu_backend::linalg_lu_factor")
             .invalid_argument("input must be at least 2-D");
@@ -614,8 +612,6 @@ Storage CpuBackend::linalg_lu_solve(const Storage& LU,
                                     const Shape& lu_shape,
                                     const Shape& b_shape,
                                     Dtype dt) {
-    if (dt != Dtype::F32 && dt != Dtype::F64)
-        ErrorBuilder("cpu_backend::linalg_lu_solve").not_implemented("only F32/F64");
     const auto& lu_cpu = std::get<CpuStorage>(LU);
     const auto& piv_cpu = std::get<CpuStorage>(pivots);
     const auto& b_cpu = std::get<CpuStorage>(b);
@@ -629,24 +625,27 @@ Storage CpuBackend::linalg_lu_solve(const Storage& LU,
     const std::size_t lu_per = static_cast<std::size_t>(n) * n;
     const std::size_t b_per = static_cast<std::size_t>(n) * nrhs;
     const auto* ipiv = reinterpret_cast<const int*>(piv_cpu.ptr.get());
-    int info = 0;
-    if (dt == Dtype::F32) {
-        const auto* lup = reinterpret_cast<const float*>(lu_cpu.ptr.get());
-        auto* xp = reinterpret_cast<float*>(out_ptr.get());
+    // One ``?getrs`` per batch entry, in the dtype's own routine.
+    auto solve = [&](auto tag, auto getrs) {
+        using T = decltype(tag);
+        const auto* lup = reinterpret_cast<const T*>(lu_cpu.ptr.get());
+        auto* xp = reinterpret_cast<T*>(out_ptr.get());
+        int info = 0;
         for (std::int64_t bi = 0; bi < batch; ++bi) {
-            cpu::lapack_lu_solve_f32(lup + bi * lu_per, ipiv + bi * n, xp + bi * b_per, n, nrhs,
-                                     &info);
+            getrs(lup + bi * lu_per, ipiv + bi * n, xp + bi * b_per, n, nrhs, &info);
             check_lapack_info(info, "lu_solve", bi, batch);
         }
-    } else {
-        const auto* lup = reinterpret_cast<const double*>(lu_cpu.ptr.get());
-        auto* xp = reinterpret_cast<double*>(out_ptr.get());
-        for (std::int64_t bi = 0; bi < batch; ++bi) {
-            cpu::lapack_lu_solve_f64(lup + bi * lu_per, ipiv + bi * n, xp + bi * b_per, n, nrhs,
-                                     &info);
-            check_lapack_info(info, "lu_solve", bi, batch);
-        }
-    }
+    };
+    if (dt == Dtype::F32)
+        solve(float{}, cpu::lapack_lu_solve_f32);
+    else if (dt == Dtype::F64)
+        solve(double{}, cpu::lapack_lu_solve_f64);
+    else if (dt == Dtype::C64)
+        solve(cpu::Complex64{}, cpu::lapack_lu_solve_c64);
+    else if (dt == Dtype::C128)
+        solve(cpu::Complex128{}, cpu::lapack_lu_solve_c128);
+    else
+        ErrorBuilder("cpu_backend::linalg_lu_solve").not_implemented("only F32/F64/complex");
     return Storage{CpuStorage{out_ptr, b_cpu.nbytes, dt}};
 }
 
@@ -686,8 +685,6 @@ Storage CpuBackend::linalg_householder_product(const Storage& H,
 }
 
 std::vector<Storage> CpuBackend::linalg_ldl_factor(const Storage& a, const Shape& shape, Dtype dt) {
-    if (dt != Dtype::F32 && dt != Dtype::F64)
-        ErrorBuilder("cpu_backend::linalg_ldl_factor").not_implemented("only F32/F64");
     return cpu::ldl_factor(std::get<CpuStorage>(a), shape, dt);
 }
 

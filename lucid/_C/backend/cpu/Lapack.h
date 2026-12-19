@@ -16,6 +16,7 @@
 #include <cstddef>
 
 #include "../../api.h"
+#include "Blas.h"
 
 namespace lucid::backend::cpu {
 
@@ -647,6 +648,34 @@ lapack_ldl_factor_f32(const float* A, float* A_out, int* ipiv, int n, int* info)
 // LAPACK ``dsytrf_``.
 LUCID_INTERNAL void
 lapack_ldl_factor_f64(const double* A, double* A_out, int* ipiv, int n, int* info);
+
+// The pivoted factorisations and the LU solve in complex precision.
+//
+// ``c64`` / ``c128`` are ``complex64`` / ``complex128`` (``Complex64`` /
+// ``Complex128`` of Blas.h).  Each is its real sibling with the complex LAPACK
+// routine and the same contract: row-major in and out, 1-based ``int``
+// pivots, LAPACK's own ``info`` (``< 0`` writes nothing; ``> 0`` is an
+// exactly-zero pivot and still writes the completed factor).
+//
+// - ``lapack_lu_factor_c*`` : ``cgetrf_`` / ``zgetrf_``, ``P A = L U`` of an
+//   $m \times n$ matrix, ``min(m, n)`` pivots.
+// - ``lapack_lu_solve_c*``  : ``cgetrs_`` / ``zgetrs_``, ``B`` overwritten by
+//   $A^{-1} B$ for the packed factor of a square $A$.
+// - ``lapack_ldl_factor_c*``: ``csytrf_`` / ``zsytrf_``, the *symmetric*
+//   $A = L D L^{T}$ of the lower triangle (no conjugate: the Hermitian
+//   ``?hetrf`` factorisation is not wrapped).
+LUCID_INTERNAL void
+lapack_lu_factor_c64(const Complex64* A, int m, int n, Complex64* LU_out, int* ipiv_out, int* info);
+LUCID_INTERNAL void lapack_lu_factor_c128(
+    const Complex128* A, int m, int n, Complex128* LU_out, int* ipiv_out, int* info);
+LUCID_INTERNAL void
+lapack_lu_solve_c64(const Complex64* LU, const int* ipiv, Complex64* B, int n, int nrhs, int* info);
+LUCID_INTERNAL void lapack_lu_solve_c128(
+    const Complex128* LU, const int* ipiv, Complex128* B, int n, int nrhs, int* info);
+LUCID_INTERNAL void
+lapack_ldl_factor_c64(const Complex64* A, Complex64* A_out, int* ipiv, int n, int* info);
+LUCID_INTERNAL void
+lapack_ldl_factor_c128(const Complex128* A, Complex128* A_out, int* ipiv, int n, int* info);
 
 // Single-precision row-major → column-major transpose (LAPACK ingress).
 //

@@ -834,4 +834,174 @@ void lapack_ldl_factor_f64(const double* A, double* A_out, int* ipiv, int n, int
     }
 }
 
+// ── complex LU, LU solve and symmetric LDL^T ─────────────────────────────────
+//
+// ``getrf`` / ``getrs`` / ``sytrf`` in the complex precisions.  vDSP has no
+// complex transpose, so the layout round trip is a plain loop (the same
+// ``rows × cols`` row-major <-> column-major map the real wrappers get from
+// ``vDSP_mtrans``); it is O(n^2) beside the O(n^3) factorisation.  One
+// template per routine, the complex routine chosen by overload.
+
+namespace {
+
+template <typename T>
+void to_col_major(const T* src, T* dst, int rows, int cols) {
+    for (int i = 0; i < rows; ++i)
+        for (int j = 0; j < cols; ++j)
+            dst[static_cast<std::size_t>(j) * rows + i] =
+                src[static_cast<std::size_t>(i) * cols + j];
+}
+
+template <typename T>
+void from_col_major(const T* src, T* dst, int rows, int cols) {
+    for (int i = 0; i < rows; ++i)
+        for (int j = 0; j < cols; ++j)
+            dst[static_cast<std::size_t>(i) * cols + j] =
+                src[static_cast<std::size_t>(j) * rows + i];
+}
+
+void getrf(const i32* m, const i32* n, Complex64* a, const i32* lda, i32* ipiv, i32* info) {
+    cgetrf_(m, n, a, lda, ipiv, info);
+}
+void getrf(const i32* m, const i32* n, Complex128* a, const i32* lda, i32* ipiv, i32* info) {
+    zgetrf_(m, n, a, lda, ipiv, info);
+}
+
+void getrs(const i32* n,
+           const i32* nrhs,
+           const Complex64* a,
+           const i32* lda,
+           const i32* ipiv,
+           Complex64* b,
+           const i32* ldb,
+           i32* info) {
+    const char trans = 'N';
+    cgetrs_(&trans, n, nrhs, a, lda, ipiv, b, ldb, info);
+}
+void getrs(const i32* n,
+           const i32* nrhs,
+           const Complex128* a,
+           const i32* lda,
+           const i32* ipiv,
+           Complex128* b,
+           const i32* ldb,
+           i32* info) {
+    const char trans = 'N';
+    zgetrs_(&trans, n, nrhs, a, lda, ipiv, b, ldb, info);
+}
+
+void sytrf(const i32* n,
+           Complex64* a,
+           const i32* lda,
+           i32* ipiv,
+           Complex64* work,
+           const i32* lwork,
+           i32* info) {
+    const char uplo = 'L';
+    csytrf_(&uplo, n, a, lda, ipiv, work, lwork, info);
+}
+void sytrf(const i32* n,
+           Complex128* a,
+           const i32* lda,
+           i32* ipiv,
+           Complex128* work,
+           const i32* lwork,
+           i32* info) {
+    const char uplo = 'L';
+    zsytrf_(&uplo, n, a, lda, ipiv, work, lwork, info);
+}
+
+// ``getrf`` of an m-by-n matrix: the packed factor and ``min(m, n)`` pivots.
+template <typename T>
+void lu_factor_complex(const T* A, int m, int n, T* LU_out, int* ipiv_out, int* info_out) {
+    const int k = std::min(m, n);
+    std::vector<T> Ac(static_cast<std::size_t>(m) * n);
+    to_col_major(A, Ac.data(), m, n);
+
+    std::vector<i32> ipiv_local(static_cast<std::size_t>(k));
+    i32 M = m, N = n, lda = ld(m), info = 0;
+    getrf(&M, &N, Ac.data(), &lda, ipiv_local.data(), &info);
+    if (info < 0) {
+        *info_out = info;
+        return;
+    }
+
+    from_col_major(Ac.data(), LU_out, m, n);
+    for (int i = 0; i < k; ++i)
+        ipiv_out[i] = static_cast<int>(ipiv_local[static_cast<std::size_t>(i)]);
+    *info_out = info;
+}
+
+// ``getrs`` ('N') on the packed factor of a square matrix; ``B`` becomes X.
+template <typename T>
+void lu_solve_complex(const T* LU, const int* ipiv, T* B, int n, int nrhs, int* info_out) {
+    std::vector<T> LUc(static_cast<std::size_t>(n) * n);
+    std::vector<T> Bc(static_cast<std::size_t>(n) * nrhs);
+    to_col_major(LU, LUc.data(), n, n);
+    to_col_major(B, Bc.data(), n, nrhs);
+
+    std::vector<i32> piv(static_cast<std::size_t>(n));
+    for (int i = 0; i < n; ++i)
+        piv[static_cast<std::size_t>(i)] = static_cast<i32>(ipiv[i]);
+
+    i32 N = n, NRHS = nrhs, lda = ld(n), ldb = ld(n), info = 0;
+    getrs(&N, &NRHS, LUc.data(), &lda, piv.data(), Bc.data(), &ldb, &info);
+    *info_out = info;
+    if (info == 0)
+        from_col_major(Bc.data(), B, n, nrhs);
+}
+
+// ``sytrf`` ('L'), the symmetric ``A = L D L^T`` of a complex matrix.  As the
+// real wrappers: ``info > 0`` still completes the factorisation and is written.
+template <typename T>
+void ldl_factor_complex(const T* A, T* A_out, int* ipiv, int n, int* info_out) {
+    std::vector<T> Ac(static_cast<std::size_t>(n) * n);
+    to_col_major(A, Ac.data(), n, n);
+
+    std::vector<i32> piv(static_cast<std::size_t>(n));
+    T wkopt{};
+    i32 N = n, lda = ld(n), info = 0, lwork = -1;
+    sytrf(&N, Ac.data(), &lda, piv.data(), &wkopt, &lwork, &info);
+    lwork = static_cast<i32>(wkopt.real());
+    std::vector<T> work(static_cast<std::size_t>(lwork));
+    sytrf(&N, Ac.data(), &lda, piv.data(), work.data(), &lwork, &info);
+    *info_out = info;
+    if (info >= 0) {
+        from_col_major(Ac.data(), A_out, n, n);
+        for (int i = 0; i < n; ++i)
+            ipiv[i] = static_cast<int>(piv[static_cast<std::size_t>(i)]);
+    }
+}
+
+}  // namespace
+
+void lapack_lu_factor_c64(
+    const Complex64* A, int m, int n, Complex64* LU_out, int* ipiv_out, int* info_out) {
+    lu_factor_complex(A, m, n, LU_out, ipiv_out, info_out);
+}
+
+void lapack_lu_factor_c128(
+    const Complex128* A, int m, int n, Complex128* LU_out, int* ipiv_out, int* info_out) {
+    lu_factor_complex(A, m, n, LU_out, ipiv_out, info_out);
+}
+
+void lapack_lu_solve_c64(
+    const Complex64* LU, const int* ipiv, Complex64* B, int n, int nrhs, int* info_out) {
+    lu_solve_complex(LU, ipiv, B, n, nrhs, info_out);
+}
+
+void lapack_lu_solve_c128(
+    const Complex128* LU, const int* ipiv, Complex128* B, int n, int nrhs, int* info_out) {
+    lu_solve_complex(LU, ipiv, B, n, nrhs, info_out);
+}
+
+void lapack_ldl_factor_c64(const Complex64* A, Complex64* A_out, int* ipiv, int n, int* info_out) {
+    ldl_factor_complex(A, A_out, ipiv, n, info_out);
+}
+
+void lapack_ldl_factor_c128(
+    const Complex128* A, Complex128* A_out, int* ipiv, int n, int* info_out) {
+    ldl_factor_complex(A, A_out, ipiv, n, info_out);
+}
+
 }  // namespace lucid::backend::cpu

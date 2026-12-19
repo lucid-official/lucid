@@ -67,33 +67,48 @@ std::vector<Storage> pivoted_factor(const CpuStorage& a,
 }
 
 // ``getrf`` of every (m, n) matrix: ``{LU, pivots (batch, min(m, n)), info}``.
+// F32 / F64 / C64 / C128 — the dtype's own ``?getrf``.
 inline std::vector<Storage> lu_factor(const CpuStorage& a, const Shape& shape, Dtype dt) {
     const int m = static_cast<int>(shape[shape.size() - 2]);
     const int n = static_cast<int>(shape[shape.size() - 1]);
     const int k = m < n ? m : n;
+    auto run = [&](auto tag, auto getrf) {
+        using T = decltype(tag);
+        return pivoted_factor<T>(
+            a, shape, k, dt, "lu_factor",
+            [&](const T* in, T* out, int* ipiv, int* info) { getrf(in, m, n, out, ipiv, info); });
+    };
     if (dt == Dtype::F32)
-        return pivoted_factor<float>(a, shape, k, dt, "lu_factor",
-                                     [&](const float* in, float* out, int* ipiv, int* info) {
-                                         lapack_lu_factor_f32(in, m, n, out, ipiv, info);
-                                     });
-    return pivoted_factor<double>(a, shape, k, dt, "lu_factor",
-                                  [&](const double* in, double* out, int* ipiv, int* info) {
-                                      lapack_lu_factor_f64(in, m, n, out, ipiv, info);
-                                  });
+        return run(float{}, lapack_lu_factor_f32);
+    if (dt == Dtype::F64)
+        return run(double{}, lapack_lu_factor_f64);
+    if (dt == Dtype::C64)
+        return run(Complex64{}, lapack_lu_factor_c64);
+    if (dt == Dtype::C128)
+        return run(Complex128{}, lapack_lu_factor_c128);
+    ErrorBuilder("cpu_backend::linalg_lu_factor").not_implemented("only F32/F64/complex supported");
 }
 
-// ``sytrf`` of every (n, n) matrix: ``{LD, pivots (batch, n), info}``.
+// ``sytrf`` of every (n, n) matrix: ``{LD, pivots (batch, n), info}``.  The
+// complex dtypes are the *symmetric* ``A = L D L^T`` (``csytrf`` / ``zsytrf``).
 inline std::vector<Storage> ldl_factor(const CpuStorage& a, const Shape& shape, Dtype dt) {
     const int n = static_cast<int>(shape[shape.size() - 1]);
+    auto run = [&](auto tag, auto sytrf) {
+        using T = decltype(tag);
+        return pivoted_factor<T>(
+            a, shape, n, dt, "ldl_factor",
+            [&](const T* in, T* out, int* ipiv, int* info) { sytrf(in, out, ipiv, n, info); });
+    };
     if (dt == Dtype::F32)
-        return pivoted_factor<float>(a, shape, n, dt, "ldl_factor",
-                                     [&](const float* in, float* out, int* ipiv, int* info) {
-                                         lapack_ldl_factor_f32(in, out, ipiv, n, info);
-                                     });
-    return pivoted_factor<double>(a, shape, n, dt, "ldl_factor",
-                                  [&](const double* in, double* out, int* ipiv, int* info) {
-                                      lapack_ldl_factor_f64(in, out, ipiv, n, info);
-                                  });
+        return run(float{}, lapack_ldl_factor_f32);
+    if (dt == Dtype::F64)
+        return run(double{}, lapack_ldl_factor_f64);
+    if (dt == Dtype::C64)
+        return run(Complex64{}, lapack_ldl_factor_c64);
+    if (dt == Dtype::C128)
+        return run(Complex128{}, lapack_ldl_factor_c128);
+    ErrorBuilder("cpu_backend::linalg_ldl_factor")
+        .not_implemented("only F32/F64/complex supported");
 }
 
 }  // namespace lucid::backend::cpu
