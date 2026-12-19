@@ -7,7 +7,8 @@ from lucid import _promotion
 from lucid._C import engine as _C_engine
 from lucid._dispatch import _wrap
 from lucid._ops._bool_refusal import refuse, refuse_bool
-from lucid._ops._dims import _wrap_dim
+from lucid._ops._dims import _to_axes, _wrap_dim
+from lucid._scalar_args import _as_float, _as_int
 from lucid._ops._reduce import (
     _MinMax,
     _ValuesIndices,
@@ -538,9 +539,7 @@ def aminmax(input: Tensor, *, dim: int | None = None, keepdim: bool = False) -> 
     >>> (out.min.item(), out.max.item())
     (-1.0, 4.0)
     """
-    dim_num = _promotion.as_number(dim)
-    if dim_num is not None and (isinstance(dim_num, bool) or not isinstance(dim_num, int)):
-        raise TypeError(f"aminmax(): argument 'dim' must be int, not {type(dim).__name__}")
+    dim_num = None if dim is None else _as_int("aminmax", "dim", dim)
     if dim_num is None:
         lo = amin(input)  # amin / amax: a NaN slice's gradient is NaN, as the reference's
         hi = amax(input)
@@ -880,12 +879,13 @@ def _parse_gradient_spacings(
 ) -> list[float | Tensor]:
     if spacing is None:
         return [1.0] * n_axes
-    if isinstance(spacing, (int, float)):
-        return [float(spacing)] * n_axes
-    if isinstance(spacing, Tensor):
+    if isinstance(spacing, Tensor) and spacing.ndim > 0:
         if n_axes != 1:
             raise TypeError("gradient: single Tensor spacing requires a single dim")
         return [spacing]
+    if not isinstance(spacing, Sequence):
+        # One scalar for every axis: a number, a NumPy scalar or a 0-d tensor.
+        return [_as_float("gradient", "spacing", spacing)] * n_axes
     spacings = list(spacing)
     if len(spacings) != n_axes:
         raise ValueError(f"gradient: expected {n_axes} spacing values, got {len(spacings)}")
@@ -900,6 +900,7 @@ def gradient(
     edge_order: int = 1,
 ) -> tuple[Tensor, ...]:
     """Estimate the numerical gradient of ``input`` along ``dim`` using second-order central differences."""
+    edge_order = _as_int("gradient", "edge_order", edge_order)
     refuse_bool("gradient", input)
     if input.ndim == 0:
         raise _C_engine.InvalidArgument("gradient: input cannot be a 0-D tensor")
@@ -908,9 +909,7 @@ def gradient(
     axes = (
         list(range(input.ndim))
         if dim is None
-        else [
-            _wrap_dim(a, input.ndim, "gradient") for a in ([dim] if isinstance(dim, int) else dim)
-        ]
+        else [_wrap_dim(a, input.ndim, "gradient") for a in _to_axes(dim, "gradient")]
     )
     x = input.to(lucid.get_default_dtype()) if _promotion.is_integral(input._impl.dtype) else input
     spacings = _parse_gradient_spacings(spacing, len(axes))

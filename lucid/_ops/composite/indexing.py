@@ -39,7 +39,6 @@ The in-place forms (``Tensor.index_add_`` and the rest, and
 destination through :func:`_write_inplace`.
 """
 
-import operator
 from collections.abc import Callable
 from typing import TYPE_CHECKING, final, override
 
@@ -48,6 +47,7 @@ from lucid import _promotion
 from lucid._dispatch import _cannot_cast_inplace, _unwrap, _wrap
 from lucid._ops._autocast import _autocast_entry
 from lucid._ops._dims import _dim_size, _wrap_dim
+from lucid._scalar_args import _as_int
 from lucid._scalar_cast import cast_scalar, scale_factors
 import lucid._C.engine as _C_engine
 from lucid._tensor._indexing import (
@@ -1131,7 +1131,7 @@ def select_scatter(input: Tensor, src: Tensor, dim: int, index: int) -> Tensor:
         raise _C_engine.InvalidArgument("select_scatter: input cannot be a 0-D tensor")
     d = _wrap_dim(dim, input.ndim, "select_scatter")
     size = int(input.shape[d])
-    idx = operator.index(index)
+    idx = _as_int("select_scatter", "index", index)
     if idx < -size or idx >= size:
         raise IndexError(f"select_scatter: index {idx} out of range for dim {d} of size {size}")
     if idx < 0:
@@ -1158,11 +1158,15 @@ def slice_scatter(
     """Embed the values of ``src`` into ``input`` along slice ``start:end:step`` of ``dim``."""
     if input.ndim == 0:
         raise _C_engine.InvalidArgument("slice_scatter: input cannot be a 0-D tensor")
-    step_i = operator.index(step)
+    step_i = _as_int("slice_scatter", "step", step)
     if step_i <= 0:
         raise ValueError(f"slice_scatter: step must be > 0, got {step_i}")
     d = _wrap_dim(dim, input.ndim, "slice_scatter")
-    start_i, stop_i, step_i = slice(start, end, step_i).indices(int(input.shape[d]))
+    start_i, stop_i, step_i = slice(
+        None if start is None else _as_int("slice_scatter", "start", start),
+        None if end is None else _as_int("slice_scatter", "end", end),
+        step_i,
+    ).indices(int(input.shape[d]))
     slice_len = len(range(start_i, stop_i, step_i))
     expected = (*input.shape[:d], slice_len, *input.shape[d + 1 :])
     if src.shape != expected:
@@ -1184,6 +1188,7 @@ def diagonal_scatter(
         raise _C_engine.InvalidArgument(
             f"diagonal_scatter: input must be at least 2-D, got {input.ndim}-D"
         )
+    offset = _as_int("diagonal_scatter", "offset", offset)
     d1 = _wrap_dim(dim1, input.ndim, "diagonal_scatter")
     d2 = _wrap_dim(dim2, input.ndim, "diagonal_scatter")
     if d1 == d2:

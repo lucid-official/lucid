@@ -19,9 +19,10 @@ takes, and refuses a value whose meaning the engine would silently change.
 """
 
 from collections.abc import Sequence
-from typing import NamedTuple
+from typing import NamedTuple, SupportsIndex
 
 from lucid._C import engine as _C_engine
+from lucid._scalar_args import _as_int
 from lucid._tensor.tensor import Tensor
 
 
@@ -30,20 +31,22 @@ def _ntuple(value: int | Sequence[int], n: int, op: str, arg: str) -> tuple[int,
 
     A single integer, or a one-element sequence, applies to every axis, as
     the reference reads it.  Any other length is refused: it used to reach
-    an unpacking assignment and fail with "too many values to unpack".
+    an unpacking assignment and fail with "too many values to unpack".  The
+    integers may be NumPy integers or 0-d integer tensors; each is read as a
+    plain ``int`` (:func:`_as_int`), so a bool, a float, a tensor with
+    several elements or an integer beyond 64 bits is refused here instead of
+    reaching the engine.
     """
-    if isinstance(value, int):
-        return (value,) * n
-    if isinstance(value, tuple) and len(value) == n and all(type(v) is int for v in value):
-        return value
-    items = tuple(value)
+    if isinstance(value, SupportsIndex):
+        return (_as_int(op, arg, value),) * n
+    items = tuple(_as_int(op, arg, v) for v in value)
     if len(items) == 1:
         items = items * n
     if len(items) != n:
         raise _C_engine.InvalidArgument(
             f"{op}: expected {arg} to be a single integer or {n} integers, " f"got {value!r}"
         )
-    return tuple(int(v) for v in items)
+    return items
 
 
 def _require_positive(values: tuple[int, ...], op: str, arg: str) -> None:
@@ -85,7 +88,7 @@ def _spatial_stride(
     read a stride of 0 as "the kernel size", so passing the caller's 0
     through pooled with the kernel's stride where the reference refuses.
     """
-    if stride is None or (not isinstance(stride, int) and len(stride) == 0):
+    if stride is None or (isinstance(stride, Sequence) and len(stride) == 0):
         return default
     s = _ntuple(stride, n, op, "stride")
     _require_positive(s, op, "stride")

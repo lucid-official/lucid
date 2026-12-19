@@ -14,6 +14,7 @@ The five ``*_window`` factories are the reference's top-level spelling
 import warnings
 
 import lucid
+from lucid._scalar_args import _as_int
 from lucid._tensor_args import GUARD_FRAMES
 from lucid._C import engine as _C_engine
 from lucid._tensor.tensor import Tensor
@@ -87,6 +88,7 @@ def hann_window(
     """
     from lucid.signal.windows import hann
 
+    window_length = _as_int("hann_window", "window_length", window_length)
     w = hann(window_length, sym=not periodic, dtype=dtype, device=device)
     return _as_factory(w, requires_grad)
 
@@ -139,6 +141,7 @@ def hamming_window(
     """
     from lucid.signal.windows import general_cosine
 
+    window_length = _as_int("hamming_window", "window_length", window_length)
     w = general_cosine(window_length, [alpha, beta], sym=not periodic, dtype=dtype, device=device)
     return _as_factory(w, requires_grad)
 
@@ -187,6 +190,7 @@ def blackman_window(
     """
     from lucid.signal.windows import blackman
 
+    window_length = _as_int("blackman_window", "window_length", window_length)
     w = blackman(window_length, sym=not periodic, dtype=dtype, device=device)
     return _as_factory(w, requires_grad)
 
@@ -231,6 +235,7 @@ def bartlett_window(
     """
     from lucid.signal.windows import bartlett
 
+    window_length = _as_int("bartlett_window", "window_length", window_length)
     w = bartlett(window_length, sym=not periodic, dtype=dtype, device=device)
     return _as_factory(w, requires_grad)
 
@@ -280,6 +285,7 @@ def kaiser_window(
     """
     from lucid.signal.windows import kaiser
 
+    window_length = _as_int("kaiser_window", "window_length", window_length)
     w = kaiser(window_length, beta, sym=not periodic, dtype=dtype, device=device)
     return _as_factory(w, requires_grad)
 
@@ -289,6 +295,22 @@ def kaiser_window(
 
 def _invalid(op: str, message: str) -> _C_engine.InvalidArgument:
     return _C_engine.InvalidArgument(f"{op}: {message}")
+
+
+def _read_lengths(
+    op: str, n_fft: int, hop_length: int | None, win_length: int | None
+) -> tuple[int, int | None, int | None]:
+    """The transform's lengths as plain ``int``s, an omitted one left ``None``.
+
+    A length may arrive as a NumPy integer or a 0-d integer tensor; it is read
+    (:func:`_as_int`) before the checks and the ``n_fft // 2`` / hop / frame
+    arithmetic that follow, which a narrow tensor dtype would wrap.
+    """
+    return (
+        _as_int(op, "n_fft", n_fft),
+        None if hop_length is None else _as_int(op, "hop_length", hop_length),
+        None if win_length is None else _as_int(op, "win_length", win_length),
+    )
 
 
 def _frame_lengths(
@@ -471,6 +493,7 @@ def stft(
     """
     from lucid import fft as _fft
 
+    n_fft, hop_length, win_length = _read_lengths("stft", n_fft, hop_length, win_length)
     _check_signal(input, center, align_to_window)
     hop, win = _frame_lengths("stft", n_fft, hop_length, win_length)
     padded_window = _padded_window("stft", window, n_fft, win, input)
@@ -719,6 +742,8 @@ def istft(
     >>> bool(lucid.allclose(x, y, atol=1e-5))
     True
     """
+    n_fft, hop_length, win_length = _read_lengths("istft", n_fft, hop_length, win_length)
+    length = None if length is None else _as_int("istft", "length", length)
     one_sided = _check_spectrum(input, n_fft, onesided)
     hop, win = _frame_lengths("istft", n_fft, hop_length, win_length)
     if hop > win:

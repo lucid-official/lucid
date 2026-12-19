@@ -64,6 +64,7 @@ from lucid._tensor_args import GUARD_FRAMES
 from lucid import _promotion
 from lucid._C import engine as _C_engine
 from lucid._dispatch import _unwrap
+from lucid._scalar_args import _read_tensor_scalar
 from lucid._ops._bool_refusal import bool_refusal, refusal
 from lucid._tensor._indexing import broadcast_shapes
 from lucid._types import Reduction, ReductionKL
@@ -149,18 +150,22 @@ def _check_same_weight(weight: Tensor | None, x: Tensor, op: str) -> None:
         )
 
 
-def _check_beta(beta: float, op: str = "smooth_l1_loss") -> None:
-    if isinstance(beta := _promotion.as_number(beta), bool) or not beta >= 0.0:
+def _check_beta(beta: float, op: str = "smooth_l1_loss") -> float:
+    """Validate ``beta`` and return it as a Python number (a 0-d tensor read out)."""
+    if isinstance(beta := _read_tensor_scalar(op, "beta", beta), bool) or not beta >= 0.0:
         raise _C_engine.InvalidArgument(f"{op}: beta must be non-negative, got {beta!r}")
+    return beta
 
 
-def _check_delta(delta: float, op: str = "huber_loss") -> None:
-    if isinstance(delta := _promotion.as_number(delta), bool) or not isinstance(
+def _check_delta(delta: float, op: str = "huber_loss") -> float:
+    """Validate ``delta`` and return it as a Python number (a 0-d tensor read out)."""
+    if isinstance(delta := _read_tensor_scalar(op, "delta", delta), bool) or not isinstance(
         delta, (int, float)
     ):
         raise TypeError(f"{op}: delta must be a float or int, got {type(delta).__name__}")
     if not delta > 0.0:
         raise _C_engine.InvalidArgument(f"{op}: delta must be positive, got {delta!r}")
+    return delta
 
 
 def _check_label_smoothing(label_smoothing: float, op: str = "cross_entropy") -> None:

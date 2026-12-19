@@ -17,6 +17,7 @@ import math
 from typing import TYPE_CHECKING
 
 import lucid
+from lucid._scalar_args import _as_int
 
 if TYPE_CHECKING:
     from lucid._tensor.tensor import Tensor
@@ -86,6 +87,8 @@ def sinusoidal_embedding(
     >>> pe.shape
     (128, 64)
     """
+    num_positions = _as_int("sinusoidal_embedding", "num_positions", num_positions)
+    embedding_dim = _as_int("sinusoidal_embedding", "embedding_dim", embedding_dim)
     if embedding_dim % 2 != 0:
         raise ValueError(
             f"sinusoidal_embedding requires an even embedding_dim, " f"got {embedding_dim}"
@@ -175,6 +178,9 @@ def sinusoidal_embedding_2d(
     >>> pe.shape
     (256, 128)
     """
+    height = _as_int("sinusoidal_embedding_2d", "height", height)
+    width = _as_int("sinusoidal_embedding_2d", "width", width)
+    embedding_dim = _as_int("sinusoidal_embedding_2d", "embedding_dim", embedding_dim)
     if embedding_dim % 4 != 0:
         raise ValueError(
             f"sinusoidal_embedding_2d requires embedding_dim divisible "

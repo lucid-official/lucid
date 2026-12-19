@@ -14,10 +14,11 @@ from lucid._ops._bool_refusal import refuse as _refuse, refuse_bool as _refuse_b
 from lucid._ops._products import _dot_adapter, _inner_adapter, _outer_adapter
 from lucid._ops._reduce import _reduction_axes, _require_normable, _truth_mask
 from lucid._promotion import try_unwrap as _try_unwrap
+from lucid._scalar_args import _as_int
 from lucid._tensor._indexing import broadcast_shapes as _broadcast_batch
 from lucid._tensor.tensor import Tensor
 from lucid.linalg._dtype_guard import _check_solve_operands, _inv_operand
-from lucid.linalg._norm_scale import _scaled, _scaled_p_norm
+from lucid.linalg._norm_scale import _norm_order, _scaled, _scaled_p_norm
 from lucid.linalg._operand_guard import _check_ldl_solve_operands, _require_triangular_system
 
 _la = _C_engine.linalg
@@ -434,7 +435,7 @@ def norm(
     _require_normable(_unwrap(input), "norm")
     x = _wrap(_cast_for_norm(input, dtype)) if dtype is not None else input
     with _autocast_entry("norm", _unwrap(x)) as (x_impl,):
-        return _norm_body(_wrap(x_impl), ord, dim, keepdim)
+        return _norm_body(_wrap(x_impl), _norm_order("norm", ord), dim, keepdim)
 
 
 def _norm_body(
@@ -945,8 +946,7 @@ def matrix_power(input: Tensor, n: int) -> Tensor:
     >>> matrix_power(A, 5)
     tensor([[1., 5.], [0., 1.]])
     """
-    if not isinstance(n, int):
-        raise TypeError(f"matrix_power exponent must be int, got {type(n).__name__}")
+    n = _as_int("matrix_power", "n", n)
 
     sh: tuple[int, ...] = tuple(_unwrap(input).shape)
     if len(sh) < 2 or sh[-1] != sh[-2]:
@@ -1663,7 +1663,7 @@ def cond(input: Tensor, p: int | float | str | None = None) -> Tensor:
     >>> cond(lucid.tensor([[1.0, 2.0], [2.0, 4.0]]), "fro")
     tensor(inf)
     """
-    if p not in _COND_ORDERS:
+    if (p := _norm_order("cond", p)) not in _COND_ORDERS:
         raise ValueError(
             f"cond: unsupported order p={p!r}; expected None, ±1, ±2, ±inf, " f"'fro' or 'nuc'"
         )
@@ -2217,7 +2217,7 @@ def matrix_norm(
     >>> matrix_norm(lucid.tensor([[3 + 4j, 0j], [0j, 0j]]), ord="fro")
     tensor(5.)
     """
-    xi = _require_normable(_unwrap(input), "matrix_norm")
+    xi, ord = _require_normable(_unwrap(input), "matrix_norm"), _norm_order("matrix_norm", ord)
     with _autocast_entry("matrix_norm", xi) as (xi_cast,):
         xi = _cast_for_norm(input, dtype, "matrix_norm") if dtype is not None else xi_cast
         if dtype is None:

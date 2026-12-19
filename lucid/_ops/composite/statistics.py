@@ -8,7 +8,7 @@ import lucid
 from lucid import _promotion
 from lucid._C import engine as _C_engine
 from lucid._dispatch import _unwrap, _wrap
-from lucid._factories._build import _as_int
+from lucid._scalar_args import _as_int
 from lucid._ops._autocast import _autocast_entry
 from lucid._ops._bool_refusal import refuse, refuse_bool, refuse_complex, refuse_unlike
 from lucid._types import DeviceLike, DTypeLike
@@ -382,6 +382,7 @@ def cov(
     A complex ``input`` is centred and multiplied by its conjugate transpose,
     so the result is Hermitian, on either device.
     """
+    correction = _as_int("cov", "correction", correction)
     refuse_bool("cov", input)
     if input.ndim > 2:
         raise _C_engine.InvalidArgument(
@@ -621,6 +622,7 @@ def bincount(input: Tensor, weights: Tensor | None = None, minlength: int = 0) -
     >>> lucid.bincount(lucid.tensor([0, 1, 1]), weights=lucid.tensor([1.0, 2.0, 3.0]))
     tensor([1., 5.])
     """
+    minlength = _as_int("bincount", "minlength", minlength)
     if input.is_floating_point() or input.is_complex() or input.dtype == lucid.bool_:
         raise TypeError(f"bincount: input must be an integer tensor, got {input.dtype}")
     if input.ndim != 1:
@@ -695,6 +697,22 @@ def _validate_multinomial_weights(rows: Tensor, num_samples: int, replacement: b
         )
 
 
+def _check_sample_count(num_samples: int, k: int, replacement: bool) -> None:
+    """Refuse a draw count the distribution cannot give (``InvalidArgument``, a ``RuntimeError``).
+
+    The count must be at least 1, and without replacement at most the ``k`` categories.
+    """
+    if num_samples < 1:
+        raise _C_engine.InvalidArgument(
+            f"multinomial: num_samples must be positive, got {num_samples}"
+        )
+    if not replacement and num_samples > k:
+        raise _C_engine.InvalidArgument(
+            f"multinomial: cannot draw {num_samples} samples without replacement "
+            f"from {k} categories"
+        )
+
+
 def multinomial(
     input: Tensor,
     num_samples: int,
@@ -738,6 +756,13 @@ def multinomial(
     Tensor
         Integer tensor.  Shape ``(num_samples,)`` for 1-D input,
         ``(B, num_samples)`` for 2-D input.
+
+    Raises
+    ------
+    lucid._C.engine.InvalidArgument
+        ``num_samples`` is below 1, or past the category count without replacement.
+    TypeError
+        ``num_samples`` is not an integer.
     """
 
     num_samples = _as_int("multinomial", "num_samples", num_samples)
@@ -745,13 +770,7 @@ def multinomial(
     if input.ndim not in (1, 2):
         raise ValueError(f"multinomial: input must be 1-D or 2-D, got {input.ndim}-D")
     k = int(input.shape[-1])
-    if num_samples < 1:
-        raise ValueError(f"multinomial: num_samples must be positive, got {num_samples}")
-    if not replacement and num_samples > k:
-        raise ValueError(
-            f"multinomial: cannot draw {num_samples} samples without replacement "
-            f"from {k} categories"
-        )
+    _check_sample_count(num_samples, k, replacement)
     rows = input.detach().reshape(-1, k)
     if rows.dtype not in (lucid.float32, lucid.float64):
         rows = rows.float()
@@ -855,6 +874,28 @@ def poisson(input: Tensor, generator: _C_engine.Generator | None = None) -> Tens
     return poisson_counts(input, generator)
 
 
+def _bins_per_axis(op: str, bins: int | Sequence[int], axes: int) -> list[int]:
+    """The bin count of each of ``axes`` axes.
+
+    A single integer serves every axis; a list or tuple sets each one, and each
+    element is an integer argument like any other (:func:`_as_int`): a 0-d
+    integer tensor counts, a bool or a float does not.
+
+    Raises
+    ------
+    ValueError
+        ``bins`` is a sequence whose length is not ``axes``.
+    """
+    if isinstance(bins, Sequence):
+        counts = [_as_int(op, "bins", b) for b in bins]
+        if len(counts) != axes:
+            raise ValueError(
+                f"{op}: bins must be an int or a length-{axes} sequence, got length {len(counts)}"
+            )
+        return counts
+    return [_as_int(op, "bins", bins)] * axes
+
+
 def histogram2d(
     x: Tensor,
     y: Tensor,
@@ -891,10 +932,7 @@ def histogram2d(
     from lucid._C import engine as _C_engine
     from lucid._dispatch import _unwrap, _wrap
 
-    if isinstance(bins := _promotion.as_number(bins), int):
-        nbins_a, nbins_b = bins, bins
-    else:
-        nbins_a, nbins_b = bins
+    nbins_a, nbins_b = _bins_per_axis("histogram2d", bins, 2)
     if range is None:
         x_flat = x.reshape(-1)
         y_flat = y.reshape(-1)
@@ -1002,15 +1040,7 @@ def histogramdd(
     if input.ndim != 2:
         raise ValueError(f"histogramdd: expected (N, D) input, got shape {tuple(input.shape)}")
     D: int = int(input.shape[1])
-    if isinstance(bins := _promotion.as_number(bins), int):
-        bins_seq: list[int] = [int(bins)] * D
-    else:
-        bins_seq = [int(b) for b in bins]
-        if len(bins_seq) != D:
-            raise ValueError(
-                f"histogramdd: bins must be an int or a length-{D} sequence, "
-                f"got length {len(bins_seq)}"
-            )
+    bins_seq = _bins_per_axis("histogramdd", bins, D)
 
     # ``range`` shadows the Python builtin in this function's signature,
     # so capture the builtin once for use below.

@@ -5,7 +5,7 @@
 bound into the narrow dtype and raising a nonsense "too large for int64" /
 "out of bounds for int64" error.  Other factories let pybind11 coerce via
 ``Tensor.__int__``, silently accepting ``bool`` and floating tensors as counts
-or extents.  All factories now share ``lucid._factories._build._as_int`` as
+or extents.  All factories now share ``lucid._scalar_args._as_int`` as
 the single owner.
 """
 

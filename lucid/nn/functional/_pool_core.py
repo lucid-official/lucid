@@ -13,7 +13,7 @@ import math
 import struct
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
-from typing import Literal, overload
+from typing import Literal, SupportsIndex, overload
 
 import lucid as _lucid
 from lucid import _promotion
@@ -21,6 +21,7 @@ from lucid._C import engine as _C_engine
 from lucid._dispatch import _unwrap, _wrap
 from lucid._ops._autocast import _autocast_entry, _autocast_suspended
 from lucid._ops._bool_refusal import refuse
+from lucid._scalar_args import _as_int
 from lucid._tensor.tensor import Tensor
 from lucid.nn.functional._spatial_args import (
     _PoolGeometry,
@@ -390,14 +391,19 @@ def _adaptive_size(
     refused rather than reaching the window arithmetic, which divides by it.
     """
     n = len(spatial)
-    output_size = _promotion.as_number(output_size)
-    given = (output_size,) * n if isinstance(output_size, int) else tuple(output_size)
+    # Each size is read as a plain ``int`` (:func:`_as_int`), so a NumPy integer
+    # or a 0-d integer tensor counts and a float or a bool does not.
+    given: tuple[int | None, ...] = (
+        (_as_int(op, "output_size", output_size),) * n
+        if isinstance(output_size, SupportsIndex)
+        else tuple(None if v is None else _as_int(op, "output_size", v) for v in output_size)
+    )
     if len(given) != n:
         raise _C_engine.InvalidArgument(
             f"{op}: expected output_size to be a single integer or {n} entries, "
             f"got {output_size!r}"
         )
-    sizes = tuple(e if v is None else int(v) for v, e in zip(given, spatial, strict=True))
+    sizes = tuple(e if v is None else v for v, e in zip(given, spatial, strict=True))
     if min(sizes) < 0:
         raise _C_engine.InvalidArgument(
             f"{op}: elements of output_size must be greater than or equal to 0, " f"got {sizes}"

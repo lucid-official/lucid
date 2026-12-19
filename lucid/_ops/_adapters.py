@@ -39,6 +39,7 @@ from lucid._ops._dims import (
 )
 from lucid._ops._reduce import _ValuesIndices, _logical_not_adapter
 from lucid._scalar_cast import ScalarRead, check_alpha, check_pow_scalar, scale_factor
+from lucid._scalar_args import _as_int
 from lucid._tensor_args import require_tensor, require_tensors
 from lucid._types import Scalar, TensorOrScalar
 
@@ -951,6 +952,9 @@ def _tensordot_axes(
     TypeError
         ``dims`` is neither an int nor a pair of axis lists.
     """
+    if not isinstance(dims, (list, tuple)):
+        # A bool is 0 / 1 here, as the reference reads it; a 0-d tensor is its integer.
+        dims = int(dims) if isinstance(dims, bool) else _as_int("tensordot", "dims", dims)
     if isinstance(dims, int):
         limit = min(ra, rb)
         if not 0 <= dims <= limit:
@@ -958,10 +962,6 @@ def _tensordot_axes(
                 f"tensordot: dims must be in [0, {limit}] (the smaller operand rank), got {dims}"
             )
         return list(range(ra - dims, ra)), list(range(dims))
-    if not isinstance(dims, (list, tuple)):
-        raise TypeError(
-            f"tensordot: dims must be an int or a pair of axis lists, got {type(dims).__name__}"
-        )
     if len(dims) != 2:
         raise _C_engine.InvalidArgument(
             f"tensordot: dims must be a pair of axis lists, got {len(dims)} entries"

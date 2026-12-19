@@ -18,6 +18,7 @@ from collections.abc import Sequence
 from typing import SupportsIndex
 
 from lucid._C import engine as _C_engine
+from lucid._scalar_args import _as_int
 
 
 def _to_axes(dim: object, name: str, what: str = "dim") -> list[int]:
@@ -58,13 +59,19 @@ def _wrap_dim(dim: int, ndim: int, op: str) -> int:
     """``dim`` counted from the front of a rank-``ndim`` tensor.
 
     A 0-d tensor's notional axis wraps to 0, which names no entry of its
-    shape: read its extent with :func:`_dim_size`.
+    shape: read its extent with :func:`_dim_size`.  ``dim`` may be a NumPy
+    integer or a 0-d integer tensor of any width; it is read as a plain
+    ``int`` (:func:`_as_int`) first, so the arithmetic below never runs in a
+    narrow dtype and the result can index a shape.
 
     Raises
     ------
+    TypeError
+        ``dim`` is not an integer (a bool, a float, a multi-element tensor).
     IndexError
         ``dim`` outside ``[-max(ndim, 1), max(ndim, 1))``.
     """
+    dim = _as_int(op, "dim", dim)
     extent = max(ndim, 1)
     wrapped = dim + extent if dim < 0 else dim
     if not 0 <= wrapped < extent:

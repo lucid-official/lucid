@@ -13,6 +13,7 @@ from lucid._globals import get_default_device
 from lucid._types import DTypeLike, DeviceLike, Scalar
 from lucid._ops._bool_refusal import refuse
 from lucid._ops._dims import _dim_size, _require_real_axis, _to_axes, _wrap_dim
+from lucid._scalar_args import _as_int
 from lucid._ops.composite._shared import _swap_dims
 from lucid._tensor._indexing import _broadcast_shape, broadcast_shapes, broadcast_tensors
 
@@ -167,8 +168,9 @@ def moveaxis(
     (4, 5, 3, 2)
     """
     source, destination = _promotion.as_number(source), _promotion.as_number(destination)
-    _src = list(source) if not isinstance(source, int) else source
-    _dst = list(destination) if not isinstance(destination, int) else destination
+    # A 0-d integer tensor is one axis, not a sequence to iterate.
+    _src = source if isinstance(source, SupportsIndex) else list(source)
+    _dst = destination if isinstance(destination, SupportsIndex) else list(destination)
     return lucid.movedim(input, _src, _dst)
 
 
@@ -928,7 +930,14 @@ def take_along_dim(input: Tensor, indices: Tensor, dim: int | None = None) -> Te
 
 
 def _triangle_indices(
-    row: int, col: int | None, offset: int, *, lower: bool, dtype: DTypeLike, device: DeviceLike
+    op: str,
+    row: int,
+    col: int | None,
+    offset: int,
+    *,
+    lower: bool,
+    dtype: DTypeLike,
+    device: DeviceLike,
 ) -> Tensor:
     """The ``(2, N)`` coordinates where ``j - i <= offset`` (``lower``) or
     ``>= offset`` holds in a ``(row, col)`` matrix, in row-major order.
@@ -936,8 +945,9 @@ def _triangle_indices(
     Found by one comparison over the matrix and one ``nonzero``, on the CPU
     — a size known before any value is read, so no device round trip.
     """
-    if col is None:
-        col = row
+    row = _as_int(op, "row", row)
+    col = row if col is None else _as_int(op, "col", col)
+    offset = _as_int(op, "offset", offset)
     rows = lucid.arange(row, dtype=lucid.int64, device="cpu").reshape(row, 1)
     cols = lucid.arange(col, dtype=lucid.int64, device="cpu").reshape(1, col)
     diagonal = cols - rows
@@ -980,7 +990,9 @@ def tril_indices(
         Shape ``(2, N)``.  Row ``0`` holds row indices, row ``1`` holds
         column indices, in row-major order.
     """
-    return _triangle_indices(row, col, offset, lower=True, dtype=dtype, device=device)
+    return _triangle_indices(
+        "tril_indices", row, col, offset, lower=True, dtype=dtype, device=device
+    )
 
 
 def triu_indices(
@@ -1017,7 +1029,9 @@ def triu_indices(
         Shape ``(2, N)``.  Row ``0`` holds row indices, row ``1`` holds
         column indices, in row-major order.
     """
-    return _triangle_indices(row, col, offset, lower=False, dtype=dtype, device=device)
+    return _triangle_indices(
+        "triu_indices", row, col, offset, lower=False, dtype=dtype, device=device
+    )
 
 
 def combinations(input: Tensor, r: int = 2, with_replacement: bool = False) -> Tensor:
@@ -1208,6 +1222,7 @@ def diag_embed(input: Tensor, offset: int = 0, dim1: int = -2, dim2: int = -1) -
     ValueError
         ``dim1`` and ``dim2`` name the same dim.
     """
+    offset = _as_int("diag_embed", "offset", offset)
     out_ndim = input.ndim + 1
     rows = _wrap_dim(dim1, out_ndim, "diag_embed")
     cols = _wrap_dim(dim2, out_ndim, "diag_embed")
@@ -1276,7 +1291,7 @@ def select(input: Tensor, dim: int, index: int) -> Tensor:
     if input.ndim == 0:
         raise IndexError("select() cannot be applied to a 0-dim tensor.")
     d = _wrap_dim(dim, input.ndim, "select")
-    idx = operator.index(index)
+    idx = _as_int("select", "index", index)
     size = int(input.shape[d])
     if idx < -size or idx >= size:
         raise IndexError(
@@ -1288,6 +1303,7 @@ def select(input: Tensor, dim: int, index: int) -> Tensor:
 
 def diag(input: Tensor, diagonal: int = 0) -> Tensor:
     """Extract a diagonal from a 2-D tensor or construct a 2-D diagonal matrix from a 1-D tensor."""
+    diagonal = _as_int("diag", "diagonal", diagonal)
     if input.ndim == 1:
         return diag_embed(input, offset=diagonal)
     if input.ndim == 2:
@@ -1337,7 +1353,11 @@ def unsafe_split(
     dim : int, optional
         Dimension along which to split.
     """
-    sections = split_size if isinstance(split_size, int) else list(split_size)
+    sections = (
+        _as_int("unsafe_split", "split_size", split_size)
+        if isinstance(split_size, SupportsIndex)
+        else list(split_size)
+    )
     return tuple(lucid.split(input, sections, dim=dim))
 
 
@@ -1355,9 +1375,9 @@ def unravel_index(indices: Tensor, shape: int | Sequence[int]) -> tuple[Tensor, 
             f"expected 'indices' to be integer dtype, but got {indices.dtype}"
         )
     dims = (
-        (operator.index(shape),)
-        if isinstance(shape, int)
-        else tuple(operator.index(s) for s in shape)
+        (_as_int("unravel_index", "shape", shape),)
+        if isinstance(shape, SupportsIndex)
+        else tuple(_as_int("unravel_index", "shape", s) for s in shape)
     )
     if any(d <= 0 for d in dims):
         raise _C_engine.InvalidArgument(f"unravel_index: shape dimensions must be > 0, got {dims}")

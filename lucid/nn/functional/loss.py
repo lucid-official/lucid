@@ -369,7 +369,7 @@ def smooth_l1_loss(
     reduction = _legacy_reduction(size_average, reduce, reduction, op)
     # A negative beta reached huber_loss as its delta, whose refusal named
     # the wrong function and the wrong argument.  Written so NaN fails too.
-    _check_beta(beta, op)
+    beta = _check_beta(beta, op)
     x, target = _operands(op, input, target)
     # Broadcast here, once, so the loss below sees operands of one shape
     # (and warns about the caller's shapes, not its own).
@@ -450,7 +450,7 @@ def huber_loss(
     """
     op = "huber_loss"
     _check_reduction(reduction, op)
-    _check_delta(delta, op)
+    delta = _check_delta(delta, op)
     _check_same_weight(weight, input, op)
     # The loss keeps the input's dtype, as the reference's does.
     x, target = _operands(op, input, target, promote=False, weight=weight)

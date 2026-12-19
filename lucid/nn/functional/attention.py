@@ -3,8 +3,10 @@ nn.functional attention operations.
 """
 
 from typing import TYPE_CHECKING
+
 from lucid._C import engine as _C_engine
 from lucid._dispatch import _unwrap, _wrap
+from lucid._scalar_args import _as_int
 from lucid._ops._bool_refusal import refuse as _refuse
 from lucid.nn.functional.dropout import _check_probability
 
@@ -473,6 +475,7 @@ def repeat_kv(hidden_states: Tensor, n_rep: int) -> Tensor:
     >>> bool((out[:, 3] == kv[:, 1]).all().item())   # heads 3,4,5 ← kv head 1
     True
     """
+    n_rep = _as_int("repeat_kv", "n_rep", n_rep)
     if n_rep == 1:
         return hidden_states
     b, h, t, d = hidden_states.shape

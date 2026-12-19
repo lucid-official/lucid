@@ -16,6 +16,8 @@ from collections.abc import Callable
 import lucid
 from lucid._C import engine as _C_engine
 from lucid._ops._reduce import _p_norm, _takes_scaled_kernel
+from lucid._promotion import try_unwrap as _try_unwrap
+from lucid._scalar_args import _as_float
 from lucid._tensor.tensor import Tensor
 
 _Impl = _C_engine.TensorImpl
@@ -26,6 +28,20 @@ _Impl = _C_engine.TensorImpl
 #: float64 at ``2^±1022``.
 _RANGE_EXPONENT = {_C_engine.F32: 100.0, _C_engine.F64: 900.0}
 _HALF = frozenset({_C_engine.F16, _C_engine.BF16})
+
+
+def _norm_order[T](op: str, order: T) -> T | float:
+    """The norm order ``order`` as the Python value the order tables key on.
+
+    A name (``"fro"``, ``"nuc"``) or ``None`` is the order itself; a real
+    number is too, and a single-element tensor is read out to a ``float`` so
+    the ``ord in (1, -1, inf)`` and ``{2: ..., -2: ...}`` lookups that follow
+    compare numbers, not tensors (a tensor key is unhashable and a tensor
+    ``==`` answers a tensor).
+    """
+    if _try_unwrap(order) is None:
+        return order
+    return _as_float(op, "ord", order)
 
 
 def _scaled_p_norm(r: _Impl, p: float, axes: list[int], keepdim: bool) -> _Impl:

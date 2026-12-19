@@ -47,6 +47,29 @@ class TestCov:
         # Variances on the diagonal must be non-negative.
         assert np.all(np.diag(out) >= 0)
 
+    @pytest.mark.parametrize("width", ["int8", "int16", "int32", "int64"])
+    def test_correction_from_an_integer_tensor_is_the_integer(
+        self, device: str, width: str
+    ) -> None:
+        """``200 - correction`` ran in the tensor's width: ``200 - int8(1)`` wrapped to -57, and the
+        covariance of ``0..199`` came out 199x too large (666650 instead of 3350)."""
+        x = lucid.arange(200, dtype=lucid.float32, device=device)
+        correction = lucid.tensor(1, dtype=getattr(lucid, width), device=device)
+        out = lucid.cov(x, correction=correction)
+        assert out.item() == pytest.approx(3350.0)
+        assert out.item() == lucid.cov(x, correction=1).item()
+
+    def test_correction_takes_an_integer_only(self, device: str) -> None:
+        x = lucid.arange(20, dtype=lucid.float32, device=device)
+        for bad in (
+            True,
+            1.0,
+            lucid.tensor(1.0, device=device),
+            lucid.tensor([1, 1], device=device),
+        ):
+            with pytest.raises(TypeError, match="correction"):
+                lucid.cov(x, correction=bad)
+
 
 class TestCorrcoef:
     def test_perfect_positive(self, device: str) -> None:
@@ -69,6 +92,22 @@ class TestBincount:
         t = lucid.tensor([0, 1, 1, 2, 2, 2, 3], dtype=lucid.int64, device=device)
         out = lucid.bincount(t).numpy()
         np.testing.assert_array_equal(out, [1, 2, 3, 1])
+
+    @pytest.mark.parametrize("width", ["int8", "int16", "int32", "int64"])
+    def test_minlength_from_an_integer_tensor_does_not_wrap(self, device: str, width: str) -> None:
+        # The largest value + 1 (151) beside an ``int8`` minlength (100): the comparison ran in
+        # ``int8``, where 151 wraps to -105, and the output was cut to the wrong length.
+        t = lucid.tensor([0, 150, 150], dtype=lucid.int64, device=device)
+        minlength = lucid.tensor(100, dtype=getattr(lucid, width), device=device)
+        out = lucid.bincount(t, minlength=minlength)
+        assert out.shape == (151,)
+        assert out[150].item() == 2
+
+    def test_minlength_takes_an_integer_only(self, device: str) -> None:
+        t = lucid.tensor([0, 1], dtype=lucid.int64, device=device)
+        for bad in (True, 2.0, lucid.tensor(2.0, device=device)):
+            with pytest.raises(TypeError, match="minlength"):
+                lucid.bincount(t, minlength=bad)
 
 
 class TestHistogram:
@@ -97,6 +136,15 @@ class TestHistogram2d:
         assert xe.shape == (3,)
         assert ye.shape == (3,)
 
+    def test_bins_from_integer_tensors(self, device: str) -> None:
+        x = lucid.tensor([0.0, 1.0, 1.0, 2.0], device=device)
+        y = lucid.tensor([0.0, 0.0, 1.0, 1.0], device=device)
+        three = lucid.tensor(3, dtype=lucid.int8, device=device)
+        counts, _, _ = lucid.histogram2d(x, y, bins=three)
+        assert counts.shape == (3, 3)
+        counts, _, _ = lucid.histogram2d(x, y, bins=(three, lucid.tensor(2, device=device)))
+        assert counts.shape == (3, 2)
+
 
 class TestHistogramdd:
     def test_3d(self, device: str) -> None:
@@ -106,6 +154,28 @@ class TestHistogramdd:
         counts, edges = lucid.histogramdd(data, bins=3)
         assert counts.shape == (3, 3, 3)
         assert int(counts.sum().item()) == 50
+
+    @pytest.mark.parametrize("width", ["int8", "int64"])
+    def test_bins_from_an_integer_tensor(self, device: str, width: str) -> None:
+        """A 0-d tensor ``bins`` is one count for every axis, as the reference reads it; it used to
+        be iterated (``TypeError: iteration over a 0-d tensor``)."""
+        data = lucid.rand(50, 3, device=device)
+        bins = lucid.tensor(4, dtype=getattr(lucid, width), device=device)
+        counts, edges = lucid.histogramdd(data, bins=bins)
+        assert counts.shape == (4, 4, 4)
+        assert [e.shape for e in edges] == [(5,)] * 3
+
+    def test_per_axis_bins_may_be_integer_tensors(self, device: str) -> None:
+        data = lucid.rand(50, 2, device=device)
+        two = lucid.tensor(2, dtype=lucid.int8, device=device)
+        counts, _ = lucid.histogramdd(data, bins=[two, 3])
+        assert counts.shape == (2, 3)
+
+    def test_bins_take_integers_only(self, device: str) -> None:
+        data = lucid.rand(50, 2, device=device)
+        for bad in (True, 3.0, lucid.tensor([3, 3], device=device)):
+            with pytest.raises(TypeError, match="bins"):
+                lucid.histogramdd(data, bins=bad)
 
 
 class TestMultinomial:
@@ -161,6 +231,26 @@ class TestMultinomial:
             lucid.multinomial(lucid.tensor([1.0, -1.0], device=device), 1, True)
         with pytest.raises(ValueError, match="positive weight"):
             lucid.multinomial(lucid.tensor([0.0, 0.0], device=device), 1, True)
+
+    @pytest.mark.parametrize("num_samples", [0, -1, 3])
+    def test_a_count_out_of_range_is_an_invalid_argument(
+        self, device: str, num_samples: int
+    ) -> None:
+        """The reference raises ``RuntimeError``; the engine's class is both that and ``ValueError``."""
+        probs = lucid.tensor([0.2, 0.8], device=device)
+        with pytest.raises(_C_engine.InvalidArgument) as caught:
+            lucid.multinomial(probs, num_samples)
+        assert isinstance(caught.value, (RuntimeError, ValueError))
+
+    @pytest.mark.parity
+    @pytest.mark.parametrize("num_samples", [0, 3])
+    def test_a_count_out_of_range_matches_reference(
+        self, ref: ModuleType, num_samples: int
+    ) -> None:
+        with pytest.raises(RuntimeError):
+            ref.multinomial(ref.tensor([0.2, 0.8]), num_samples)
+        with pytest.raises(RuntimeError):
+            lucid.multinomial(lucid.tensor([0.2, 0.8]), num_samples)
 
     @pytest.mark.parametrize("dtype_name", ["int8", "int16", "int32", "int64"])
     @pytest.mark.parametrize("replacement", [False, True])

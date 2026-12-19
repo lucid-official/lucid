@@ -13,7 +13,8 @@ from lucid._ctx import check_random_allowed as _check_random
 from lucid._C import engine as _C_engine
 from lucid._dispatch import normalize_factory_kwargs, _wrap
 from lucid._ops._bool_refusal import refuse
-from lucid._factories._build import _as_int, _leaf
+from lucid._factories._build import _leaf
+from lucid._scalar_args import _as_int, _read_tensor_scalar
 from lucid._factories._overloads import (
     Overloads,
     Slot,
@@ -749,7 +750,7 @@ def bernoulli(
         raise _C_engine.NotImplementedError(f'"bernoulli" not implemented for {input.dtype}')
     dt, dev, gen = impl.dtype, impl.device, generator
     if p is not None:
-        p_num = _promotion.as_number(p)
+        p_num = _read_tensor_scalar("bernoulli", "p", p)
         if isinstance(p_num, bool) or not isinstance(p_num, (int, float)):
             raise TypeError(f"bernoulli(): argument 'p' must be float, not {type(p).__name__}")
         pf = float(p_num)

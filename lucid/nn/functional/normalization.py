@@ -10,6 +10,7 @@ from lucid._dispatch import _unwrap, _wrap
 from lucid._ops._autocast import _autocast_entry, _autocast_suspended
 from lucid._ops._bool_refusal import refuse as _refuse, refuse_integral as _refuse_integral
 from lucid._ops._dims import _to_axes
+from lucid._scalar_args import _as_int
 from lucid._ops._reduce import _require_normable
 from lucid._types import DimLike, DTypeLike
 from lucid.linalg import vector_norm
@@ -683,6 +684,7 @@ def local_response_norm(
     >>> y.shape
     (1, 96, 27, 27)
     """
+    size = _as_int("local_response_norm", "size", size)
     xi = _unwrap(input)
     if len(xi.shape) < 3:
         raise _C_engine.InvalidArgument(

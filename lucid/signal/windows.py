@@ -26,6 +26,7 @@ from typing import TYPE_CHECKING
 import lucid
 from lucid._C import engine as _C_engine
 from lucid._dispatch import _REAL_FLOATS
+from lucid._scalar_args import _as_int
 from lucid._dtype import to_engine_dtype
 from lucid._ops.composite._bessel import _i0_scalar
 from lucid._types import DeviceLike, DTypeLike
@@ -158,6 +159,7 @@ def bartlett(
     >>> bartlett(5)
     tensor([0., 0.5, 1., 0.5, 0.])
     """
+    M = _as_int("bartlett", "M", M)
     degenerate = _degenerate(M, dtype, device, requires_grad, layout)
     if degenerate is not None:
         return degenerate
@@ -222,6 +224,7 @@ def cosine(
     >>> cosine(4)
     tensor([0.3827, 0.9239, 0.9239, 0.3827])
     """
+    M = _as_int("cosine", "M", M)
     degenerate = _degenerate(M, dtype, device, requires_grad, layout)
     if degenerate is not None:
         return degenerate
@@ -427,6 +430,7 @@ def general_hamming(
     >>> general_hamming(5, alpha=0.54)  # the classic Hamming window
     tensor([0.08, 0.54, 1., 0.54, 0.08])
     """
+    M = _as_int("general_hamming", "M", M)
     degenerate = _degenerate(M, dtype, device, requires_grad, layout)
     if degenerate is not None:
         return degenerate
@@ -503,6 +507,7 @@ def general_cosine(
     >>> general_cosine(5, [0.54, 0.46])  # Hamming, as a two-term cosine sum
     tensor([0.08, 0.54, 1., 0.54, 0.08])
     """
+    M = _as_int("general_cosine", "M", M)
     degenerate = _degenerate(M, dtype, device, requires_grad, layout)
     if degenerate is not None:
         return degenerate
@@ -722,6 +727,7 @@ def gaussian(
     >>> gaussian(5, std=1.0)
     tensor([0.1353, 0.6065, 1., 0.6065, 0.1353])
     """
+    M = _as_int("gaussian", "M", M)
     degenerate = _degenerate(M, dtype, device, requires_grad, layout)
     if degenerate is not None:
         return degenerate
@@ -796,6 +802,7 @@ def general_gaussian(
     >>> general_gaussian(5, p=2.0, sig=1.5)
     tensor([0.2059, 0.906, 1., 0.906, 0.2059])
     """
+    M = _as_int("general_gaussian", "M", M)
     degenerate = _degenerate(M, dtype, device, requires_grad, layout)
     if degenerate is not None:
         return degenerate
@@ -876,6 +883,7 @@ def exponential(
     """
     if sym and center is not None:
         raise ValueError("center must be None for symmetric windows")
+    M = _as_int("exponential", "M", M)
     degenerate = _degenerate(M, dtype, device, requires_grad, layout)
     if degenerate is not None:
         return degenerate
@@ -956,6 +964,7 @@ def kaiser(
     >>> kaiser(5, beta=8.0)
     tensor([0.002339, 0.369, 1., 0.369, 0.002339])
     """
+    M = _as_int("kaiser", "M", M)
     degenerate = _degenerate(M, dtype, device, requires_grad, layout)
     if degenerate is not None:
         return degenerate

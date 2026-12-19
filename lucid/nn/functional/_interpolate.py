@@ -30,7 +30,7 @@ import functools
 import math
 import struct
 from collections.abc import Callable, Sequence
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, SupportsIndex
 
 import lucid as _lucid
 from lucid import _promotion
@@ -38,6 +38,7 @@ from lucid._C import engine as _C_engine
 from lucid._dispatch import _unwrap, _wrap
 from lucid._ops._autocast import _autocast_suspended
 from lucid._ops._bool_refusal import refuse
+from lucid._scalar_args import _as_int
 from lucid.nn.functional._grid_sampling import cubic_coefficients
 from lucid.nn.functional.pooling import (
     adaptive_avg_pool1d,
@@ -379,6 +380,23 @@ def _per_axis(name: str, value: float | Sequence[float], spatial: list[int]) -> 
     return entries
 
 
+def _size_per_axis(size: int | Sequence[int], spatial: list[int]) -> list[int]:
+    """The requested size of each spatial axis: an integer is repeated, a sequence checked.
+
+    Each size is read as a plain ``int`` (:func:`_as_int`), so a NumPy integer or a
+    0-d integer tensor counts and a float or a bool does not.
+    """
+    if isinstance(size, SupportsIndex):
+        return [_as_int("interpolate", "size", size)] * len(spatial)
+    entries = [_as_int("interpolate", "size", v) for v in size]
+    if len(entries) != len(spatial):
+        raise _C_engine.InvalidArgument(
+            f"interpolate: size {tuple(size)} has {len(entries)} entries for an "
+            f"input with {len(spatial)} spatial axes {tuple(spatial)}"
+        )
+    return entries
+
+
 def _resolve(
     x: Tensor,
     size: int | Sequence[int] | None,
@@ -397,7 +415,7 @@ def _resolve(
             raise _C_engine.InvalidArgument(
                 "interpolate: recompute_scale_factor is not meaningful with an " "explicit size"
             )
-        sizes = [int(n) for n in _per_axis("size", size, spatial)]
+        sizes = _size_per_axis(size, spatial)
     else:
         assert scale_factor is not None
         factors = _per_axis("scale_factor", scale_factor, spatial)

@@ -498,6 +498,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - A tensor whose graph was cut is a leaf again. `Tensor.copy_` of a constant over a tracked tensor, the view-family members an in-place write re-derives, and the non-differentiable in-place path cleared `grad_fn` and `requires_grad` but left `is_leaf` at `False`, so `requires_grad_(True)` was silently ignored and a later `backward()` raised "does not require grad". The leaf flag now follows `grad_fn` in one place (`TensorImpl::is_leaf` / `set_grad_fn` / `clear_grad_fn`); the `Tensor.copy_` docstring writes its equation as a `.. math::` block (LCD-1124).
 
+- read integer and real scalar arguments as numbers (LCD-1122)
+
 ### Added
 
 - expose Tracer.is_constant for a value kept past the call

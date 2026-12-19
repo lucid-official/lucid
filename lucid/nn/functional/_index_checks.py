@@ -86,6 +86,7 @@ from typing import TYPE_CHECKING, NamedTuple, cast, overload
 import lucid as _lucid
 from lucid._C import engine as _C_engine
 from lucid._dtype import dtype as _dtype
+from lucid._scalar_args import _as_int
 from lucid.nn.functional._spatial_args import _spatial_extent
 
 if TYPE_CHECKING:
@@ -399,6 +400,7 @@ def _padding_row(padding_idx: int | None, rows: int, op: str) -> int | None:
     """
     if padding_idx is None:
         return None
+    padding_idx = _as_int(op, "padding_idx", padding_idx)
     if not -rows <= padding_idx < rows:
         raise ValueError(f"{op}: padding_idx must be within [-{rows}, {rows}); got {padding_idx}")
     return padding_idx + rows if padding_idx < 0 else padding_idx
@@ -501,6 +503,7 @@ def _check_ctc(
             f"got shape {tuple(int(d) for d in log_probs.shape)}"
         )
     time, batch, classes = (int(d) for d in log_probs.shape)
+    blank = _as_int(op, "blank", blank)
     if not 0 <= blank < classes:
         raise _C_engine.IndexError(
             f"{op}: blank {blank} is out of range for {classes} classes "
