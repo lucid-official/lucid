@@ -504,7 +504,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Model-zoo configs refuse at construction every count, size and rate the model cannot build or run with, through the shared checks in `lucid.models._utils._common`. `check_divisible` refuses a zero or negative divisor itself (`BERTConfig(num_attention_heads=0)` raised a raw `ZeroDivisionError`, `-1` was accepted); a new `check_dropout` holds every dropout, drop-path, drop-block and drop-connect rate to `[0, 1)` (`class_dropout` stays `[0, 1]`); `Mask2FormerConfig` runs the Swin stage-divisibility check (`swin_embed_dim=100` with heads `(3, 6, 12, 24)` built, then failed in forward); the text, diffusion, flow, DiT and DETR-family configs share `check_unet_trunk`, `check_unet_stages`, `check_ode_solver`, `check_classifier_head` and `validate_detection_transformer_config` instead of per-family copies. A sweep test tries -1 and 0 on every integer field of every registered config (LCD-1129).
 
-
+- complex gather and diagonal backward (LCD-1098)
 
 ### Added
 

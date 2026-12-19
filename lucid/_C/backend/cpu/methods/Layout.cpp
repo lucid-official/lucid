@@ -144,10 +144,13 @@ Storage CpuBackend::diagonal_backward(const Storage& grad,
     for (auto d : outer_dims)
         outer_numel *= static_cast<std::size_t>(input_shape[d]);
 
-    std::vector<std::int64_t> coord(ndim, 0);
-    if (dt == Dtype::F32) {
-        const auto* gp = reinterpret_cast<const float*>(g.ptr.get());
-        auto* dst = reinterpret_cast<float*>(std::get<CpuStorage>(out).ptr.get());
+    // One scatter-add of the cotangent onto the diagonal, in the dtype's own type;
+    // complex has ``+=`` as the reals do.
+    auto scatter = [&](auto tag) {
+        using T = decltype(tag);
+        const auto* gp = reinterpret_cast<const T*>(g.ptr.get());
+        auto* dst = reinterpret_cast<T*>(std::get<CpuStorage>(out).ptr.get());
+        std::vector<std::int64_t> coord(ndim, 0);
         for (std::size_t o = 0; o < outer_numel; ++o) {
             std::size_t rem = o;
             for (auto d : outer_dims) {
@@ -170,34 +173,17 @@ Storage CpuBackend::diagonal_backward(const Storage& grad,
                 dst[input_flat] += gp[grad_flat];
             }
         }
-    } else if (dt == Dtype::F64) {
-        const auto* gp = reinterpret_cast<const double*>(g.ptr.get());
-        auto* dst = reinterpret_cast<double*>(std::get<CpuStorage>(out).ptr.get());
-        for (std::size_t o = 0; o < outer_numel; ++o) {
-            std::size_t rem = o;
-            for (auto d : outer_dims) {
-                std::size_t prod = 1;
-                for (std::size_t e : outer_dims)
-                    if (e > d)
-                        prod *= static_cast<std::size_t>(input_shape[e]);
-                coord[d] = static_cast<std::int64_t>(rem / prod);
-                rem %= prod;
-            }
-            for (std::int64_t i = 0; i < L; ++i) {
-                coord[static_cast<std::size_t>(a1)] = r0 + i;
-                coord[static_cast<std::size_t>(a2)] = c0 + i;
-                std::size_t input_flat = 0;
-                for (std::size_t d = 0; d < ndim; ++d)
-                    input_flat += static_cast<std::size_t>(coord[d]) *
-                                  static_cast<std::size_t>(input_stride[d]);
-                const std::size_t grad_flat =
-                    o * static_cast<std::size_t>(L) + static_cast<std::size_t>(i);
-                dst[input_flat] += gp[grad_flat];
-            }
-        }
-    } else {
+    };
+    if (dt == Dtype::F32)
+        scatter(float{});
+    else if (dt == Dtype::F64)
+        scatter(double{});
+    else if (dt == Dtype::C64)
+        scatter(cpu::Complex64{});
+    else if (dt == Dtype::C128)
+        scatter(cpu::Complex128{});
+    else
         ErrorBuilder("cpu_backend::diagonal_backward").not_implemented("dtype not supported");
-    }
     return out;
 }
 

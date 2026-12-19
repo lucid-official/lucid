@@ -144,19 +144,10 @@ Storage CpuBackend::gather_backward(const Storage& grad,
     const auto& idx = std::get<CpuStorage>(indices);
     auto out = zeros(input_shape, dt);
     const std::size_t ndim = input_shape.size();
-    Stride input_stride(ndim), output_stride(ndim);
-    if (ndim > 0) {
-        input_stride.back() = 1;
-        output_stride.back() = 1;
-        for (std::ptrdiff_t d = static_cast<std::ptrdiff_t>(ndim) - 2; d >= 0; --d) {
-            input_stride[static_cast<std::size_t>(d)] =
-                input_stride[static_cast<std::size_t>(d) + 1] *
-                input_shape[static_cast<std::size_t>(d) + 1];
-            output_stride[static_cast<std::size_t>(d)] =
-                output_stride[static_cast<std::size_t>(d) + 1] *
-                output_shape[static_cast<std::size_t>(d) + 1];
-        }
-    }
+    // Row-major element strides (an element size of one).  An extent of zero
+    // makes the buffer empty, so the walk below never reads a stride it skews.
+    const Stride input_stride = contiguous_stride(input_shape, 1);
+    const Stride output_stride = contiguous_stride(output_shape, 1);
     (void)index_dtype;
     const auto load_idx = cpu::index_reader("cpu_backend::gather_backward", idx);
 
@@ -225,15 +216,24 @@ Storage CpuBackend::gather_backward(const Storage& grad,
             }
         }
     };
-    if (dt == Dtype::F32) {
-        walk(reinterpret_cast<float*>(std::get<CpuStorage>(out).ptr.get()),
-             reinterpret_cast<const float*>(g.ptr.get()));
-    } else if (dt == Dtype::F64) {
-        walk(reinterpret_cast<double*>(std::get<CpuStorage>(out).ptr.get()),
-             reinterpret_cast<const double*>(g.ptr.get()));
-    } else {
+    // The accumulation is ``+=``, which the complex types have; the gradient of
+    // a complex gather (and of ``index_select``, ``ldl_solve``'s row reads) is the
+    // same scatter-add of the cotangent.
+    auto accumulate = [&](auto tag) {
+        using T = decltype(tag);
+        walk(reinterpret_cast<T*>(std::get<CpuStorage>(out).ptr.get()),
+             reinterpret_cast<const T*>(g.ptr.get()));
+    };
+    if (dt == Dtype::F32)
+        accumulate(float{});
+    else if (dt == Dtype::F64)
+        accumulate(double{});
+    else if (dt == Dtype::C64)
+        accumulate(cpu::Complex64{});
+    else if (dt == Dtype::C128)
+        accumulate(cpu::Complex128{});
+    else
         ErrorBuilder("cpu_backend::gather_backward").not_implemented("dtype not supported");
-    }
     return out;
 }
 
