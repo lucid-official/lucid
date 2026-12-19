@@ -18,6 +18,8 @@
 #include <cstdint>
 #include <type_traits>
 
+#include "../../core/WrappingArith.h"
+
 namespace lucid::backend::cpu {
 
 // Exact ``base ** exp`` modulo $2^w$ (negative ``exp``: see the header).
@@ -31,16 +33,15 @@ inline T ipow_scalar(T base, T exp) {
         return 0;
     }
     using U = std::make_unsigned_t<T>;
-    U ubase = static_cast<U>(base);
     U uexp = static_cast<U>(exp);
-    U res = 1;
+    T res = 1;
     while (uexp != 0) {
         if (uexp & 1)
-            res *= ubase;
+            res = wrapping_mul(res, base);
         uexp >>= 1;
-        ubase *= ubase;
+        base = wrapping_mul(base, base);
     }
-    return static_cast<T>(res);
+    return res;
 }
 
 // Element-wise integer power ``op[i] = ap[i] ** bp[i]`` over ``n`` elements.

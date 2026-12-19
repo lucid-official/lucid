@@ -23,6 +23,7 @@
 
 #include "../../core/Dtype.h"
 #include "../../core/ErrorBuilder.h"
+#include "../../core/WrappingArith.h"
 
 namespace lucid::backend::cpu {
 
@@ -62,7 +63,7 @@ inline void scatter_combine(ScatterReduce r, T& d, const T& s) {
                 d = s;
             break;
         case ScatterReduce::Prod:
-            d = static_cast<T>(d * s);
+            d = static_cast<T>(WrappingMultiplies{}(d, s));
             break;
         }
     }

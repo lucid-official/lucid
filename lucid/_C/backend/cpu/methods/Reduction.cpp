@@ -149,13 +149,13 @@ Storage CpuBackend::cumsum(const Storage& a, const Shape& shape, int axis, Dtype
     // operands travel through untouched.  See detail::widen_half.
     if (detail::is_half_like(dt))
         return detail::back_to_f16(cumsum(detail::as_f32(a), shape, axis, Dtype::F32), dt);
-    return detail::scan_axis(a, shape, axis, dt, "cpu_backend::cumsum", std::plus<>{});
+    return detail::scan_axis(a, shape, axis, dt, "cpu_backend::cumsum", WrappingPlus{});
 }
 
 Storage CpuBackend::cumprod(const Storage& a, const Shape& shape, int axis, Dtype dt) {
     if (detail::is_half_like(dt))
         return detail::back_to_f16(cumprod(detail::as_f32(a), shape, axis, Dtype::F32), dt);
-    return detail::scan_axis(a, shape, axis, dt, "cpu_backend::cumprod", std::multiplies<>{});
+    return detail::scan_axis(a, shape, axis, dt, "cpu_backend::cumprod", WrappingMultiplies{});
 }
 
 Storage CpuBackend::cummax(const Storage& a, const Shape& shape, int axis, Dtype dt) {
@@ -335,7 +335,10 @@ Storage CpuBackend::trace(const Storage& a, const Shape& shape, Dtype dt) {
             T sum{};
             for (std::int64_t i = 0; i < L; ++i) {
                 const std::size_t idx = (i * N + i) * out_numel + k;
-                sum = static_cast<T>(static_cast<double>(sum) + static_cast<double>(in_p[idx]));
+                if constexpr (std::is_integral_v<T>)
+                    sum = wrapping_add(sum, in_p[idx]);
+                else
+                    sum = static_cast<T>(static_cast<double>(sum) + static_cast<double>(in_p[idx]));
             }
             out_p[k] = sum;
         }
@@ -643,7 +646,7 @@ Storage CpuBackend::reduce_axes(
                     for (std::size_t r = 0; r < rd; ++r) {
                         std::int64_t v = ip[(o * rd + r) * inner + i];
                         if (op == ReduceOp::Sum || op == ReduceOp::Mean) {
-                            acc += v;
+                            acc = wrapping_add(acc, v);
                         } else if (op == ReduceOp::Max) {
                             if (v > acc)
                                 acc = v;

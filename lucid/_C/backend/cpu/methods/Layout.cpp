@@ -509,7 +509,7 @@ Storage CpuBackend::repeat_backward(const Storage& grad_out,
                     coord /= static_cast<std::size_t>(repeats);
                 in_flat += coord * static_cast<std::size_t>(in_stride[d]);
             }
-            out[in_flat] += gp[flat];
+            out[in_flat] = wrapping_add(out[in_flat], gp[flat]);
         }
     } else if (dt == Dtype::I64) {
         auto* out = reinterpret_cast<std::int64_t*>(ptr.get());
@@ -524,7 +524,7 @@ Storage CpuBackend::repeat_backward(const Storage& grad_out,
                     coord /= static_cast<std::size_t>(repeats);
                 in_flat += coord * static_cast<std::size_t>(in_stride[d]);
             }
-            out[in_flat] += gp[flat];
+            out[in_flat] = wrapping_add(out[in_flat], gp[flat]);
         }
     } else {
         ErrorBuilder("cpu_backend::repeat_backward").not_implemented("dtype not supported");
@@ -606,7 +606,7 @@ Storage CpuBackend::tile_backward(const Storage& grad_out,
                 const std::size_t in_coord = coord % static_cast<std::size_t>(padded_shape[d]);
                 in_flat += in_coord * static_cast<std::size_t>(padded_stride[d]);
             }
-            out[in_flat] += gp[flat];
+            out[in_flat] = wrapping_add(out[in_flat], gp[flat]);
         }
     } else if (dt == Dtype::I64) {
         auto* out = reinterpret_cast<std::int64_t*>(ptr.get());
@@ -620,7 +620,7 @@ Storage CpuBackend::tile_backward(const Storage& grad_out,
                 const std::size_t in_coord = coord % static_cast<std::size_t>(padded_shape[d]);
                 in_flat += in_coord * static_cast<std::size_t>(padded_stride[d]);
             }
-            out[in_flat] += gp[flat];
+            out[in_flat] = wrapping_add(out[in_flat], gp[flat]);
         }
     } else {
         ErrorBuilder("cpu_backend::tile_backward").not_implemented("dtype not supported");

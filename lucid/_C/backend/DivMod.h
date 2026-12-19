@@ -41,18 +41,19 @@
 #include <cstdint>
 #include <type_traits>
 
+#include "../core/WrappingArith.h"
+
 namespace lucid::backend {
 
 enum class DivMod : std::uint8_t { FloorDiv, Remainder, Fmod };
 
 template <DivMod M, std::signed_integral T>
 constexpr T divmod_integer(T a, T b) {
-    using U = std::make_unsigned_t<T>;
     if (b == 0)
         return M == DivMod::FloorDiv ? T{-1} : a;
     if (b == -1) {
         if constexpr (M == DivMod::FloorDiv)
-            return static_cast<T>(static_cast<U>(U{0} - static_cast<U>(a)));
+            return wrapping_neg(a);
         return T{0};
     }
     const T q = static_cast<T>(a / b);

@@ -57,11 +57,11 @@ Storage CpuBackend::sub(const Storage& a, const Storage& b, const Shape& shape, 
         },
         [](const std::int32_t* ap, const std::int32_t* bp, std::int32_t* op, std::size_t n) {
             for (std::size_t i = 0; i < n; ++i)
-                op[i] = ap[i] - bp[i];
+                op[i] = wrapping_sub(ap[i], bp[i]);
         },
         [](const std::int64_t* ap, const std::int64_t* bp, std::int64_t* op, std::size_t n) {
             for (std::size_t i = 0; i < n; ++i)
-                op[i] = ap[i] - bp[i];
+                op[i] = wrapping_sub(ap[i], bp[i]);
         });
 }
 
@@ -80,11 +80,11 @@ Storage CpuBackend::mul(const Storage& a, const Storage& b, const Shape& shape, 
         },
         [](const std::int32_t* ap, const std::int32_t* bp, std::int32_t* op, std::size_t n) {
             for (std::size_t i = 0; i < n; ++i)
-                op[i] = ap[i] * bp[i];
+                op[i] = wrapping_mul(ap[i], bp[i]);
         },
         [](const std::int64_t* ap, const std::int64_t* bp, std::int64_t* op, std::size_t n) {
             for (std::size_t i = 0; i < n; ++i)
-                op[i] = ap[i] * bp[i];
+                op[i] = wrapping_mul(ap[i], bp[i]);
         });
 }
 
@@ -103,11 +103,11 @@ Storage CpuBackend::div(const Storage& a, const Storage& b, const Shape& shape, 
         },
         [](const std::int32_t* ap, const std::int32_t* bp, std::int32_t* op, std::size_t n) {
             for (std::size_t i = 0; i < n; ++i)
-                op[i] = ap[i] / bp[i];
+                op[i] = wrapping_div(ap[i], bp[i]);
         },
         [](const std::int64_t* ap, const std::int64_t* bp, std::int64_t* op, std::size_t n) {
             for (std::size_t i = 0; i < n; ++i)
-                op[i] = ap[i] / bp[i];
+                op[i] = wrapping_div(ap[i], bp[i]);
         });
 }
 

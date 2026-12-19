@@ -20,6 +20,8 @@
 
 #include <Accelerate/Accelerate.h>
 
+#include "../../core/WrappingArith.h"
+
 namespace lucid::backend::cpu {
 
 namespace {
@@ -298,12 +300,12 @@ void vmadd_f64(const double* a, const double* b, const double* c, double* out, s
 
 void vadd_i32(const std::int32_t* a, const std::int32_t* b, std::int32_t* out, std::size_t n) {
     for (std::size_t i = 0; i < n; ++i)
-        out[i] = a[i] + b[i];
+        out[i] = wrapping_add(a[i], b[i]);
 }
 
 void vadd_i64(const std::int64_t* a, const std::int64_t* b, std::int64_t* out, std::size_t n) {
     for (std::size_t i = 0; i < n; ++i)
-        out[i] = a[i] + b[i];
+        out[i] = wrapping_add(a[i], b[i]);
 }
 
 void vzmul_c64(const float* a, const float* b, float* out, std::size_t n) {

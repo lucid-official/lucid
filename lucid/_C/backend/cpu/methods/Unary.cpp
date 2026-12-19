@@ -67,12 +67,14 @@ Storage CpuBackend::rsqrt(const Storage& a, const Shape& shape, Dtype dt) {
 }
 
 Storage CpuBackend::abs(const Storage& a, const Shape& shape, Dtype dt) {
+    if (dt == Dtype::I64)
+        return detail::map_int64(a, shape, [](std::int64_t v) { return wrapping_abs(v); });
     return unary_op(
         a, shape, dt, [](const float* ip, float* op, std::size_t n) { cpu::vabs_f32(ip, op, n); },
         [](const double* ip, double* op, std::size_t n) { cpu::vabs_f64(ip, op, n); },
         [](const std::int32_t* ip, std::int32_t* op, std::size_t n) {
             for (std::size_t i = 0; i < n; ++i)
-                op[i] = std::abs(ip[i]);
+                op[i] = wrapping_abs(ip[i]);
         });
 }
 
@@ -89,12 +91,14 @@ Storage CpuBackend::neg(const Storage& a, const Shape& shape, Dtype dt) {
     if (dt == Dtype::Bool)
         ErrorBuilder("cpu_backend::neg")
             .not_implemented("negation is not defined for bool — use logical_not");
+    if (dt == Dtype::I64)
+        return detail::map_int64(a, shape, [](std::int64_t v) { return wrapping_neg(v); });
     return unary_op(
         a, shape, dt, [](const float* ip, float* op, std::size_t n) { cpu::vneg_f32(ip, op, n); },
         [](const double* ip, double* op, std::size_t n) { cpu::vneg_f64(ip, op, n); },
         [](const std::int32_t* ip, std::int32_t* op, std::size_t n) {
             for (std::size_t i = 0; i < n; ++i)
-                op[i] = -ip[i];
+                op[i] = wrapping_neg(ip[i]);
         });
 }
 
@@ -308,10 +312,12 @@ Storage CpuBackend::reciprocal(const Storage& a, const Shape& shape, Dtype dt) {
 }
 
 Storage CpuBackend::square(const Storage& a, const Shape& shape, Dtype dt) {
+    if (dt == Dtype::I64)
+        return detail::map_int64(a, shape, [](std::int64_t v) { return wrapping_mul(v, v); });
     return unary_op(a, shape, dt, cpu::vsq_f32, cpu::vsq_f64,
                     [](const std::int32_t* ip, std::int32_t* op, std::size_t n) {
                         for (std::size_t i = 0; i < n; ++i)
-                            op[i] = ip[i] * ip[i];
+                            op[i] = wrapping_mul(ip[i], ip[i]);
                     });
 }
 
@@ -349,7 +355,7 @@ Storage CpuBackend::cube(const Storage& a, const Shape& shape, Dtype dt) {
         const auto* p = reinterpret_cast<const std::int64_t*>(cs.ptr.get());
         auto* q = reinterpret_cast<std::int64_t*>(ptr.get());
         for (std::size_t i = 0; i < n; ++i)
-            q[i] = p[i] * p[i] * p[i];
+            q[i] = wrapping_mul(wrapping_mul(p[i], p[i]), p[i]);
     } else {
         ErrorBuilder("cpu_backend::cube").not_implemented("dtype not supported");
     }

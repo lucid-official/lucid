@@ -2,6 +2,8 @@
 //
 // Half (float16 / bfloat16) and narrow-integer (int8 / int16 / int32 / bool)
 // widen-reuse-narrow helpers and parallel loop grain constants for CpuBackend.
+// It also brings ``core/WrappingArith.h`` to every ``methods/*.cpp``, which may
+// include nothing but ``CpuBackend.h``: the integer kernels there wrap through it.
 
 #pragma once
 
@@ -24,6 +26,7 @@
 #include "../../core/Half.h"
 #include "../../core/PointerOffset.h"
 #include "../../core/Shape.h"
+#include "../../core/WrappingArith.h"
 #include "../IBackend.h"
 #include "Parallel.h"
 #include "Vforce.h"
@@ -151,6 +154,25 @@ inline Storage narrow_int(const Storage& wide, std::size_t n, Dtype to) {
         }
     }
     return Storage{CpuStorage{p, n * width, to}};
+}
+
+// ``out[i] = fn(in[i])`` over an int64 storage, computed in int64.
+//
+// ``unary_op`` takes an int64 through double, which holds 53 bits and answers
+// 2^63 for ``-INT64_MIN``, a value no int64 can take.  The ring operations
+// (negation, absolute value, square) are exact in the integer and wrap at its
+// width, so they map the buffer here instead.
+template <typename Fn>
+inline Storage map_int64(const Storage& a, const Shape& shape, Fn fn) {
+    const auto& cs = std::get<CpuStorage>(a);
+    const std::size_t n = shape_numel(shape);
+    const std::size_t nb = n * sizeof(std::int64_t);
+    auto ptr = allocate_aligned_bytes(nb, Device::CPU);
+    const auto* ip = reinterpret_cast<const std::int64_t*>(cs.ptr.get());
+    auto* op = reinterpret_cast<std::int64_t*>(ptr.get());
+    for (std::size_t i = 0; i < n; ++i)
+        op[i] = fn(ip[i]);
+    return Storage{CpuStorage{ptr, nb, Dtype::I64}};
 }
 
 //: The narrow integers, as a set — the ones with no native kernel.
@@ -630,7 +652,9 @@ inline void pow_tile(const T* x, const T* y, T* out, std::size_t n) {
 }
 
 // Inclusive scan along ``axis`` for ``cumsum`` and ``cumprod``.  An empty scan
-// axis returns an empty buffer without reading ``src[0]``.
+// axis returns an empty buffer without reading ``src[0]``.  ``op`` must wrap a
+// signed integer (``WrappingPlus`` / ``WrappingMultiplies``): the plain
+// ``std::plus`` is undefined behaviour at the dtype's edge.
 template <typename Op>
 inline Storage
 scan_axis(const Storage& a, const Shape& shape, int axis, Dtype dt, const char* op_name, Op op) {

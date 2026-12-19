@@ -783,8 +783,9 @@ vmadd_f64(const double* a, const double* b, const double* c, double* out, std::s
 //
 // Notes
 // -----
-// Overflow wraps modulo $2^{32}$ following standard C++ semantics for signed
-// integer addition on Apple Silicon.
+// Overflow wraps modulo $2^{32}$.  A signed ``+`` that overflows is undefined
+// behaviour in C++, so the sum runs through ``wrapping_add``
+// (``core/WrappingArith.h``) rather than the operator.
 LUCID_INTERNAL void
 vadd_i32(const std::int32_t* a, const std::int32_t* b, std::int32_t* out, std::size_t n);
 
@@ -798,6 +799,10 @@ vadd_i32(const std::int32_t* a, const std::int32_t* b, std::int32_t* out, std::s
 //     Output buffer.
 // n : std::size_t
 //     Element count.
+//
+// Notes
+// -----
+// Overflow wraps modulo $2^{64}$, as for ``vadd_i32``.
 LUCID_INTERNAL void
 vadd_i64(const std::int64_t* a, const std::int64_t* b, std::int64_t* out, std::size_t n);
 

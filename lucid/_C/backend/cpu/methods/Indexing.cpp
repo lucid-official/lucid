@@ -389,7 +389,7 @@ Storage CpuBackend::scatter_add(const Storage& base,
                                           "index out of range for the scattered axis", dim);
                     const std::size_t dst_flat =
                         outer_off[o] + static_cast<std::size_t>(tgt) * dim_stride + inner_off[j];
-                    dst[dst_flat] += sp[src_flat];
+                    dst[dst_flat] = WrappingPlus{}(dst[dst_flat], sp[src_flat]);
                 }
             }
         }
