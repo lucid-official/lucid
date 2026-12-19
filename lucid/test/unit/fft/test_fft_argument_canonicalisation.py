@@ -169,50 +169,58 @@ _NOT_INT = [2.5, "4", True, 1.0, (1,)]
 @pytest.mark.parametrize("name", ONE_D)
 @pytest.mark.parametrize("bad", [2.5, "4", True])
 def test_n_must_be_an_int(device: str, name: str, bad: object) -> None:
-    with pytest.raises(TypeError, match=rf"{name}\(\): n must be an int"):
+    with pytest.raises(TypeError, match=rf"{name}\(\): argument 'n' must be int"):
         _fn(name)(_x(name, device), n=bad)
 
 
 @pytest.mark.parametrize("name", ONE_D)
 @pytest.mark.parametrize("bad", ["1", 1.0, True, (0, 1)])
 def test_a_1d_dim_must_be_one_int(device: str, name: str, bad: object) -> None:
-    with pytest.raises(TypeError, match=rf"{name}\(\): dim must be an int"):
+    with pytest.raises(TypeError, match=rf"{name}\(\): argument 'dim' must be int"):
         _fn(name)(_x(name, device), dim=bad)
 
 
 @pytest.mark.parametrize("name", MULTI)
 @pytest.mark.parametrize("bad", [2.5, (2.5, 3), "3", (True, 3)], ids=repr)
 def test_s_must_be_ints(device: str, name: str, bad: object) -> None:
-    with pytest.raises(TypeError, match=rf"{name}\(\): s"):
+    with pytest.raises(TypeError, match=rf"{name}\(\): argument 's' must be int"):
         _fn(name)(_x(name, device), s=bad, dim=(-2, -1))
 
 
 @pytest.mark.parametrize("name", MULTI)
 @pytest.mark.parametrize("bad", [(0.5, 1), "1", 1.5, (True, 0)], ids=repr)
 def test_dim_must_be_ints(device: str, name: str, bad: object) -> None:
-    with pytest.raises(TypeError, match=rf"{name}\(\): dim must be an int"):
+    with pytest.raises(TypeError, match=rf"{name}\(\): argument 'dim' must be int"):
         _fn(name)(_x(name, device), dim=bad)
 
 
 @pytest.mark.parametrize("name", ["fftshift", "ifftshift"])
 @pytest.mark.parametrize("bad", ["1", 0.5, (True,)], ids=repr)
 def test_the_shifts_take_int_dims(device: str, name: str, bad: object) -> None:
-    with pytest.raises(TypeError, match=rf"{name}\(\): dim must be an int"):
+    with pytest.raises(TypeError, match=rf"{name}\(\): argument 'dim' must be int"):
         _fn(name)(_x(name, device), dim=bad)
 
 
 @pytest.mark.parametrize("name", ["fftfreq", "rfftfreq"])
 @pytest.mark.parametrize("bad", [2.5, "4", True])
 def test_the_frequency_helpers_take_an_int_n(name: str, bad: object) -> None:
-    with pytest.raises(TypeError, match=rf"{name}\(\): n must be an int"):
+    with pytest.raises(TypeError, match=rf"{name}\(\): argument 'n' must be int"):
         _fn(name)(bad)
 
 
 @pytest.mark.parametrize("name", ["fftfreq", "rfftfreq"])
 def test_the_frequency_helpers_take_a_numeric_d(name: str) -> None:
-    for bad in ("1", True, None):
-        with pytest.raises(TypeError, match=rf"{name}\(\): d must be a number"):
+    for bad in ("1", None):
+        with pytest.raises(TypeError, match=rf"{name}\(\): argument 'd' must be float"):
             _fn(name)(4, d=bad)
+
+
+@pytest.mark.parametrize("name", ["fftfreq", "rfftfreq"])
+def test_the_frequency_helpers_read_d_as_the_number_it_holds(device: str, name: str) -> None:
+    # a bool is 1.0 and a 0-d tensor is its number, as the reference reads them
+    want = _fn(name)(4, d=2.0).tolist()
+    assert _fn(name)(4, d=lucid.tensor(2.0, device=device)).tolist() == want
+    assert _fn(name)(4, d=True).tolist() == _fn(name)(4, d=1.0).tolist()
 
 
 @pytest.mark.parametrize("name", ["fftfreq", "rfftfreq"])

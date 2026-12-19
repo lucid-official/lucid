@@ -171,15 +171,21 @@ class TestGatherOrder:
         "call,message",
         [
             (lambda x, i: lucid.gather(x, 1), "required positional argument: 'index'"),
-            (lambda x, i: lucid.gather(x, 1.5, i), "dim must be an int"),
+            (lambda x, i: lucid.gather(x, 1.5, i), "argument 'dim' must be int, not float"),
             (lambda x, i: lucid.gather(x, 1, [0, 1]), "argument 'index'.*must be Tensor"),
             (lambda x, i: lucid.gather(x, 1, i, axis=1), "unexpected keyword argument 'axis'"),
             (lambda x, i: lucid.gather(x, 1, dim=1, index=i), "multiple values for argument 'dim'"),
-            (lambda x, i: lucid.gather(x, i, index=i), "0-d integer tensor"),
+            (lambda x, i: lucid.gather(x, i, index=i), "argument 'dim' must be int, not Tensor"),
             (lambda x, i: x.gather(1, i, 0), "takes 3 positional arguments"),
-            (lambda x, i: lucid.gather(x, lucid.tensor(1.0), i), "0-d integer tensor"),
-            (lambda x, i: lucid.gather(x, lucid.tensor(True), i), "0-d integer tensor"),
-            (lambda x, i: lucid.gather(x, i, i), "0-d integer tensor"),
+            (
+                lambda x, i: lucid.gather(x, lucid.tensor(1.0), i),
+                "argument 'dim' must be int, not Tensor",
+            ),
+            (
+                lambda x, i: lucid.gather(x, lucid.tensor(True), i),
+                "argument 'dim' must be int, not Tensor",
+            ),
+            (lambda x, i: lucid.gather(x, i, i), "argument 'dim' must be int, not Tensor"),
         ],
         ids=[
             "no-index",

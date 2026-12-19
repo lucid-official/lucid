@@ -339,7 +339,7 @@ def test_an_axis_named_twice_is_refused_in_the_ops_own_name(
 @pytest.mark.parametrize("fn", [f for f in _ALL_FNS if f != "norm"])
 def test_a_non_integer_dim_is_a_type_error_naming_dim(fn: str, dim: object) -> None:
     # A float used to truncate, or fail as "'float' object is not iterable".
-    with pytest.raises(TypeError, match=rf"{fn}\(\): dim must be an int"):
+    with pytest.raises(TypeError, match=rf"{fn}\(\): argument 'dim' must be int"):
         _ALL_FNS[fn](lucid.ones(2, 3), dim)
 
 
