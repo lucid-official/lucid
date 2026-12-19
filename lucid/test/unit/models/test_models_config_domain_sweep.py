@@ -1,0 +1,434 @@
+"""Every zoo config refuses a size that is zero or negative, and a rate outside ``[0, 1)``.
+
+LCD-1109 / LCD-1113 / LCD-1118 closed the classes one field name at a time, and the
+depth sweep that guarded them follows a name pattern (``depth|layers|repeats...``),
+so a field called ``num_attention_heads`` or ``frequency_embedding_size`` slipped
+through it: ``BERTConfig(num_attention_heads=-1)`` was accepted (``768 % -1 == 0``),
+``num_attention_heads=0`` was a raw ``ZeroDivisionError``, and about sixty more
+integer fields in thirty configs took ``-1`` and built a model that fails later.
+
+This file follows the *type*, not the name.  For every config class defined under
+``lucid.models`` it finds each ``int`` field (a scalar, an entry of a tuple, a leaf of
+a nested tuple, an ``int | None`` left unset) from the dataclass itself, and tries
+``-1`` and ``0`` in each one:
+
+* the value must be refused with a ``ValueError`` (not a ``ZeroDivisionError`` or a
+  ``TypeError``), unless the field is in a small allow-list below that says why the
+  value is legitimate;
+* every allow-list entry must really be accepted, so the list cannot go stale and
+  cannot hide a field that was later hardened.
+
+A field added to any config later is held to the rule without anyone listing it:
+a new count that accepts ``-1`` fails here, and a new one where ``0`` is genuine
+has to say so, with a reason, in the allow-list.
+
+Dropout-like rates (``dropout``, ``drop_path_rate``, ``attention_dropout``, ...) are
+swept the same way, by name: one rule for the whole zoo, ``[0, 1)``.
+"""
+
+import dataclasses
+import math
+import re
+import types
+import typing
+from typing import Any
+
+import pytest
+
+import lucid.models  # noqa: F401  (imports every family, so every config subclass exists)
+from lucid.models._base import ModelConfig
+from lucid.models._utils._common import check_divisible, check_dropout
+from lucid.models.generative.flow_matching import FlowMatchingConfig
+from lucid.models.generative.neural_ode import NeuralODEConfig
+from lucid.models.generative.rectified_flow import RectifiedFlowConfig
+from lucid.models.text.bert import BERTConfig
+from lucid.models.vision._common import _detection_transformer, _rcnn
+from lucid.models.vision.detr import DETRConfig
+from lucid.models.vision.mask2former import Mask2FormerConfig
+from lucid.models.vision.maskformer import MaskFormerConfig
+
+# ---------------------------------------------------------------------------
+# Discovery
+# ---------------------------------------------------------------------------
+
+
+def _config_classes() -> list[type[ModelConfig]]:
+    """Every concrete config class defined under ``lucid.models``, base tiers included."""
+    found: dict[str, type[ModelConfig]] = {}
+    stack: list[type[ModelConfig]] = [ModelConfig]
+    while stack:
+        for sub in stack.pop().__subclasses__():
+            stack.append(sub)
+            if sub.__module__.startswith("lucid.models.") and sub.model_type != "base":
+                found[sub.__name__] = sub
+    return [found[name] for name in sorted(found)]
+
+
+_CONFIGS = _config_classes()
+
+type _Path = tuple[int, ...]
+
+
+def _int_leaves(value: object, path: _Path = ()) -> list[_Path]:
+    """Index path of every ``int`` (``bool`` is not one) inside a nested tuple."""
+    if isinstance(value, bool):
+        return []
+    if isinstance(value, int):
+        return [path]
+    if isinstance(value, tuple):
+        return [leaf for i, item in enumerate(value) for leaf in _int_leaves(item, (*path, i))]
+    return []
+
+
+def _with_leaf(value: object, path: _Path, bad: object) -> object:
+    """``value`` with the entry at ``path`` replaced by ``bad``."""
+    if not path:
+        return bad
+    assert isinstance(value, tuple)
+    head, rest = path[0], path[1:]
+    return (*value[:head], _with_leaf(value[head], rest, bad), *value[head + 1 :])
+
+
+def _unset_int(config_class: type[ModelConfig], field: dataclasses.Field[Any]) -> bool:
+    """Whether ``field`` is an ``int | None`` whose default leaves it unset."""
+    hint = typing.get_type_hints(config_class)[field.name]
+    members = typing.get_args(hint) if isinstance(hint, types.UnionType) else ()
+    return int in members and type(None) in members
+
+
+type _Site = tuple[type[ModelConfig], str, _Path]
+
+
+def _int_sites() -> list[_Site]:
+    """Every ``(config, field, path)`` that holds an ``int`` the model reads as a size."""
+    sites: list[_Site] = []
+    for config_class in _CONFIGS:
+        default = config_class()
+        for field in dataclasses.fields(config_class):
+            if not field.init:
+                continue
+            value = getattr(default, field.name)
+            leaves = [()] if value is None and _unset_int(config_class, field) else []
+            leaves += _int_leaves(value)
+            sites += [(config_class, field.name, path) for path in leaves]
+    return sites
+
+
+_SITES = _int_sites()
+
+
+def _label(field: str, path: _Path) -> str:
+    return field + "".join(f"[{i}]" for i in path)
+
+
+_SITE_FIELDS = {(c.__name__, field) for c, field, _ in _SITES}
+
+# ---------------------------------------------------------------------------
+# What is legitimate.  Every entry is accepted (the test checks it), so the list
+# says exactly where a refusal is *not* the rule, and why.
+# ---------------------------------------------------------------------------
+
+#: A token id: 0 is a real id.  Whether an id lies inside the vocabulary is the family's
+#: call (T5 holds ``decoder_start_token_id`` to ``[0, vocab_size)``), and ``pad_token_id``
+#: becomes ``Embedding(padding_idx=...)``, where a negative index counts back from the end.
+_TOKEN_IDS = {"pad_token_id", "bos_token_id", "eos_token_id", "decoder_start_token_id"}
+_TOKEN_SITES = {key for key in _SITE_FIELDS if key[1] in _TOKEN_IDS}
+#: The ids the config does not range-check, so a negative one is accepted too.
+_UNCHECKED_TOKEN_SITES = {key for key in _TOKEN_SITES if key[1] != "decoder_start_token_id"}
+
+#: ``(config, field)`` where ``0`` builds the model and means "none" (or "no stage").
+_ZERO_OK: dict[tuple[str, str], str] = {
+    # transformer / residual stages the builders leave empty without complaint
+    **{
+        (cfg, "depths"): "a zero-depth stage builds empty"
+        for cfg in (
+            "CSPNetConfig",
+            "ConvNeXtConfig",
+            "CrossViTConfig",
+            "CvTConfig",
+            "EfficientFormerConfig",
+            "InceptionNeXtConfig",
+            "MaxViTConfig",
+            "PVTConfig",
+            "SwinConfig",
+        )
+    },
+    ("ViTConfig", "depth"): "a trunk of no blocks",
+    ("DenseNetConfig", "block_config"): "a dense block with no layers",
+    ("EfficientFormerConfig", "num_vit"): "no attention blocks, an all-MetaBlock net",
+    ("DETRConfig", "num_encoder_layers"): "no encoder (the reference accepts 0)",
+    ("DETRConfig", "num_decoder_layers"): "no decoder layers",
+    ("MaskFormerConfig", "num_encoder_layers"): "no pixel-decoder encoder",
+    ("MaskFormerConfig", "num_decoder_layers"): "no decoder layers",
+    ("Mask2FormerConfig", "swin_depths"): "a zero-depth Swin stage builds empty",
+    ("Mask2FormerConfig", "num_encoder_layers"): "no pixel-decoder encoder",
+    ("EfficientDetConfig", "fpn_repeats"): "no BiFPN layers",
+    ("EfficientDetConfig", "head_repeats"): "no head convs",
+    ("EfficientDetConfig", "phi"): "D0 is phi=0; phi only labels the scaling row",
+    ("MaskRCNNConfig", "mask_num_convs"): "a mask head with no intermediate convs",
+    ("VQVAEConfig", "num_residual_layers"): "no residual stack",
+    ("VJEPA2Config", "num_pooler_layers"): "cross-attention only, no self-attention pooler",
+    # a switch whose off position is 0
+    ("DIAMONDConfig", "attn_depths"): "0 = no attention at that resolution",
+    ("DIAMONDConfig", "burn_in"): "no burn-in frames",
+    ("DriftingConfig", "noise_classes"): "no style codebook",
+    ("DriftingConfig", "n_cls_tokens"): "no in-context tokens",
+    ("DriftingConfig", "neg_per_sample"): "no guidance negatives",
+    ("FasterRCNNConfig", "roi_sampling_ratio"): "0 = adaptive sampling (RoIAlign)",
+    ("MaskRCNNConfig", "roi_sampling_ratio"): "0 = adaptive sampling (RoIAlign)",
+    ("RCNNConfig", "context_pad"): "a tight crop",
+    ("ResNeStConfig", "drop_block_size"): "DropBlock is skipped under one pixel",
+    ("SKNetConfig", "min_attn_channels"): "no floor (Eq. 4)",
+    ("ScoreSDEConfig", "corrector_steps"): "predictor only, no corrector",
+    ("StableDiffusionConfig", "steps_offset"): "the offset is optional",
+    # an index, a label or a derived value, not a size
+    ("FCNConfig", "ignore_index"): "a class index (and -100 is the usual 'ignore')",
+    ("YOLOV3Config", "anchor_masks"): "an index into the anchor table",
+    ("NICEConfig", "sample_size"): "overwritten from input_dim in __post_init__",
+}
+_ZERO_OK |= dict.fromkeys(_TOKEN_SITES, "a token id")
+
+#: ``(config, field)`` where a negative value is legitimate.
+_NEGATIVE_OK: dict[tuple[str, str], str] = {
+    ("FCNConfig", "ignore_index"): "a class index (and -100 is the usual 'ignore')",
+    ("NICEConfig", "sample_size"): "overwritten from input_dim in __post_init__",
+}
+_NEGATIVE_OK |= dict.fromkeys(_UNCHECKED_TOKEN_SITES, "a token id, not range-checked here")
+
+
+def test_the_sweep_sees_the_whole_zoo() -> None:
+    """A guard on the guard: the discovery must not come up short or skip a domain."""
+    names = {(c.__name__, field) for c, field, _ in _SITES}
+    assert {
+        # the fields LCD-1129 found by hand, in every domain
+        ("BERTConfig", "num_attention_heads"),
+        ("GPT2Config", "intermediate_size"),
+        ("T5Config", "max_position_embeddings"),
+        ("TransformerConfig", "num_attention_heads"),
+        ("DiTConfig", "num_classes"),
+        ("MeanFlowConfig", "num_classes"),
+        ("TVMConfig", "frequency_embedding_size"),
+        ("EfficientDetConfig", "fpn_channels"),
+        ("EfficientFormerConfig", "num_heads"),
+        ("FCNConfig", "classifier_hidden_channels"),
+        ("RealNVPConfig", "num_bits"),
+        ("Mask2FormerConfig", "swin_embed_dim"),
+        ("YOLOV3Config", "strides"),
+        # an ``int | None`` left unset
+        ("BERTConfig", "pad_token_id"),
+        ("MaxViTConfig", "stem_width"),
+        # a nested tuple
+        ("CrossViTConfig", "depths"),
+    } <= names
+    domains = {c.__module__.split(".")[2] for c, _, _ in _SITES}
+    assert {"vision", "text", "generative", "multimodal"} <= domains
+    assert len(_CONFIGS) >= 78
+    assert len(_SITES) >= 600
+
+
+def test_every_allow_list_entry_names_a_field_that_exists() -> None:
+    """A renamed or removed field must leave the allow-lists, not linger in them."""
+    assert [key for key in (*_ZERO_OK, *_NEGATIVE_OK) if key not in _SITE_FIELDS] == []
+
+
+# ---------------------------------------------------------------------------
+# -1 and 0 in every integer field
+# ---------------------------------------------------------------------------
+
+
+def _outcome(config_class: type[ModelConfig], field: str, value: object) -> str:
+    """``accepted``, ``refused`` (a ValueError), or the other exception's name."""
+    try:
+        config_class(**{field: value})
+    except ValueError:
+        return "refused"
+    except Exception as exc:  # the point: an exception that is not the ValueError contract
+        return type(exc).__name__
+    return "accepted"
+
+
+def _sweep(
+    config_class: type[ModelConfig], bad: int, legit: dict[tuple[str, str], str]
+) -> list[str]:
+    """What is wrong with ``bad`` in each integer field of ``config_class``."""
+    default = config_class()
+    wrong: list[str] = []
+    for cls, field, path in _SITES:
+        if cls is not config_class:
+            continue
+        value = _with_leaf(getattr(default, field), path, bad)
+        outcome = _outcome(config_class, field, value)
+        allowed = (config_class.__name__, field) in legit
+        label = _label(field, path)
+        if allowed and outcome != "accepted":
+            wrong.append(f"{label}={bad} is allow-listed but was {outcome}")
+        elif not allowed and outcome != "refused":
+            wrong.append(f"{label}={bad} was {outcome}, not refused with a ValueError")
+    return wrong
+
+
+_CONFIG_IDS = [c.__name__ for c in _CONFIGS]
+
+
+@pytest.mark.parametrize("config_class", _CONFIGS, ids=_CONFIG_IDS)
+def test_every_integer_field_refuses_a_negative_value(config_class: type[ModelConfig]) -> None:
+    """``-1`` is no size: ``768 % -1`` is ``0``, ``range(-1)`` is empty, ``Linear(8, -1)`` is an
+    engine ``InvalidArgument`` at build time.  Refused at construction, by field name."""
+    assert _sweep(config_class, -1, _NEGATIVE_OK) == []
+
+
+@pytest.mark.parametrize("config_class", _CONFIGS, ids=_CONFIG_IDS)
+def test_every_integer_field_refuses_zero_unless_zero_means_none(
+    config_class: type[ModelConfig],
+) -> None:
+    """``0`` builds a zero-width layer or a raw ``ZeroDivisionError``; it is accepted only
+    where the model reads it as "none" (see ``_ZERO_OK``)."""
+    assert _sweep(config_class, 0, _ZERO_OK) == []
+
+
+def test_a_zero_head_count_is_a_value_error_not_a_zero_division_error() -> None:
+    """``BERTConfig(num_attention_heads=0)`` was a raw ``ZeroDivisionError``; ``-1`` was accepted."""
+    with pytest.raises(
+        ValueError, match=r"BERTConfig: num_attention_heads must be positive, got 0"
+    ):
+        BERTConfig(num_attention_heads=0)
+    with pytest.raises(
+        ValueError, match=r"BERTConfig: num_attention_heads must be positive, got -1"
+    ):
+        BERTConfig(num_attention_heads=-1)
+    with pytest.raises(ValueError, match=r"hidden_size \(770\) must be divisible by"):
+        BERTConfig(hidden_size=770)
+
+
+@pytest.mark.parametrize("by", [0, -1, -4])
+def test_check_divisible_refuses_a_divisor_that_is_not_a_size(by: int) -> None:
+    """``64 % 0`` is a ZeroDivisionError and ``64 % -1`` is ``0``: the helper checks the divisor."""
+    with pytest.raises(ValueError, match=rf"Cfg: num_heads must be positive, got {by}"):
+        check_divisible("Cfg", "dim", 64, "num_heads", by)
+
+
+@pytest.mark.parametrize("value", [0, -8])
+def test_check_divisible_refuses_a_width_that_is_not_a_size(value: int) -> None:
+    with pytest.raises(ValueError, match=rf"Cfg: dim must be positive, got {value}"):
+        check_divisible("Cfg", "dim", value, "num_heads", 4)
+
+
+def test_mask2former_refuses_a_swin_width_that_does_not_split_across_its_heads() -> None:
+    """It built, then failed in forward with ``ShapeMismatch (reshape)``; ``SwinConfig`` refuses it."""
+    with pytest.raises(ValueError, match=r"swin stage width\[0\] \(100\) must be divisible by"):
+        Mask2FormerConfig(swin_embed_dim=100, swin_num_heads=(3, 6, 12, 24))
+    Mask2FormerConfig(swin_embed_dim=96, swin_num_heads=(3, 6, 12, 24))
+
+
+def test_the_fpn_rcnn_validator_has_no_unused_level_parameter() -> None:
+    """``fpn_levels=`` was never passed by a caller; the level count is the module's constant."""
+    import inspect
+
+    assert list(inspect.signature(_rcnn.validate_fpn_rcnn_config).parameters) == ["cfg"]
+    assert _rcnn.__all__ == ["validate_fpn_rcnn_config"]
+
+
+@pytest.mark.parametrize("config_class", [FlowMatchingConfig, NeuralODEConfig, RectifiedFlowConfig])
+@pytest.mark.parametrize(
+    "overrides", [{"rtol": 0.0}, {"atol": -1e-5}, {"exact_trace_max_dim": 0}], ids=str
+)
+def test_the_continuous_flow_families_share_one_solver_check(
+    config_class: type[ModelConfig], overrides: dict[str, float]
+) -> None:
+    """Neural ODE, Flow Matching and Rectified Flow refuse the same solver values."""
+    with pytest.raises(ValueError):
+        config_class(**overrides)
+
+
+@pytest.mark.parametrize(
+    ("config_class", "own_size"),
+    [(DETRConfig, "num_bbox_layers"), (MaskFormerConfig, "fpn_out_channels")],
+)
+def test_the_detection_transformer_check_covers_the_shared_and_the_family_fields(
+    config_class: type[ModelConfig], own_size: str
+) -> None:
+    """DETR and MaskFormer share one validator; the family's own size rides along."""
+    assert _detection_transformer.__all__ == ["validate_detection_transformer_config"]
+    for field in ("num_queries", "d_model", "n_head", own_size):
+        with pytest.raises(ValueError, match=field):
+            config_class(**{field: 0})
+    with pytest.raises(ValueError, match="d_model"):
+        config_class(d_model=30, n_head=8)
+    with pytest.raises(ValueError, match="dropout"):
+        config_class(dropout=1.0)
+
+
+# ---------------------------------------------------------------------------
+# Dropout-like rates: one rule, [0, 1)
+# ---------------------------------------------------------------------------
+
+_DROP_NAME = re.compile(r"drop")
+
+#: A label-drop *probability* (classifier-free guidance), where 1 is a legitimate
+#: setting ("always unconditional"), so its range is ``[0, 1]``.
+_PROBABILITY_FIELDS = {"class_dropout"}
+
+
+def _rate_sites() -> list[tuple[type[ModelConfig], str]]:
+    """Every config field named like a rate of discarding activations, from its float type."""
+    sites: list[tuple[type[ModelConfig], str]] = []
+    for config_class in _CONFIGS:
+        hints = typing.get_type_hints(config_class)
+        for field in dataclasses.fields(config_class):
+            if not _DROP_NAME.search(field.name):
+                continue
+            hint = hints[field.name]
+            members = typing.get_args(hint) if isinstance(hint, types.UnionType) else (hint,)
+            if float in members:
+                sites.append((config_class, field.name))
+    return sites
+
+
+_RATES = _rate_sites()
+
+
+def test_the_rate_sweep_sees_the_whole_zoo() -> None:
+    """A guard on the guard: named rates from every domain, none missed."""
+    names = {(c.__name__, field) for c, field in _RATES}
+    assert {
+        ("ViTConfig", "dropout"),
+        ("SwinConfig", "drop_path_rate"),
+        ("DETRConfig", "dropout"),
+        ("MaskFormerConfig", "dropout"),
+        ("Mask2FormerConfig", "dropout"),
+        ("FastRCNNConfig", "dropout"),
+        ("RCNNConfig", "dropout"),
+        ("ScoreSDEConfig", "dropout"),
+        ("DDPMConfig", "dropout"),
+        ("BERTConfig", "classifier_dropout"),
+        ("GPT2Config", "hidden_dropout"),
+        ("DiTConfig", "class_dropout"),
+    } <= names
+    assert len(_RATES) >= 70
+
+
+@pytest.mark.parametrize("config_class", _CONFIGS, ids=_CONFIG_IDS)
+def test_every_dropout_rate_is_refused_outside_zero_to_one(config_class: type[ModelConfig]) -> None:
+    """``dropout=-1.0`` built a model for DETR, MaskFormer, Mask2Former, Fast R-CNN and R-CNN
+    (and ``2.0`` for most vision configs) while DDPM and ScoreSDE refused it.  One rule, set
+    through :func:`check_dropout`: a rate is in ``[0, 1)``."""
+    wrong: list[str] = []
+    for cls, field in _RATES:
+        if cls is not config_class:
+            continue
+        probability = field in _PROBABILITY_FIELDS
+        for bad in (-1.0, 2.0, math.nan) + (() if probability else (1.0,)):
+            if _outcome(config_class, field, bad) != "refused":
+                wrong.append(f"{field}={bad} was not refused with a ValueError")
+        for good in (0.0, 0.5) + ((1.0,) if probability else ()):
+            if _outcome(config_class, field, good) != "accepted":
+                wrong.append(f"{field}={good} was not accepted")
+    assert wrong == []
+
+
+def test_check_dropout_names_the_field_and_skips_an_unset_optional() -> None:
+    check_dropout("Cfg", dropout=0.0, classifier_dropout=None)
+    with pytest.raises(ValueError, match=r"Cfg: drop_path_rate must be in \[0, 1\), got 1.0"):
+        check_dropout("Cfg", dropout=0.1, drop_path_rate=1.0)
+    with pytest.raises(ValueError, match=r"Cfg: dropout\[1\] must be in \[0, 1\), got -0.1"):
+        check_dropout("Cfg", dropout=(0.0, -0.1))
