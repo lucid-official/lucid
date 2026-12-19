@@ -1,8 +1,10 @@
 // lucid/_C/backend/cpu/Norm.h
 //
-// CPU implementations of LayerNorm and RMSNorm forward and backward passes.
-// Both norms iterate over `outer` independent rows of length N (the normalized
-// size) and compute per-row statistics.
+// CPU implementations of LayerNorm and RMSNorm forward and backward passes,
+// and of the BatchNorm and GroupNorm training backward (templates, at the end
+// of the norms section).
+// LayerNorm and RMSNorm iterate over `outer` independent rows of length N (the
+// normalized size) and compute per-row statistics.
 //
 // LayerNorm: y = gamma * (x - mean) / sqrt(var + eps) + beta.
 //   The f32 forward path uses vDSP (vmean_f32, vdotpr_f32, etc.) for SIMD
@@ -319,6 +321,96 @@ LUCID_INTERNAL void rms_norm_backward_f64(const double* x,
                                           double* dgamma,
                                           std::size_t outer,
                                           std::size_t N);
+
+// ---------------------------------------------------------------------------
+// BatchNorm and GroupNorm training backward.  One template over the scalar type
+// each, instantiated for ``float`` and ``double`` in Norm.cpp.
+
+// The operands of a BatchNorm or GroupNorm backward.  Every gradient pointer is
+// optional (null when the gradient is not wanted) and every wanted one is
+// *overwritten*, not accumulated.  An operand that no wanted gradient reads may be
+// null: ``dbeta`` alone reads only ``g``, ``dgamma`` alone does not read ``gamma``.
+//
+// Fields
+// ------
+// x : const T*
+//     Forward input, ``(batch, channels, spatial)`` row-major.
+// gamma : const T*
+//     Scale, ``(channels,)``; read only for ``dx``.
+// mean, rstd : const T*
+//     Statistics saved by the forward.  BatchNorm: ``(channels,)``.  GroupNorm:
+//     ``(batch, groups)``.
+// g : const T*
+//     Upstream gradient $\partial L / \partial y$, same shape as ``x``.
+// dx, dgamma, dbeta : T*
+//     Output gradients, shaped like ``x`` / ``(channels,)`` / ``(channels,)``.
+template <typename T>
+struct NormBackwardOperands {
+    const T* x;
+    const T* gamma;
+    const T* mean;
+    const T* rstd;
+    const T* g;
+    T* dx;
+    T* dgamma;
+    T* dbeta;
+};
+
+// Layout of a BatchNorm or GroupNorm backward.  ``spatial`` is the product of the
+// trailing dimensions; ``groups`` is read by GroupNorm only (and divides
+// ``channels``), BatchNorm has one set per channel.
+struct NormBackwardExtent {
+    std::size_t batch;
+    std::size_t channels;
+    std::size_t spatial;
+    std::size_t groups = 1;
+
+    // Offset of the plane of sample ``b``, channel ``c``: ``spatial`` contiguous values.
+    std::size_t plane(std::size_t b, std::size_t c) const noexcept {
+        return (b * channels + c) * spatial;
+    }
+};
+
+// BatchNorm training backward — the gradients of
+// ``y = gamma * (x - mean) * rstd + beta`` when ``mean`` and ``rstd`` are the batch
+// statistics of the forward, so ``dx`` carries the terms through them.
+//
+// Channels are independent and run in parallel.  Each is two reductions
+// (``sum(g)`` and ``sum(g * (x - mean))``) through vDSP, a block at a time with the
+// partial sums added in double, then one elementwise pass for ``dx``.  A channel's
+// order of accumulation does not depend on the core count, so the result is
+// bit-for-bit the same on any machine.
+//
+// Math
+// ----
+// With $M$ = ``batch * spatial``, $u = x - \text{mean}$ and $r$ = ``rstd``,
+// $$\frac{\partial L}{\partial \beta} = \sum g, \qquad
+//   \frac{\partial L}{\partial \gamma} = r \sum g\,u,$$
+// $$\frac{\partial L}{\partial x} = \gamma r \left(g - \frac{1}{M}\sum g\right)
+//   - \frac{\gamma r^3}{M} \left(\sum g\,u\right) u.$$
+template <typename T>
+LUCID_INTERNAL void batch_norm_backward(const NormBackwardOperands<T>& op,
+                                        const NormBackwardExtent& shape);
+
+// GroupNorm training backward, where ``mean`` and ``rstd`` are the statistics of one
+// sample's group of ``channels / groups`` channels; an instance norm is
+// ``groups == channels``.
+//
+// Each (sample, group) is a unit of parallel work that finishes its own ``dx``;
+// ``dgamma`` and ``dbeta`` are then summed over samples in a fixed order, so the
+// result does not depend on the core count.  The reductions are vDSP blocks whose
+// float partial sums are added in double, as in :cpp:func:`batch_norm_backward`.
+//
+// Math
+// ----
+// With $N$ = ``(channels / groups) * spatial``, $u = x - \text{mean}$, $r$ = ``rstd``,
+// and the sums $S_1 = \sum \gamma g$, $S_2 = \sum \gamma g\,r u$ over the group,
+// $$\frac{\partial L}{\partial x} = \gamma r g - \frac{r S_1}{N} - \frac{r^2 S_2}{N}\,u,$$
+// $$\frac{\partial L}{\partial \gamma_c} = \sum_{b} r_b \sum g\,u, \qquad
+//   \frac{\partial L}{\partial \beta_c} = \sum_{b} \sum g.$$
+template <typename T>
+LUCID_INTERNAL void group_norm_backward(const NormBackwardOperands<T>& op,
+                                        const NormBackwardExtent& shape);
 
 // ---------------------------------------------------------------------------
 // Lp normalisation.  x, y, grad and dx are (outer, axis_len, inner) row-major;

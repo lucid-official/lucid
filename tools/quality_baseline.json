@@ -1186,7 +1186,7 @@
     "lucid/_C/backend/cpu/methods/Linalg.cpp": 1,
     "lucid/_C/backend/cpu/methods/Loss.cpp": 7,
     "lucid/_C/backend/cpu/methods/Matmul.cpp": 1,
-    "lucid/_C/backend/cpu/methods/Norm.cpp": 9,
+    "lucid/_C/backend/cpu/methods/Norm.cpp": 8,
     "lucid/_C/backend/cpu/methods/Reduction.cpp": 4,
     "lucid/_C/backend/cpu/methods/Sequence.cpp": 8,
     "lucid/_C/backend/cpu/methods/Spatial.cpp": 7,

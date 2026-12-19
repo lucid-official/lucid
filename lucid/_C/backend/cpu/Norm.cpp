@@ -2,7 +2,8 @@
 //
 // Implements the LayerNorm and RMSNorm forward and backward passes declared in
 // Norm.h, parallelised across rows via cpu::parallel_for and vectorised with
-// Apple Silicon NEON SIMD accumulators.
+// Apple Silicon NEON SIMD accumulators, and the BatchNorm training backward,
+// parallelised across channels and vectorised through vDSP.
 
 #include "Norm.h"
 
@@ -16,6 +17,7 @@
 #include "../GradMask.h"
 #include "NullSafeBytes.h"
 #include "Parallel.h"
+#include "Vdsp.h"
 
 namespace lucid::backend::cpu {
 
@@ -404,7 +406,308 @@ void rms_norm_backward(const T* x,
     });
 }
 
+// ── BatchNorm / GroupNorm training backward ──────────────────────────────
+//
+// Both reduce, per channel and per (sample, group) respectively, the same two
+// sums over rows of ``spatial`` contiguous values (a "plane" of one sample's
+// one channel).  With ``u = x - mean``, ``r = rstd`` and a plane's
+//
+//   sg  = sum(g)          sgx = sum(g * u)
+//
+// the gradients are ``dbeta = sg`` and ``dgamma = r * sgx`` summed over the
+// planes of a channel, and ``dx = a * g + b * u + c`` with constants that are
+// the same for every element of the plane: ``a = gamma * r`` and ``b``, ``c``
+// from the sums of the whole normalisation set (BatchNorm: a channel over the
+// batch; GroupNorm: a sample's group).  So a set is two reductions and one
+// elementwise pass.
+//
+// The reductions run through vDSP a block at a time, each block's float partial
+// sum is added to a double, and ``x - mean`` is formed before it is multiplied
+// by anything: the forward learned the hard way that ``sum(g * x) - mean *
+// sum(g)`` loses the answer once the mean outgrows the spread.  Planes too short
+// for vDSP's per-call cost to be repaid use plain loops that accumulate in
+// double.
+//
+// Work is split across normalisation sets that own disjoint outputs, and a set's
+// order of accumulation is fixed, so the result is bit-for-bit the same at any
+// core count.
+
+// Elements one vDSP call sees.  A block's scratch row stays in L1, and the float
+// partial sum a block adds to the double total has 2048 terms at most.
+inline constexpr std::size_t kPlaneBlock = 2048;
+// Planes shorter than this skip vDSP: a call costs ~15 ns, a short plane's own
+// work less.
+inline constexpr std::size_t kPlaneVdspMin = 64;
+// Smallest amount of work (elements) worth a chunk of its own.
+inline constexpr std::size_t kPlaneElemGrain = 16384;
+
+template <typename T>
+struct PlaneVdsp;
+
+template <>
+struct PlaneVdsp<float> {
+    static float sum(const float* a, std::size_t n) { return vsum_f32(a, n); }
+    static float dot(const float* a, const float* b, std::size_t n) { return vdotpr_f32(a, b, n); }
+    static void shift(const float* in, float s, float* out, std::size_t n) {
+        vsadd_f32(in, s, out, n);
+    }
+    static void scale(const float* in, float s, float* out, std::size_t n) {
+        vsmul_f32(in, s, out, n);
+    }
+    static void axpy(const float* a, float s, const float* b, float* out, std::size_t n) {
+        vsma_f32(a, s, b, out, n);
+    }
+};
+
+template <>
+struct PlaneVdsp<double> {
+    static double sum(const double* a, std::size_t n) { return vsum_f64(a, n); }
+    static double dot(const double* a, const double* b, std::size_t n) {
+        return vdotpr_f64(a, b, n);
+    }
+    static void shift(const double* in, double s, double* out, std::size_t n) {
+        vsadd_f64(in, s, out, n);
+    }
+    static void scale(const double* in, double s, double* out, std::size_t n) {
+        vsmul_f64(in, s, out, n);
+    }
+    static void axpy(const double* a, double s, const double* b, double* out, std::size_t n) {
+        vsma_f64(a, s, b, out, n);
+    }
+};
+
+// A plane's two reductions: ``g`` is sum(g), ``gx`` is sum(g * (x - mean)).
+struct PlaneSums {
+    double g = 0.0;
+    double gx = 0.0;
+};
+
+// Which reductions a plane owes.  ``x`` is read only when ``gx`` is wanted.
+struct PlaneWant {
+    bool g;
+    bool gx;
+};
+
+// Adds the plane's sums to ``sums``.  ``scratch`` holds ``kPlaneBlock`` values.
+template <typename T>
+void plane_sums(const T* __restrict x,
+                const T* __restrict g,
+                T mean,
+                std::size_t n,
+                PlaneWant want,
+                PlaneSums& sums,
+                T* __restrict scratch) {
+    if (n >= kPlaneVdspMin) {
+        using V = PlaneVdsp<T>;
+        for (std::size_t off = 0; off < n; off += kPlaneBlock) {
+            const std::size_t len = std::min(kPlaneBlock, n - off);
+            if (want.g)
+                sums.g += static_cast<double>(V::sum(g + off, len));
+            if (want.gx) {
+                V::shift(x + off, -mean, scratch, len);
+                sums.gx += static_cast<double>(V::dot(g + off, scratch, len));
+            }
+        }
+        return;
+    }
+    // Four partial sums break the add chain's latency; they are folded in a fixed order.
+    constexpr std::size_t kLanes = 4;
+    if (want.g) {
+        double acc[kLanes] = {};
+        std::size_t i = 0;
+        for (; i + kLanes <= n; i += kLanes)
+            for (std::size_t j = 0; j < kLanes; ++j)
+                acc[j] += static_cast<double>(g[i + j]);
+        for (; i < n; ++i)
+            acc[0] += static_cast<double>(g[i]);
+        sums.g += (acc[0] + acc[1]) + (acc[2] + acc[3]);
+    }
+    if (want.gx) {
+        double acc[kLanes] = {};
+        std::size_t i = 0;
+        for (; i + kLanes <= n; i += kLanes)
+            for (std::size_t j = 0; j < kLanes; ++j)
+                acc[j] += static_cast<double>(g[i + j]) * static_cast<double>(x[i + j] - mean);
+        for (; i < n; ++i)
+            acc[0] += static_cast<double>(g[i]) * static_cast<double>(x[i] - mean);
+        sums.gx += (acc[0] + acc[1]) + (acc[2] + acc[3]);
+    }
+}
+
+// ``dx = a * g + (b * (x - mean) + c)`` over one plane.
+template <typename T>
+void plane_dx(const T* __restrict x,
+              const T* __restrict g,
+              T* __restrict dx,
+              T mean,
+              T a,
+              T b,
+              T c,
+              std::size_t n,
+              T* __restrict scratch) {
+    if (n >= kPlaneVdspMin) {
+        using V = PlaneVdsp<T>;
+        for (std::size_t off = 0; off < n; off += kPlaneBlock) {
+            const std::size_t len = std::min(kPlaneBlock, n - off);
+            V::shift(x + off, -mean, scratch, len);
+            V::scale(scratch, b, scratch, len);
+            V::shift(scratch, c, scratch, len);
+            V::axpy(g + off, a, scratch, dx + off, len);
+        }
+        return;
+    }
+    for (std::size_t i = 0; i < n; ++i)
+        dx[i] = a * g[i] + (b * (x[i] - mean) + c);
+}
+
+// One channel of BatchNorm: its planes are one per sample.
+template <typename T>
+void bn_backward_channel(const NormBackwardOperands<T>& op,
+                         const NormBackwardExtent& shape,
+                         std::size_t c) {
+    T scratch[kPlaneBlock];
+    const T mean = at_or_zero(op.mean, c);
+    const double r = static_cast<double>(at_or_zero(op.rstd, c));
+    const PlaneWant want{any_set(op.dx, op.dbeta), any_set(op.dx, op.dgamma)};
+
+    PlaneSums sums;
+    for (std::size_t b = 0; b < shape.batch; ++b) {
+        const std::size_t at = shape.plane(b, c);
+        plane_sums(offset_or_null(op.x, at), op.g + at, mean, shape.spatial, want, sums, scratch);
+    }
+    if (op.dbeta)
+        op.dbeta[c] = static_cast<T>(sums.g);
+    if (op.dgamma)
+        op.dgamma[c] = static_cast<T>(r * sums.gx);
+    if (!op.dx)
+        return;
+
+    const double inv_m = 1.0 / static_cast<double>(shape.batch * shape.spatial);
+    const double a = static_cast<double>(at_or_zero(op.gamma, c)) * r;
+    const T a_t = static_cast<T>(a);
+    const T b_t = static_cast<T>(-a * r * r * sums.gx * inv_m);
+    const T c_t = static_cast<T>(-a * sums.g * inv_m);
+    for (std::size_t b = 0; b < shape.batch; ++b) {
+        const std::size_t at = shape.plane(b, c);
+        plane_dx(op.x + at, op.g + at, op.dx + at, mean, a_t, b_t, c_t, shape.spatial, scratch);
+    }
+}
+
+// One (sample, group) of GroupNorm: the planes of the group's channels.  ``dx`` is
+// finished here; ``dgamma`` and ``dbeta`` sum over samples, so the plane sums are
+// left in ``g_rows`` / ``gx_rows`` (``batch * channels``, or null when not owed)
+// for the one reduction over the batch that follows.
+template <typename T>
+void gn_backward_unit(const NormBackwardOperands<T>& op,
+                      const NormBackwardExtent& shape,
+                      std::size_t unit,
+                      double* g_rows,
+                      double* gx_rows) {
+    T scratch[kPlaneBlock];
+    const std::size_t b = unit / shape.groups;
+    const std::size_t first = (unit % shape.groups) * (shape.channels / shape.groups);
+    const std::size_t width = shape.channels / shape.groups;
+    const T mean = at_or_zero(op.mean, unit);
+    const double r = static_cast<double>(at_or_zero(op.rstd, unit));
+    const PlaneWant want{any_set(op.dx, op.dbeta), any_set(op.dx, op.dgamma)};
+
+    double sum_dxn = 0.0;     // sum(gamma * g)
+    double sum_dxn_xn = 0.0;  // sum(gamma * g * xhat)
+    for (std::size_t c = first; c < first + width; ++c) {
+        const std::size_t at = shape.plane(b, c);
+        PlaneSums sums;
+        plane_sums(offset_or_null(op.x, at), op.g + at, mean, shape.spatial, want, sums, scratch);
+        if (g_rows)
+            g_rows[b * shape.channels + c] = sums.g;
+        if (gx_rows)
+            gx_rows[b * shape.channels + c] = sums.gx;
+        const double gamma = static_cast<double>(at_or_zero(op.gamma, c));
+        sum_dxn += gamma * sums.g;
+        sum_dxn_xn += gamma * r * sums.gx;
+    }
+    if (!op.dx)
+        return;
+
+    const double inv_n = 1.0 / static_cast<double>(width * shape.spatial);
+    const T b_t = static_cast<T>(-r * r * sum_dxn_xn * inv_n);
+    const T c_t = static_cast<T>(-r * sum_dxn * inv_n);
+    for (std::size_t c = first; c < first + width; ++c) {
+        const std::size_t at = shape.plane(b, c);
+        const T a_t = static_cast<T>(static_cast<double>(at_or_zero(op.gamma, c)) * r);
+        plane_dx(op.x + at, op.g + at, op.dx + at, mean, a_t, b_t, c_t, shape.spatial, scratch);
+    }
+}
+
+// ``dgamma`` and ``dbeta`` of GroupNorm: the per-sample plane sums that
+// ``gn_backward_unit`` left, summed over the batch in a fixed order.
+template <typename T>
+void gn_reduce_over_batch(const NormBackwardOperands<T>& op,
+                          const NormBackwardExtent& shape,
+                          const double* g_rows,
+                          const double* gx_rows) {
+    const std::size_t width = shape.channels / shape.groups;
+    for (std::size_t c = 0; c < shape.channels; ++c) {
+        double sg = 0.0;
+        double sgx = 0.0;
+        for (std::size_t b = 0; b < shape.batch; ++b) {
+            if (g_rows)
+                sg += g_rows[b * shape.channels + c];
+            if (gx_rows)
+                sgx += static_cast<double>(op.rstd[b * shape.groups + c / width]) *
+                       gx_rows[b * shape.channels + c];
+        }
+        if (op.dbeta)
+            op.dbeta[c] = static_cast<T>(sg);
+        if (op.dgamma)
+            op.dgamma[c] = static_cast<T>(sgx);
+    }
+}
+
 }  // namespace
+
+template <typename T>
+void batch_norm_backward(const NormBackwardOperands<T>& op, const NormBackwardExtent& shape) {
+    if (shape.batch == 0 || shape.channels == 0 || shape.spatial == 0 ||
+        none_set(op.dx, op.dgamma, op.dbeta))
+        return;
+    const std::size_t grain =
+        std::max<std::size_t>(1, kPlaneElemGrain / (shape.batch * shape.spatial));
+    parallel_for(shape.channels, grain, [&](std::size_t lo, std::size_t hi) {
+        for (std::size_t c = lo; c < hi; ++c)
+            bn_backward_channel(op, shape, c);
+    });
+}
+
+template <typename T>
+void group_norm_backward(const NormBackwardOperands<T>& op, const NormBackwardExtent& shape) {
+    if (shape.batch == 0 || shape.channels == 0 || shape.spatial == 0 || shape.groups == 0 ||
+        none_set(op.dx, op.dgamma, op.dbeta))
+        return;
+    const std::size_t rows = shape.batch * shape.channels;
+    std::vector<double> g_rows(any_set(op.dgamma, op.dbeta) ? rows : 0);
+    std::vector<double> gx_rows(op.dgamma ? rows : 0);
+    double* g_out = g_rows.empty() ? nullptr : g_rows.data();
+    double* gx_out = gx_rows.empty() ? nullptr : gx_rows.data();
+
+    const std::size_t units = shape.batch * shape.groups;
+    const std::size_t per_unit =
+        std::max<std::size_t>(1, (shape.channels / shape.groups) * shape.spatial);
+    parallel_for(units, std::max<std::size_t>(1, kPlaneElemGrain / per_unit),
+                 [&](std::size_t lo, std::size_t hi) {
+                     for (std::size_t unit = lo; unit < hi; ++unit)
+                         gn_backward_unit(op, shape, unit, g_out, gx_out);
+                 });
+    gn_reduce_over_batch(op, shape, g_out, gx_out);
+}
+
+template void batch_norm_backward<float>(const NormBackwardOperands<float>&,
+                                         const NormBackwardExtent&);
+template void batch_norm_backward<double>(const NormBackwardOperands<double>&,
+                                          const NormBackwardExtent&);
+template void group_norm_backward<float>(const NormBackwardOperands<float>&,
+                                         const NormBackwardExtent&);
+template void group_norm_backward<double>(const NormBackwardOperands<double>&,
+                                          const NormBackwardExtent&);
 
 void layer_norm_forward_f32(const float* x,
                             const float* gamma,

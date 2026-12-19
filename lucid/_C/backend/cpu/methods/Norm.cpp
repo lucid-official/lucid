@@ -805,57 +805,12 @@ void CpuBackend::batch_norm_backward_typed(const T* x,
                                            int batch,
                                            int channels,
                                            int spatial) {
-    using Acc = NormAcc<T>;
-    const std::size_t M = static_cast<std::size_t>(batch) * spatial;
-    const Acc inv_M = Acc{1} / static_cast<Acc>(M);
-    const bool need_x = any_set(dx, dgamma);
-    for (int c = 0; c < channels; ++c) {
-        const T m = at_or_zero(mean, c);
-        const T r = at_or_zero(rstd, c);
-        const T gc = at_or_zero(gamma, c);
-        Acc sum_dxn = Acc{};
-        Acc sum_dxn_xn = Acc{};
-        Acc sum_g = Acc{};
-        Acc sum_g_xn = Acc{};
-        for (int b = 0; b < batch; ++b) {
-            const T* xb = offset_or_null(x, (static_cast<std::size_t>(b) * channels + c) * spatial);
-            const T* gb = g + (static_cast<std::size_t>(b) * channels + c) * spatial;
-            for (int i = 0; i < spatial; ++i) {
-                if (dbeta)
-                    sum_g += static_cast<Acc>(gb[i]);
-                if (need_x) {
-                    const Acc xn_i = static_cast<Acc>((xb[i] - m) * r);
-                    if (dgamma)
-                        sum_g_xn += static_cast<Acc>(gb[i]) * xn_i;
-                    if (dx) {
-                        const Acc dxn_i = static_cast<Acc>(gc * gb[i]);
-                        sum_dxn += dxn_i;
-                        sum_dxn_xn += dxn_i * xn_i;
-                    }
-                }
-            }
-        }
-        if (dx) {
-            const T sum_dxn_t = static_cast<T>(sum_dxn);
-            const T sum_dxn_xn_t = static_cast<T>(sum_dxn_xn);
-            const T inv_M_t = static_cast<T>(inv_M);
-            for (int b = 0; b < batch; ++b) {
-                const T* xb = x + (static_cast<std::size_t>(b) * channels + c) * spatial;
-                const T* gb = g + (static_cast<std::size_t>(b) * channels + c) * spatial;
-                T* dxb = dx + (static_cast<std::size_t>(b) * channels + c) * spatial;
-                for (int i = 0; i < spatial; ++i) {
-                    const T xn_i = (xb[i] - m) * r;
-                    const T dxn_i = gc * gb[i];
-                    dxb[i] =
-                        inv_M_t * r * (static_cast<T>(M) * dxn_i - sum_dxn_t - xn_i * sum_dxn_xn_t);
-                }
-            }
-        }
-        if (dgamma)
-            dgamma[c] = static_cast<T>(sum_g_xn);
-        if (dbeta)
-            dbeta[c] = static_cast<T>(sum_g);
-    }
+    // The kernel sits with the other norms (cpu/Norm.cpp); this member keeps the
+    // declaration CpuBackend.h gives it.
+    cpu::batch_norm_backward<T>({x, gamma, mean, rstd, g, dx, dgamma, dbeta},
+                                {static_cast<std::size_t>(batch),
+                                 static_cast<std::size_t>(channels),
+                                 static_cast<std::size_t>(spatial)});
 }
 
 template <typename T>
@@ -924,66 +879,12 @@ void CpuBackend::group_norm_backward_typed(const T* x,
                                            int channels,
                                            int spatial,
                                            int groups) {
-    using Acc = NormAcc<T>;
-    const int Cg = channels / groups;
-    const std::size_t per_group = static_cast<std::size_t>(Cg) * spatial;
-    const Acc inv_pg = Acc{1} / static_cast<Acc>(per_group);
-    const bool need_x = any_set(dx, dgamma);
-    // dgamma / dbeta run over batch * spatial per channel, which is the
-    // same length of sum the forward widened; they are accumulated apart
-    // and rounded once on the way out.
-    std::vector<Acc> dgamma_acc(size_if_set(dgamma, static_cast<std::size_t>(channels)), Acc{});
-    std::vector<Acc> dbeta_acc(size_if_set(dbeta, static_cast<std::size_t>(channels)), Acc{});
-    for (int b = 0; b < batch; ++b) {
-        for (int gi = 0; gi < groups; ++gi) {
-            const T m = at_or_zero(mean_bg, static_cast<std::size_t>(b * groups + gi));
-            const T r = at_or_zero(rstd_bg, static_cast<std::size_t>(b * groups + gi));
-            Acc sum_dxn = Acc{};
-            Acc sum_dxn_xn = Acc{};
-            for (int cc = 0; cc < Cg; ++cc) {
-                const int c = gi * Cg + cc;
-                const T gc = at_or_zero(gamma, static_cast<std::size_t>(c));
-                const T* xb =
-                    offset_or_null(x, (static_cast<std::size_t>(b) * channels + c) * spatial);
-                const T* gb = g + (static_cast<std::size_t>(b) * channels + c) * spatial;
-                for (int i = 0; i < spatial; ++i) {
-                    if (dbeta)
-                        dbeta_acc[c] += static_cast<Acc>(gb[i]);
-                    if (need_x) {
-                        const Acc xn_i = static_cast<Acc>((xb[i] - m) * r);
-                        if (dgamma)
-                            dgamma_acc[c] += static_cast<Acc>(gb[i]) * xn_i;
-                        if (dx) {
-                            const Acc dxn_i = static_cast<Acc>(gc * gb[i]);
-                            sum_dxn += dxn_i;
-                            sum_dxn_xn += dxn_i * xn_i;
-                        }
-                    }
-                }
-            }
-            if (dx) {
-                const T sum_dxn_t = static_cast<T>(sum_dxn);
-                const T sum_dxn_xn_t = static_cast<T>(sum_dxn_xn);
-                const T inv_pg_t = static_cast<T>(inv_pg);
-                for (int cc = 0; cc < Cg; ++cc) {
-                    const int c = gi * Cg + cc;
-                    const T gc = gamma[c];
-                    const T* xb = x + (static_cast<std::size_t>(b) * channels + c) * spatial;
-                    const T* gb = g + (static_cast<std::size_t>(b) * channels + c) * spatial;
-                    T* dxb = dx + (static_cast<std::size_t>(b) * channels + c) * spatial;
-                    for (int i = 0; i < spatial; ++i) {
-                        const T xn_i = (xb[i] - m) * r;
-                        const T dxn_i = gc * gb[i];
-                        dxb[i] =
-                            inv_pg_t * r *
-                            (static_cast<T>(per_group) * dxn_i - sum_dxn_t - xn_i * sum_dxn_xn_t);
-                    }
-                }
-            }
-        }
-    }
-    store_narrowed(dgamma, dgamma_acc);
-    store_narrowed(dbeta, dbeta_acc);
+    // The kernel sits with the other norms (cpu/Norm.cpp); this member keeps the
+    // declaration CpuBackend.h gives it.
+    cpu::group_norm_backward<T>(
+        {x, gamma, mean_bg, rstd_bg, g, dx, dgamma, dbeta},
+        {static_cast<std::size_t>(batch), static_cast<std::size_t>(channels),
+         static_cast<std::size_t>(spatial), static_cast<std::size_t>(groups)});
 }
 
 }  // namespace backend
