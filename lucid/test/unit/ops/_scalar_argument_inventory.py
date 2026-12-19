@@ -56,7 +56,7 @@ _UNIONS = (typing.Union, types.UnionType)
 
 #: How many live parameters the enumeration finds.  A new public op with an integer or real
 #: parameter raises it; update it together with the table or ``OTHER_ANSWERS``.
-LIVE_COUNT = 697
+LIVE_COUNT = 693
 
 
 def _is_int_sequence(annotation: object) -> bool:
@@ -112,10 +112,12 @@ def live_scalar_parameters() -> dict[str, str]:
 
 
 #: Table keys the enumeration cannot see, though the parameter is live: the annotation is a wider
-#: union than :func:`classify` reads (``int | float | str | None`` for an order), or the op is made
-#: by the registry and has no annotation at all (``unsqueeze``, ``cat``, ``stack``, ``unbind``,
-#: ``diagonal``).  The guard checks they exist, not that the enumeration found them.
+#: union than :func:`classify` reads (``int | float | str | None`` for an order, ``Tensor | float``
+#: for the value of a fill), or the op is made by the registry and has no annotation at all
+#: (``unsqueeze``, ``cat``, ``stack``, ``unbind``, ``diagonal``).  The guard checks they exist, not
+#: that the enumeration found them.
 OUT_OF_ENUMERATION: tuple[str, ...] = (
+    "Tensor.fill_:value",
     "linalg.cond:p",
     "linalg.matrix_norm:ord",
     "linalg.norm:ord",
@@ -125,9 +127,19 @@ OUT_OF_ENUMERATION: tuple[str, ...] = (
     "lucid.diagonal:dim2",
     "lucid.diagonal:offset",
     "lucid.gradient:spacing",
+    "lucid.index_fill:value",
     "lucid.stack:dim",
     "lucid.unbind:dim",
     "lucid.unsqueeze:dim",
+)
+
+#: The tensor-method twins of the keys above that the enumeration cannot see either (``value`` of
+#: ``index_fill`` is ``Tensor | float``: a 0-d tensor is read as a value, not as a constant).  The
+#: method is the op's other entry point, so it is held to the free function's pair like a live one;
+#: the guard checks they are not enumerated and have a pair to run.
+OUT_OF_ENUMERATION_METHODS: tuple[str, ...] = (
+    "Tensor.index_fill:value",
+    "Tensor.index_fill_:value",
 )
 
 #: reason -> (why the table need not hold them, the live parameters it covers)

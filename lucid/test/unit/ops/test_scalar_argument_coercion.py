@@ -42,6 +42,7 @@ from lucid.test.unit.ops._scalar_argument_inventory import (
     LIVE_COUNT,
     OTHER_ANSWERS,
     OUT_OF_ENUMERATION,
+    OUT_OF_ENUMERATION_METHODS,
     live_scalar_parameters,
 )
 from lucid.test.unit.ops._scalar_argument_table import (
@@ -597,7 +598,7 @@ def _method_twins() -> list[tuple[str, Pair, str]]:
     held to the same table (the in-place twin by its name without the trailing underscore)."""
     by_key = {p.key: p for p in (*PAIRS, *REAL_PAIRS)}
     twins: list[tuple[str, Pair, str]] = []
-    for key in _LIVE:
+    for key in sorted({*_LIVE, *OUT_OF_ENUMERATION_METHODS}):
         if not key.startswith("Tensor."):
             continue
         name, param = key.removeprefix("Tensor.").split(":")
@@ -703,6 +704,12 @@ class TestInventoryIsComplete:
         assert not set(OUT_OF_ENUMERATION) & set(
             _LIVE
         ), "now enumerated: drop it from OUT_OF_ENUMERATION"
+
+    def test_out_of_enumeration_methods_have_a_pair_to_run(self) -> None:
+        assert set(OUT_OF_ENUMERATION_METHODS) <= _METHOD_KEYS
+        assert not set(OUT_OF_ENUMERATION_METHODS) & set(
+            _LIVE
+        ), "now enumerated: drop it from OUT_OF_ENUMERATION_METHODS"
 
     def test_size_is_pinned(self) -> None:
         assert len(_LIVE) == LIVE_COUNT
