@@ -211,14 +211,7 @@ def test_unreadable_report_does_not_abort_staging_remaining_reports(
     dest = tmp_path / "staged"
     try:
         rc = ci_crash_report.main(
-            [
-                "--copy-to",
-                str(dest),
-                "--wait-seconds",
-                "0",
-                "--search-dir",
-                str(reports_dir),
-            ]
+            ["--copy-to", str(dest), "--wait-seconds", "0", "--search-dir", str(reports_dir)]
         )
     finally:
         os.chmod(unreadable, 0o644)
@@ -258,14 +251,7 @@ def test_main_reports_when_no_crash_report_exists(
     empty_dir.mkdir()
     dest = tmp_path / "staged"
     rc = ci_crash_report.main(
-        [
-            "--copy-to",
-            str(dest),
-            "--wait-seconds",
-            "0",
-            "--search-dir",
-            str(empty_dir),
-        ]
+        ["--copy-to", str(dest), "--wait-seconds", "0", "--search-dir", str(empty_dir)]
     )
     assert rc == 0
     assert "no crash report was written" in capsys.readouterr().out

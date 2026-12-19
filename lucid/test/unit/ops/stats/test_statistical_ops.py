@@ -221,9 +221,7 @@ class TestMultinomial:
             replacement=replacement,
         )
         ref_out = ref.multinomial(
-            ref.ones(200),
-            ref.tensor(5, dtype=getattr(ref, dtype_name)),
-            replacement=replacement,
+            ref.ones(200), ref.tensor(5, dtype=getattr(ref, dtype_name)), replacement=replacement
         )
         assert out.shape == tuple(ref_out.shape)
 
