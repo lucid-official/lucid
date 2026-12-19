@@ -12,7 +12,7 @@
     "Regenerate with:  lucid-audit --audit-only --update-coverage",
     "Do that only when the new state is the intended one."
   ],
-  "cells": 12464,
+  "cells": 12465,
   "answered": {
     "broadcast::F.gumbel_softmax": "pass",
     "broadcast::F.straight_through": "pass",
@@ -3084,6 +3084,7 @@
     "dtype::lucid.heaviside": "pass",
     "dtype::lucid.histc": "pass",
     "dtype::lucid.histogram": "pass",
+    "dtype::lucid.histogramdd": "pass",
     "dtype::lucid.hsplit": "pass",
     "dtype::lucid.hstack": "pass",
     "dtype::lucid.hypot": "pass",

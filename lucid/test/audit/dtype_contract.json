@@ -3273,6 +3273,10 @@
       "float32",
       "float64"
     ],
+    "Tensor.nanquantile": [
+      "float32",
+      "float64"
+    ],
     "Tensor.nansum": [
       "bool",
       "int8",
@@ -3528,6 +3532,10 @@
       "int32",
       "int64",
       "float16",
+      "float32",
+      "float64"
+    ],
+    "Tensor.quantile": [
       "float32",
       "float64"
     ],
@@ -6705,6 +6713,10 @@
       "float32",
       "float64"
     ],
+    "lucid.nanquantile": [
+      "float32",
+      "float64"
+    ],
     "lucid.nansum": [
       "bool",
       "int8",
@@ -6951,6 +6963,10 @@
       "int32",
       "int64",
       "float16",
+      "float32",
+      "float64"
+    ],
+    "lucid.quantile": [
       "float32",
       "float64"
     ],
@@ -8245,6 +8261,7 @@
     "Tensor.multinomial": "RuntimeError",
     "Tensor.nanmean": "RuntimeError",
     "Tensor.nanmedian": "NotImplementedError",
+    "Tensor.nanquantile": "RuntimeError",
     "Tensor.neg": "RuntimeError",
     "Tensor.neg_": "RuntimeError",
     "Tensor.negative": "RuntimeError",
@@ -8255,6 +8272,7 @@
     "Tensor.positive": "RuntimeError",
     "Tensor.pow": "NotImplementedError",
     "Tensor.pow_": "NotImplementedError",
+    "Tensor.quantile": "RuntimeError",
     "Tensor.rad2deg_": "RuntimeError",
     "Tensor.reciprocal_": "RuntimeError",
     "Tensor.relu": "RuntimeError",
@@ -8375,6 +8393,7 @@
     "lucid.multinomial": "RuntimeError",
     "lucid.nanmean": "RuntimeError",
     "lucid.nanmedian": "NotImplementedError",
+    "lucid.nanquantile": "RuntimeError",
     "lucid.neg": "RuntimeError",
     "lucid.negative": "RuntimeError",
     "lucid.nextafter": "NotImplementedError",
@@ -8392,6 +8411,7 @@
     "lucid.polar": "RuntimeError",
     "lucid.positive": "RuntimeError",
     "lucid.pow": "NotImplementedError",
+    "lucid.quantile": "RuntimeError",
     "lucid.rand_like": "NotImplementedError",
     "lucid.randint": "RuntimeError",
     "lucid.randn_like": "NotImplementedError",
@@ -8565,9 +8585,11 @@
     "Tensor.mean": "RuntimeError",
     "Tensor.multinomial": "RuntimeError",
     "Tensor.nanmean": "RuntimeError",
+    "Tensor.nanquantile": "RuntimeError",
     "Tensor.nextafter": "NotImplementedError",
     "Tensor.nextafter_": "NotImplementedError",
     "Tensor.normal_": "NotImplementedError",
+    "Tensor.quantile": "RuntimeError",
     "Tensor.rad2deg_": "RuntimeError",
     "Tensor.reciprocal_": "RuntimeError",
     "Tensor.renorm": "RuntimeError",
@@ -8642,6 +8664,7 @@
     "lucid.mean": "RuntimeError",
     "lucid.multinomial": "RuntimeError",
     "lucid.nanmean": "RuntimeError",
+    "lucid.nanquantile": "RuntimeError",
     "lucid.nextafter": "NotImplementedError",
     "lucid.nn.init.kaiming_normal": "NotImplementedError",
     "lucid.nn.init.kaiming_uniform": "NotImplementedError",
@@ -8655,6 +8678,7 @@
     "lucid.normal": "NotImplementedError",
     "lucid.poisson": "NotImplementedError",
     "lucid.polar": "RuntimeError",
+    "lucid.quantile": "RuntimeError",
     "lucid.rand_like": "NotImplementedError",
     "lucid.randn_like": "NotImplementedError",
     "lucid.renorm": "RuntimeError",
@@ -9936,7 +9960,6 @@
     "Tensor.minimum_",
     "Tensor.mish",
     "Tensor.mv",
-    "Tensor.nanquantile",
     "Tensor.nbytes",
     "Tensor.ndim",
     "Tensor.new_empty",
@@ -9944,7 +9967,6 @@
     "Tensor.new_tensor",
     "Tensor.new_zeros",
     "Tensor.pin_memory",
-    "Tensor.quantile",
     "Tensor.real",
     "Tensor.register_hook",
     "Tensor.register_post_accumulate_grad_hook",
@@ -10032,13 +10054,11 @@
     "lucid.manual_seed",
     "lucid.mv",
     "lucid.nan",
-    "lucid.nanquantile",
     "lucid.nn.init.calculate_gain",
     "lucid.no_grad",
     "lucid.ones",
     "lucid.pi",
     "lucid.promote_types",
-    "lucid.quantile",
     "lucid.rand",
     "lucid.randn",
     "lucid.result_type",

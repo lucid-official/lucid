@@ -1182,6 +1182,12 @@ _EXACT: dict[str, Callable[[str, str], Iterator[Call]]] = {
     "histogramdd": lambda n, d: iter(
         [Call([_f((_N * 2, _CIN), d), 2], {}, 0, "histogramdd(x, bins)")]
     ),
+    # ``q`` is a fraction: the ladder's ``op(x, -1)`` is a call both frameworks refuse since
+    # LCD-1066, so the two symbols reached no call and had no verdict.
+    **{
+        op: lambda n, d: iter([Call([_f(_probe.SHAPE, d), 0.5], {}, 0, f"{n}(x, q)")])
+        for op in ("quantile", "nanquantile")
+    },
     # Class scores against class indices.  The blind ladder's ``op(x, dim)``
     # used to be the first call that ran; once ``==`` promoted its operands
     # the signature-derived call at rank 1 ran first instead, and the rank
