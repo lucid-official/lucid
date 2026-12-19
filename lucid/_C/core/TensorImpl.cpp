@@ -2530,6 +2530,9 @@ void TensorImpl::assign_from(const TensorImpl& other, const char* name) {
         set_requires_grad(true);
         set_leaf(false);
     } else if (grad_fn()) {
+        // A constant overwrote the values: cut the graph.  The tensor is a
+        // leaf again (set_grad_fn(nullptr) says so), so ``requires_grad_`` can
+        // arm it afresh.
         set_grad_fn(nullptr);
         set_grad_output_nr(0);
         set_requires_grad(false);

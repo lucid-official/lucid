@@ -627,14 +627,23 @@ public:
     //
     // A *leaf* tensor was constructed directly by the user; a non-leaf
     // tensor is the output of a differentiable op and carries a non-null
-    // ``grad_fn``.
+    // ``grad_fn``.  A leaf that has taken part in a graph carries its own
+    // gradient accumulator in that slot, so ``grad_fn() != nullptr`` does
+    // not make a tensor a non-leaf — but ``grad_fn() == nullptr`` always
+    // makes it a leaf.  That half is read off ``grad_fn`` here rather than
+    // trusted to the stored flag: a tensor whose graph was cut (an in-place
+    // write of a constant, :func:`assign_from`) used to keep ``false`` and
+    // could no longer be armed again with ``requires_grad_`` (LCD-1124).
+    // The stored flag only answers when a node is attached.
     //
     // Returns
     // -------
     // bool
     //     ``true`` for leaves, ``true`` (default) when there is no
     //     :class:`AutogradMeta` yet.
-    bool is_leaf() const noexcept { return autograd_ ? autograd_->is_leaf : true; }
+    bool is_leaf() const noexcept {
+        return !autograd_ || !autograd_->grad_fn || autograd_->is_leaf;
+    }
 
     // Returns the autograd version counter.
     //
@@ -743,8 +752,15 @@ public:
             ensure_autograd()->requires_grad = v;
     }
 
-    // Sets the leaf-status flag, constructing :class:`AutogradMeta` if it
-    // does not yet exist.
+    // Sets the stored leaf-status flag, constructing :class:`AutogradMeta` if
+    // it does not yet exist.
+    //
+    // Only the *non-leaf* answer is the caller's to give, and only once a
+    // node is attached: call it after :func:`set_grad_fn` with the op's node
+    // (``set_leaf(false)``), or to say that an attached accumulator is not
+    // this tensor's own.  A tensor without a ``grad_fn`` is a leaf whatever
+    // is stored (:func:`is_leaf`), and :func:`set_grad_fn` resets the flag
+    // whenever it attaches to or removes from such a tensor.
     //
     // Parameters
     // ----------
@@ -752,15 +768,19 @@ public:
     //     New ``is_leaf`` value.
     void set_leaf(bool v) noexcept { ensure_autograd()->is_leaf = v; }
 
-    // Attaches the backward function pointer.
+    // Attaches the backward function pointer, or removes it with ``nullptr``.
     //
-    // Marks the tensor as non-leaf (callers usually pair this with
-    // ``set_leaf(false)``).
+    // Owns the leaf flag across attach and detach: a tensor that had no
+    // ``grad_fn`` starts from "leaf", so a stale ``false`` cannot outlive a
+    // cut graph, and removing the node leaves a leaf.  Attaching an op's
+    // node is still paired with ``set_leaf(false)`` by the caller — the node
+    // alone cannot say whether it is this tensor's own accumulator.
     //
     // Parameters
     // ----------
     // fn : std::shared_ptr<Node>
-    //     Backward node produced by the forward-time op kernel.
+    //     Backward node produced by the forward-time op kernel, or
+    //     ``nullptr`` to cut the tensor from its graph.
     void set_grad_fn(std::shared_ptr<Node> fn);
 
     // Sets the output index associated with :func:`grad_fn`.
@@ -772,13 +792,15 @@ public:
     void set_grad_output_nr(std::uint32_t nr) noexcept { ensure_autograd()->grad_output_nr = nr; }
 
     // Drops the backward function pointer without removing the
-    // :class:`AutogradMeta`.
+    // :class:`AutogradMeta`; the tensor is a leaf afterwards.
     //
     // Used when an in-place op detaches a tensor from the autograd graph
     // (``tensor.detach_()``-style semantics).
     void clear_grad_fn() noexcept {
-        if (autograd_)
+        if (autograd_) {
             autograd_->grad_fn.reset();
+            autograd_->is_leaf = true;
+        }
     }
 
     // Returns the alias ``.data`` hands out: a member of this tensor's view

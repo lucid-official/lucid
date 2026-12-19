@@ -1060,8 +1060,17 @@ void enable_module_hook_state_gc(PyHeapTypeObject* heap_type) {
 
 // Defined here, not in core/TensorImpl.cpp: it needs the complete ``Node``, and
 // core may not include autograd (tools/check_cpp_layers.py).
+//
+// The leaf flag follows a tensor across attach and detach (LCD-1124).  Without
+// a grad_fn a tensor is a leaf, so a cut graph (``nullptr``) leaves one, and a
+// tensor that had no node starts from "leaf" when one is attached — the caller
+// then says ``set_leaf(false)`` for an op's node.  A stale ``false`` left by
+// an earlier cut kept ``requires_grad_(True)`` from arming the tensor again.
 void TensorImpl::set_grad_fn(std::shared_ptr<Node> fn) {
-    ensure_autograd()->grad_fn = fn;
+    auto* meta = ensure_autograd();
+    if (!fn || !meta->grad_fn)
+        meta->is_leaf = true;
+    meta->grad_fn = fn;
     if (fn)
         fn->pack_saved(shared_from_this());
 }

@@ -153,9 +153,11 @@ struct TensorMeta {
 //     accumulated into :attr:`grad` (leaves) or propagated through
 //     :attr:`grad_fn` (non-leaves).
 // is_leaf : bool
-//     ``true`` for user-created tensors (no ``grad_fn``); ``false``
-//     for outputs of differentiable ops.  Mirrors the reference
-//     framework's ``.is_leaf`` flag.
+//     ``true`` for user-created tensors (no ``grad_fn``, or only their
+//     own accumulator); ``false`` for outputs of differentiable ops.
+//     Mirrors the reference framework's ``.is_leaf`` flag.  Read it through
+//     :func:`TensorImpl::is_leaf`, which answers ``true`` for a tensor with
+//     no ``grad_fn`` whatever is stored here.
 // version : std::int64_t
 //     Bumped on every in-place write via
 //     :func:`TensorImpl::bump_version`.  Autograd saves the
@@ -195,8 +197,16 @@ struct TensorMeta {
 // -----
 // Invariants enforced by the autograd layer:
 //
-//   * ``is_leaf == true``  ⇒ ``grad_fn == nullptr``.
-//   * ``is_leaf == false`` ⇒ ``grad_fn != nullptr``.
+//   * ``grad_fn == nullptr`` ⇒ the tensor is a leaf.  This half is held by
+//     :func:`TensorImpl::is_leaf` (which reads it off ``grad_fn``) and by
+//     :func:`TensorImpl::set_grad_fn` / :func:`TensorImpl::clear_grad_fn`
+//     (which reset the stored flag), so no path that cuts a tensor's graph
+//     can leave ``is_leaf == false`` behind (LCD-1124).
+//   * A leaf that has taken part in a graph carries its own
+//     :class:`AccumulateGrad` as ``grad_fn``, so a leaf *may* have a
+//     ``grad_fn``; the stored flag is what tells it from an op's output.
+//   * An op's output has a ``grad_fn`` and ``is_leaf == false``; the producer
+//     says so with ``set_leaf(false)`` once it has attached the node.
 //   * :attr:`version` is monotonically non-decreasing for the lifetime
 //     of the owning :class:`TensorImpl`.
 struct AutogradMeta {

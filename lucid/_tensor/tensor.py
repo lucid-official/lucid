@@ -2936,21 +2936,15 @@ class Tensor:
         return self
 
     def copy_(self, other: Tensor, non_blocking: bool = False) -> Self:
-        r"""Copy data from ``other`` into ``self`` in-place.
-
-        Overwrites ``self``'s storage with ``other``'s values. Broadcasting
-        is permitted: ``other`` may have a shape that broadcasts to
-        ``self.shape``. The dtype of ``self`` is preserved; ``other``
-        values are cast as necessary.
+        r"""Copy ``other`` into ``self`` in-place, broadcasting and casting it to ``self``.
 
         Parameters
         ----------
         other : Tensor
-            Source tensor. Views pack directly into ``self`` (overlapping
-            self-copies such as ``x.copy_(x.t())`` snapshot automatically).
+            Source tensor. Views pack straight into ``self``; an overlapping self-copy such as
+            ``x.copy_(x.t())`` snapshots first.
         non_blocking : bool, optional
-            Accepted for the reference's signature; a copy here is
-            synchronous.  Default ``False``.
+            Accepted for the reference's signature; a copy is synchronous.  Default ``False``.
 
         Returns
         -------
@@ -2961,7 +2955,13 @@ class Tensor:
         -----
         Unlike :meth:`clone`, ``copy_`` writes ``self``'s storage without allocating a new tensor.
         The autograd graph *is* extended so a backward pass through ``self`` deposits its gradient
-        on ``other``. Element-wise: $\text{self}_i \leftarrow \text{cast}_{\text{self.dtype}}(\text{other}_i)$,
+        on ``other``; a source outside any graph cuts ``self`` off its old one, leaving a leaf
+        that :meth:`requires_grad_` arms afresh. Element-wise:
+
+        .. math::
+
+            \text{self}_i \leftarrow \text{cast}_{\text{self.dtype}}(\text{other}_i),
+
         with right-aligned broadcasting from ``other.shape`` to ``self.shape``.
 
         Examples
