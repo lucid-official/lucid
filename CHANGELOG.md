@@ -20,7 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Pop pending unwired trace nodes when an `OpScopeFull` unwinds on an exception before `on_op_io` (such as shape-mismatched `cat`, invalid `gather`, or refused `dropout_stateful`), so refused ops leave `Tracer.op_count()` unchanged and `lucid.compile` callers that catch the refusal compile without falling back to eager; forbid bare `GradMode::set_enabled(`, `set_inference_enabled(`, and `set_current_tracer(` calls outside their guard owners and bindings in `tools/check_cpp_layers.py` (LCD-1045).
 - Coerce single-element integer tensor count, bound, and dimension arguments through a single-owner `_as_int` helper across tensor and random factories (`randperm`, `randint`, `randint_like`, `eye`, `empty_strided`, `linspace`, `logspace`, `zeros`, `ones`, `empty`, `full`, `rand`, `randn`, `normal`, and `Tensor.new_*`), preventing narrow-width integer tensors (`int8`/`int16`/`int32`) from wrapping 64-bit bounds checks and refusing bool tensors with `InvalidArgument` (`RuntimeError`) and float/complex/multi-element tensors with `TypeError` (LCD-1064).
-- `multinomial(input, num_samples)` reads a tensor `num_samples` as the integer it holds, through the same `_as_int` helper as the factories. Before, the bounds check ran in the tensor's own width, so an int8, int16 or int32 0-d `num_samples` wrapped the category count (200 categories read as -56 in int8). A bool tensor was read as 0 or 1, and a float or multi-element tensor was accepted. Now a bool raises `InvalidArgument` and a float or multi-element value raises `TypeError`, as the reference does (LCD-1121).
+- `multinomial(input, num_samples)` reads a tensor `num_samples` as the integer it holds, through the same `_as_int` helper as the factories. Before, the bounds check ran in the tensor's own width, so an int8, int16 or int32 0-d `num_samples` wrapped the category count (200 categories read as -56 in int8). A bool or float tensor leaked a `TypeError` from an internal `reshape`, and a multi-element tensor leaked `RuntimeError: Boolean value of Tensor ... is ambiguous`. Now a bool raises `InvalidArgument` and a float or multi-element value raises `TypeError`, as the reference does (LCD-1121).
 - equalize is non-differentiable and detaches (LCD-897)
 - scale each qr column before its reflector (LCD-862)
 
@@ -659,7 +659,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The dtype refusals of `gather`, `take`, `take_along_dim`, `complex`, `heaviside`, `polar` and the other ops that check an operand's dtype read a new engine property, `TensorImpl.dtype_code` (a plain int, about 0.07 µs per read), instead of the enum `dtype.value` (about 0.29 µs, because each read builds an enum object). This wins back the per-call cost of the LCD-1075 refusals: gather -0.27 µs, take -0.30 µs, complex -0.50 µs on the same engine. Engine ABI 60 (LCD-1099).
 
-- drop redundant contiguous in Tensor.copy_ (LCD-1016)
 
 ### Tooling
 
@@ -671,6 +670,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Behaviour change:** a count, bound or size argument of the tensor and random factories (`zeros`, `full`, `eye`, `linspace`, `randperm`, `randint`, …) that is a Python bool, a bool tensor or a float tensor now raises (`TypeError`, or `InvalidArgument` for a bool tensor), as the reference does. Before, `zeros(True)` built shape `(1,)` and `zeros(lucid.tensor(3.0))` shape `(3,)` (LCD-1064).
+- **Behaviour change:** the R-CNN, DETR-family, CLIP, ScoreSDE, Stable Diffusion and DIAMOND configs now raise `ValueError` at construction for a negative count, a zero width or attention heads that do not divide the model width; before, such a config was accepted and failed later in the model or built a degenerate one (LCD-1118).
 - one spelling for which grads backward wants (LCD-839)
 - import the LU helpers from their module; type the QR tail (LCD-940)
 - attest asks the stamp why an engine is unfit (LCD-881)
