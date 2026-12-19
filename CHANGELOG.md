@@ -512,6 +512,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - A refused `quantized_matmul` (an inference-mode weight, scale or bias with an activation that requires grad) no longer leaves an unwired `quantized_matmul` node (`inputs=[]`) in an active `lucid.compile` / Core ML trace, so `Tracer.op_count()` is unchanged by the refusal and a caller that catches it keeps recording. Every by-hand mint of a trace node now goes through `compile::PendingNode`, which settles through the same rule `OpScopeFull` uses (LCD-1125, follow-up to LCD-1045).
 
+- list contract symbols that have no verdict (LCD-1066)
+
 ### Added
 
 - expose Tracer.is_constant for a value kept past the call

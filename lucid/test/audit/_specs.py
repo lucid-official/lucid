@@ -1177,6 +1177,11 @@ _EXACT: dict[str, Callable[[str, str], Iterator[Call]]] = {
         [Call([_f(_probe.SHAPE, d)], {}, 0, "contiguous(strided leaf)", strided=True)]
     ),
     "one_hot": lambda n, d: iter([Call([_int((_N,), 4), 4], {}, 0, "one_hot(idx, n)")]),
+    # The reference's ``bins`` has no default, so the signature-derived ``histogramdd(x)`` that
+    # Lucid answers is a call the reference cannot replay: the dtype contract dropped the symbol.
+    "histogramdd": lambda n, d: iter(
+        [Call([_f((_N * 2, _CIN), d), 2], {}, 0, "histogramdd(x, bins)")]
+    ),
     # Class scores against class indices.  The blind ladder's ``op(x, dim)``
     # used to be the first call that ran; once ``==`` promoted its operands
     # the signature-derived call at rank 1 ran first instead, and the rank

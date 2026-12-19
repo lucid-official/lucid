@@ -31,7 +31,13 @@ The result is checked in as ``dtype_contract.json`` so the audit can read
 it without the reference installed.  Symbols the reference has no
 counterpart for — Lucid-only ops, and anything whose invocation cannot be
 translated — are listed under ``unmapped`` rather than silently omitted,
-so a missing verdict is visibly a gap and not a claim.
+so a missing verdict is visibly a gap and not a claim.  A symbol the
+reference *has* but that got no verdict is listed under ``unmeasured``: the
+audit has no working call of it, or the call it has is one the reference
+answered at no dtype (``histogramdd(x)``: the reference's ``bins`` has no
+default).  Each symbol the audit surveys is in one of ``symbols``, ``unmapped`` and
+``unmeasured``; one that moves between them fails
+``test_contract_integer_columns_are_current`` (``-m parity``) until the file is regenerated.
 """
 
 import argparse
@@ -131,6 +137,7 @@ class Measurement:
     accepted: dict[str, list[str]]
     unmapped: list[str]
     refused: dict[str, dict[str, str]]
+    unmeasured: list[str]
 
     def bool_refusals(self) -> dict[str, str]:
         """``symbol -> class`` for every measured symbol whose accepted list lacks ``bool``."""
@@ -192,6 +199,17 @@ def _working_call(symbol: _surface.Symbol, fn: Any, ctx: Context) -> Any:
     return None
 
 
+def _rebuildable(call: Any) -> bool:
+    """Whether ``call``'s primary operand reads as an array, which a rebuild at a dtype needs."""
+    if call is None:
+        return False
+    try:
+        call.base
+    except TypeError:
+        return False
+    return True
+
+
 def _ask_reference(ref: Any, call: Any, target: Any) -> tuple[list[str], dict[str, str]]:
     """Replay ``call`` on the reference at every dtype: those it answers, and why it did not."""
     works: list[str] = []
@@ -227,6 +245,7 @@ def measure(ref: Any, verbose: bool = False) -> Measurement:
     ctx = Context(metal=False)
     accepted: dict[str, list[str]] = {}
     unmapped: list[str] = []
+    unmeasured: list[str] = []
     refused: dict[str, dict[str, str]] = {}
 
     for symbol in _surface.enumerate_surface():
@@ -239,21 +258,16 @@ def measure(ref: Any, verbose: bool = False) -> Measurement:
             continue
 
         call = _working_call(symbol, fn, ctx)
-        if call is None:
-            continue
-        try:
-            call.base
-        except TypeError:
-            continue
-
-        works, why = _ask_reference(ref, call, target)
+        works, why = _ask_reference(ref, call, target) if _rebuildable(call) else ([], {})
         if works:
             accepted[symbol.qualname] = works
             refused[symbol.qualname] = why
+        else:
+            unmeasured.append(symbol.qualname)
         if verbose:
             print(f"{symbol.qualname:52s} {works}")
 
-    return Measurement(accepted, sorted(unmapped), refused)
+    return Measurement(accepted, sorted(unmapped), refused, sorted(unmeasured))
 
 
 def _reference_kwargs(ref: Any, kwargs: dict[str, Any]) -> dict[str, Any]:
@@ -294,6 +308,11 @@ def main() -> None:
             "sides build their arguments through _probe.dtype_args so the",
             "two are answering the same question.",
             "",
+            "unmeasured: symbols the reference has and that got no verdict -- no",
+            "working call of the audit's, or one the reference answered at no dtype.",
+            "unmapped: symbols the reference has no counterpart for.  Every surveyed",
+            "symbol is in symbols, unmapped or unmeasured.",
+            "",
             "bool_refusals / int_refusals: the class of the error the reference",
             "raised for a bool / an integer operand, for every symbol whose accepted",
             "list lacks it.  int_widths: the refused integer widths, for the symbols",
@@ -309,6 +328,7 @@ def main() -> None:
         "int_refusals": measured.int_refusals(),
         "int_widths": measured.int_widths(),
         "unmapped": measured.unmapped,
+        "unmeasured": measured.unmeasured,
     }
     # The date moves with the measurement, not with the run: an unchanged contract stays
     # byte-identical, so regenerating to check it leaves no diff.
