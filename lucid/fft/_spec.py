@@ -18,14 +18,12 @@ re-checks an argument, so the rules the reference states once live once:
   input to the default floating dtype, whichever entry point is called.
 """
 
-import numbers
-import operator
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
-from typing import SupportsIndex
 
 import lucid
 from lucid._C import engine as _C_engine
+from lucid._scalar_args import _as_float, _as_int
 from lucid._types import DTypeLike
 from lucid._ops._dims import _to_axes, _wrap_dim, _wrap_dims
 from lucid._tensor.tensor import Tensor
@@ -77,20 +75,13 @@ _REAL_OUT = _Family(half_output=True)
 _HALF_DTYPES = (lucid.float16, lucid.bfloat16)
 
 
-def _index(value: object, op: str, what: str) -> int:
-    """``value`` as an int — an index, not a bool, float or string."""
-    if isinstance(value, bool) or not isinstance(value, SupportsIndex):
-        raise TypeError(f"{op}(): {what} must be an int, got {type(value).__name__}")
-    return operator.index(value)
-
-
 def _sizes(s: object, op: str) -> list[int]:
     """``s`` — ``None``, an int or a sequence of ints — as a list (empty when omitted)."""
     if s is None:
         return []
     if isinstance(s, Sequence) and not isinstance(s, str):
-        return [_index(v, op, "s entries") for v in s]
-    return [_index(s, op, "s")]
+        return [_as_int(op, "s", v, sized=True, in_list=True) for v in s]
+    return [_as_int(op, "s", s, sized=True)]
 
 
 def _check_points(size: int, op: str) -> int:
@@ -216,8 +207,8 @@ def _spec_1d(
     op: str, family: _Family, input: object, n: object, dim: object, norm: str | None
 ) -> _Spec:
     """The spec of a 1-D call: ``n`` and ``dim`` are single ints."""
-    sizes = [] if n is None else [_index(n, op, "n")]
-    axes = [_index(dim, op, "dim")]
+    sizes = [] if n is None else [_as_int(op, "n", n, sized=True)]
+    axes = [_as_int(op, "dim", dim)]
     return _spec(op, family, input, axes, sizes, norm, keep_minus_one=False)
 
 
@@ -236,12 +227,11 @@ def _shift_axes(op: str, input: object, dim: object) -> tuple[Tensor, list[int]]
 
 def _freq_args(op: str, n: object, d: object, dtype: DTypeLike) -> tuple[int, float]:
     """``n``, ``d`` and ``dtype`` of ``fftfreq`` / ``rfftfreq``, checked."""
-    n_v = _index(n, op, "n")
+    n_v = _as_int(op, "n", n)
     if n_v < 0:
         raise ValueError(f"{op} requires n >= 0, got {n_v}")
-    if isinstance(d, bool) or not isinstance(d, numbers.Real):
-        raise TypeError(f"{op}(): d must be a number, got {type(d).__name__}")
+    d_v = _as_float(op, "d", d)
     resolved = lucid.zeros(0, dtype=dtype)
     if not resolved.is_floating_point():
         raise TypeError(f"{op}(): dtype must be a floating-point dtype, got {resolved.dtype}")
-    return n_v, float(d)
+    return n_v, d_v
