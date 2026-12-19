@@ -7,6 +7,7 @@
 
 #include <cstdint>
 #include <limits>
+#include <type_traits>
 
 #include <gtest/gtest.h>
 
@@ -22,6 +23,13 @@ template <typename T>
 constexpr T kMax = std::numeric_limits<T>::max();
 
 }  // namespace
+
+// The word every integer kernel computes in, the integer GEMM's accumulator included: the
+// operand's own width and never narrower than ``unsigned int``.
+static_assert(std::is_same_v<UnsignedWord<std::int8_t>, unsigned int>);
+static_assert(std::is_same_v<UnsignedWord<std::int16_t>, unsigned int>);
+static_assert(std::is_same_v<UnsignedWord<std::int32_t>, std::uint32_t>);
+static_assert(std::is_same_v<UnsignedWord<std::int64_t>, std::uint64_t>);
 
 // The boundary of every signed width the dtypes have.
 static_assert(wrapping_add<std::int8_t>(kMax<std::int8_t>, 1) == kMin<std::int8_t>);

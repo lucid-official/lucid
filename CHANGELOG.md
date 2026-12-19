@@ -753,6 +753,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Behaviour change:** `lucid.peft` now sees BERT's and RoFormer's masked-LM decoder as the output head, so `target_modules="all-linear"` leaves an untied one unadapted, as it already did for `lm_head` (LCD-1111).
 - `is_model` takes `name: object` (it answers `False` for anything that is not a registered name); a `pathlib.Path` given to `from_pretrained` now reaches the directory branch (LCD-1111).
 - **Behaviour change:** Swin's patch-embedding stem zero-pads right and bottom when height or width is not a multiple of `patch_size`, matching the `transformers` reference instead of silently dropping border pixels; inputs already on the patch grid are bit-identical (LCD-1115).
+- share UnsignedWord between IntGemm and wrap (LCD-1123)
 
 ---
 

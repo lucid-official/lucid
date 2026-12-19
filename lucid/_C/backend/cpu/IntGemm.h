@@ -17,7 +17,8 @@
 // terms, so one 32-bit word serves int8, int16 and int32 and the result is cut
 // to the dtype at the store.  The word is never narrower than ``unsigned int``:
 // two ``uint16_t`` operands would otherwise promote to *signed* ``int``, and
-// 65535 * 65535 overflows it.
+// 65535 * 65535 overflows it.  ``UnsignedWord`` in ``core/WrappingArith.h`` is that word, the one
+// every other integer kernel's ``wrapping_*`` helper runs in too.
 //
 // Every output element is the dot product of one row of ``A`` and one column of
 // ``B`` taken along ``K``, so the kernel lays both out contiguous along ``K`` —
@@ -33,15 +34,12 @@
 #include <vector>
 
 #include "../../core/Dtype.h"
+#include "../../core/WrappingArith.h"
 #include "Parallel.h"
 
 namespace lucid::backend::cpu {
 
 namespace int_gemm_detail {
-
-// The unsigned type the arithmetic of a ``T`` product runs in.
-template <typename T>
-using Word = std::conditional_t<(sizeof(T) <= sizeof(std::uint32_t)), std::uint32_t, std::uint64_t>;
 
 // Multiply-accumulates one task is worth: below it a dispatch costs more than
 // the rows it hands out.
@@ -69,7 +67,7 @@ void transpose_batch(const T* src, T* dst, std::size_t batch, std::size_t rows, 
 // The dot product of two length-``k`` rows, wrapped to ``T``.
 template <typename T>
 T dot_wrapped(const T* a, const T* b, std::size_t k) {
-    using W = Word<T>;
+    using W = UnsignedWord<T>;
     W acc = 0;
     for (std::size_t i = 0; i < k; ++i)
         acc += static_cast<W>(a[i]) * static_cast<W>(b[i]);

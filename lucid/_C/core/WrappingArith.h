@@ -32,40 +32,38 @@
 
 namespace lucid {
 
-namespace wrapping_detail {
-
 // The unsigned type the arithmetic of a ``T`` runs in: ``T``'s own width, and at least
-// ``unsigned int`` so that no operand promotes to a signed type.
+// ``unsigned int`` so that no operand promotes to a signed type.  Kernels that keep their own
+// loop because the compiler vectorises it as a plain unsigned reduction (the integer GEMM dot
+// product) take their accumulator type from here rather than spelling the rule a second time.
 template <std::signed_integral T>
-using Word = std::common_type_t<std::make_unsigned_t<T>, unsigned int>;
-
-}  // namespace wrapping_detail
+using UnsignedWord = std::common_type_t<std::make_unsigned_t<T>, unsigned int>;
 
 // ``a + b`` modulo 2^N.
 template <std::signed_integral T>
 [[nodiscard]] constexpr T wrapping_add(T a, T b) noexcept {
-    using W = wrapping_detail::Word<T>;
+    using W = UnsignedWord<T>;
     return static_cast<T>(static_cast<W>(a) + static_cast<W>(b));
 }
 
 // ``a - b`` modulo 2^N.
 template <std::signed_integral T>
 [[nodiscard]] constexpr T wrapping_sub(T a, T b) noexcept {
-    using W = wrapping_detail::Word<T>;
+    using W = UnsignedWord<T>;
     return static_cast<T>(static_cast<W>(a) - static_cast<W>(b));
 }
 
 // ``a * b`` modulo 2^N.
 template <std::signed_integral T>
 [[nodiscard]] constexpr T wrapping_mul(T a, T b) noexcept {
-    using W = wrapping_detail::Word<T>;
+    using W = UnsignedWord<T>;
     return static_cast<T>(static_cast<W>(a) * static_cast<W>(b));
 }
 
 // ``-a`` modulo 2^N: ``-INT_MIN`` is ``INT_MIN``.
 template <std::signed_integral T>
 [[nodiscard]] constexpr T wrapping_neg(T a) noexcept {
-    using W = wrapping_detail::Word<T>;
+    using W = UnsignedWord<T>;
     return static_cast<T>(W{0} - static_cast<W>(a));
 }
 
