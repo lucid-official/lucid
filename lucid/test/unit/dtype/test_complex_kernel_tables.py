@@ -613,36 +613,16 @@ _GRAD_EXPOS = np.array(
 )
 
 
-#: The CPU stream's complex multiply recovers an infinity from ``inf * NaN`` (C99 Annex G); the
-#: reference's and Metal's multiply give NaN.  The gradient of ``pow`` multiplies by the forward
-#: value at a zero base, which is ``inf + NaN j`` for a negative real exponent.
-_GRAD_PLACEMENTS = [
-    (
-        pytest.param(
-            *p.values,
-            marks=pytest.mark.xfail(
-                strict=True,
-                raises=AssertionError,
-                reason="LCD-1091: CPU complex multiply recovers inf from inf*NaN (Annex G), "
-                "so the CPU pow gradient at a zero base differs",
-            ),
-            id=p.id,
-        )
-        if p.values[0] == "cpu"
-        else p
-    )
-    for p in _PLACEMENTS
-]
-
-
 @pytest.mark.parity
-@pytest.mark.parametrize(("device", "dtype"), _GRAD_PLACEMENTS)
+@pytest.mark.parametrize(("device", "dtype"), _PLACEMENTS)
 def test_pow_gradient_at_a_zero_base_is_nan_where_the_reference_is(
     ref: ModuleType, device: str, dtype: lucid.dtype
 ) -> None:
     """Metal's gradient of ``0 ** y`` was a finite zero where the reference's is NaN, since the
-    forward value it differentiates was 0.  On the CPU stream the gradient is ``-inf`` where the
-    reference's is NaN, at 6 of the 14 exponents for the base and 4 for the exponent (LCD-1091)."""
+    forward value it differentiates was 0.  The CPU stream's was ``-inf`` where the reference's is
+    NaN, at 6 of the 14 exponents for the base and 4 for the exponent: its complex multiply
+    recovered an infinity from ``inf * NaN`` (C99 Annex G) where the reference's does not
+    (LCD-1091)."""
     name = str(dtype).removeprefix("lucid.")
 
     def grads(lib: ModuleType) -> list[np.ndarray]:
