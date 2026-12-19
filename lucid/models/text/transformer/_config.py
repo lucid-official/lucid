@@ -17,7 +17,12 @@ from dataclasses import dataclass
 from typing import ClassVar, override
 
 from lucid.models._meta import model_family_meta
-from lucid.models.text._common._config import LanguageModelConfig, TextActivation
+from lucid.models._utils._common import check_positive
+from lucid.models.text._common._config import (
+    LanguageModelConfig,
+    TextActivation,
+    check_classifier_head,
+)
 
 
 @model_family_meta(
@@ -137,12 +142,13 @@ class TransformerConfig(LanguageModelConfig):
     @override
     def __post_init__(self) -> None:
         super().__post_init__()
-        if self.num_decoder_layers <= 0:
-            raise ValueError(f"num_decoder_layers must be positive, got {self.num_decoder_layers}")
-        if self.decoder_vocab_size is not None and self.decoder_vocab_size <= 0:
-            raise ValueError(
-                f"decoder_vocab_size must be positive when set, got {self.decoder_vocab_size}"
-            )
+        owner = type(self).__name__
+        check_positive(
+            owner,
+            num_decoder_layers=self.num_decoder_layers,
+            decoder_vocab_size=self.decoder_vocab_size,
+        )
+        check_classifier_head(self)
         if self.share_embeddings:
             tgt_v = self.decoder_vocab_size or self.vocab_size
             if tgt_v != self.vocab_size:
@@ -150,12 +156,6 @@ class TransformerConfig(LanguageModelConfig):
                     "share_embeddings=True requires decoder_vocab_size == vocab_size "
                     f"(or None), got src={self.vocab_size} / tgt={tgt_v}"
                 )
-        if self.num_labels <= 0:
-            raise ValueError(f"num_labels must be positive, got {self.num_labels}")
-        if self.classifier_dropout is not None and not (0.0 <= self.classifier_dropout < 1.0):
-            raise ValueError(
-                "classifier_dropout must be in [0, 1) or None, got " f"{self.classifier_dropout}"
-            )
 
     @property
     def effective_decoder_vocab_size(self) -> int:

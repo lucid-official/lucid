@@ -504,6 +504,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - harden generative config validation (LCD-1129)
 
+- harden text config validation (LCD-1129)
+
 ### Added
 
 - expose Tracer.is_constant for a value kept past the call

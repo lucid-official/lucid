@@ -12,9 +12,10 @@ decision — if only one family uses it, keep it in that family's config.
 """
 
 from dataclasses import dataclass
-from typing import ClassVar, Literal
+from typing import ClassVar, Literal, Protocol
 
 from lucid.models._base import ModelConfig
+from lucid.models._utils._common import check_divisible, check_dropout, check_positive
 
 # Activation alias accepted by every text family — narrower than the full
 # nn.functional surface so misspellings raise a Literal error early.
@@ -101,22 +102,59 @@ class LanguageModelConfig(ModelConfig):
     use_cache: bool = True
 
     def __post_init__(self) -> None:
-        if self.hidden_size % self.num_attention_heads != 0:
-            raise ValueError(
-                f"hidden_size ({self.hidden_size}) must be divisible by "
-                f"num_attention_heads ({self.num_attention_heads})"
-            )
-        if self.vocab_size <= 0:
-            raise ValueError(f"vocab_size must be positive, got {self.vocab_size}")
-        if self.num_hidden_layers <= 0:
-            raise ValueError(f"num_hidden_layers must be positive, got {self.num_hidden_layers}")
-        if not 0.0 <= self.hidden_dropout < 1.0:
-            raise ValueError(f"hidden_dropout must be in [0, 1), got {self.hidden_dropout}")
-        if not 0.0 <= self.attention_dropout < 1.0:
-            raise ValueError(f"attention_dropout must be in [0, 1), got {self.attention_dropout}")
-        if self.layer_norm_eps <= 0.0:
-            raise ValueError(f"layer_norm_eps must be positive, got {self.layer_norm_eps}")
+        owner = type(self).__name__
+        # Token ids are not checked here: 0 is a real id, and holding one
+        # against the vocabulary is the family's call (T5 does it for
+        # ``decoder_start_token_id``).
+        check_positive(
+            owner,
+            vocab_size=self.vocab_size,
+            hidden_size=self.hidden_size,
+            num_hidden_layers=self.num_hidden_layers,
+            num_attention_heads=self.num_attention_heads,
+            intermediate_size=self.intermediate_size,
+            max_position_embeddings=self.max_position_embeddings,
+            layer_norm_eps=self.layer_norm_eps,
+        )
+        check_divisible(
+            owner, "hidden_size", self.hidden_size, "num_attention_heads", self.num_attention_heads
+        )
+        check_dropout(
+            owner, hidden_dropout=self.hidden_dropout, attention_dropout=self.attention_dropout
+        )
+
+
+class _ClassifierHeadConfig(Protocol):
+    """The fields a sequence- or token-classification head config shares (read-only views)."""
+
+    @property
+    def num_labels(self) -> int: ...
+    @property
+    def classifier_dropout(self) -> float | None: ...
+
+
+def check_classifier_head(config: _ClassifierHeadConfig) -> None:
+    """Refuse a classification head with no labels or a dropout that is no probability.
+
+    BERT, GPT, GPT-2, RoFormer and the Transformer all carry the same two
+    head fields; ``classifier_dropout=None`` falls back to ``hidden_dropout``
+    and is not checked.
+
+    Parameters
+    ----------
+    config : BERTConfig or GPTConfig or GPT2Config or RoFormerConfig or TransformerConfig
+        A config with ``num_labels`` and ``classifier_dropout``.
+
+    Raises
+    ------
+    ValueError
+        If ``num_labels`` is not positive or ``classifier_dropout`` is set
+        outside ``[0, 1)``.
+    """
+    owner = type(config).__name__
+    check_positive(owner, num_labels=config.num_labels)
+    check_dropout(owner, classifier_dropout=config.classifier_dropout)
 
 
 # Common config field aliases — keeps the import surface small.
-__all__ = ["LanguageModelConfig", "TextActivation"]
+__all__ = ["LanguageModelConfig", "TextActivation", "check_classifier_head"]

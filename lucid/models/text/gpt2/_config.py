@@ -11,7 +11,11 @@ from dataclasses import dataclass
 from typing import ClassVar, override
 
 from lucid.models._meta import model_family_meta
-from lucid.models.text._common._config import LanguageModelConfig, TextActivation
+from lucid.models.text._common._config import (
+    LanguageModelConfig,
+    TextActivation,
+    check_classifier_head,
+)
 
 
 @model_family_meta(
@@ -106,9 +110,4 @@ class GPT2Config(LanguageModelConfig):
     @override
     def __post_init__(self) -> None:
         super().__post_init__()
-        if self.num_labels <= 0:
-            raise ValueError(f"num_labels must be positive, got {self.num_labels}")
-        if self.classifier_dropout is not None and not (0.0 <= self.classifier_dropout < 1.0):
-            raise ValueError(
-                "classifier_dropout must be in [0, 1) or None, got " f"{self.classifier_dropout}"
-            )
+        check_classifier_head(self)

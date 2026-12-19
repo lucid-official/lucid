@@ -24,6 +24,7 @@ from dataclasses import dataclass
 from typing import ClassVar, override
 
 from lucid.models._meta import model_family_meta
+from lucid.models._utils._common import check_positive
 from lucid.models.text._common._config import LanguageModelConfig, TextActivation
 
 
@@ -140,10 +141,9 @@ class T5Config(LanguageModelConfig):
     @override
     def __post_init__(self) -> None:
         super().__post_init__()
-        if self.head_dim <= 0:
-            raise ValueError(f"head_dim must be positive, got {self.head_dim}")
-        if self.num_decoder_layers <= 0:
-            raise ValueError(f"num_decoder_layers must be positive, got {self.num_decoder_layers}")
+        check_positive(
+            type(self).__name__, head_dim=self.head_dim, num_decoder_layers=self.num_decoder_layers
+        )
         buckets = self.relative_attention_num_buckets
         if buckets < 4:
             raise ValueError(
