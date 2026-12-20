@@ -281,6 +281,23 @@ def test_number_over_complex_gradient_matches_the_reference(
     _assert_same(grad(lucid), grad(ref), name)
 
 
+@pytest.mark.parametrize("number", [2.5, 1 + 2j, 3])
+@pytest.mark.parametrize(("device", "dtype"), _PLACEMENTS)
+def test_every_spelling_of_number_over_complex_answers_alike(
+    number: complex, device: str, dtype: lucid.dtype
+) -> None:
+    """``/``, ``div``, ``divide`` and ``true_divide`` with the number first are one division, at
+    every special divisor.  (The reference's own function spellings take the quotient and differ
+    from its ``/`` at a divisor that is zero in both lanes; Lucid's spellings do not disagree.)"""
+    name = str(dtype).removeprefix("lucid.")
+    x = _tensor(lucid, _VALUES, name, device)
+    want = _numpy(number / x)
+    for spelling in (lucid.div, lucid.divide, lucid.true_divide):
+        _assert_same(_numpy(spelling(number, x)), want, name)
+    for spelling in (lucid.div, lucid.divide):
+        _assert_same(_numpy(spelling(number, x, rounding_mode=None)), want, name)
+
+
 @pytest.mark.parametrize(("device", "dtype"), _PLACEMENTS)
 def test_infinity_times_nan_is_nan(device: str, dtype: lucid.dtype) -> None:
     """The case of the report: ``(-1) * (inf + nan j)`` was ``-inf + nan j`` on the CPU stream."""
