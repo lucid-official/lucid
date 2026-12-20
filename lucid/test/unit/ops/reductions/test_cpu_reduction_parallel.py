@@ -75,7 +75,9 @@ def test_a_strided_sum_and_prod_fold_in_row_order(
 
 @pytest.mark.parametrize("dtype", [np.float32, np.float64])
 @pytest.mark.parametrize(("shape", "axis"), _STRIDED)
-def test_a_strided_extreme_keeps_nan_and_inf(shape: tuple[int, ...], axis: int, dtype: type) -> None:
+def test_a_strided_extreme_keeps_nan_and_inf(
+    shape: tuple[int, ...], axis: int, dtype: type
+) -> None:
     x = _normal(shape, dtype, seed=2)
     flat = x.reshape(-1)
     rng = np.random.default_rng(3)
@@ -89,13 +91,7 @@ def test_a_strided_extreme_keeps_nan_and_inf(shape: tuple[int, ...], axis: int, 
 
 # ── a long contiguous row is summed in fixed blocks ────────────────────────────
 
-_LONG = [
-    _ROW_BLOCK - 1,
-    _ROW_BLOCK,
-    _ROW_BLOCK + 1,
-    2 * _ROW_BLOCK + 5,
-    3 * _ROW_BLOCK,
-]
+_LONG = [_ROW_BLOCK - 1, _ROW_BLOCK, _ROW_BLOCK + 1, 2 * _ROW_BLOCK + 5, 3 * _ROW_BLOCK]
 
 
 def _blocked_sum(row: np.ndarray, dtype: type) -> float:
@@ -215,9 +211,7 @@ def test_arg_extremes_on_a_strided_axis_take_the_first_tie_and_the_first_nan(
     _check_extremum_indices(_slab(shape, _np(dtype), specials, seed=11), axis, device)
 
 
-@pytest.mark.parametrize(
-    ("device", "dtype"), device_dtype_params([lucid.float32, lucid.float64])
-)
+@pytest.mark.parametrize(("device", "dtype"), device_dtype_params([lucid.float32, lucid.float64]))
 def test_a_nan_at_either_end_of_a_strided_axis_wins(device: str, dtype: lucid.dtype) -> None:
     x = np.zeros((5, 9, 7), _np(dtype))
     x[:, 0, 0] = np.nan  # the first row
@@ -233,9 +227,7 @@ def test_a_nan_at_either_end_of_a_strided_axis_wins(device: str, dtype: lucid.dt
     assert got[0].tolist() == [0, 8, 3, 4, 0, 0, 0]
 
 
-@pytest.mark.parametrize(
-    ("device", "dtype"), device_dtype_params([lucid.float32, lucid.float64])
-)
+@pytest.mark.parametrize(("device", "dtype"), device_dtype_params([lucid.float32, lucid.float64]))
 def test_signed_zeros_tie_on_a_strided_axis(device: str, dtype: lucid.dtype) -> None:
     x = np.zeros((1, 6, 70), _np(dtype))
     x[0, 0, ::2] = -0.0
