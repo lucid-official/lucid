@@ -548,9 +548,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Rectified Flow now refuses a `resnet_groups` that gives some GroupNorm a group count that does not divide its width when the config is made (for example `base_channels=24, resnet_groups=5`), not later with a GroupNorm error when the model is built. The count is `min(width // 4, resnet_groups)` as before; the config checks the stem width, every stage width and every decoder skip-concat width, and the network reads the same function. Flow Matching no longer carries a `min(groups, channels)` fallback inside its GroupNorm blocks; the config guarantees the count. The config also checks `base_channels` against `resnet_groups` (the stem and the last skip-concat read it even when `channel_mult[0] != 1`). (LCD-1147)
 
-- derive tableaux in their own decimal context (LCD-1156)
+- `import lucid.diffeq` no longer sets the importing thread's `decimal` precision to 60 (it silently moved every later `Decimal` computation from 28 to 60 digits). The collocation tableaux are derived inside their own `decimal.Context`, and the derived tableaux are bit-identical to before. (LCD-1156)
 
-- finfo holds the exact IEEE constants (LCD-1156)
+- `lucid.finfo(...)` for `float16`, `bfloat16` and `float32` now returns the exact IEEE constants (`eps`, `max`, `min`, `tiny`, `smallest_normal`) instead of 8-digit decimal roundings, so the values equal the reference framework's field for field (for example `finfo(float16).tiny` is `6.103515625e-05`, not `6.1035e-05`; `finfo(float32).max` is `3.4028234663852886e+38`, not `3.4028235e+38`, which lay above the largest finite float32). `float64` is unchanged. (LCD-1156)
 
 ### Added
 
@@ -748,6 +748,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The zoo's accept-side config guard (`test_the_zoo_matrix_shrunken_config_is_not_refused`) replays the compile-matrix shrink over every registered default in every domain, not only vision (LCD-1113).
 
 ### Changed
+
+- **Behaviour change:** the Python-float values of `eps` / `max` / `min` / `tiny` / `smallest_normal` for those three dtypes change in the 3rd-9th significant digit (at most 2.6e-6 relative). Code that compared them to the old rounded literals, or printed them, sees the new exact numbers. Every value still rounds to the same number in its own dtype, so tensor arithmetic that used them is unchanged. `randint`/`random_` bounds checks for floating dtypes now use the exact largest finite value (the `from=... is out of bounds ... least value is ...` message quotes it) (LCD-1156).
 
 - **Behaviour change:** configs that Rectified Flow or Flow Matching could not build before (GroupNorm raised at construction) are now refused with a `ValueError` naming the width and the group count, from `RectifiedFlowConfig(...)`, `FlowMatchingConfig(...)` and `create_model(..., **overrides)`. Every config that built before still builds, with an identical `state_dict` and forward output (LCD-1147).
 
