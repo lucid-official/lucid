@@ -318,6 +318,10 @@ jobs:
           python -m pip install setuptools wheel cmake ninja "pybind11>=3.0,<3.1" \
               "clang-format>=22,<23"
           python -m pip install --no-build-isolation -e ".[test]"
+          # The pinned ruff, as the phase gate: the seed control in
+          # tools/test_rules.py fails without it (LCD-976).  Coverage never
+          # reached that test inside its old 45-minute limit.
+          python -m pip install --group lint
 
       - name: Run coverage
         # Model-zoo tests are excluded — they use 50–60 GB locally, far
