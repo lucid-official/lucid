@@ -1060,7 +1060,7 @@
     "lucid/utils/transforms/_presets.py": 1
    },
    "file-loc-over-cap": {
-    "lucid/_tensor/_dunders.py": 226,
+    "lucid/_tensor/_dunders.py": 224,
     "lucid/_tensor/tensor.py": 2333,
     "lucid/compile/_optim/compiler.py": 263,
     "lucid/coreml/_build.py": 1096,

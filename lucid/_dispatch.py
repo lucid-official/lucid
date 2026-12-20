@@ -1,4 +1,4 @@
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from typing import TYPE_CHECKING
 import weakref
 
@@ -81,8 +81,79 @@ _REAL_FLOATS: frozenset[_C_engine.Dtype] = frozenset(
 )
 
 
-def _scalar_power(base: _C_engine.TensorImpl, exponent: object) -> _C_engine.TensorImpl | None:
-    """``base ** exponent`` through ``pow_scalar`` when that is the same op.
+def _ones_in_graph(a: _C_engine.TensorImpl) -> _C_engine.TensorImpl:
+    """A tensor of ones shaped like ``a``, in ``a``'s graph with a zero derivative.
+
+    ``x ** 0`` is 1 at every element, a NaN or an infinity included, and its
+    derivative is 0.  Every element is overwritten by a fill rather than
+    computed from ``a``, so a non-finite ``a`` cannot reach the answer, and the
+    fill's gradient toward ``a`` is zero.
+    """
+    everywhere = _C_engine.full(list(a.shape), 1.0, _C_engine.Dtype.Bool, a.device)
+    return _C_engine.masked_fill(a, everywhere, 1.0)
+
+
+def _square(a: _C_engine.TensorImpl) -> _C_engine.TensorImpl:
+    return _C_engine.mul(a, a)
+
+
+def _cube(a: _C_engine.TensorImpl) -> _C_engine.TensorImpl:
+    return _C_engine.mul(_C_engine.mul(a, a), a)
+
+
+def _inverse_square(a: _C_engine.TensorImpl) -> _C_engine.TensorImpl:
+    return _C_engine.reciprocal(_C_engine.mul(a, a))
+
+
+#: The exponents a complex ``x ** exponent`` takes an operation for, and the
+#: operation: what the reference's tensor-scalar power does before it reaches the
+#: general ``pow``.  Each is a different answer from ``pow`` at a zero, an infinite
+#: or a NaN element (``pow(0, 0)`` is NaN, ``x * x`` of an infinity is not), and
+#: ``x ** 1`` is a copy whose derivative at 0 is 1, not ``pow``'s NaN.
+#: ``pow_scalar`` holds the same exponents for the real dtypes
+#: (``cpu::with_exact_power``, ``gpu_pow_detail::is_special_exponent``) and has no
+#: complex kernel.
+_COMPLEX_POWERS: dict[complex, Callable[[_C_engine.TensorImpl], _C_engine.TensorImpl]] = {
+    0.0: _ones_in_graph,
+    1.0: _C_engine.contiguous,
+    2.0: _square,
+    3.0: _cube,
+    -2.0: _inverse_square,
+    0.5: _C_engine.sqrt,
+    -0.5: _C_engine.rsqrt,
+    -1.0: _C_engine.reciprocal,
+}
+
+
+def _complex_scalar_power(
+    base: _C_engine.TensorImpl, exponent: bool | int | float | complex, *, inplace: bool
+) -> _C_engine.TensorImpl | None:
+    """``base ** exponent`` for the exponents of ``_COMPLEX_POWERS``, else ``None``.
+
+    The table is keyed by the number, so ``2``, ``2.0``, ``True`` for 1 and
+    ``2 + 0j`` find one row, as the reference's ``Scalar::equal`` does.  It
+    applies when the power is computed in a complex dtype: a complex tensor, or
+    a real one raised to a complex number.
+
+    The in-place form reads a copy of ``base``: the operation saves what it
+    reads, and the write that follows bumps the version of ``base``'s buffer,
+    which made backward refuse the very power that wrote it.  The copy
+    records nothing.
+    """
+    rule = _COMPLEX_POWERS.get(exponent)
+    if rule is None:
+        return None
+    dt = _promotion.result_type(base, exponent)
+    if not _promotion.is_complex(dt):
+        return None
+    operand = base if base.dtype == dt else _C_engine.astype(base, dt)
+    return rule(_C_engine.contiguous(operand) if inplace else operand)
+
+
+def _scalar_power(
+    base: _C_engine.TensorImpl, exponent: object, *, inplace: bool = False
+) -> _C_engine.TensorImpl | None:
+    """``base ** exponent`` through the scalar-exponent rule that is the same op.
 
     A Python number as the exponent of a real floating tensor is a constant
     of the base's dtype, so the general tensor power only made a 0-d tensor
@@ -91,18 +162,50 @@ def _scalar_power(base: _C_engine.TensorImpl, exponent: object) -> _C_engine.Ten
     with the single correctly rounded operation each one is — ``x ** 2``
     on the CPU was 180 times ``x * x``.
 
-    Returns ``None`` for anything else — a tensor, a bool, an integer or
-    complex base — which keeps the general path and its promotion rules.
-    When the computation stays in a half dtype (outside Metal autocast),
-    ``PowScalarBackward::forward`` rounds the exponent to that half dtype.
+    A power computed in a complex dtype has no ``pow_scalar`` kernel; those
+    exponents take ``_COMPLEX_POWERS`` (:func:`_complex_scalar_power`),
+    the reference's answers at a zero, an infinite or a NaN element.
+
+    Returns ``None`` for anything else — a tensor, a bool, an integer base — which
+    keeps the general path and its promotion rules.  When the computation stays
+    in a half dtype (outside Metal autocast), ``PowScalarBackward::forward``
+    rounds the exponent to that half dtype.
+
+    ``inplace`` is the ``pow_`` / ``**=`` form, whose engine kernel stays in
+    charge of every dtype but the complex ones.
     """
     exponent = _promotion.as_number(exponent)
-    check_pow_scalar(base.dtype, exponent)
-    if isinstance(exponent, bool) or not isinstance(exponent, (int, float)):
+    if not isinstance(exponent, _promotion.NUMBER):
         return None
-    if base.dtype not in _REAL_FLOATS:
+    dtype = base.dtype
+    if inplace and not _promotion.is_complex(dtype):
         return None
-    return _C_engine.pow_scalar(base, float(exponent))
+    check_pow_scalar(dtype, exponent)
+    if inplace:
+        return _complex_scalar_power(base, exponent, inplace=True)
+    if dtype in _REAL_FLOATS and not isinstance(exponent, (bool, complex)):
+        return _C_engine.pow_scalar(base, float(exponent))
+    if isinstance(exponent, complex) or _promotion.is_complex(dtype):
+        return _complex_scalar_power(base, exponent, inplace=False)
+    return None
+
+
+def _scalar_base_power(base: object, exponent: _C_engine.TensorImpl) -> _C_engine.TensorImpl | None:
+    """``base ** exponent`` for a Python number ``base`` of 1 over a complex result, else ``None``.
+
+    The reference answers ``1 ** y`` with ones, for any ``y`` — an infinite or
+    NaN element included.  ``pow`` of a complex 1 makes a NaN of those, and the
+    gradient toward ``y`` is zero (``log 1``).  A real result needs no rule:
+    the C library's ``pow(1, y)`` is already 1.  A bool base is no 1 here
+    (``True ** y`` is the general power), though a bool exponent is a 0 or a 1.
+    """
+    base = _promotion.as_number(base)
+    if isinstance(base, bool) or not isinstance(base, (int, float, complex)) or base != 1:
+        return None
+    dt = _promotion.result_type(exponent, base)
+    if not _promotion.is_complex(dt):
+        return None
+    return _ones_in_graph(exponent if exponent.dtype == dt else _C_engine.astype(exponent, dt))
 
 
 def _is_bool_operand(x: object) -> bool:

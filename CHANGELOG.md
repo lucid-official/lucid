@@ -558,6 +558,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The gradient of a complex `scatter_reduce(..., "prod")` is now conjugated (`z.grad = dL/dx + i dL/dy`, the same convention as every other op) on CPU and Metal; it used to return the real-dtype chain rule `g * others` instead of `g * conj(others)`. Real dtypes are unchanged. (LCD-1138)
 
+- complex ** number uses the reference exponent table (LCD-1090)
+
 ### Added
 
 - expose Tracer.is_constant for a value kept past the call

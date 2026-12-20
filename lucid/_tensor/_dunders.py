@@ -13,11 +13,10 @@ from lucid._dispatch import (
     _binary_operands,
     _reflected_true_divide,
     _refuse_bool_subtraction,
-    _scalar_power,
     _unwrap_or_scalar,
     _wrap,
 )
-from lucid._ops._adapters import _power_operands
+from lucid._ops._adapters import _power
 from lucid._tensor._indexing import _adopt_inplace, _getitem, _setitem
 from lucid._tensor._unary_plus import __pos__
 
@@ -606,6 +605,11 @@ def __pow__(self: Tensor, other: TensorOrScalar) -> Tensor:
     Negative base with non-integer exponent produces NaN under IEEE
     754 unless complex dtype is used.
 
+    The exponents 0, 1, 2, 3, -1, -2, 0.5 and -0.5, as a Python number, are
+    the operations they name (ones, a copy, ``x * x``, ``1 / x``, ``sqrt``...)
+    for a complex tensor as for a real one, so ``0 ** 0`` is 1 and a NaN stays
+    out of ``x ** 0``.
+
     Examples
     --------
     >>> import lucid
@@ -615,11 +619,7 @@ def __pow__(self: Tensor, other: TensorOrScalar) -> Tensor:
     >>> a ** lucid.tensor([3.0, 2.0, 1.0])
     tensor([1., 4., 3.])
     """
-    scalar = _scalar_power(self._impl, other)
-    if scalar is not None:
-        return _wrap(scalar)
-    a, b = _power_operands(self, other)
-    return _wrap(_C_engine.pow(a, b))
+    return _wrap(_power(self._impl, other))
 
 
 def __rpow__(self: Tensor, other: TensorOrScalar) -> Tensor:
@@ -652,8 +652,7 @@ def __rpow__(self: Tensor, other: TensorOrScalar) -> Tensor:
     >>> 2 ** a
     tensor([2., 4., 8.])
     """
-    a, b = _power_operands(other, self)
-    return _wrap(_C_engine.pow(a, b))
+    return _wrap(_power(other, self._impl))
 
 
 def __ipow__(self: Tensor, other: TensorOrScalar) -> Tensor:
@@ -688,8 +687,7 @@ def __ipow__(self: Tensor, other: TensorOrScalar) -> Tensor:
     >>> a
     tensor([1., 4., 9.])
     """
-    a, b = _power_operands(self, other, inplace=True)
-    return _adopt_inplace(self, _C_engine.pow_(a, b), "**=")
+    return _adopt_inplace(self, _power(self._impl, other, inplace=True), "**=")
 
 
 def __matmul__(self: Tensor, other: Tensor) -> Tensor:

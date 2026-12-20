@@ -544,28 +544,31 @@ def test_pow_patches_only_the_zero_lanes_in_every_layout(device: str, dtype: luc
     run(np.array(0j), np.array([0, 1, -1, 2.5], dtype=np.complex128))
 
 
-_ZERO_EXPONENT_XFAIL = pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="LCD-1090: complex z ** 0 gives NaN at a zero entry; the reference fills 1",
+#: The exponents that are an MLX complex reciprocal (-1, -2) or rsqrt (-0.5) on Metal.
+_MLX_SCALAR_EXPONENTS = {-2.0, -1.0, -0.5}
+_METAL_ZERO_BASE = (
+    "LCD-1137: Metal complex reciprocal/rsqrt at a zero base answer NaN where the reference answers "
+    "inf + NaN j; a power to this exponent is that operation (LCD-1090)"
 )
-_SCALAR_EXPONENTS = [
-    -2.5,
-    -2.0,
-    -1.0,
-    -0.5,
-    0.5,
-    1.0,
-    2.0,
-    2.5,
-    pytest.param(0.0, marks=_ZERO_EXPONENT_XFAIL, id="0.0"),
-    pytest.param(0, marks=_ZERO_EXPONENT_XFAIL, id="0"),
-]
+_SCALAR_EXPONENTS = [-2.5, -2.0, -1.0, -0.5, 0.5, 1.0, 2.0, 2.5, 0.0, 0]
+
+
+def _scalar_exponent_params() -> list[Any]:
+    out = []
+    for expo in _SCALAR_EXPONENTS:
+        for placement in _PLACEMENTS:
+            device, dtype = placement.values
+            marks = (
+                [pytest.mark.xfail(strict=True, raises=AssertionError, reason=_METAL_ZERO_BASE)]
+                if device == "metal" and expo in _MLX_SCALAR_EXPONENTS
+                else []
+            )
+            out.append(pytest.param(expo, device, dtype, marks=marks, id=f"{expo}-{placement.id}"))
+    return out
 
 
 @pytest.mark.parity
-@pytest.mark.parametrize(("device", "dtype"), _PLACEMENTS)
-@pytest.mark.parametrize("expo", _SCALAR_EXPONENTS)
+@pytest.mark.parametrize(("expo", "device", "dtype"), _scalar_exponent_params())
 def test_pow_of_a_zero_tensor_to_a_scalar_exponent(
     ref: ModuleType, expo: float, device: str, dtype: lucid.dtype
 ) -> None:

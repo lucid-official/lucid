@@ -21,6 +21,7 @@ from lucid._dispatch import (
     _binary_operands,
     _promote_impls,
     _refuse_bool_subtraction,
+    _scalar_base_power,
     _scalar_power,
     _unwrap,
     _unwrap_or_scalar,
@@ -163,6 +164,23 @@ def _power_operands(
     return a, b
 
 
+def _power(base: object, exponent: object, *, inplace: bool = False) -> _Impl:
+    """``base ** exponent``, the one route of ``pow``, ``pow_`` and the three power operators.
+
+    The scalar rules first (``_scalar_power``, ``_scalar_base_power``), then the general power
+    over :func:`_power_operands`, so every spelling takes the same rules.
+    """
+    scalar = None
+    if isinstance(base, _C_engine.TensorImpl):
+        scalar = _scalar_power(base, exponent, inplace=inplace)
+    elif not inplace and isinstance(exponent, _C_engine.TensorImpl):
+        scalar = _scalar_base_power(base, exponent)
+    if scalar is not None:
+        return scalar
+    a, b = _power_operands(base, exponent, inplace=inplace)
+    return _C_engine.pow_(a, b) if inplace else _C_engine.pow(a, b)
+
+
 def _make_arith_adapter(
     engine_fn: Callable[[_Impl, _Impl], _Impl], *, inplace: bool = False
 ) -> Callable[..., _Impl]:
@@ -208,15 +226,9 @@ def _make_arith_adapter(
             scale = alpha if type(alpha) is int else scale_factor(alpha, name, "alpha")
         if subtracts:
             _refuse_bool_subtraction(input, other)
-        if powers and isinstance(input, _C_engine.TensorImpl):
-            scalar = _scalar_power(input, other)
-            if scalar is not None:
-                return scalar
-        a, b = (
-            _power_operands(input, other, inplace=inplace)
-            if raises_to_power
-            else _binary_operands(input, other, opmath=opmath, inplace=inplace)
-        )
+        if raises_to_power:
+            return _power(input, other, inplace=inplace)
+        a, b = _binary_operands(input, other, opmath=opmath, inplace=inplace)
         if adds_or_subtracts and (scale != 1 or isinstance(scale, (bool, float, complex))):
             b = _scale_by_alpha(a, b, scale, subtracts=subtracts)
         return engine_fn(a, b)

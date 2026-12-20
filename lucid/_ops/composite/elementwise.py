@@ -793,12 +793,13 @@ def float_power(input: Tensor | Scalar | complex, exponent: Tensor | Scalar | co
         val = complex(input) if isinstance(input, complex) else float(_promotion.as_number(input))
         input = lucid.full((), val, dtype=target, device=exponent.device)
     if not _is_tensor(exponent) and _is_tensor(input):
-        val = (
+        # A number stays a number: ``pow`` takes its scalar-exponent rules
+        # (``x ** 0`` is 1, ``x ** 2`` is ``x * x``) for it, which a 0-d tensor misses.
+        exponent = (
             complex(exponent)
             if isinstance(exponent, complex)
             else float(_promotion.as_number(exponent))
         )
-        exponent = lucid.full((), val, dtype=target, device=input.device)
     # ``cast`` evaluates its first argument at run time, and ``Tensor``
     # is imported here only under ``TYPE_CHECKING`` — so the bare name
     # raised ``NameError`` on **every** call and float_power had never
