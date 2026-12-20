@@ -133,7 +133,7 @@ Storage GpuBackend::max_pool_nd_backward(const Storage& grad_out,
     for (int i = 0; i < N && nonoverlap_2d; ++i)
         // The interleave-reshape reconstruction assumes the windows tile
         // the input exactly.  A ceil-mode overhang breaks that (O*K > S),
-        // so such pools must take the general scatter path.
+        // so such pools take the gather below.
         if (opts.stride[i] != opts.K[i] || opts.pad[i] != 0 || O[i] * opts.K[i] != S[i])
             nonoverlap_2d = false;
     if (nonoverlap_2d) {
