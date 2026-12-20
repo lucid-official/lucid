@@ -21,7 +21,7 @@ import lucid.optim as optim
 from lucid.models import create_model
 from lucid.models.generative.diamond import DIAMONDConfig, DIAMONDForWorldModeling, DIAMONDModel
 from lucid.models.generative.diamond import _config as _diamond_config
-from lucid.models.generative.diamond._config import _norm_widths
+from lucid.models.generative.diamond._config import _attention_widths, _norm_widths
 from lucid.models.generative.diamond._model import _SelfAttention2d
 from lucid.test._fixtures.devices import metal_available
 
@@ -922,7 +922,7 @@ def test_the_config_refuses_exactly_the_configs_the_network_cannot_build(
     """With the config check off, GroupNorm itself is the oracle: refused <=> unbuildable.
 
     Build only: whether an attention block's heads tile its width is a separate rule that a
-    forward pass, not a build, exercises.
+    forward pass, not a build, exercises; it has its own guard below, so it is switched off here.
     """
     widths = (32, 34, 64, 66, 96, 100)
     stacks = [(w,) for w in widths] + list(itertools.product(widths, repeat=2))
@@ -938,18 +938,20 @@ def test_the_config_refuses_exactly_the_configs_the_network_cannot_build(
         if network == "upsampler":
             kwargs["upsampling_factor"] = 2
         with monkeypatch.context() as unchecked:
-            unchecked.setattr(_diamond_config, "_check_norm_groups", lambda config: None)
-            config = _tiny(**kwargs)
-        try:
-            DIAMONDModel(config)
-            buildable = True
-        except ValueError:
-            buildable = False
-        try:
-            _tiny(**kwargs)
-            accepted = True
-        except ValueError:
-            accepted = False
+            unchecked.setattr(_diamond_config, "_check_attention_heads", lambda config: None)
+            with monkeypatch.context() as norms_off:
+                norms_off.setattr(_diamond_config, "_check_norm_groups", lambda config: None)
+                config = _tiny(**kwargs)
+            try:
+                DIAMONDModel(config)
+                buildable = True
+            except ValueError:
+                buildable = False
+            try:
+                _tiny(**kwargs)
+                accepted = True
+            except ValueError:
+                accepted = False
         refused += not accepted
         built += buildable
         if accepted != buildable:
@@ -979,6 +981,238 @@ def test_a_valid_non_default_config_trains_and_imagines_through_the_factory() ->
     )
     assert isinstance(model, DIAMONDModel)
     assert min(n.num_groups for n in _group_norms(model.denoiser)) > 1
+    config = model.config
+    out = model(_history(config=config), _actions(config=config), lucid.randn((2, 3, 16, 16)))
+    params = [p for p in model.denoiser.parameters() if p.requires_grad]
+    optimizer = optim.SGD(params, lr=1e-2)
+    optimizer.zero_grad()
+    out.loss.backward()
+    assert bool(out.loss.isfinite().all().item())
+    optimizer.step()
+    with lucid.no_grad():
+        frame = model.eval().imagine_frame(
+            _history(config=config), _actions(config=config), steps=1
+        )
+    assert frame.shape == (2, 3, 16, 16)
+    assert bool(frame.isfinite().all().item())
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Attention head count — one rule, owned by the config (LCD-1162)
+# ─────────────────────────────────────────────────────────────────────────────
+
+
+def _attention_blocks(module: nn.Module) -> list[_SelfAttention2d]:
+    return [m for m in module.modules() if isinstance(m, _SelfAttention2d)]
+
+
+_HEADS_RULE = re.escape("its head count max(1, width // attention_head_dim)")
+
+
+@pytest.mark.parametrize(
+    "kwargs, network, width, heads",
+    [
+        # 66 // 8 = 8 heads, and 66 is not a multiple of 8: the report's repro, whose middle
+        # blocks attend although no resolution does.
+        ({"unet_channels": (66, 66), "unet_layers": (1, 1), "attn_depths": (0, 0)}, "unet", 66, 8),
+        # The same width at another head dimension: 66 // 16 = 4.
+        (
+            {"unet_channels": (66, 66), "unet_layers": (1, 1), "attention_head_dim": 16},
+            "unet",
+            66,
+            4,
+        ),
+        # Stage 0 attends at 28 (3 heads); the middle width 16 is fine.
+        ({"unet_channels": (28, 16), "unet_layers": (1, 1), "attn_depths": (1, 0)}, "unet", 28, 3),
+        # Stage 1 attends at 16, but its decoder's last block steps down to stage 0's 28.
+        ({"unet_channels": (28, 16), "unet_layers": (1, 1), "attn_depths": (0, 1)}, "unet", 28, 3),
+        (
+            {"upsampler_channels": (66, 66), "upsampler_layers": (1, 1), "upsampling_factor": 2},
+            "upsampler",
+            66,
+            8,
+        ),
+        (
+            {
+                "upsampler_channels": (28, 16),
+                "upsampler_layers": (1, 1),
+                "upsampler_attn_depths": (1, 0),
+                "upsampling_factor": 2,
+            },
+            "upsampler",
+            28,
+            3,
+        ),
+        # The reward encoder's extra bottom stage attends at the deepest width.
+        ({"reward_channels": (8, 66), "reward_layers": (1, 1)}, "reward", 66, 8),
+    ],
+)
+def test_an_attended_width_the_head_count_does_not_divide_is_refused_at_config_time(
+    kwargs: dict[str, object], network: str, width: int, heads: int
+) -> None:
+    """The reshape that splits a width into heads used to fail at the first forward."""
+    with pytest.raises(
+        ValueError,
+        match=rf"DIAMONDConfig: {network} attention width \({width}\) must be divisible by "
+        rf"{_HEADS_RULE} \({heads}\)",
+    ):
+        _tiny(**kwargs)
+
+
+def test_a_width_no_block_attends_at_is_free() -> None:
+    """Widths that only reach a convolution and a norm are not split into heads."""
+    # Stage 0 (28) has no flag, and stage 1's step-down is stage 0's: with neither attending the
+    # 28-wide stage is never split, and 16 attends in the middle only.
+    config = _tiny(unet_channels=(28, 16), unet_layers=(1, 1), attn_depths=(0, 0), with_agent=False)
+    model = DIAMONDModel(config)
+    assert {a.heads for a in _attention_blocks(model.denoiser)} == {2}
+    # No agent, so the reward encoder (and its bottom attention) is not built.
+    off = _tiny(with_agent=False, reward_channels=(8, 66), reward_layers=(1, 1))
+    assert "reward" not in _attention_widths(off)
+
+
+def test_a_width_below_the_head_dimension_attends_as_one_head() -> None:
+    """``max(1, c // head_dim)``: 12 channels at head_dim 8 is one head of 12, and it forwards."""
+    block = _SelfAttention2d(12, 8)
+    assert block.heads == 1
+    assert tuple(block(lucid.randn((1, 12, 2, 2))).shape) == (1, 12, 2, 2)
+    _tiny(unet_channels=(12, 12), unet_layers=(1, 1))
+
+
+def test_an_attention_override_is_refused_when_the_config_is_made() -> None:
+    """The report's repro, through the factory: ``create_model`` builds the config first."""
+    with pytest.raises(ValueError, match=r"DIAMONDConfig: unet attention width \(66\)"):
+        create_model(
+            "diamond",
+            sample_size=16,
+            unet_channels=(66, 66),
+            unet_layers=(1, 1),
+            attn_depths=(0, 0),
+            cond_dim=16,
+        )
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {},
+        {"unet_channels": (64, 96), "unet_layers": (2, 1), "attn_depths": (0, 1)},
+        {"unet_channels": (64, 96), "unet_layers": (1, 1), "attn_depths": (1, 0)},
+        {"unet_channels": (96, 64), "unet_layers": (1, 2), "attn_depths": (1, 1)},
+        {"unet_channels": (64, 96, 128), "unet_layers": (1, 2, 1), "attn_depths": (0, 1, 0)},
+        {"unet_channels": (12, 12), "unet_layers": (1, 1), "attn_depths": (1, 1)},
+        {
+            "unet_channels": (48, 48),
+            "unet_layers": (1, 1),
+            "attn_depths": (1, 0),
+            "attention_head_dim": 16,
+        },
+        {"reward_channels": (64, 96), "reward_layers": (1, 1)},
+        {
+            "with_agent": False,
+            "upsampler_channels": (64, 96),
+            "upsampler_layers": (1, 2),
+            "upsampler_attn_depths": (1, 0),
+            "upsampling_factor": 2,
+        },
+    ],
+)
+def test_the_config_names_exactly_the_widths_the_network_attends(
+    overrides: dict[str, object],
+) -> None:
+    """The config's width walk mirrors where the networks attend; this is what keeps it honest."""
+    config = _tiny(**overrides)
+    model = DIAMONDModel(config)
+    expected = _attention_widths(config)
+    built = {"unet": model.denoiser, "upsampler": model.upsampler, "reward": model.reward_end}
+    for network, module in built.items():
+        if module is None:
+            assert network not in expected
+        else:
+            blocks = _attention_blocks(module)
+            assert {b.qkv_proj.in_channels for b in blocks} == expected[network], network
+            assert {b.heads for b in blocks} == {
+                max(1, width // config.attention_head_dim) for width in expected[network]
+            }, network
+
+
+@pytest.mark.parametrize("network", ["unet", "upsampler", "reward"])
+def test_the_config_refuses_exactly_the_configs_the_network_cannot_forward(
+    network: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With the head check off, an attention block's own forward is the oracle: refused <=> fails.
+
+    The build never notices: the heads are only reshaped over at the first forward.  Configs the
+    GroupNorm rule refuses (LCD-1157) are another rule's, so they leave the grid.
+    """
+    widths = (8, 12, 28, 32, 34, 64, 66, 96)
+    stacks = [(w,) for w in widths] + list(itertools.product(widths, repeat=2))
+    wrong: list[tuple[tuple[int, ...], tuple[int, ...], int]] = []
+    refused = forwards = 0
+    for channels, head_dim in itertools.product(stacks, (4, 8, 16)):
+        for flags in itertools.product((0, 1), repeat=len(channels) if network != "reward" else 0):
+            kwargs: dict[str, object] = {
+                f"{network}_channels": channels,
+                f"{network}_layers": (1,) * len(channels),
+                "attention_head_dim": head_dim,
+                "with_agent": network == "reward",
+            }
+            if network == "unet":
+                kwargs["attn_depths"] = flags
+            if network == "upsampler":
+                kwargs.update(upsampler_attn_depths=flags, upsampling_factor=2)
+            with monkeypatch.context() as unchecked:
+                unchecked.setattr(_diamond_config, "_check_attention_heads", lambda config: None)
+                try:
+                    config = _tiny(**kwargs)
+                except ValueError:
+                    continue  # a GroupNorm refusal, not ours
+            module = {
+                "unet": lambda m: m.denoiser,
+                "upsampler": lambda m: m.upsampler,
+                "reward": lambda m: m.reward_end,
+            }[network](DIAMONDModel(config))
+            try:
+                for block in _attention_blocks(module):
+                    block(lucid.randn((1, block.qkv_proj.in_channels, 2, 2)))
+                forwardable = True
+            except ValueError:
+                forwardable = False
+            try:
+                _tiny(**kwargs)
+                accepted = True
+            except ValueError:
+                accepted = False
+            refused += not accepted
+            forwards += forwardable
+            if accepted != forwardable:
+                wrong.append((channels, flags, head_dim))
+    assert not wrong
+    assert refused > 20 and forwards > 20  # the grid really crosses the boundary
+
+
+def test_a_valid_non_default_head_dimension_trains_and_imagines_through_the_factory() -> None:
+    """Heads of 16 channels (4 and 6 of them) split every attended width, and the model learns."""
+    model = create_model(
+        "diamond",
+        sample_size=16,
+        unet_channels=(64, 96),
+        unet_layers=(1, 1),
+        attn_depths=(1, 1),
+        attention_head_dim=16,
+        reward_channels=(64, 96),
+        reward_layers=(1, 1),
+        actor_channels=(64, 96),
+        actor_layers=(1, 1),
+        cond_dim=16,
+        reward_cond_dim=8,
+        reward_lstm_dim=16,
+        actor_lstm_dim=16,
+        num_actions=4,
+        horizon=3,
+    )
+    assert isinstance(model, DIAMONDModel)
+    assert {a.heads for a in _attention_blocks(model.denoiser)} == {4, 6}
     config = model.config
     out = model(_history(config=config), _actions(config=config), lucid.randn((2, 3, 16, 16)))
     params = [p for p in model.denoiser.parameters() if p.requires_grad]

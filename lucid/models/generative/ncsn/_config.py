@@ -16,17 +16,23 @@ the same modern U-Net as diffusion).  The differences live in:
 """
 
 from dataclasses import dataclass, field
-from typing import ClassVar, override, Literal
+from typing import ClassVar, Final, override, Literal
 
 from lucid.models._meta import model_family_meta
-from lucid.models._utils._common import check_positive
+from lucid.models._utils._common import check_positive, check_stage_lengths
 from lucid.models.generative._common._config import (
     GenerativeModelConfig,
     check_sample_space_channels,
+    check_unet_attention_heads,
     check_unet_group_widths,
     check_unet_tiles,
     check_unet_trunk,
 )
+
+# One dilation per RefineNet cascade: the first two subsample (dilation 1), the last two dilate in
+# place of subsampling.  ``_RefineNetScoreNet`` builds exactly one cascade per entry, so this is
+# also how many widths ``channel_mult`` must name when ``backbone == "refinenet"``.
+_REFINENET_DILATIONS: Final[tuple[int, ...]] = (1, 1, 2, 4)
 
 
 @model_family_meta(
@@ -99,11 +105,14 @@ class NCSNConfig(GenerativeModelConfig):
     Args:
         base_channels: First U-Net stage width (paper: 128).
         channel_mult: Per-stage channel multiplier.  Same semantics as
-            :class:`DDPMConfig`.
+            :class:`DDPMConfig`; ``backbone="refinenet"`` builds four
+            cascades, so it must name exactly four.
         num_res_blocks: ResBlocks per stage.
         attention_resolutions: Spatial sizes at which to insert
             self-attention.
-        num_heads: Attention head count.
+        num_heads: Attention head count of the ``"ddpm_unet"`` backbone; as in
+            :class:`DDPMConfig` it must divide every width that attends.
+            ``"refinenet"`` has no attention and does not read it.
         dropout: Dropout inside ResBlocks.
         resnet_groups: GroupNorm group count of the U-Net backbone, used as
             given; it must divide ``base_channels`` and every stage width, as
@@ -190,7 +199,15 @@ class NCSNConfig(GenerativeModelConfig):
                 f"require 0 < sigma_min < sigma_max, got min={self.sigma_min}, max={self.sigma_max}"
             )
         check_unet_tiles(self)
-        # Only the DDPM U-Net normalises with GroupNorm; the RefineNet cascades use
-        # InstanceNorm++, which reads no group count, so ``resnet_groups`` is not theirs to divide.
+        # Only the DDPM U-Net normalises with GroupNorm and attends; the RefineNet cascades use
+        # InstanceNorm++, which reads no group count, and have no attention, so ``resnet_groups``
+        # and ``num_heads`` are not theirs to divide.  They fix the cascade count instead.
         if self.backbone == "ddpm_unet":
             check_unet_group_widths(self)
+            check_unet_attention_heads(self)
+        elif self.backbone == "refinenet":
+            check_stage_lengths(
+                f"{owner}(backbone='refinenet')",
+                count=len(_REFINENET_DILATIONS),
+                channel_mult=self.channel_mult,
+            )

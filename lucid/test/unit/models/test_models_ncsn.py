@@ -311,3 +311,113 @@ class TestNCSNRefineNetBackbone:
         # instance norm removes entirely.
         assert float((plain(a) - plain(b)).abs().max().item()) == 0.0
         assert float((norm(a, label) - norm(b, label)).abs().max().item()) > 0.1
+
+
+class TestNCSNRefineNetCascades:
+    """``backbone="refinenet"`` builds one cascade per dilation, so ``channel_mult`` must say so.
+
+    The count used to be checked only when ``_RefineNetScoreNet`` was built (LCD-1162).
+    """
+
+    @staticmethod
+    def _kwargs(cascades: int, **over: object) -> dict[str, object]:
+        base: dict[str, object] = dict(
+            sample_size=64,
+            base_channels=8,
+            channel_mult=(1,) + (2,) * (cascades - 1),
+            num_res_blocks=1,
+            attention_resolutions=(),
+            resnet_groups=8,
+            num_noise_levels=4,
+            backbone="refinenet",
+        )
+        base.update(over)
+        return base
+
+    @pytest.mark.parametrize("cascades", [1, 2, 3, 5, 6])
+    def test_a_cascade_count_other_than_four_is_refused_at_config_time(self, cascades: int) -> None:
+        with pytest.raises(
+            ValueError,
+            match=rf"NCSNConfig\(backbone='refinenet'\): channel_mult hold one entry per stage "
+            rf"and the network has 4 stages; got channel_mult={cascades}",
+        ):
+            NCSNConfig(**self._kwargs(cascades))  # type: ignore[arg-type]
+
+    def test_four_cascades_build(self) -> None:
+        model = NCSNModel(NCSNConfig(**self._kwargs(4)))  # type: ignore[arg-type]
+        assert len(model.unet.encoders) == 4
+
+    def test_the_ddpm_unet_backbone_reads_no_cascade_count(self) -> None:
+        """Only RefineNet fixes a stage count; the U-Net takes any ``len(channel_mult)``."""
+        for cascades in (1, 2, 3, 5):
+            kwargs = self._kwargs(cascades, backbone="ddpm_unet")
+            NCSNModel(NCSNConfig(**kwargs))  # type: ignore[arg-type]
+
+    def test_a_factory_override_is_refused_when_the_config_is_made(self) -> None:
+        """``create_model`` builds the config first, so the refusal is ours, not the network's."""
+        with pytest.raises(ValueError, match=r"NCSNConfig\(backbone='refinenet'\): channel_mult"):
+            create_model(
+                "ncsn_cifar_gen",
+                **self._kwargs(3, sample_size=16, langevin_steps=1),  # type: ignore[arg-type]
+            )
+
+    def test_the_config_names_the_cascades_the_network_builds(self) -> None:
+        """One shared ladder: the config counts the dilations the network walks."""
+        from lucid.models.generative.ncsn._config import _REFINENET_DILATIONS
+
+        net = NCSNModel(NCSNConfig(**self._kwargs(4))).unet  # type: ignore[arg-type]
+        assert len(net.encoders) == len(net.pools) == len(_REFINENET_DILATIONS)
+        assert [enc.conv1.dilation[0] for enc in net.encoders] == list(_REFINENET_DILATIONS)
+
+    def test_the_config_refuses_exactly_the_cascade_counts_the_network_cannot_build(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """With the config check off, ``_RefineNetScoreNet`` is the oracle: refused <=> unbuildable."""
+        from lucid.models.generative.ncsn import _config as ncsn_config
+
+        for cascades in range(1, 8):
+            kwargs = self._kwargs(cascades)
+            with monkeypatch.context() as unchecked:
+                unchecked.setattr(ncsn_config, "check_stage_lengths", lambda *a, **k: None)
+                try:
+                    NCSNModel(NCSNConfig(**kwargs))  # type: ignore[arg-type]
+                    buildable = True
+                except ValueError:
+                    buildable = False
+            try:
+                NCSNConfig(**kwargs)  # type: ignore[arg-type]
+                accepted = True
+            except ValueError:
+                accepted = False
+            assert accepted == buildable == (cascades == 4), cascades
+
+    def test_a_valid_non_default_refinenet_config_trains_and_generates(self) -> None:
+        import lucid.optim as optim
+
+        lucid.manual_seed(0)
+        model = create_model(
+            "ncsn_cifar_gen",
+            sample_size=16,
+            base_channels=8,
+            channel_mult=(1, 2, 2, 2),
+            num_res_blocks=1,
+            attention_resolutions=(),
+            backbone="refinenet",
+            num_noise_levels=4,
+            langevin_steps=1,
+        )
+        assert isinstance(model, NCSNForImageGeneration)
+        loss = model(lucid.randn((2, 3, 16, 16))).loss
+        assert loss is not None
+        params = [p for p in model.parameters() if p.requires_grad]
+        optimizer = optim.SGD(params, lr=1e-2)
+        optimizer.zero_grad()
+        loss.backward()
+        assert bool(loss.isfinite().all().item())
+        optimizer.step()
+
+        model.eval()
+        with lucid.no_grad():
+            out = model.generate(n_samples=2, langevin_steps=1)
+        assert tuple(out.samples.shape) == (2, 3, 16, 16)
+        assert bool(out.samples.isfinite().all().item())

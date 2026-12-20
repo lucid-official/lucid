@@ -14,6 +14,7 @@ from lucid.models._utils._common import check_non_negative, check_positive
 from lucid.models.generative._common._config import (
     GenerativeModelConfig,
     check_sample_space_channels,
+    check_unet_attention_heads,
     check_unet_stages,
     check_unet_trunk,
 )
@@ -103,7 +104,8 @@ class ScoreSDEConfig(GenerativeModelConfig):
     base_channels, channel_mult, num_res_blocks, attention_resolutions : ...
         The U-Net, forwarded to the DDPM U-Net.
     num_heads, dropout, resnet_groups : ...
-        As above.
+        As above; ``num_heads`` and ``resnet_groups`` must divide the widths
+        they split, as in :class:`DDPMConfig`.
 
     Notes
     -----
@@ -179,3 +181,4 @@ class ScoreSDEConfig(GenerativeModelConfig):
         check_non_negative(owner, corrector_steps=self.corrector_steps)
         check_unet_trunk(self)
         check_unet_stages(self)
+        check_unet_attention_heads(self)

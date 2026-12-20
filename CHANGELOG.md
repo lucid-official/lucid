@@ -578,6 +578,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - the complex gradients of `div`, `mul`, `reciprocal`, `log`, `exp`, `sqrt` and `abs` use the reference's operation order (`g / conj(b)`, `-g * conj((a / b) / b)`, `g * conj(other)`, `-g * conj(y * y)`, `g / conj(x)`, `g * conj(y)`, `g / (conj(y) * 2)`, `g * sgn(z)`) instead of the real chain rule between two conjugations. The numbers are the same at ordinary operands; at a divisor that is zero in both lanes or `-0` (and at `log(0)`, `sqrt(-0)`, `reciprocal(0)`, an infinite `abs` input) the sign of an infinity, the NaN pair and the sign of a zero lane now equal the reference's, on both devices. (LCD-1139).
 
+- refuse unbuildable attention heads and cascades early
+
 ### Added
 
 - expose Tracer.is_constant for a value kept past the call

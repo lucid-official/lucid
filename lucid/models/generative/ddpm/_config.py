@@ -19,6 +19,7 @@ from lucid.models._utils._common import check_non_negative, check_positive
 from lucid.models.generative._common._config import (
     DiffusionModelConfig,
     check_noise_prediction_channels,
+    check_unet_attention_heads,
     check_unet_stages,
     check_unet_trunk,
 )
@@ -112,7 +113,11 @@ class DDPMConfig(DiffusionModelConfig):
         attention_resolutions: Spatial sizes at which self-attention is
             applied.  Ho 2020 uses ``(16,)`` — attention only at the
             16×16 feature scale.
-        num_heads: Attention head count (paper: 1 for CIFAR, can scale).
+        num_heads: Attention head count (paper: 1 for CIFAR, can scale).  It
+            must divide every width that attends: ``base_channels *
+            channel_mult[i]`` of each stage whose side is in
+            ``attention_resolutions``, and of the deepest stage (the middle
+            block always attends).
         dropout: Dropout inside ResBlocks.  Paper: 0.1 (CIFAR), 0.0
             (CelebA / LSUN).
         resnet_groups: ``GroupNorm`` group count inside ResBlocks (paper
@@ -185,6 +190,7 @@ class DDPMConfig(DiffusionModelConfig):
         check_positive(owner, num_heads=self.num_heads)
         check_non_negative(owner, vlb_weight=self.vlb_weight)
         check_unet_stages(self)
+        check_unet_attention_heads(self)
 
     @property
     def out_channels_effective(self) -> int:

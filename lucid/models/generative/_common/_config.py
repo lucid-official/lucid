@@ -200,6 +200,7 @@ __all__ = [
     "check_unet_tiles",
     "check_sample_tiles",
     "check_unet_group_widths",
+    "check_unet_attention_heads",
     "check_ode_solver",
     "check_imagination_agent",
 ]
@@ -736,6 +737,54 @@ def check_unet_group_widths(config: _UNetTrunkConfig) -> None:
     owner = type(config).__name__
     for name, width in _unet_group_widths(config):
         check_divisible(owner, name, width, "resnet_groups", config.resnet_groups)
+
+
+class _AttendingUNetConfig(_UNetTrunkConfig, Protocol):
+    """A U-Net trunk config that also names its attention head count (read-only view)."""
+
+    @property
+    def num_heads(self) -> int: ...
+
+
+def _unet_attention_widths(config: _AttendingUNetConfig) -> list[tuple[str, int]]:
+    """The widths an attention block of the shared U-Net reads, named by config field.
+
+    Stage ``i`` works at ``sample_hw[0] // 2**i`` pixels and attends there only when
+    that side is in ``attention_resolutions``; its encoder and decoder blocks both
+    attend at the stage width.  The middle block attends at the deepest stage width
+    whatever ``attention_resolutions`` says.  A stage that does not attend adds nothing:
+    its widths reach a GroupNorm and a convolution, never a head split.
+    """
+    height = config.sample_hw[0]
+    last = len(config.channel_mult) - 1
+    return [
+        (f"stage_channels[{i}]", config.base_channels * mult)
+        for i, mult in enumerate(config.channel_mult)
+        if i == last or height // 2**i in config.attention_resolutions
+    ]
+
+
+def check_unet_attention_heads(config: _AttendingUNetConfig) -> None:
+    """Refuse an attended stage width that does not split into ``num_heads`` heads.
+
+    The attention block reshapes its width into ``num_heads`` equal slices, so a count
+    some attended width does not honour is refused here instead of at build time.
+
+    Parameters
+    ----------
+    config : DDPMConfig or NCSNConfig or ScoreSDEConfig
+        A config with ``sample_hw``, ``base_channels``, ``channel_mult``,
+        ``attention_resolutions`` and ``num_heads``.
+
+    Raises
+    ------
+    ValueError
+        If ``base_channels * mult`` of a stage that attends, or of the deepest stage
+        (the middle block), is not a multiple of ``num_heads``.
+    """
+    owner = type(config).__name__
+    for name, width in _unet_attention_widths(config):
+        check_divisible(owner, name, width, "num_heads", config.num_heads)
 
 
 def check_unet_tiles(config: _UNetTrunkConfig) -> None:

@@ -37,7 +37,7 @@ from lucid.models._output import ModelOutput
 from lucid.models._tasks import WorldModelingModel
 from lucid.models._utils._generative import model_dtype
 from lucid.models.generative._common._returns import lambda_return
-from lucid.models.generative.diamond._config import DIAMONDConfig, _norm_groups
+from lucid.models.generative.diamond._config import DIAMONDConfig, _attention_heads, _norm_groups
 
 __all__ = ["DIAMONDModel", "DIAMONDForWorldModeling", "DIAMONDOutput", "DIAMONDBehaviorOutput"]
 
@@ -131,7 +131,7 @@ class _SelfAttention2d(nn.Module):
     def __init__(self, channels: int, head_dim: int = 8) -> None:
         """Initialise the layer. See the class docstring for parameters."""
         super().__init__()
-        self.heads = max(1, channels // head_dim)
+        self.heads = _attention_heads(channels, head_dim)
         self.norm = _GroupNorm(channels)
         self.qkv_proj = nn.Conv2d(channels, channels * 3, 1)
         self.out_proj = nn.Conv2d(channels, channels, 1)

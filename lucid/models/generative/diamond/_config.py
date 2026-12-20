@@ -113,6 +113,37 @@ def _actor_norm_widths(channels: Sequence[int], layers: Sequence[int]) -> frozen
     return frozenset(widths)
 
 
+def _attention_heads(channels: int, head_dim: int) -> int:
+    """Head count of a self-attention block over ``channels``.
+
+    ``max(1, channels // head_dim)`` — the released implementation's rule, read off
+    its ``attention_head_dim`` (channels per head), which a width it does not divide
+    turns into a head count that does not split the width either.
+
+    It is the only place the rule is written: the config refuses a width this count
+    does not divide, and the network reads the same count.
+    """
+    return max(1, channels // head_dim)
+
+
+def _unet_attention_widths(
+    channels: Sequence[int], attending: Sequence[int] | None
+) -> frozenset[int]:
+    """Every channel count a U-Net of this shape puts a self-attention block on.
+
+    The middle blocks always attend, at the deepest width.  A stage whose flag is set
+    attends in every block, encoder and decoder alike: the encoder's blocks read the
+    stage width, and so do the decoder's but the last, which steps down to the
+    previous stage's width (the first stage steps to itself).  Every stage has a
+    block of each kind, so both widths occur.  ``None`` means no stage attends.
+    """
+    widths = {channels[-1]}
+    for stage, flag in enumerate(attending or ()):
+        if flag:
+            widths.update((channels[stage], channels[max(stage - 1, 0)]))
+    return frozenset(widths)
+
+
 @model_family_meta(
     canonical_name="DIAMOND",
     citation=(
@@ -249,7 +280,12 @@ class DIAMONDConfig(GenerativeModelConfig):
     attention_head_dim : int, default=8
         Channels per self-attention head in the blocks that have
         attention.  ⚠️ Also absent from the paper; taken from the
-        released implementation.
+        released implementation.  A block over ``c`` channels has
+        ``max(1, c // attention_head_dim)`` heads, which must divide ``c``:
+        a width the head dimension does not divide into whole heads (66 at
+        8) is refused, for every width an attention block reads — the
+        middle blocks', the deepest reward-encoder stage's, and each stage
+        whose ``attn_depths`` flag is set.
     denoise_steps : int, default=3
         Denoising steps per imagined frame.  The paper's ablation is
         explicit that 1 is cheaper and worse on multi-modal games.
@@ -494,6 +530,7 @@ class DIAMONDConfig(GenerativeModelConfig):
                     f"{self.frame_shape}"
                 )
         _check_norm_groups(self)
+        _check_attention_heads(self)
 
     def _check_world_model_scalars(self) -> None:
         """Refuse a denoiser or reward-model knob outside its domain."""
@@ -548,6 +585,41 @@ def _norm_widths(config: DIAMONDConfig) -> dict[str, frozenset[int]]:
         widths["reward"] = _encoder_norm_widths(config.reward_channels, config.reward_layers)
         widths["actor"] = _actor_norm_widths(config.actor_channels, config.actor_layers)
     return widths
+
+
+def _attention_widths(config: DIAMONDConfig) -> dict[str, frozenset[int]]:
+    """Every channel count each network ``config`` builds puts a self-attention block on.
+
+    The reward model's encoder attends in one extra stage at the bottom, at its deepest
+    width; the actor-critic has no attention.
+    """
+    widths = {"unet": _unet_attention_widths(config.unet_channels, config.attn_depths)}
+    if config.upsampler_channels is not None:
+        widths["upsampler"] = _unet_attention_widths(
+            config.upsampler_channels, config.upsampler_attn_depths
+        )
+    if config.with_agent:
+        widths["reward"] = frozenset({config.reward_channels[-1]})
+    return widths
+
+
+def _check_attention_heads(config: DIAMONDConfig) -> None:
+    """Refuse an attended width whose ``max(1, width // attention_head_dim)`` heads do not divide it.
+
+    The attention block reshapes its width into that many equal slices, so a remainder
+    was a ``ShapeMismatch`` at the first forward, after the config and the build had
+    both accepted it.  Reports the smallest failing width of the first network that has one.
+    """
+    owner = type(config).__name__
+    for network, widths in _attention_widths(config).items():
+        for width in sorted(widths):
+            check_divisible(
+                owner,
+                f"{network} attention width",
+                width,
+                "its head count max(1, width // attention_head_dim)",
+                _attention_heads(width, config.attention_head_dim),
+            )
 
 
 def _check_norm_groups(config: DIAMONDConfig) -> None:

@@ -20,6 +20,7 @@ from typing import final, override
 import lucid.nn as nn
 import lucid.nn.functional as F
 from lucid._tensor.tensor import Tensor
+from lucid.models.generative.ncsn._config import _REFINENET_DILATIONS
 
 
 @final
@@ -191,7 +192,7 @@ class _RefineNetScoreNet(nn.Module):
         base_channels: int = 128,
         num_classes: int = 10,
         channel_mult: tuple[int, ...] = (1, 2, 2, 2),
-        dilations: tuple[int, ...] = (1, 1, 2, 4),
+        dilations: tuple[int, ...] = _REFINENET_DILATIONS,
     ) -> None:
         super().__init__()
         if len(channel_mult) != len(dilations):
