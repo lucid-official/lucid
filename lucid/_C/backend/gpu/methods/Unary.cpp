@@ -14,7 +14,7 @@ Storage GpuBackend::log(const Storage& a, const Shape& shape, Dtype dt) {
 }
 
 Storage GpuBackend::sqrt(const Storage& a, const Shape& shape, Dtype dt) {
-    return mlx_unary(a, shape, dt, [](auto& x) { return ::mlx::core::sqrt(x); });
+    return mlx_unary(a, shape, dt, [](auto& x) { return gpu_sqrt(x); });
 }
 
 Storage GpuBackend::rsqrt(const Storage& a, const Shape& shape, Dtype dt) {
@@ -23,7 +23,7 @@ Storage GpuBackend::rsqrt(const Storage& a, const Shape& shape, Dtype dt) {
             return ::mlx::core::reciprocal(::mlx::core::sqrt(x));
         });
     }
-    return mlx_unary(a, shape, dt, [](auto& x) { return ::mlx::core::rsqrt(x); });
+    return mlx_unary(a, shape, dt, [](auto& x) { return gpu_rsqrt(x); });
 }
 
 Storage GpuBackend::abs(const Storage& a, const Shape& shape, Dtype dt) {
@@ -81,7 +81,7 @@ Storage GpuBackend::erfinv(const Storage& a, const Shape& shape, Dtype dt) {
 }
 
 Storage GpuBackend::reciprocal(const Storage& a, const Shape& shape, Dtype dt) {
-    return mlx_unary(a, shape, dt, [](auto& x) { return ::mlx::core::reciprocal(x); });
+    return mlx_unary(a, shape, dt, [](auto& x) { return gpu_reciprocal(x); });
 }
 
 Storage GpuBackend::square(const Storage& a, const Shape& shape, Dtype dt) {

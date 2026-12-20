@@ -20,7 +20,7 @@ Storage GpuBackend::mul(const Storage& a, const Storage& b, const Shape& shape, 
 }
 
 Storage GpuBackend::div(const Storage& a, const Storage& b, const Shape& shape, Dtype dt) {
-    return mlx_binary(a, b, shape, dt, [](auto& x, auto& y) { return ::mlx::core::divide(x, y); });
+    return mlx_binary(a, b, shape, dt, [](auto& x, auto& y) { return gpu_divide(x, y); });
 }
 
 Storage GpuBackend::pow(const Storage& a, const Storage& b, const Shape& shape, Dtype dt) {

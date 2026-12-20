@@ -544,6 +544,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The vulture whitelist lost 15 entries that hid nothing, so `tools/test_quality_gate.py::test_every_whitelist_entry_is_needed` is green again; it now names every stale entry with its line. CI's `quality-gate` job runs the gate's own tests (`tools/test_quality_gate.py`, `tools/test_engine_stamp.py`), which no job ran before, and a new test fails when a `tools/**/test_*.py` is in no CI job (LCD-1155).
 
+- complex divide, sqrt, rsqrt match the reference (LCD-1137)
+
 ### Added
 
 - expose Tracer.is_constant for a value kept past the call
