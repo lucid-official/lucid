@@ -656,17 +656,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `CLIPModel` and `CLIPForZeroShotImageClassification` now support `get_input_embeddings()`, `set_input_embeddings()`, and `resize_token_embeddings()`, declaring `_input_embeddings = "textual.token_embedding"` and initializing newly added rows at CLIP's `std=0.02` when `mean_resizing=False`. Callers growing the vocabulary must keep `[EOS]` as the highest token id in each caption because CLIP locates `[EOS]` with `argmax` (LCD-1120).
 
-- shared range checks for floats and token ids (LCD-1132)
+- **Config domains, second pass (LCD-1132).** Every zoo config now refuses a float field outside its meaning and a special-token id outside the vocabulary, at construction rather than at the first forward or train step. One shared check per class in `lucid.models._utils._common`: `check_probability` (`[0, 1]`: IoU and score thresholds, positive fractions, discounts, EMA rates), `check_open_probability` (`(0, 1)`: `focal_prior_prob`), `check_positive` / `check_non_negative` (eps, ratios, scales, temperatures, weights) and `check_finite` (a location such as a log-normal mean), plus `check_token_ids` for `pad`, `bos`, `eos` and `decoder_start` ids. The float classification of all ~300 float sites is recorded, with a reason per field, in `lucid/test/unit/models/test_models_config_domain_sweep.py`, which probes `nan`, `inf`, `-inf` and the out-of-range values of each class and fails if a float field is added without a class.
 
-- hold text token ids to the vocabulary (LCD-1132)
-
-- range-check text, YOLO and R-CNN float fields (LCD-1132)
-
-- range-check vision classifier floats (LCD-1132)
-
-- range-check world-model and Dreamer floats (LCD-1132)
-
-- range-check generative floats, sizes (LCD-1132)
+- The JEPA family (I-JEPA, V-JEPA), the four YOLO generations and the R-CNN family now share one validator each (`vision/_common/_jepa.py`, `_yolo.py`, `_rcnn.py`), DreamerV1/V2/V3 share `check_imagination_agent`, and the VAE, VQ-VAE and U-Net stride/GroupNorm rules go through `check_sample_tiles` / `check_unet_group_widths`. The inline `%` checks of V-JEPA, V-JEPA2, I-JEPA, V-JEPA2-AC, CLIP, Genie, Stable Diffusion, DreamerV3, VAE, VQ-VAE, RealNVP, NICE, Drifting and RoFormer now go through `check_divisible`; only the messages change.
 
 ### Performance
 
@@ -714,9 +706,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **CPU BatchNorm / GroupNorm backward 5-7x faster (LCD-1140).** The CPU backward was one serial scalar loop per channel with the grad-mask tests inside the element loop. It is now two vDSP reductions and one elementwise pass per plane, spread over channels (BatchNorm) or (sample, group) units (GroupNorm) with `parallel_for`. Results are bit-for-bit the same at any core count; f32 differs from the old kernel by a few ulp (the sums are float vDSP blocks added in double instead of one double accumulator). Kernel-only on an M1 Pro, f32 backward: `[32, 64, 56, 56]` 7.8 -> 1.15 ms, `[16, 64, 112, 112]` 14.4 -> 1.9 ms, `[16, 512, 7, 7]` 0.455 -> 0.08 ms. On the Mac Studio, Python-level forward+backward is 3.1-4.4x faster and at or below the reference's time (`[16, 512, 7, 7]` 0.54 -> 0.17 ms vs 0.23 ms).
 
-- add conv weight-grad GEMM and pool-gather helpers (LCD-1141)
-
-- use the conv dW GEMM and pool gather kernels (LCD-1141)
+- **Metal convolution weight gradient and overlapping max/avg-pool backward (LCD-1141).** MLX's own weight gradient is a convolution of the input with the output gradient whose "kernel" is the whole output map, so its implicit GEMM reduces `batch * prod(out)` values into a tiny `Cout * Cin * prod(K)` result: a few threadgroups each running one very long serial loop (the ResNet stem was 11.4 ms against the reference's 2.3, a 3x3 body layer 2.8 against 0.76, a 1x1 stride-2 projection 0.91 against 0.24). For a one-group convolution `gpu_conv_weight_grad` now writes the same sum as one matrix product over an im2col view of the padded input (`dW = gᵀ · patch`, any stride, padding and dilation, 1-3 spatial dimensions), which Metal's matmul splits along the reduction, wherever that wins: 1x1 kernels, the 7x7 stem, strided or dilated kernels above 8192 reduced values, and stride-1 kernels whose weight has at most 64k elements. Larger stride-1 weights (128 -> 128 at 28x28, 256 -> 256 at 14x14), grouped convolutions and conv-transpose keep MLX's convolution, which is faster there. The im2col matrix is built a slice of the batch at a time (at most 256 MiB each, summed in float32 for half inputs). Max and average pooling backward with overlapping, padded or ceil-mode windows no longer scatter with `scatter_add`: a Metal gather kernel (one thread per input element, deterministic) sums the gradient of every window that covers it, routing a max pool by the saved argmax so ties go where the forward put them. Kernel-level, MLX-only microbenchmarks on an M1 Pro (fp32, best of 9): stem weight gradient 18.4 -> 4.8 ms, `[8, 8, 32, 32]` dilated 3x3 17.1 -> 4.0 ms, 1x1 stride 2 1.7 -> 0.5 ms, stem max-pool backward at `[16, 64, 112, 112]` 4.6 -> 1.2 ms. Mac Studio (M4 Max): the ResNet-18 Metal training step (B16, 224, SGD) went from 68.0 to 49.6 ms, 2.15x -> 1.58x the reference's time on the same machine (the per-layer cells of `tools/bench_conv_pool_metal.py` do not force the lazy graph yet, LCD-1148).
 
 ### Tooling
 
@@ -729,6 +719,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The zoo's accept-side config guard (`test_the_zoo_matrix_shrunken_config_is_not_refused`) replays the compile-matrix shrink over every registered default in every domain, not only vision (LCD-1113).
 
 ### Changed
+
+- **Behaviour change:** a config that carries a value outside its class is now a `ValueError` where it used to build (for example `nan` or `inf` in a threshold or epsilon, a negative `layer_norm_eps`, `mlp_ratio=0`, `iou_thresh=1.5`, `focal_prior_prob=1.0`, a `pad_token_id`, `bos_token_id` or `eos_token_id` that is not a row of the embedding table). `check_positive` and `check_non_negative` also refuse `inf` for every caller. Negative `pad_token_id` stays legal for BERT and RoFormer, whose embedding takes it as `padding_idx` counting from the end; `GPT2Config.bos_token_id` / `eos_token_id` are the one named exemption (they default to 50256 whatever `vocab_size` is) until their call sites are fixed. `TransformerConfig` ids index the decoder vocabulary. CLIP's `logit_scale_init` is the temperature and must be positive. `NICEConfig.sample_size` is now derived from `input_dim` and is no longer a constructor argument (it was overwritten without a word); `ModelConfig.from_dict` skips derived (`init=False`) fields. `FlowMatchingConfig` refuses a `resnet_groups` that does not divide every stage width. (LCD-1132.) All 502 registered presets still construct and every layer-summary tree is identical to main's.
 
 - **Behaviour change:** `2.5 / a` (and `(1+2j) / a`, `lucid.div(2.5, a)`, `lucid.divide(2.5, a)`, `lucid.true_divide(2.5, a)`) for a complex tensor `a` is `a.reciprocal() * number`, so at a zero divisor it is `nan+nanj`, not `inf+nanj`; `lucid.reciprocal` of a complex CPU tensor now works instead of raising. On the CPU stream a complex product or quotient with an infinite or NaN lane now gives NaN where it gave an infinity (`(inf+infj) * (inf+nanj)` is `nan+nanj`, was `inf+infj`; `(inf+infj) / (0+1j)` is `nan+nanj`, was `inf-infj`), and a complex `cumprod` starts from `1 * x`, so `cumprod([inf+0j])` is `inf+nanj`, as in the reference. Finite operands are unchanged to rounding. The element-wise loops now vectorise, since the libc++ operator's NaN test and recovery branch are gone (LCD-1091).
 
