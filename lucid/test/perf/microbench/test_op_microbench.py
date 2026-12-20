@@ -283,7 +283,7 @@ class TestMetalConvPoolBackwardMicrobench:
     the forward is evaluated, and one backward run, beforehand.
     """
 
-    def _weight_grad(self, bench, device, name, x_shape, w_shape, stride, padding):
+    def _weight_grad(self, bench, device, x_shape, w_shape, stride, padding):
         from lucid.nn.functional import conv2d
 
         rng = np.random.default_rng(0)

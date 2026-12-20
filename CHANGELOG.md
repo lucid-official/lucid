@@ -572,6 +572,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - MaskFormer and Mask2Former: the pixel decoder's `GroupNorm(32, ...)` count is one named constant shared by model and config (`PIXEL_DECODER_NORM_GROUPS`). `fpn_out_channels` (MaskFormer) and `d_model` (Mask2Former) are checked against it at config time.
   - Flow Matching: the stem check moved into the shared owner; behaviour unchanged.
 
+- drop the stray name parameter of the Metal weight-grad microbench
+
 ### Added
 
 - expose Tracer.is_constant for a value kept past the call
