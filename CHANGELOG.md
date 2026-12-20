@@ -563,7 +563,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `1 ** z` of a complex tensor is ones for every `z`, an infinite or NaN element included, and a real tensor raised to a complex number (`x ** (2 + 0j)`) is computed in a complex dtype with the same table (LCD-1090).
 - `lucid.float_power(x, number)` keeps the number a scalar, so its power takes the scalar-exponent rules; float64 `float_power(x, 2)` is exactly `x * x` as the reference's (LCD-1090).
 
-- partial run_all --save merges, --check shows notes
+- `run_all --check` ignored the baseline's `notes`; it now prints them (and the per-suite commits) before the comparison, so a known-stale baseline is flagged before its regressions are read. `notes` entries may be `{"suites": [...], "text": "..."}`; a partial save of a suite resolves the notes that named only it (LCD-1159).
 
 ### Added
 
@@ -765,6 +765,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The zoo's accept-side config guard (`test_the_zoo_matrix_shrunken_config_is_not_refused`) replays the compile-matrix shrink over every registered default in every domain, not only vision (LCD-1113).
 
 ### Changed
+
+- `python -m lucid.benchmarks.run_all --suite <name> --save` now merges into `baseline/baseline.json`: it replaces that suite's `<name>/*` entries and keeps every other suite's entries and provenance. `--suite all --save` still writes a fresh file. The file gains a per-suite `suites` stamp (commit, date, machine); the top-level `commit` / `date` / `machine` stay as the most recent save's stamp. A partial save refuses (exit 2, file untouched) when the suite produced no results, produced keys outside `<name>/`, or the existing file is not a baseline (LCD-1159).
 
 - **Behaviour change:** results differ at zero, infinite and NaN elements of a complex tensor raised to 0, 1, 2, 3, -1, -2, 0.5 or -0.5 (CPU and Metal); Metal now agrees with the reference there because the powers -1, -2, ±0.5 are `ComplexDiv.h`'s reciprocal/rsqrt/sqrt (LCD-1137). At a pole the derivative of `x ** -1` follows the reciprocal's (`-inf+nanj` at 0 on the CPU, was `nan+nanj`). Finite elements are unchanged to rounding (LCD-1090).
 
