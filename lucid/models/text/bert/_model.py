@@ -528,6 +528,7 @@ class BERTModel(PretrainedModel):
     base_model_prefix: ClassVar[str] = "bert"
     _input_embeddings: ClassVar[str] = "embeddings.word_embeddings"
     _token_init_std: ClassVar[str] = "initializer_range"
+    _token_padding_id: ClassVar[str] = "pad_token_id"
 
     def __init__(self, config: BERTConfig) -> None:
         super().__init__(config)

@@ -17,6 +17,7 @@ from lucid.models._embeddings import (
     resized_embedding,
     resized_projection,
     resized_vocab_size,
+    resolved_padding,
 )
 from lucid.models._utils._common import TokenIdRangeError
 from lucid.models._utils._text import init_text_module_weights
@@ -350,6 +351,11 @@ class PretrainedModel(nn.Module):
     #: Name of the config field that is the standard deviation the family draws its token
     #: tables from (``"initializer_range"``); empty for one that keeps the framework default.
     _token_init_std: ClassVar[str] = ""
+    #: Name of the config field the family builds its token table's ``padding_idx`` from
+    #: (``"pad_token_id"``): the config is where the pad id lives, so a resized table takes
+    #: its padding row from the new config, as the constructor does, not from the old table.
+    #: Empty for a family whose table has no padding row of its own.
+    _token_padding_id: ClassVar[str] = ""
 
     config: ModelConfig
 
@@ -704,6 +710,10 @@ class PretrainedModel(nn.Module):
         """
         return [(model, replaced_config(model.config, **changes)) for model in self._config_chain()]
 
+    def _config_in(self, plan: list[tuple[PretrainedModel, ModelConfig]]) -> ModelConfig:
+        r"""The config ``plan`` gives this model, or its present one if the plan leaves it alone."""
+        return next((config for model, config in plan if model is self), self.config)
+
     @staticmethod
     def _install_configs(plan: list[tuple[PretrainedModel, ModelConfig]]) -> None:
         r"""Apply what :meth:`_planned_configs` built."""
@@ -846,26 +856,27 @@ class PretrainedModel(nn.Module):
         Returns
         -------
         nn.Embedding
-            The new input table; the old one, unchanged, when the size does not change.
+            The new input table; the old one, unchanged, when neither the size nor the
+            padding row changes.
 
         Raises
         ------
         NotImplementedError
             When the model has no token table.
         TypeError
-            When ``new_num_tokens`` is not an ``int`` or ``None``, or a keyword is not
-            one of the config's special-token id fields.
+            When ``new_num_tokens`` is not an ``int`` or ``None``, or a keyword is not one of
+            the config's special-token id fields.
         ValueError
-            When ``new_num_tokens`` is below 1, ``pad_to_multiple_of`` is not a
-            positive integer, or the config refuses the size or an id the size leaves
-            without a row (a ``TokenIdRangeError`` naming each such id and its keyword).
-            Nothing is changed.
+            When ``new_num_tokens`` is below 1, ``pad_to_multiple_of`` is not a positive integer,
+            or the config refuses the size or an id the size leaves without a row (a
+            ``TokenIdRangeError`` naming each such id and its keyword).  Nothing is changed.
 
         Notes
         -----
-        The leading ``min(old, new)`` rows are copied, so trained tokens keep their
-        vectors; the new table has the device, dtype, ``padding_idx`` and
-        ``requires_grad`` of the old one.  What follows the table:
+        The leading ``min(old, new)`` rows are copied, so trained tokens keep their vectors; the
+        new table has the device, dtype and ``requires_grad`` of the old one, and the config's
+        ``padding_idx`` (BERT, RoFormer: ``pad_token_id``, a negative one counted from the end of
+        the new table, zero if the row is new; GPT-2, T5: none).  What follows the table:
 
         * A head tied to it (``config.tie_word_embeddings``) is re-bound to the new
           weight, with any vocabulary-sized bias fitted to it, new entries zero.
@@ -911,9 +922,6 @@ class PretrainedModel(nn.Module):
             return old
         # Every config is built before a table is: a refusal allocates and draws nothing.
         plan = self._resize_plan(owner, size, token_ids)
-        if size == old.num_embeddings:
-            self._install_configs(plan)
-            return old
         return self._install_resized(owner, old, size, plan, mean_resizing)
 
     def _resizable_table(self) -> tuple[PretrainedModel, nn.Embedding]:
@@ -939,13 +947,19 @@ class PretrainedModel(nn.Module):
         plan: list[tuple[PretrainedModel, ModelConfig]],
         mean_resizing: bool,
     ) -> nn.Embedding:
-        r"""Swap in a ``size``-row table, and the untied head resized with it, then ``plan``'s configs.
+        r"""Swap in the table ``plan`` describes, and the untied head resized with it, then its configs.
 
-        Both replacements are built before either is installed.
+        A table is replaced when its row count changes, or its padding row does (an id moved on
+        the call); a head, only with the row count.  Both replacements are built before either
+        is installed.
         """
-        head = self._untied_output_head()
+        padding = owner._resized_padding(old, size, owner._config_in(plan))
+        if size == old.num_embeddings and padding == old.padding_idx:
+            self._install_configs(plan)
+            return old
+        head = None if size == old.num_embeddings else self._untied_output_head()
         init = owner._init_token_table
-        table = resized_embedding(old, size, init, mean_resizing=mean_resizing)
+        table = resized_embedding(old, size, init, padding_idx=padding, mean_resizing=mean_resizing)
         new_head = (
             None
             if head is None
@@ -955,6 +969,22 @@ class PretrainedModel(nn.Module):
         if new_head is not None:
             self._install_output_head(new_head, mean_resizing=mean_resizing)
         return table
+
+    def _resized_padding(self, old: nn.Embedding, size: int, config: ModelConfig) -> int | None:
+        r"""The ``padding_idx`` of a ``size``-row token table under ``config``.
+
+        A family that builds its table with ``padding_idx=config.<_token_padding_id>`` gets
+        that field as ``config`` now holds it, resolved against ``size`` (a negative id still
+        counts from the end of the table it will index -- the new one), so a resized model and
+        a model rebuilt from its config pad the same row.  A family whose table has no padding
+        id of its own keeps what ``old`` carries (a table the caller installed), for as long
+        as that is a row.
+        """
+        if self._token_padding_id:
+            field: int | None = getattr(config, self._token_padding_id)
+            return resolved_padding(field, size)
+        kept = old.padding_idx
+        return kept if kept is not None and kept < size else None
 
     def _refuse_unknown_token_ids(self, token_ids: Mapping[str, int | None]) -> None:
         r"""Refuse a keyword that is not one of the config's special-token id fields."""

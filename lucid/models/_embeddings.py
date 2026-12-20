@@ -7,6 +7,8 @@ decides *which* tables a model has; this module only builds the replacements --
 each on the device and dtype of what it replaces, keeping every row both have,
 and drawing the rest from the old rows' own statistics or the family's own
 initialiser -- so the base class owns the rule and no family repeats the arithmetic.
+The one thing a replacement does not take from what it replaces is its padding row:
+that is the config's to say, and the caller passes it in.
 """
 
 from collections.abc import Callable
@@ -15,6 +17,7 @@ from typing import Final, Protocol, TypeGuard, runtime_checkable
 import lucid
 import lucid.nn as nn
 from lucid._tensor.tensor import Tensor
+from lucid.nn.functional._index_checks import _padding_row
 
 __all__ = [
     "VocabSized",
@@ -22,6 +25,7 @@ __all__ = [
     "resized_embedding",
     "resized_projection",
     "resized_vocab_size",
+    "resolved_padding",
 ]
 
 #: How much of the old rows' covariance the new rows are drawn with: they land within a
@@ -174,8 +178,57 @@ def resized_vocab_size(current: int, new_num_tokens: object, pad_to_multiple_of:
     return size if multiple is None else -(-size // multiple) * multiple
 
 
+def resolved_padding(padding_idx: int | None, num_tokens: int) -> int | None:
+    """``padding_idx`` as the row it is in a ``num_tokens``-row table, or ``None`` for none.
+
+    ``nn.Embedding``'s own reading, shared rather than copied: a negative index counts from the
+    end of *this* table, so the same id is another row in a table of another size.
+
+    Parameters
+    ----------
+    padding_idx : int or None
+        A pad id as a config holds it; ``None`` for no padding row.
+    num_tokens : int
+        The row count of the table the id indexes.
+
+    Returns
+    -------
+    int or None
+        The row, in ``[0, num_tokens)``; ``None`` if ``padding_idx`` is.
+
+    Raises
+    ------
+    ValueError
+        If ``padding_idx`` is outside ``[-num_tokens, num_tokens)``.
+    """
+    return _padding_row(padding_idx, num_tokens, "resize_token_embeddings")
+
+
+def _zero_fresh_padding(new: nn.Embedding, old: nn.Embedding) -> None:
+    """Put ``new``'s padding row to zero if it is a row ``old`` did not have.
+
+    A padding row is zero where it is made, as ``Embedding`` makes it.  A resize that grows the
+    table past a from-the-end pad id makes the row, so it is zeroed here, after the mean-resizing
+    draw that would otherwise fill it.  A row ``old`` had is carried with its values, whether or
+    not it was the padding row: the leading rows are the old table's, and a checkpoint's own
+    values for a pad row are not this function's to change.
+    """
+    row = new.padding_idx
+    if row is None or row < int(old.weight.shape[0]):
+        return
+    with lucid.no_grad():
+        new.weight[row] = lucid.zeros(
+            int(new.weight.shape[1]), dtype=new.weight.dtype, device=new.weight.device.type
+        )
+
+
 def resized_embedding(
-    old: nn.Embedding, num_tokens: int, init: InitTable, *, mean_resizing: bool = False
+    old: nn.Embedding,
+    num_tokens: int,
+    init: InitTable,
+    *,
+    padding_idx: int | None,
+    mean_resizing: bool = False,
 ) -> nn.Embedding:
     """A table of ``num_tokens`` rows holding the leading rows of ``old``.
 
@@ -183,7 +236,10 @@ def resized_embedding(
     the framework's default) is what draws any row the old table lacks; the kept
     rows are copied over it afterwards.  With ``mean_resizing`` those new rows are
     redrawn from the statistics of the old ones instead (see :func:`_mean_rows`).
-    ``padding_idx`` stays while it is still a row of the new table.
+    The padding row is ``padding_idx``, not ``old``'s: a table's padding row is the
+    config's pad id resolved against the table's own size, so it is the caller's to
+    pass.  It is zero when it is a row the table is growing, and the old row's values
+    when ``old`` had the row.
 
     Parameters
     ----------
@@ -193,6 +249,9 @@ def resized_embedding(
         Row count of the new table.
     init : InitTable
         The family's initialiser for a table it has just allocated.
+    padding_idx : int or None, keyword-only
+        The new table's padding row, as :func:`resolved_padding` gives it for the new
+        row count.  ``None`` for a table with none.
     mean_resizing : bool, optional, keyword-only
         Draw the new rows from the old rows' mean and covariance.  Default: ``False``.
 
@@ -202,13 +261,10 @@ def resized_embedding(
         The new table, on ``old``'s device and dtype, in its train mode and with
         its ``requires_grad``.
     """
-    padding = (
-        old.padding_idx if old.padding_idx is not None and old.padding_idx < num_tokens else None
-    )
     new = nn.Embedding(
         num_tokens,
         old.embedding_dim,
-        padding_idx=padding,
+        padding_idx=padding_idx,
         max_norm=old.max_norm,
         norm_type=old.norm_type,
         scale_grad_by_freq=old.scale_grad_by_freq,
@@ -220,6 +276,7 @@ def resized_embedding(
     _inherit(new, old)
     if mean_resizing:
         _draw_added(new, old)
+    _zero_fresh_padding(new, old)
     return new
 
 

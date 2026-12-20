@@ -584,6 +584,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - NCSN with `backbone="refinenet"`: `channel_mult` must name four widths, one per cascade the network builds; any other length used to fail only when `NCSNModel` was built and is now refused by `NCSNConfig`.
   - Every config the checks refuse is one the network could not build or forward before; no config that built is refused, and the registered factories keep their `state_dict`, parameter count and forward output bit for bit.
 
+- resized token table pads the row its config names
+
 ### Added
 
 - expose Tracer.is_constant for a value kept past the call
