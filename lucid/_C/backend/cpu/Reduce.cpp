@@ -18,7 +18,10 @@
 //     as the serial loop at any core count.
 //
 // A sum over a row longer than ``kRowBlock`` adds the block sums in a double,
-// which is no less accurate than the single vDSP_sve pass it replaces.
+// which is no less accurate than the single vDSP_sve pass it replaces.  The
+// int64 sums and the variance take the same two shapes; an integer sum wraps, so
+// its blocks join exactly, and the variance is two parallel passes (the mean,
+// then the squared deviations about it) accumulated in a double.
 
 #include "Reduce.h"
 
@@ -32,6 +35,7 @@
 #include <Accelerate/Accelerate.h>
 #include <arm_neon.h>
 
+#include "../../core/WrappingArith.h"
 #include "Parallel.h"
 
 namespace lucid::backend::cpu {
@@ -289,6 +293,12 @@ inline T extreme_nan(T a, T b) {
 template <bool kMax, typename T>
 constexpr T extreme_start() {
     return kMax ? -std::numeric_limits<T>::infinity() : std::numeric_limits<T>::infinity();
+}
+
+template <bool kMax>
+constexpr std::int64_t extreme_start_i64() {
+    return kMax ? std::numeric_limits<std::int64_t>::min()
+                : std::numeric_limits<std::int64_t>::max();
 }
 
 // The max or min of ``n`` contiguous values, NaN if any is NaN.
@@ -564,6 +574,186 @@ double add_f64(double a, double b) {
     return a + b;
 }
 
+// ---- int64 ----
+
+std::int64_t sum_i64(const std::int64_t* p, std::size_t n) {
+    std::int64_t acc = 0;
+    for (std::size_t i = 0; i < n; ++i)
+        acc = wrapping_add(acc, p[i]);
+    return acc;
+}
+
+template <bool kMax>
+std::int64_t extreme_i64(const std::int64_t* p, std::size_t n) {
+    std::int64_t acc = extreme_start_i64<kMax>();
+    for (std::size_t i = 0; i < n; ++i)
+        acc = kMax ? (p[i] > acc ? p[i] : acc) : (p[i] < acc ? p[i] : acc);
+    return acc;
+}
+
+template <bool kMax>
+void extreme_axis_i64(const std::int64_t* in,
+                      std::int64_t* out,
+                      std::size_t outer,
+                      std::size_t reduce_dim,
+                      std::size_t inner) {
+    if (inner == 1) {
+        reduce_rows<std::int64_t, std::int64_t>(
+            in, out, outer, reduce_dim, extreme_i64<kMax>,
+            [](std::int64_t a, std::int64_t b) { return kMax ? std::max(a, b) : std::min(a, b); });
+        return;
+    }
+    axis_reduce<std::int64_t>(
+        in, out, outer, reduce_dim, inner, extreme_start_i64<kMax>(),
+        [](std::int64_t a, std::int64_t b) { return kMax ? std::max(a, b) : std::min(a, b); });
+}
+
+// ---- variance ----
+//
+// Population variance with every accumulator a double — the mean first, then the
+// squared deviations about it — whatever the element type, so a float32 input
+// loses nothing to a long sum.  The caller divides by nothing further.
+
+// Four consecutive elements widened to double and added to two accumulators.
+inline void widen_add(float64x2_t& a, float64x2_t& b, const float* p) noexcept {
+    const float32x4_t v = vld1q_f32(p);
+    a = vaddq_f64(a, vcvt_f64_f32(vget_low_f32(v)));
+    b = vaddq_f64(b, vcvt_high_f64_f32(v));
+}
+
+inline void widen_add(float64x2_t& a, float64x2_t& b, const double* p) noexcept {
+    a = vaddq_f64(a, vld1q_f64(p));
+    b = vaddq_f64(b, vld1q_f64(p + 2));
+}
+
+// The same four elements' squared deviation from ``mean``.
+inline void
+widen_add_sq(float64x2_t& a, float64x2_t& b, const float* p, float64x2_t mean) noexcept {
+    const float32x4_t v = vld1q_f32(p);
+    const float64x2_t d0 = vsubq_f64(vcvt_f64_f32(vget_low_f32(v)), mean);
+    const float64x2_t d1 = vsubq_f64(vcvt_high_f64_f32(v), mean);
+    a = vfmaq_f64(a, d0, d0);
+    b = vfmaq_f64(b, d1, d1);
+}
+
+inline void
+widen_add_sq(float64x2_t& a, float64x2_t& b, const double* p, float64x2_t mean) noexcept {
+    const float64x2_t d0 = vsubq_f64(vld1q_f64(p), mean);
+    const float64x2_t d1 = vsubq_f64(vld1q_f64(p + 2), mean);
+    a = vfmaq_f64(a, d0, d0);
+    b = vfmaq_f64(b, d1, d1);
+}
+
+template <typename T>
+double sum_wide(const T* p, std::size_t n) noexcept {
+    float64x2_t a0 = vdupq_n_f64(0.0), a1 = a0, a2 = a0, a3 = a0;
+    std::size_t i = 0;
+    for (; i + 8 <= n; i += 8) {
+        widen_add(a0, a1, p + i);
+        widen_add(a2, a3, p + i + 4);
+    }
+    for (; i + 4 <= n; i += 4)
+        widen_add(a0, a1, p + i);
+    double total = vaddvq_f64(vaddq_f64(vaddq_f64(a0, a1), vaddq_f64(a2, a3)));
+    for (; i < n; ++i)
+        total += static_cast<double>(p[i]);
+    return total;
+}
+
+template <typename T>
+double sq_dev_wide(const T* p, std::size_t n, double mean) noexcept {
+    const float64x2_t m = vdupq_n_f64(mean);
+    float64x2_t a0 = vdupq_n_f64(0.0), a1 = a0, a2 = a0, a3 = a0;
+    std::size_t i = 0;
+    for (; i + 8 <= n; i += 8) {
+        widen_add_sq(a0, a1, p + i, m);
+        widen_add_sq(a2, a3, p + i + 4, m);
+    }
+    for (; i + 4 <= n; i += 4)
+        widen_add_sq(a0, a1, p + i, m);
+    double total = vaddvq_f64(vaddq_f64(vaddq_f64(a0, a1), vaddq_f64(a2, a3)));
+    for (; i < n; ++i) {
+        const double d = static_cast<double>(p[i]) - mean;
+        total += d * d;
+    }
+    return total;
+}
+
+// ``fold(p, n)`` over the blocks of the ``rd`` values at ``p``, in parallel,
+// added first block to last — the blocks of a long row, as in ``reduce_rows``.
+template <typename T, typename Fold>
+double blocked_total(const T* p, std::size_t rd, Fold fold) {
+    const std::size_t blocks = (rd + kRowBlock - 1) / kRowBlock;
+    std::vector<double> part(blocks);
+    parallel_for(blocks, 1, [&](std::size_t lo, std::size_t hi) {
+        for (std::size_t b = lo; b < hi; ++b)
+            part[b] = fold(p + b * kRowBlock, std::min(kRowBlock, rd - b * kRowBlock));
+    });
+    double total = 0.0;
+    for (const double v : part)
+        total += v;
+    return total;
+}
+
+template <typename T>
+void variance_rows(const T* in, T* out, std::size_t outer, std::size_t rd) {
+    const double count = static_cast<double>(rd);
+    if (rd <= kRowBlock) {
+        parallel_for(outer, row_grain(rd), [&](std::size_t lo, std::size_t hi) {
+            for (std::size_t o = lo; o < hi; ++o) {
+                const T* p = in + o * rd;
+                const double mean = sum_wide(p, rd) / count;
+                out[o] = static_cast<T>(sq_dev_wide(p, rd, mean) / count);
+            }
+        });
+        return;
+    }
+    for (std::size_t o = 0; o < outer; ++o) {
+        const T* p = in + o * rd;
+        const double mean =
+            blocked_total(p, rd, [](const T* q, std::size_t n) { return sum_wide(q, n); }) / count;
+        const double m2 = blocked_total(
+            p, rd, [mean](const T* q, std::size_t n) { return sq_dev_wide(q, n, mean); });
+        out[o] = static_cast<T>(m2 / count);
+    }
+}
+
+template <typename T>
+void variance_axis(
+    const T* in, T* out, std::size_t outer, std::size_t reduce_dim, std::size_t inner) {
+    if (outer == 0 || inner == 0)
+        return;
+    if (reduce_dim == 0) {
+        std::fill_n(out, outer * inner, T{0});
+        return;
+    }
+    if (inner == 1) {
+        variance_rows(in, out, outer, reduce_dim);
+        return;
+    }
+    const double count = static_cast<double>(reduce_dim);
+    for_column_tiles(outer, reduce_dim, inner, [&](std::size_t o, std::size_t c0, std::size_t c1) {
+        const std::size_t width = c1 - c0;
+        double mean[kMaxTile], m2[kMaxTile];
+        std::fill_n(mean, width, 0.0);
+        std::fill_n(m2, width, 0.0);
+        const T* base = in + o * reduce_dim * inner + c0;
+        for (std::size_t r = 0; r < reduce_dim; ++r)
+            for (std::size_t i = 0; i < width; ++i)
+                mean[i] += static_cast<double>(base[r * inner + i]);
+        for (std::size_t i = 0; i < width; ++i)
+            mean[i] /= count;
+        for (std::size_t r = 0; r < reduce_dim; ++r) {
+            for (std::size_t i = 0; i < width; ++i) {
+                const double d = static_cast<double>(base[r * inner + i]) - mean[i];
+                m2[i] += d * d;
+            }
+        }
+        for (std::size_t i = 0; i < width; ++i)
+            out[o * inner + c0 + i] = static_cast<T>(m2[i] / count);
+    });
+}
+
 }  // namespace
 
 void sum_axis_f32(
@@ -637,6 +827,80 @@ void prod_axis_f64(
     const double* in, double* out, std::size_t outer, std::size_t reduce_dim, std::size_t inner) {
     axis_reduce<double>(in, out, outer, reduce_dim, inner, 1.0,
                         [](double a, double b) { return a * b; });
+}
+
+void sum_axis_i64(const std::int64_t* in,
+                  std::int64_t* out,
+                  std::size_t outer,
+                  std::size_t reduce_dim,
+                  std::size_t inner) {
+    if (inner == 1) {
+        reduce_rows<std::int64_t, std::int64_t>(
+            in, out, outer, reduce_dim, sum_i64,
+            [](std::int64_t a, std::int64_t b) { return wrapping_add(a, b); });
+        return;
+    }
+    axis_reduce<std::int64_t>(in, out, outer, reduce_dim, inner, std::int64_t{0}, WrappingPlus{});
+}
+
+void max_axis_i64(const std::int64_t* in,
+                  std::int64_t* out,
+                  std::size_t outer,
+                  std::size_t reduce_dim,
+                  std::size_t inner) {
+    extreme_axis_i64<true>(in, out, outer, reduce_dim, inner);
+}
+
+void min_axis_i64(const std::int64_t* in,
+                  std::int64_t* out,
+                  std::size_t outer,
+                  std::size_t reduce_dim,
+                  std::size_t inner) {
+    extreme_axis_i64<false>(in, out, outer, reduce_dim, inner);
+}
+
+void variance_axis_f32(
+    const float* in, float* out, std::size_t outer, std::size_t reduce_dim, std::size_t inner) {
+    variance_axis(in, out, outer, reduce_dim, inner);
+}
+
+void variance_axis_f64(
+    const double* in, double* out, std::size_t outer, std::size_t reduce_dim, std::size_t inner) {
+    variance_axis(in, out, outer, reduce_dim, inner);
+}
+
+bool reduced_run(const std::vector<std::int64_t>& shape,
+                 const std::vector<int>& axes,
+                 std::size_t& outer,
+                 std::size_t& run,
+                 std::size_t& inner) {
+    const std::size_t ndim = shape.size();
+    std::vector<bool> reduced(ndim, false);
+    for (const int ax : axes) {
+        if (ax < 0 || static_cast<std::size_t>(ax) >= ndim)
+            return false;
+        reduced[static_cast<std::size_t>(ax)] = true;
+    }
+    std::size_t first = ndim, last = 0, count = 0;
+    for (std::size_t d = 0; d < ndim; ++d) {
+        if (!reduced[d])
+            continue;
+        first = std::min(first, d);
+        last = d;
+        ++count;
+    }
+    if (count == 0 || last - first + 1 != count)
+        return false;
+    const auto span = [&](std::size_t lo, std::size_t hi) {
+        std::size_t n = 1;
+        for (std::size_t d = lo; d < hi; ++d)
+            n *= static_cast<std::size_t>(shape[d]);
+        return n;
+    };
+    outer = span(0, first);
+    run = span(first, last + 1);
+    inner = span(last + 1, ndim);
+    return true;
 }
 
 void arg_extreme_f32(const float* in,

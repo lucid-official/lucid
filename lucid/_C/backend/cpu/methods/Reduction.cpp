@@ -56,6 +56,23 @@ CpuBackend::variance(const Storage& a, const Shape& in_shape, const ReduceOpts& 
     const std::size_t out_nbytes = out_numel * dtype_size(dt);
     auto ptr = allocate_aligned_bytes(out_nbytes, Device::CPU);
 
+    // Reduced axes that sit side by side are one (outer, run, inner) triple, and
+    // the kernel in Reduce.cpp does it in two parallel passes.  The general walk
+    // below divides every flat index back into coordinates, twice per element,
+    // and was a hundred times the cost of a sum over the same tensor.
+    std::size_t v_outer = 0, v_run = 0, v_inner = 0;
+    if (cpu::reduced_run(in_shape, opts.axes, v_outer, v_run, v_inner)) {
+        if (dt == Dtype::F32)
+            cpu::variance_axis_f32(reinterpret_cast<const float*>(cs.ptr.get()),
+                                   reinterpret_cast<float*>(ptr.get()), v_outer, v_run, v_inner);
+        else if (dt == Dtype::F64)
+            cpu::variance_axis_f64(reinterpret_cast<const double*>(cs.ptr.get()),
+                                   reinterpret_cast<double*>(ptr.get()), v_outer, v_run, v_inner);
+        else
+            ErrorBuilder("cpu_backend::variance").not_implemented("dtype not supported");
+        return Storage{CpuStorage{ptr, out_nbytes, dt}};
+    }
+
     auto compute = [&](auto* out_p, const auto* in_p) {
         using T = std::remove_pointer_t<decltype(out_p)>;
         std::vector<double> means(out_numel, 0.0);
@@ -559,8 +576,8 @@ Storage CpuBackend::reduce_axes(
             else
                 cpu::min_axis_f64(ip, outp, outer, rd, inner);
         } else if (dt == Dtype::I64) {
-            // Native int64 reduce — no Accelerate primitive, but the
-            // outer × inner × reduce_dim loop is straightforward.
+            // Native int64 reduce — no Accelerate primitive, so the kernels in
+            // Reduce.cpp run it as vector loops split over the cores.
             // ``sum_op`` / ``prod_op`` promote bool / I8 / I16 / I32 to
             // I64 via ``promote_int_for_reduce`` so all integral
             // reductions land here; this preserves the reference
@@ -569,31 +586,12 @@ Storage CpuBackend::reduce_axes(
             // precision past 2^53).
             const std::int64_t* ip = reinterpret_cast<const std::int64_t*>(cs.ptr.get());
             std::int64_t* outp = reinterpret_cast<std::int64_t*>(ptr.get());
-            for (std::size_t o = 0; o < outer; ++o) {
-                for (std::size_t i = 0; i < inner; ++i) {
-                    std::int64_t acc;
-                    if (op == ReduceOp::Sum || op == ReduceOp::Mean) {
-                        acc = 0;
-                    } else if (op == ReduceOp::Max) {
-                        acc = std::numeric_limits<std::int64_t>::min();
-                    } else {  // Min
-                        acc = std::numeric_limits<std::int64_t>::max();
-                    }
-                    for (std::size_t r = 0; r < rd; ++r) {
-                        std::int64_t v = ip[(o * rd + r) * inner + i];
-                        if (op == ReduceOp::Sum || op == ReduceOp::Mean) {
-                            acc = wrapping_add(acc, v);
-                        } else if (op == ReduceOp::Max) {
-                            if (v > acc)
-                                acc = v;
-                        } else {
-                            if (v < acc)
-                                acc = v;
-                        }
-                    }
-                    outp[o * inner + i] = acc;
-                }
-            }
+            if (op == ReduceOp::Sum || op == ReduceOp::Mean)
+                cpu::sum_axis_i64(ip, outp, outer, rd, inner);
+            else if (op == ReduceOp::Max)
+                cpu::max_axis_i64(ip, outp, outer, rd, inner);
+            else
+                cpu::min_axis_i64(ip, outp, outer, rd, inner);
         } else {
             ErrorBuilder("cpu_backend::reduce").not_implemented("dtype not supported");
         }

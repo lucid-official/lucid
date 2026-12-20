@@ -26,6 +26,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <vector>
 
 #include "../../api.h"
 
@@ -220,6 +221,67 @@ LUCID_INTERNAL void prod_axis_f32(
 // ----
 // $$\text{out}[o, i] = \prod_{r=0}^{\text{reduce\_dim}-1} \text{in}[o, r, i].$$
 LUCID_INTERNAL void prod_axis_f64(
+    const double* in, double* out, std::size_t outer, std::size_t reduce_dim, std::size_t inner);
+
+// Int64 reductions over the same ``(outer, reduce_dim, inner)`` layout.
+//
+// ``sum_axis_i64`` wraps modulo 2^64 on overflow (the integer dtypes' rule; see
+// ``core/WrappingArith.h``), so splitting a row into blocks joins exactly.
+// ``max_axis_i64`` / ``min_axis_i64`` start from the dtype's lowest / highest
+// value, which an empty reduce dimension therefore yields per cell.
+LUCID_INTERNAL void sum_axis_i64(const std::int64_t* in,
+                                 std::int64_t* out,
+                                 std::size_t outer,
+                                 std::size_t reduce_dim,
+                                 std::size_t inner);
+LUCID_INTERNAL void max_axis_i64(const std::int64_t* in,
+                                 std::int64_t* out,
+                                 std::size_t outer,
+                                 std::size_t reduce_dim,
+                                 std::size_t inner);
+LUCID_INTERNAL void min_axis_i64(const std::int64_t* in,
+                                 std::int64_t* out,
+                                 std::size_t outer,
+                                 std::size_t reduce_dim,
+                                 std::size_t inner);
+
+// The reduced ``axes`` of ``shape`` as one ``(outer, run, inner)`` triple: the
+// number of elements in the dimensions before them, spanned by them, and after
+// them.  Returns ``false`` — leaving the three untouched — when the axes are not
+// all side by side, when there are none, or when one is out of range.
+LUCID_INTERNAL bool reduced_run(const std::vector<std::int64_t>& shape,
+                                const std::vector<int>& axes,
+                                std::size_t& outer,
+                                std::size_t& run,
+                                std::size_t& inner);
+
+// Population variance along one axis into a packed ``(outer, inner)`` output.
+//
+// Parameters
+// ----------
+// in : const float*
+//     Source buffer of shape ``(outer, reduce_dim, inner)``.
+// out : float*
+//     Destination buffer of shape ``(outer, inner)``.  Written with 0 when
+//     ``reduce_dim`` is 0.
+// outer, reduce_dim, inner : std::size_t
+//     Layout extents; see :cpp:func:`sum_axis_f32`.
+//
+// Math
+// ----
+// $$\text{out}[o, i] = \frac{1}{R}\sum_{r}\bigl(x_{o,r,i} - \bar{x}_{o,i}\bigr)^2,
+// \qquad R = \text{reduce\_dim}.$$
+//
+// Notes
+// -----
+// Two passes, every accumulator a double whatever the element type: the mean,
+// then the squared deviations about it, so a float32 input loses nothing to a
+// long sum.  The result is rounded to the element type once.
+LUCID_INTERNAL void variance_axis_f32(
+    const float* in, float* out, std::size_t outer, std::size_t reduce_dim, std::size_t inner);
+
+// Double-precision counterpart to :cpp:func:`variance_axis_f32`.
+LUCID_INTERNAL void variance_axis_f64(
     const double* in, double* out, std::size_t outer, std::size_t reduce_dim, std::size_t inner);
 
 // Index of the extreme along one axis, into a packed ``(outer, inner)`` int64
