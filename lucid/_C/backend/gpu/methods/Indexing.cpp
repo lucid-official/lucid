@@ -285,6 +285,15 @@ Storage GpuBackend::scatter_prod(const Storage& base,
                                  const Shape& idx_shape,
                                  int dim,
                                  Dtype dt) {
+    if (dt == Dtype::C64) {
+        // MLX has no complex scatter-multiply; the product is its own kernel, in index order
+        // like the CPU's (``ComplexScatterProd.h``).
+        const int d = dim < 0 ? dim + static_cast<int>(base_shape.size()) : dim;
+        auto out = gpu_scatter_prod_complex(
+            *std::get<GpuStorage>(base).arr, *std::get<GpuStorage>(indices).arr,
+            *std::get<GpuStorage>(src).arr, d, IndexSite::scattered("scatter_prod", d));
+        return Storage{gpu::wrap_mlx_array(std::move(out), dt)};
+    }
     return axis_scatter_via_multiaxis(
         base, indices, src, base_shape, idx_shape, dim, dt, ScatterReduce::Prod,
         [](const ::mlx::core::array& a, const std::vector<::mlx::core::array>& idxs,

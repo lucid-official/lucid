@@ -1209,7 +1209,7 @@
     "lucid/_C/backend/cpu/methods/Unary.cpp": 1,
     "lucid/_C/backend/gpu/GpuBackend.h": 49,
     "lucid/_C/backend/gpu/methods/Conv.cpp": 13,
-    "lucid/_C/backend/gpu/methods/Indexing.cpp": 3,
+    "lucid/_C/backend/gpu/methods/Indexing.cpp": 2,
     "lucid/_C/backend/gpu/methods/Layout.cpp": 1,
     "lucid/_C/backend/gpu/methods/Loss.cpp": 2,
     "lucid/_C/backend/gpu/methods/Norm.cpp": 7,

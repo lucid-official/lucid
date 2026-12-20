@@ -17,6 +17,9 @@ import numpy as np
 import pytest
 
 import lucid
+from lucid.test._fixtures.devices import metal_available
+
+_METAL = pytest.mark.skipif(not metal_available(), reason="needs Metal")
 
 #: Position 0 is hit three times, 1 and 3 once, and 2 not at all.
 _BASE = [1 + 2j, 0.5 - 1j, -1.5 + 0.25j, 2 + 0j]
@@ -26,8 +29,13 @@ _INDEX = [0, 1, 0, 3, 0]
 _WEIGHT_RE = [1.0, -2.0, 0.5, 3.0]
 _WEIGHT_IM = [2.0, 1.0, -1.5, 0.25]
 
+#: A zero among the factors, which the product's gradient takes out of the division: ``_SRC[2]``
+#: is the only zero at position 0, and the base at position 3 is zero.
+_BASE_ZERO_AT = 3
+_SRC_ZERO_AT = 2
+
 _REDUCES = ["prod", "sum", "mean"]
-_DEVICES = ["cpu"]
+_DEVICES = ["cpu", pytest.param("metal", marks=_METAL)]
 
 
 def _expected(
@@ -56,10 +64,14 @@ def _scatter(
 
 
 def _grads(
-    build: Callable[[lucid.Tensor, lucid.Tensor], lucid.Tensor], device: str
+    build: Callable[[lucid.Tensor, lucid.Tensor], lucid.Tensor], device: str, zeros: bool
 ) -> list[np.ndarray]:
-    base = lucid.tensor(_BASE, dtype=lucid.complex64, device=device).requires_grad_(True)
-    src = lucid.tensor(_SRC, dtype=lucid.complex64, device=device).requires_grad_(True)
+    base_values, src_values = list(_BASE), list(_SRC)
+    if zeros:
+        base_values[_BASE_ZERO_AT] = 0j
+        src_values[_SRC_ZERO_AT] = 0j
+    base = lucid.tensor(base_values, dtype=lucid.complex64, device=device).requires_grad_(True)
+    src = lucid.tensor(src_values, dtype=lucid.complex64, device=device).requires_grad_(True)
     out = build(base, src)
     wr = lucid.tensor(_WEIGHT_RE, dtype=lucid.float32, device=device)
     wi = lucid.tensor(_WEIGHT_IM, dtype=lucid.float32, device=device)
@@ -68,13 +80,14 @@ def _grads(
 
 
 @pytest.mark.parametrize("device", _DEVICES)
+@pytest.mark.parametrize("zeros", [False, True], ids=["finite", "a-zero-factor"])
 @pytest.mark.parametrize("include_self", [True, False])
 @pytest.mark.parametrize("reduce", _REDUCES)
 def test_complex_scatter_reduce_gradient_matches_the_element_wise_ops(
-    device: str, reduce: str, include_self: bool
+    device: str, reduce: str, include_self: bool, zeros: bool
 ) -> None:
-    got = _grads(lambda b, s: _scatter(b, s, reduce, include_self), device)
-    want = _grads(lambda b, s: _expected(b, s, reduce, include_self), device)
+    got = _grads(lambda b, s: _scatter(b, s, reduce, include_self), device, zeros)
+    want = _grads(lambda b, s: _expected(b, s, reduce, include_self), device, zeros)
     for g, w in zip(got, want, strict=True):
         np.testing.assert_allclose(g, w, rtol=1e-5, atol=1e-6)
 

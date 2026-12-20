@@ -685,6 +685,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `PretrainedModel.resize_token_embeddings(new_num_tokens, pad_to_multiple_of, mean_resizing, **token_ids)` takes the config's special-token id fields (`bos_token_id`, `eos_token_id`, `pad_token_id`; T5 also `decoder_start_token_id`) as keywords, validated together with the new size in one config replace on the model and the trunk inside it. A shrink below a configured id is still refused, with the model untouched, but the refusal now names every stranded id and the keyword that moves it, so a default GPT-2 (`bos = eos = 50256`) can be shrunk with `resize_token_embeddings(n, bos_token_id=..., eos_token_id=...)`. The three reference parameters are unchanged; the id keywords are an addition (the reference's config is mutable and range-checks no ids) (LCD-1151).
 
+- complex64 scatter_reduce prod kernel on Metal (LCD-1138)
+
 ### Performance
 
 - Drop the redundant Python `contiguous` call in `Tensor.copy_` so non-contiguous views pack straight into dense destinations (64 MiB `x.copy_(y.t())` peak rise drops from 64.16 MB to 0.11 MB on Mac Studio, and broadcast `x.copy_(y)` from 128.16 MB to 64.14 MB), while hardening overlapping CPU strided copies, `memmove` self-copies, Metal `SharedStorage` isolation, `write_into_shared` packing, and `assign_from` leaf tracking, and correcting six stale GPU-private engine comments (LCD-1016).

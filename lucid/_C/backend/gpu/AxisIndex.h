@@ -62,6 +62,7 @@
 #include "../../core/ErrorBuilder.h"
 #include "../../core/IndexRefusal.h"
 #include "ComplexParts.h"
+#include "ComplexScatterProd.h"
 #include "HalfAccumulation.h"
 #include "ShapelessFused.h"
 
@@ -754,6 +755,26 @@ inline ::mlx::core::array gpu_scatter_prod(const ::mlx::core::array& base,
                                            const std::vector<int>& axes) {
     return narrow_half(mlx_scatter_prod(widen_half(base), idx, widen_half(upd), axes),
                        base.dtype());
+}
+
+// ``scatter_prod`` of complex64 under policy B: ``src`` multiplied into ``base`` along ``dim``
+// at the positions ``idx`` names, in index order (``ComplexScatterProd.h``).  An out-of-range
+// update is skipped by the kernel rather than made a product by 1, which would turn an infinite
+// held lane into NaN (``inf * 0``).  MLX has no complex scatter-multiply to hand it to.
+inline ::mlx::core::array gpu_scatter_prod_complex(const ::mlx::core::array& base,
+                                                   const ::mlx::core::array& idx,
+                                                   const ::mlx::core::array& src,
+                                                   int dim,
+                                                   const IndexSite& site) {
+    const int d = dim < 0 ? dim + static_cast<int>(base.ndim()) : dim;
+    if (scatter_places_nothing(base, idx))
+        return base;
+    auto ix = gpu_axis_index(idx, base.shape(d), site);
+    return scatter_on_index_corner(
+        base, ix.safe, src, d,
+        [&](const ::mlx::core::array& b, const ::mlx::core::array& i, const ::mlx::core::array& v) {
+            return complex_scatter_prod_axis(b, i, ix.in_range, v, d);
+        });
 }
 
 }  // namespace backend
