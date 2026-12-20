@@ -7,12 +7,24 @@ config with per-dataset defaults covers all four reported models
 (MNIST / TFD / SVHN / CIFAR-10).
 """
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import ClassVar, Literal, override
 
 from lucid.models._meta import model_family_meta
 from lucid.models._utils._common import check_divisible, check_positive
 from lucid.models.generative._common._config import GenerativeActivation, NormalizingFlowConfig
+
+
+class _DerivedSampleSize(tuple[int, int]):
+    """A ``sample_size`` the config derived itself, as opposed to one a caller typed.
+
+    ``dataclasses.replace`` carries every constructor field forward, so
+    ``replace(cfg, input_dim=64)`` passes the old ``(1, 784)`` beside the new
+    ``input_dim``.  That has to re-derive, while the same pair typed by a caller
+    is a conflict and is refused.  Provenance is the only thing telling them
+    apart, so it rides on the value's type; it compares and hashes as the plain
+    tuple, and JSON writes it as a list.
+    """
 
 
 @model_family_meta(
@@ -125,9 +137,9 @@ class NICEConfig(NormalizingFlowConfig):
         :class:`GenerativeModelConfig` (``sample_size``, ``in_channels``,
         ``out_channels``) hold the equivalent vector encoding rather than
         an image shape the sources never state: ``sample_size`` is derived
-        as ``(1, input_dim)`` and is not a constructor argument (passing one
-        is a ``TypeError``, where it used to be replaced without a word), and
-        channels other than 1 are refused.
+        as ``(1, input_dim)`` — leave it out, or pass exactly that, since any
+        other value is refused where it used to be replaced without a word —
+        and channels other than 1 are refused.
 
     Examples
     --------
@@ -144,10 +156,10 @@ class NICEConfig(NormalizingFlowConfig):
     # The flat-vector encoding: one channel in, one out.
     in_channels: int = 1
     out_channels: int = 1
-    # Derived from ``input_dim`` in ``__post_init__``, so it is not an input: a value
-    # passed here was overwritten silently (LCD-1132).  ``replace(cfg, input_dim=n)``
-    # re-derives it, and ``from_dict`` skips the key ``to_dict`` wrote.
-    sample_size: int | tuple[int, int] = field(init=False, default=32)
+    # Derived from ``input_dim`` in ``__post_init__``.  It stays a constructor parameter
+    # because released code passes it; a value that disagrees is refused there rather than
+    # overwritten (LCD-1132).  The default is a derived-marker, whose content is never read.
+    sample_size: int | tuple[int, int] = _DerivedSampleSize((1, 784))
 
     # Paper Figure 3, MNIST column.
     input_dim: int = 784
@@ -178,7 +190,13 @@ class NICEConfig(NormalizingFlowConfig):
                 "out_channels must both be 1 — set input_dim instead; got "
                 f"{self.in_channels} and {self.out_channels}"
             )
-        object.__setattr__(self, "sample_size", (1, self.input_dim))
+        derived = _DerivedSampleSize((1, self.input_dim))
+        if not isinstance(self.sample_size, _DerivedSampleSize) and self.sample_size != derived:
+            raise ValueError(
+                f"sample_size is derived as (1, input_dim) = {tuple(derived)} — leave it "
+                f"out and set input_dim instead; got {self.sample_size!r}"
+            )
+        object.__setattr__(self, "sample_size", derived)
 
         super().__post_init__()
         check_positive(

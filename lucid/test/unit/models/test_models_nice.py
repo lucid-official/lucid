@@ -1,7 +1,11 @@
 """Unit tests for NICE (Dinh et al., 2014) — first flow family in the zoo."""
 
+import copy
 import dataclasses
+import inspect
 import math
+import pickle
+from pathlib import Path
 
 import pytest
 
@@ -59,15 +63,60 @@ class TestNICEConfig:
         assert cfg.in_channels == 1 and cfg.out_channels == 1
         assert cfg.sample_size == (1, 3_072)
 
-    def test_sample_size_is_derived_so_it_cannot_conflict(self) -> None:
-        """A value passed in used to be replaced silently; now there is nowhere to pass it."""
-        with pytest.raises(TypeError, match="sample_size"):
-            NICEConfig(input_dim=784, sample_size=(28, 28))  # type: ignore[call-arg]
+    def test_sample_size_is_still_a_released_constructor_parameter(self) -> None:
+        """Released code passes it by position or keyword, so it has to keep binding."""
+        param = inspect.signature(NICEConfig).parameters["sample_size"]
+        assert param.kind is inspect.Parameter.POSITIONAL_OR_KEYWORD
+        assert param.default is not inspect.Parameter.empty
+        assert next(iter(inspect.signature(NICEConfig).parameters)) == "sample_size"
 
-    def test_derived_sample_size_follows_replace_and_survives_a_round_trip(self) -> None:
+    def test_omitted_sample_size_is_derived_from_input_dim(self) -> None:
+        assert NICEConfig(input_dim=64).sample_size == (1, 64)
+
+    def test_a_matching_sample_size_is_accepted(self) -> None:
+        assert NICEConfig(sample_size=(1, 64), input_dim=64).sample_size == (1, 64)
+        assert NICEConfig((1, 64), input_dim=64) == NICEConfig(input_dim=64)
+
+    @pytest.mark.parametrize("given", [(28, 28), (1, 100), (1, 784), 8, 64])
+    def test_a_disagreeing_sample_size_is_refused_not_overwritten(
+        self, given: int | tuple[int, int]
+    ) -> None:
+        with pytest.raises(ValueError, match=r"sample_size is derived as \(1, input_dim\)"):
+            NICEConfig(sample_size=given, input_dim=64)
+
+    def test_replace_re_derives_it_from_the_new_input_dim(self) -> None:
+        cfg = NICEConfig()
+        assert cfg.sample_size == (1, 784)
+        assert dataclasses.replace(cfg, input_dim=64).sample_size == (1, 64)
+        assert dataclasses.replace(NICEConfig(input_dim=64), input_dim=128).sample_size == (1, 128)
+
+    def test_replace_still_refuses_a_sample_size_it_is_told_to_set(self) -> None:
+        with pytest.raises(ValueError, match="sample_size is derived"):
+            dataclasses.replace(NICEConfig(), input_dim=64, sample_size=(1, 100))
+
+    def test_a_factory_override_of_input_dim_re_derives_it(self) -> None:
+        model = create_model("nice_mnist", input_dim=64, hidden_dim=8, num_hidden_layers=1)
+        assert isinstance(model, NICEModel)
+        assert model.config.sample_size == (1, 64)
+
+    def test_the_derived_value_survives_a_round_trip(self, tmp_path: Path) -> None:
         cfg = NICEConfig(input_dim=64)
-        assert dataclasses.replace(cfg, input_dim=128).sample_size == (1, 128)
         assert NICEConfig.from_dict(cfg.to_dict()) == cfg
+        cfg.save(str(tmp_path / "config.json"))
+        loaded = NICEConfig.load(str(tmp_path / "config.json"))
+        assert loaded == cfg
+        assert loaded.sample_size == (1, 64)
+
+    def test_a_stored_sample_size_that_disagrees_with_input_dim_is_refused(self) -> None:
+        stale = {"input_dim": 128, "sample_size": [1, 64]}
+        with pytest.raises(ValueError, match="sample_size is derived"):
+            NICEConfig.from_dict(stale)
+
+    def test_the_derived_value_copies_and_hashes_as_the_plain_tuple(self) -> None:
+        cfg = NICEConfig(input_dim=64)
+        assert copy.deepcopy(cfg) == cfg
+        assert pickle.loads(pickle.dumps(cfg)) == cfg
+        assert hash(cfg) == hash(NICEConfig(sample_size=(1, 64), input_dim=64))
 
     def test_odd_input_dim_rejected(self) -> None:
         with pytest.raises(

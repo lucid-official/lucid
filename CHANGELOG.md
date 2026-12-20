@@ -538,6 +538,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Complex `asinh` / `acosh` / `atanh` return the principal value on the CPU and for `complex128`** (LCD-1149). Only Metal's `complex64` had it; every other complex input took the textbook `log(z + sqrt(z*z ± 1))` / `log((1 + z) / (1 - z)) / 2`, which lands on the other sheet for `Re z < 0` (`acosh(-2+1j)` was `-1.469-2.634j`, the answer is `1.469+2.634j`; 35 of 72 grid points were wrong), cancels to `-inf` for a large negative real part (`acosh(-1e4)`, `asinh(-1e4)`), took the wrong sign of a zero real part (`asinh(-0+2j)`) and was NaN at the poles of `atanh` (`atanh(±1±0j)`). One composite (`_complex_inverse_hyperbolic`) now serves {CPU, Metal} x {complex64, complex128}: branch cuts and the lips of a signed zero, infinities, NaN lanes and values up to 1e300 (past where `z*z` overflows) agree with C99 Annex G (to 3 ulp on a value lattice) and with the reference wherever the reference is itself right. The radii where a formula changes form are set per width (float32's 2^20 applied to complex128 was 6e5 ulp off). The derivative (`1 / sqrt(1 + z²)` etc. read on the lip of a cut) is the same on every placement.
 
+- keep NICEConfig.sample_size a derived parameter
+
 ### Added
 
 - expose Tracer.is_constant for a value kept past the call

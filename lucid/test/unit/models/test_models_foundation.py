@@ -1,7 +1,7 @@
 """Phase-0 foundation tests: ModelConfig / PretrainedModel / Output / Registry / Auto / Hub."""
 
 import hashlib
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import ClassVar
 
@@ -149,6 +149,23 @@ class TestModelConfig:
 
         with pytest.raises(TypeError):
             _RequiredFieldConfig.from_dict({})
+
+    def test_from_dict_skips_a_derived_field_that_to_dict_wrote(self) -> None:
+        # ``init=False`` fields are recomputed by ``__post_init__`` and are not
+        # constructor arguments, yet ``to_dict`` writes them: the round trip
+        # must not feed them back to ``cls(**copy)``.
+        @dataclass(frozen=True)
+        class _DerivedConfig(ModelConfig):
+            model_type: ClassVar[str] = "derived_test"
+            width: int = 4
+            doubled: int = field(init=False, default=0)
+
+            def __post_init__(self) -> None:
+                object.__setattr__(self, "doubled", 2 * self.width)
+
+        cfg = _DerivedConfig(width=5)
+        assert cfg.to_dict()["doubled"] == 10
+        assert _DerivedConfig.from_dict(cfg.to_dict()) == cfg
 
     def test_save_load_round_trip(self, tmp_path: Path) -> None:
         cfg = _DummyConfig(in_features=12)
