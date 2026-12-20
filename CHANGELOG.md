@@ -598,6 +598,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `python -m lucid.benchmarks.run_all --check` exits 2 when nothing could be compared (it said "No regressions detected" for an empty run), and reports the baseline entries of the selected suites that the run did not produce; `--strict` fails on those too (LCD-1169)
 
+- complex sqrt follows the reference algorithm (LCD-1163)
+
 ### Added
 
 - expose Tracer.is_constant for a value kept past the call

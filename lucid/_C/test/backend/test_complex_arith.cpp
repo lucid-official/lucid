@@ -12,29 +12,14 @@
 #include <gtest/gtest.h>
 
 #include "../../backend/cpu/ComplexArith.h"
+#include "complex_assert.h"
 
 namespace cpu = lucid::backend::cpu;
 
-namespace {
-
-constexpr double kNan = std::numeric_limits<double>::quiet_NaN();
-constexpr double kInf = std::numeric_limits<double>::infinity();
-using C = std::complex<double>;
-
-// A lane is NaN, or equal (an infinity equal to the same infinity, a zero to a zero).
-void expect_lane(double got, double want) {
-    if (std::isnan(want))
-        EXPECT_TRUE(std::isnan(got)) << "got " << got << ", want NaN";
-    else
-        EXPECT_EQ(got, want);
-}
-
-void expect_same(C got, C want) {
-    expect_lane(got.real(), want.real());
-    expect_lane(got.imag(), want.imag());
-}
-
-}  // namespace
+using lucid::test::C;
+using lucid::test::expect_same;
+using lucid::test::kInf;
+using lucid::test::kNan;
 
 // The case of the report: ``std::complex`` answered ``-inf + nan j`` and ``inf + inf j``.
 TEST(ComplexArith, ProductOfAnInfinityAndANaNIsNaN) {

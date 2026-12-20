@@ -15,6 +15,7 @@
 #include <complex>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 
 #include "ComplexArith.h"
 #include "Parallel.h"
@@ -62,13 +63,57 @@ void vzlog(const Scalar* in, Scalar* out, std::size_t n) {
     });
 }
 
+// The principal square root, the reference's algorithm operation for operation (LCD-1163).
+//
+// ``std::sqrt`` of a ``std::complex`` is libc++'s ``polar(sqrt(|z|), arg(z) / 2)``: the half
+// angle of ``-2 + 0j`` is the rounded ``pi / 2``, whose cosine is not zero, so the root of a
+// negative real is ``1.07e-07 + 1.414j`` where the reference's is ``0 + 1.414j``, and every
+// quotient by it (the gradient of ``sqrt``, ``rsqrt``) is off at an infinite upstream gradient.
+// The reference's is the ``hypot`` form: with $h = |z|$, $t = \sqrt{(h \mp x) / 2}$ and the other
+// lane $|y| / 2t$, the sign of the imaginary lane taken from $y$ (a negative real part), and the
+// axes and the non-finite lanes (an infinite part wins over a NaN one; a NaN with no infinity is
+// NaN in both lanes) answered before any arithmetic.  ``|y| * 0.5`` and ``y / t * 0.5`` are exact
+// scalings, so the result is the reference's bit for bit (the grid of special values and 10^6
+// random operands, both widths, ``test_complex_sqrt.cpp``).
+template <typename T>
+[[nodiscard]] inline std::complex<T> complex_sqrt(const std::complex<T>& z) noexcept {
+    const T x = z.real();
+    const T y = z.imag();
+    constexpr T kInf = std::numeric_limits<T>::infinity();
+    constexpr T kNan = std::numeric_limits<T>::quiet_NaN();
+    if (std::isinf(x)) {
+        if (std::isinf(y))
+            return std::complex<T>(kInf, y);
+        if (x > T(0))
+            return std::complex<T>(x, std::isnan(y) ? y : std::copysign(T(0), y));
+        return std::complex<T>(std::isnan(y) ? y : T(0), std::copysign(kInf, y));
+    }
+    if (std::isinf(y))
+        return std::complex<T>(kInf, y);
+    if (std::isnan(x) || std::isnan(y))
+        return std::complex<T>(kNan, kNan);
+    if (x == T(0)) {
+        if (y == T(0))
+            return std::complex<T>(T(0), y);
+        const T root = std::sqrt(std::abs(y) * T(0.5));
+        return std::complex<T>(root, std::copysign(root, y));
+    }
+    const T magnitude = std::hypot(x, y);
+    if (x < T(0)) {
+        const T t = std::sqrt((magnitude - x) * T(0.5));
+        return std::complex<T>(std::abs(y / t) * T(0.5), std::copysign(t, y));
+    }
+    const T t = std::sqrt((x + magnitude) * T(0.5));
+    return std::complex<T>(t, y / t * T(0.5));
+}
+
 // ``out[i] = fn(in[i])`` over interleaved complex values, ``fn`` taking and returning a
 // ``std::complex<Scalar>``.  This is the loop of every complex function that is a libm call on
-// the element (``exp``, ``sqrt``, the trigonometric and hyperbolic families): vForce has no
-// complex entry, and the reference's CPU kernels call the same ``std::`` functions, so the
-// special-value answers agree.  A function built on a product or a quotient must take
-// ``complex_mul`` / ``complex_div`` (ComplexArith.h), not the operators.  Each element costs
-// tens of nanoseconds, so a large run is split across cores like ``vzlog``.
+// the element (``exp``, the trigonometric and hyperbolic families): vForce has no complex entry,
+// and the reference's CPU kernels call the same ``std::`` functions, so the special-value answers
+// agree (``sqrt`` is the exception, ``complex_sqrt`` above).  A function built on a product or a
+// quotient must take ``complex_mul`` / ``complex_div`` (ComplexArith.h), not the operators.  Each
+// element costs tens of nanoseconds, so a large run is split across cores like ``vzlog``.
 template <typename Scalar, typename Fn>
 void vz_apply(const Scalar* in, Scalar* out, std::size_t n, Fn fn) {
     const auto* src = reinterpret_cast<const std::complex<Scalar>*>(in);

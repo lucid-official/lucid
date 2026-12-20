@@ -38,8 +38,11 @@ Storage CpuBackend::log(const Storage& a, const Shape& shape, Dtype dt) {
 }
 
 Storage CpuBackend::sqrt(const Storage& a, const Shape& shape, Dtype dt) {
+    // ``std::sqrt`` of a complex value is libc++'s polar form, which is not exact on the axes;
+    // the reference's root is ``cpu::complex_sqrt`` (ComplexMath.h, LCD-1163).
     if (is_complex(dt))
-        return detail::map_complex(a, shape, dt, [](const auto& z) { return std::sqrt(z); });
+        return detail::map_complex(a, shape, dt,
+                                   [](const auto& z) { return cpu::complex_sqrt(z); });
     return unary_op(a, shape, dt, cpu::vsqrt_f32, cpu::vsqrt_f64,
                     [](const std::int32_t* ip, std::int32_t* op, std::size_t n) {
                         for (std::size_t i = 0; i < n; ++i)
@@ -54,10 +57,11 @@ Storage CpuBackend::rsqrt(const Storage& a, const Shape& shape, Dtype dt) {
     // operands travel through untouched.  See detail::widen_half.
     if (detail::is_half_like(dt))
         return detail::back_to_f16(rsqrt(detail::as_f32(a), shape, Dtype::F32), dt);
-    // ``1 / sqrt(z)`` is the reference's quotient, not ``std::complex``'s (ComplexArith.h).
+    // ``1 / sqrt(z)`` is the reference's quotient of the reference's root, not ``std::complex``'s
+    // (ComplexArith.h, ComplexMath.h).
     if (is_complex(dt))
         return detail::map_complex(a, shape, dt, [](const auto& z) {
-            return cpu::complex_div(std::remove_cvref_t<decltype(z)>(1, 0), std::sqrt(z));
+            return cpu::complex_div(std::remove_cvref_t<decltype(z)>(1, 0), cpu::complex_sqrt(z));
         });
     auto sq = sqrt(a, shape, dt);
     const auto& cs = std::get<CpuStorage>(sq);
