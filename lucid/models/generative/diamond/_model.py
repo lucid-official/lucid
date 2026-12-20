@@ -37,20 +37,9 @@ from lucid.models._output import ModelOutput
 from lucid.models._tasks import WorldModelingModel
 from lucid.models._utils._generative import model_dtype
 from lucid.models.generative._common._returns import lambda_return
-from lucid.models.generative.diamond._config import DIAMONDConfig
+from lucid.models.generative.diamond._config import DIAMONDConfig, _norm_groups
 
 __all__ = ["DIAMONDModel", "DIAMONDForWorldModeling", "DIAMONDOutput", "DIAMONDBehaviorOutput"]
-
-
-def _groups(channels: int) -> int:
-    """Group count for a normalisation over ``channels``.
-
-    ``max(1, channels // 32)`` — 64 channels normalise in two groups, 32
-    in one.  ⚠️ The paper says only "a group normalization layer"; this
-    rule is read off the released implementation, and it is the sort of
-    choice that changes activations without changing a single shape.
-    """
-    return max(1, channels // 32)
 
 
 class _GroupNorm(nn.Module):
@@ -74,7 +63,7 @@ class _GroupNorm(nn.Module):
             Channels being normalised.
         """
         super().__init__()
-        self.norm = nn.GroupNorm(_groups(channels), channels)
+        self.norm = nn.GroupNorm(_norm_groups(channels), channels)
 
     @override
     def forward(self, x: Tensor) -> Tensor:
@@ -107,7 +96,7 @@ class _AdaGroupNorm(nn.Module):
     def __init__(self, channels: int, cond_dim: int) -> None:
         """Initialise the layer. See the class docstring for parameters."""
         super().__init__()
-        self.norm = nn.GroupNorm(_groups(channels), channels, affine=False)
+        self.norm = nn.GroupNorm(_norm_groups(channels), channels, affine=False)
         self.linear = nn.Linear(cond_dim, 2 * channels)
 
     @override

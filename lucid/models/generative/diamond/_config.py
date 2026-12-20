@@ -17,15 +17,100 @@ and the reason it is a configuration field here rather than an
 implementation detail.
 """
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import ClassVar, override
 
 from lucid.models._meta import model_family_meta
-from lucid.models._utils._common import check_finite, check_non_negative, check_positive
+from lucid.models._utils._common import (
+    check_divisible,
+    check_finite,
+    check_non_negative,
+    check_positive,
+)
 from lucid.models.generative._common._config import (
     GenerativeModelConfig,
     check_sample_space_channels,
 )
+
+
+def _norm_groups(channels: int) -> int:
+    """Group count for a normalisation over ``channels``.
+
+    ``max(1, channels // 32)`` — 64 channels normalise in two groups, 32
+    in one.  ⚠️ The paper says only "a group normalization layer"; this
+    rule is read off the released implementation, and it is the sort of
+    choice that changes activations without changing a single shape.
+
+    It is the only place the rule is written: the config refuses a width
+    this count does not divide, and the network reads the same count.
+    """
+    return max(1, channels // 32)
+
+
+def _unet_norm_widths(channels: Sequence[int], layers: Sequence[int]) -> frozenset[int]:
+    """Every channel count a U-Net of this shape puts a GroupNorm on.
+
+    Walks the ladder the way ``_UNet`` builds it.  The encoder reads each
+    stage's input and output width.  The middle blocks keep the deepest
+    width.  The decoder reads a width plus the width of the skip it
+    concatenates, which the encoder pushed at another stage, and each
+    stage's last block steps down to the next stage's width.  The output
+    norm reads the shallowest width.  Attention norms read a block's
+    output width, so they add nothing.
+    """
+    widths = {channels[0]}
+    width = channels[0]
+    pushes = [width]
+    for stage, (out_ch, count) in enumerate(zip(channels, layers, strict=True)):
+        if stage > 0:
+            pushes.append(width)
+        for i in range(count):
+            widths.update((width if i == 0 else out_ch, out_ch))
+        pushes.extend([out_ch] * count)
+        width = out_ch
+    widths.add(width)
+    cursor = len(pushes)
+    for stage in reversed(range(len(channels))):
+        out_ch = channels[stage]
+        shallower = channels[max(stage - 1, 0)]
+        blocks = layers[stage] + 1
+        for index in range(blocks):
+            cursor -= 1
+            target = shallower if index == blocks - 1 else out_ch
+            widths.update((width + pushes[cursor], target))
+            width = target
+    return frozenset(widths)
+
+
+def _encoder_norm_widths(channels: Sequence[int], layers: Sequence[int]) -> frozenset[int]:
+    """Every channel count the reward model's encoder puts a GroupNorm on.
+
+    The stages read their input and output widths, and the extra attending
+    stage at the bottom keeps the deepest width.
+    """
+    widths: set[int] = set()
+    width = channels[0]
+    for out_ch, count in zip(channels, layers, strict=True):
+        for i in range(count):
+            widths.update((width if i == 0 else out_ch, out_ch))
+        width = out_ch
+    widths.add(width)
+    return frozenset(widths)
+
+
+def _actor_norm_widths(channels: Sequence[int], layers: Sequence[int]) -> frozenset[int]:
+    """Every channel count the actor-critic's blocks put a GroupNorm on.
+
+    Each block normalises its input only; the first block reads the stem's width.
+    """
+    widths: set[int] = set()
+    width = channels[0]
+    for out_ch, count in zip(channels, layers, strict=True):
+        for _ in range(count):
+            widths.add(width)
+            width = out_ch
+    return frozenset(widths)
 
 
 @model_family_meta(
@@ -107,7 +192,10 @@ class DIAMONDConfig(GenerativeModelConfig):
         :math:`L`, how many past frames and actions the denoiser sees.
         The 3D-environment experiments in the paper's appendix use 6.
     unet_channels : tuple of int, default=(64, 64, 64, 64)
-        Residual-block channels per U-Net resolution.
+        Residual-block channels per U-Net resolution.  Every width a
+        GroupNorm reads (a stage's, and a decoder block's stage plus skip)
+        must be a multiple of its ``max(1, width // 32)`` groups; the same
+        holds for the other channel stacks below.
     unet_layers : tuple of int, default=(2, 2, 2, 2)
         Residual blocks per resolution.
     cond_dim : int, default=256
@@ -405,6 +493,7 @@ class DIAMONDConfig(GenerativeModelConfig):
                     f"halvings, so at least {2**stages} — got "
                     f"{self.frame_shape}"
                 )
+        _check_norm_groups(self)
 
     def _check_world_model_scalars(self) -> None:
         """Refuse a denoiser or reward-model knob outside its domain."""
@@ -448,3 +537,31 @@ class DIAMONDConfig(GenerativeModelConfig):
             )
         if self.burn_in < 0:
             raise ValueError(f"burn_in cannot be negative, got {self.burn_in}")
+
+
+def _norm_widths(config: DIAMONDConfig) -> dict[str, frozenset[int]]:
+    """Every channel count each network ``config`` builds puts a GroupNorm on."""
+    widths = {"unet": _unet_norm_widths(config.unet_channels, config.unet_layers)}
+    if config.upsampler_channels is not None and config.upsampler_layers is not None:
+        widths["upsampler"] = _unet_norm_widths(config.upsampler_channels, config.upsampler_layers)
+    if config.with_agent:
+        widths["reward"] = _encoder_norm_widths(config.reward_channels, config.reward_layers)
+        widths["actor"] = _actor_norm_widths(config.actor_channels, config.actor_layers)
+    return widths
+
+
+def _check_norm_groups(config: DIAMONDConfig) -> None:
+    """Refuse a width whose ``max(1, width // 32)`` GroupNorm groups do not divide it.
+
+    Reports the smallest failing width of the first network that has one.
+    """
+    owner = type(config).__name__
+    for network, widths in _norm_widths(config).items():
+        for width in sorted(widths):
+            check_divisible(
+                owner,
+                f"{network} GroupNorm width",
+                width,
+                "its group count max(1, width // 32)",
+                _norm_groups(width),
+            )

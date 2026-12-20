@@ -8,14 +8,20 @@ where a plausible-looking implementation is silently a different model.
 Each test names the mis-wiring it catches.
 """
 
+import itertools
 import math
+import re
 
 import pytest
 
 import lucid
 import lucid.nn.init as init
 import lucid.nn as nn
+import lucid.optim as optim
+from lucid.models import create_model
 from lucid.models.generative.diamond import DIAMONDConfig, DIAMONDForWorldModeling, DIAMONDModel
+from lucid.models.generative.diamond import _config as _diamond_config
+from lucid.models.generative.diamond._config import _norm_widths
 from lucid.models.generative.diamond._model import _SelfAttention2d
 from lucid.test._fixtures.devices import metal_available
 
@@ -807,3 +813,183 @@ class TestCSGO:
 
         with pytest.raises(ValueError, match="one flag per U-Net resolution"):
             DIAMONDConfig(unet_channels=(8, 8), unet_layers=(1, 1), attn_depths=(0, 0, 1, 1))
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# GroupNorm group counts — one rule, owned by the config (LCD-1157)
+# ─────────────────────────────────────────────────────────────────────────────
+
+
+def _group_norms(module: nn.Module) -> list[nn.GroupNorm]:
+    return [m for m in module.modules() if isinstance(m, nn.GroupNorm)]
+
+
+_RULE = re.escape("its group count max(1, width // 32)")
+
+
+@pytest.mark.parametrize(
+    "kwargs, network, width, groups",
+    [
+        # 100 // 32 = 3 groups, and 100 is not a multiple of 3.
+        ({"unet_channels": (100,), "unet_layers": (1,)}, "unet", 100, 3),
+        # Each stage width is fine (34 in one group, 64 in two); the last decoder block
+        # concatenates a 34-wide skip onto the 64-wide stream: 98 in three groups.
+        ({"unet_channels": (34, 64), "unet_layers": (1, 1)}, "unet", 98, 3),
+        (
+            {"upsampler_channels": (100,), "upsampler_layers": (1,), "upsampling_factor": 2},
+            "upsampler",
+            100,
+            3,
+        ),
+        ({"reward_channels": (100, 100), "reward_layers": (1, 1)}, "reward", 100, 3),
+        ({"actor_channels": (100, 8), "actor_layers": (1, 1)}, "actor", 100, 3),
+    ],
+)
+def test_a_width_the_group_count_does_not_divide_is_refused_at_config_time(
+    kwargs: dict[str, object], network: str, width: int, groups: int
+) -> None:
+    """The rule used to fail inside ``nn.GroupNorm`` at build, after the config was accepted."""
+    with pytest.raises(
+        ValueError,
+        match=rf"DIAMONDConfig: {network} GroupNorm width \({width}\) must be divisible by "
+        rf"{_RULE} \({groups}\)",
+    ):
+        _tiny(**kwargs)
+
+
+def test_a_stack_the_configuration_does_not_build_is_not_checked() -> None:
+    """No agent means no reward model or actor-critic to normalise, so their widths are free."""
+    config = _tiny(
+        with_agent=False,
+        reward_channels=(100, 100),
+        actor_channels=(100, 8),
+        upsampler_channels=None,
+    )
+    model = DIAMONDModel(config)
+    assert model.reward_end is None and model.actor_critic is None and model.upsampler is None
+
+
+def test_a_factory_override_is_refused_when_the_config_is_made() -> None:
+    """``create_model`` builds the config first, so the refusal is ours, not GroupNorm's."""
+    with pytest.raises(ValueError, match=r"DIAMONDConfig: unet GroupNorm width \(100\)"):
+        create_model(
+            "diamond", sample_size=16, unet_channels=(100,), unet_layers=(1,), attn_depths=(0,)
+        )
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {},
+        {"unet_channels": (64, 96), "unet_layers": (2, 1), "attn_depths": (0, 1)},
+        {"unet_channels": (96, 64), "unet_layers": (1, 2)},
+        {"unet_channels": (64, 96, 128), "unet_layers": (1, 2, 1), "sample_size": 16},
+        {"unet_channels": (72, 72), "unet_layers": (1, 1), "reward_channels": (64, 96)},
+        {"actor_channels": (64, 96, 64), "actor_layers": (1, 2, 1), "sample_size": 16},
+        {
+            "with_agent": False,
+            "upsampler_channels": (64, 96),
+            "upsampler_layers": (1, 2),
+            "upsampler_attn_depths": (0, 1),
+            "upsampling_factor": 2,
+        },
+    ],
+)
+def test_the_config_names_exactly_the_widths_the_network_normalises(
+    overrides: dict[str, object],
+) -> None:
+    """The config's width walk mirrors the U-Nets' ladders; this is what keeps it honest."""
+    config = _tiny(**overrides)
+    model = DIAMONDModel(config)
+    expected = _norm_widths(config)
+    built = {
+        "unet": model.denoiser,
+        "upsampler": model.upsampler,
+        "reward": model.reward_end,
+        "actor": model.actor_critic,
+    }
+    for network, module in built.items():
+        if module is None:
+            assert network not in expected
+        else:
+            assert {n.num_channels for n in _group_norms(module)} == expected[network], network
+
+
+@pytest.mark.parametrize("network", ["unet", "upsampler", "reward", "actor"])
+def test_the_config_refuses_exactly_the_configs_the_network_cannot_build(
+    network: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With the config check off, GroupNorm itself is the oracle: refused <=> unbuildable.
+
+    Build only: whether an attention block's heads tile its width is a separate rule that a
+    forward pass, not a build, exercises.
+    """
+    widths = (32, 34, 64, 66, 96, 100)
+    stacks = [(w,) for w in widths] + list(itertools.product(widths, repeat=2))
+    wrong: list[tuple[tuple[int, ...], int]] = []
+    refused = built = 0
+    for channels, depth in itertools.product(stacks, (1, 2)):
+        kwargs: dict[str, object] = {
+            f"{network}_channels": channels,
+            f"{network}_layers": (depth,) * len(channels),
+        }
+        if network == "unet":
+            kwargs["attn_depths"] = (0,) * len(channels)
+        if network == "upsampler":
+            kwargs["upsampling_factor"] = 2
+        with monkeypatch.context() as unchecked:
+            unchecked.setattr(_diamond_config, "_check_norm_groups", lambda config: None)
+            config = _tiny(**kwargs)
+        try:
+            DIAMONDModel(config)
+            buildable = True
+        except ValueError:
+            buildable = False
+        try:
+            _tiny(**kwargs)
+            accepted = True
+        except ValueError:
+            accepted = False
+        refused += not accepted
+        built += buildable
+        if accepted != buildable:
+            wrong.append((channels, depth))
+    assert not wrong
+    assert refused > 10 and built > 10  # the grid really crosses the boundary
+
+
+def test_a_valid_non_default_config_trains_and_imagines_through_the_factory() -> None:
+    """Widths that split into more than one group reach every norm, and the model still learns."""
+    model = create_model(
+        "diamond",
+        sample_size=16,
+        unet_channels=(64, 96),
+        unet_layers=(1, 1),
+        attn_depths=(0, 1),
+        reward_channels=(64, 96),
+        reward_layers=(1, 1),
+        actor_channels=(64, 96),
+        actor_layers=(1, 1),
+        cond_dim=16,
+        reward_cond_dim=8,
+        reward_lstm_dim=16,
+        actor_lstm_dim=16,
+        num_actions=4,
+        horizon=3,
+    )
+    assert isinstance(model, DIAMONDModel)
+    assert min(n.num_groups for n in _group_norms(model.denoiser)) > 1
+    config = model.config
+    out = model(_history(config=config), _actions(config=config), lucid.randn((2, 3, 16, 16)))
+    params = [p for p in model.denoiser.parameters() if p.requires_grad]
+    optimizer = optim.SGD(params, lr=1e-2)
+    optimizer.zero_grad()
+    out.loss.backward()
+    assert bool(out.loss.isfinite().all().item())
+    optimizer.step()
+    with lucid.no_grad():
+        frame = model.eval().imagine_frame(
+            _history(config=config), _actions(config=config), steps=1
+        )
+    assert frame.shape == (2, 3, 16, 16)
+    assert bool(frame.isfinite().all().item())

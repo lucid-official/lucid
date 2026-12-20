@@ -567,6 +567,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - ddpm trunk refuses stems its group count bends (LCD-1157)
 
+- diamond refuses group-norm widths at config time (LCD-1157)
+
 ### Added
 
 - expose Tracer.is_constant for a value kept past the call
