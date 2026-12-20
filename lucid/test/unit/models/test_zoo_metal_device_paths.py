@@ -91,8 +91,8 @@ class TestYOLOPostprocess:
     def test_the_empty_result_is_on_the_model_device(
         self, name: str, overrides: dict[str, object], style: str, device: str
     ) -> None:
-        # No score can reach 2, so every image takes the empty branch.
-        model = _yolo(name, device, score_thresh=2.0, **overrides)
+        # The config holds a threshold to [0, 1], and an untrained model's scores sit far below 1.
+        model = _yolo(name, device, score_thresh=1.0, **overrides)
         for res in _yolo_detect(model, style, device):
             assert tuple(res["boxes"].shape) == (0, 4)
             assert tuple(res["scores"].shape) == (0,)
@@ -112,7 +112,7 @@ class TestYOLOPostprocess:
         # The old v1/v2 (and v4) scan called .item() once per anchor and
         # class — 67,600 device round-trips for v2 at 416px.  With nothing
         # clearing the threshold, no scalar read-back is needed at all.
-        model = _yolo(name, device, score_thresh=2.0, **overrides)
+        model = _yolo(name, device, score_thresh=1.0, **overrides)
         lucid.manual_seed(0)
         x = lucid.randn((1, 3, _SIDE, _SIDE), device=device)
         with lucid.no_grad():

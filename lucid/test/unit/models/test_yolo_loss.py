@@ -305,19 +305,21 @@ def test_v3_v4_losses_read_targets_not_anchors(
 # ── postprocess labels are int64 ────────────────────────────────────────────
 
 
-def _det_output(n: int, ncls: int) -> ObjectDetectionOutput:
+def _det_output(n: int, ncls: int, *, quiet: bool = False) -> ObjectDetectionOutput:
+    """``quiet``: no anchor holds an object, so every score is 0 and none clears a threshold."""
     lucid.manual_seed(6)
     xy = lucid.rand(1, n, 2) * 50.0
     boxes = lucid.cat([xy, xy + 20.0], dim=-1)
+    objectness = lucid.zeros((1, n)) if quiet else lucid.ones((1, n))
     return ObjectDetectionOutput(
-        logits=lucid.randn(1, n, ncls) * 3.0, pred_boxes=boxes, objectness=lucid.ones((1, n))
+        logits=lucid.randn(1, n, ncls) * 3.0, pred_boxes=boxes, objectness=objectness
     )
 
 
 @pytest.mark.parametrize("empty", [False, True])
 def test_yolo_postprocess_labels_are_int64(empty: bool) -> None:
-    thresh = 1e3 if empty else 0.0  # no score clears 1e3
-    out = _det_output(12, 4)
+    thresh = 0.5 if empty else 0.0  # the config holds the threshold to [0, 1]
+    out = _det_output(12, 4, quiet=empty)
     v1 = _stub(YOLOForObjectDetection, YOLOConfig(num_classes=4, score_thresh=thresh))
     v2 = _stub(YOLOV2ForObjectDetection, YOLOV2Config(num_classes=4, score_thresh=thresh))
     results = [
