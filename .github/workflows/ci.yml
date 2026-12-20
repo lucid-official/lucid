@@ -26,9 +26,13 @@ permissions:
   contents: read
 
 # Cancel any in-flight run on the same ref when a new push lands, so
-# rapid successive pushes don't pile up 7–9 min jobs.
+# rapid successive pushes don't pile up 7–9 min jobs.  The event name is
+# part of the group: the nightly schedule runs on refs/heads/main too, and
+# with the ref alone every push to main cancelled the nightly in flight
+# (run 50502135637, 2026-12-19: core:compile was cancelled the second push
+# run 50511025011 started).  A push still cancels the push before it.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -269,7 +273,11 @@ jobs:
   coverage:
     name: Coverage
     runs-on: macos-26
-    timeout-minutes: 45          # measured 11-15 min
+    # Was 45 ("measured 11-15 min"), and the job has not finished inside it
+    # on a hosted runner since 2026-10-28: on 2026-12-18 the first of the
+    # three pytest processes alone was at 85% after 43 minutes.  120 leaves
+    # the whole job room; sharding it is the follow-up if it keeps growing.
+    timeout-minutes: 120
     # Coverage metrics aren't needed on every main code-push — the phase
     # gate already catches drift there.  Run on PRs, release tags, the
     # nightly schedule, and manual dispatch only (keeps macOS cost down).
