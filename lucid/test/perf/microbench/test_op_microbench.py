@@ -70,6 +70,59 @@ class TestReductionMicrobench:
 
 
 @pytest.mark.perf
+class TestLargeReductionMicrobench:
+    """Reductions big enough to be split over the cores (LCD-1142).
+
+    The CPU kernels ran on one core, so a 16M-element ``sum`` moved ~100 GB/s where the
+    reference moved ~250, and ``argmax`` along a strided axis walked one element per cache
+    line.  They now hand fixed-size tiles and blocks to ``cpu::parallel_for`` above about
+    half a million elements, and the strided arg-extreme sweeps whole rows with a running
+    best and index.  Each case returns a scalar or a short vector so the timed call does
+    not include copying a result out.
+
+    The ceilings are hand-set from the Mac Studio targets with room for a slower or
+    busier host, so they guard against falling back to the serial kernels rather than
+    against small drifts; re-record them with ``tools/record_perf_ceilings.py`` once CI
+    history exists.
+    """
+
+    @staticmethod
+    def _matrix(shape: tuple[int, ...], device: str):
+        data = np.random.default_rng(0).standard_normal(shape).astype(np.float32)
+        return lucid.tensor(data, device=device)
+
+    def test_sum_4096x4096(self, bench, device: str) -> None:
+        a = self._matrix((4096, 4096), device)
+        bench(lambda: lucid.sum(a))
+        if hasattr(bench, "last_elapsed"):
+            assert_no_regression(f"sum_4096x4096_{device}", bench.last_elapsed, _THRESHOLDS)
+
+    def test_sum_dim0_4096x4096(self, bench, device: str) -> None:
+        a = self._matrix((4096, 4096), device)
+        bench(lambda: lucid.sum(a, dim=0))
+        if hasattr(bench, "last_elapsed"):
+            assert_no_regression(f"sum_dim0_4096x4096_{device}", bench.last_elapsed, _THRESHOLDS)
+
+    def test_mean_last_64x512x768(self, bench, device: str) -> None:
+        a = self._matrix((64, 512, 768), device)
+        bench(lambda: lucid.mean(a, dim=-1))
+        if hasattr(bench, "last_elapsed"):
+            assert_no_regression(f"mean_last_64x512x768_{device}", bench.last_elapsed, _THRESHOLDS)
+
+    def test_argmax_dim0_4096x4096(self, bench, device: str) -> None:
+        a = self._matrix((4096, 4096), device)
+        bench(lambda: lucid.argmax(a, dim=0))
+        if hasattr(bench, "last_elapsed"):
+            assert_no_regression(f"argmax_dim0_4096x4096_{device}", bench.last_elapsed, _THRESHOLDS)
+
+    def test_var_1024x1024(self, bench, device: str) -> None:
+        a = self._matrix((1024, 1024), device)
+        bench(lambda: lucid.var(a))
+        if hasattr(bench, "last_elapsed"):
+            assert_no_regression(f"var_1024x1024_{device}", bench.last_elapsed, _THRESHOLDS)
+
+
+@pytest.mark.perf
 class TestActivationMicrobench:
     def test_softmax_1024(self, bench, device: str) -> None:
         from lucid.nn.functional import softmax

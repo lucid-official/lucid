@@ -22,6 +22,11 @@
   "conv2d_weight_grad_3x3_16x64x56x56_metal": 0.0016,
   "conv2d_weight_grad_1x1s2_16x64x56x56_metal": 0.0006,
   "max_pool2d_backward_16x64x112x112_metal": 0.0018,
+  "sum_4096x4096_cpu": 0.002,
+  "sum_dim0_4096x4096_cpu": 0.003,
+  "mean_last_64x512x768_cpu": 0.003,
+  "argmax_dim0_4096x4096_cpu": 0.03,
+  "var_1024x1024_cpu": 0.002,
   "_provenance": {
     "roll_256x4096_cpu": "LCD-867/947: slowest of 55+ hosted CI runs 2026-11-04..10 = 0.952 ms; ceiling 0.876 ms * 1.25 puts the limit 1.15x above it",
     "fftshift_256x4096_cpu": "LCD-867/947: slowest of 55+ hosted CI runs 2026-11-04..10 = 0.956 ms; ceiling 0.880 ms * 1.25 puts the limit 1.15x above it",
