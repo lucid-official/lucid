@@ -39,6 +39,10 @@ namespace lucid {
 // Dispatch: Accelerate ``vvsinf``/``vvsin`` (CPU) / MLX ``sin`` (GPU).
 class LUCID_API SinBackward : public UnaryOp<SinBackward> {
 public:
+    // The complex VJP is written out in the reference's order (``g * conj(cos(x))``), so UnaryKernel
+    // does not conjugate around ``grad_formula`` (autograd/ComplexGrad.h); a real dtype has
+    // nothing to conjugate.
+    static constexpr ComplexGrad kComplexGrad = ComplexGrad::AsWritten;
     static const OpSchema schema_v1;
     // Forward — calls ``IBackend::sin`` to compute $y = \sin x$.
     static Storage dispatch(backend::IBackend& be, const Storage& a, const Shape& s, Dtype dt) {
@@ -94,6 +98,10 @@ LUCID_API TensorImplPtr sin_op(const TensorImplPtr& a);
 // Dispatch: Accelerate ``vvcosf``/``vvcos`` (CPU) / MLX ``cos`` (GPU).
 class LUCID_API CosBackward : public UnaryOp<CosBackward> {
 public:
+    // The complex VJP is written out in the reference's order (``g * conj(-sin(x))``), so UnaryKernel
+    // does not conjugate around ``grad_formula`` (autograd/ComplexGrad.h); a real dtype has
+    // nothing to conjugate.
+    static constexpr ComplexGrad kComplexGrad = ComplexGrad::AsWritten;
     static const OpSchema schema_v1;
     // Forward — calls ``IBackend::cos`` to compute $y = \cos x$.
     static Storage dispatch(backend::IBackend& be, const Storage& a, const Shape& s, Dtype dt) {
@@ -151,6 +159,10 @@ LUCID_API TensorImplPtr cos_op(const TensorImplPtr& a);
 // Dispatch: Accelerate ``vvtanf``/``vvtan`` (CPU) / MLX ``tan`` (GPU).
 class LUCID_API TanBackward : public UnaryOp<TanBackward> {
 public:
+    // The complex VJP is written out in the reference's order (``g * conj(1 + tan(x)^2)``), so UnaryKernel
+    // does not conjugate around ``grad_formula`` (autograd/ComplexGrad.h); a real dtype has
+    // nothing to conjugate.
+    static constexpr ComplexGrad kComplexGrad = ComplexGrad::AsWritten;
     static const OpSchema schema_v1;
     // Forward — calls ``IBackend::tan`` to compute $y = \tan x$.
     static Storage dispatch(backend::IBackend& be, const Storage& a, const Shape& s, Dtype dt) {
@@ -209,6 +221,10 @@ LUCID_API TensorImplPtr tan_op(const TensorImplPtr& a);
 // Dispatch: Accelerate ``vvasinf``/``vvasin`` (CPU) / MLX ``arcsin`` (GPU).
 class LUCID_API AsinBackward : public UnaryOp<AsinBackward> {
 public:
+    // The complex VJP is written out in the reference's order (``g * conj(rsqrt(1 - x^2))``), so UnaryKernel
+    // does not conjugate around ``grad_formula`` (autograd/ComplexGrad.h); a real dtype has
+    // nothing to conjugate.
+    static constexpr ComplexGrad kComplexGrad = ComplexGrad::AsWritten;
     static const OpSchema schema_v1;
     // Forward — calls ``IBackend::asin`` to compute $y = \arcsin x$.
     static Storage dispatch(backend::IBackend& be, const Storage& a, const Shape& s, Dtype dt) {
@@ -267,6 +283,10 @@ LUCID_API TensorImplPtr arcsin_op(const TensorImplPtr& a);
 // Dispatch: Accelerate ``vvacosf``/``vvacos`` (CPU) / MLX ``arccos`` (GPU).
 class LUCID_API AcosBackward : public UnaryOp<AcosBackward> {
 public:
+    // The complex VJP is written out in the reference's order (``-g * conj(rsqrt(1 - x^2))``), so UnaryKernel
+    // does not conjugate around ``grad_formula`` (autograd/ComplexGrad.h); a real dtype has
+    // nothing to conjugate.
+    static constexpr ComplexGrad kComplexGrad = ComplexGrad::AsWritten;
     static const OpSchema schema_v1;
     // Forward — calls ``IBackend::acos`` to compute $y = \arccos x$.
     static Storage dispatch(backend::IBackend& be, const Storage& a, const Shape& s, Dtype dt) {
@@ -324,6 +344,10 @@ LUCID_API TensorImplPtr arccos_op(const TensorImplPtr& a);
 // Dispatch: Accelerate ``vvatanf``/``vvatan`` (CPU) / MLX ``arctan`` (GPU).
 class LUCID_API AtanBackward : public UnaryOp<AtanBackward> {
 public:
+    // The complex VJP is written out in the reference's order (``g / conj(1 + x^2)``), so UnaryKernel
+    // does not conjugate around ``grad_formula`` (autograd/ComplexGrad.h); a real dtype has
+    // nothing to conjugate.
+    static constexpr ComplexGrad kComplexGrad = ComplexGrad::AsWritten;
     static const OpSchema schema_v1;
     // Forward — calls ``IBackend::atan`` to compute $y = \arctan x$.
     static Storage dispatch(backend::IBackend& be, const Storage& a, const Shape& s, Dtype dt) {

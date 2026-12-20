@@ -145,6 +145,10 @@ public:
 // Dispatch: Accelerate ``vvlog2f``/``vvlog2`` (CPU) / MLX ``log2`` (GPU).
 class LUCID_API Log2Backward : public UnaryOp<Log2Backward> {
 public:
+    // The complex VJP is written out in the reference's order (``g / (conj(x) * ln 2)``), so UnaryKernel
+    // does not conjugate around ``grad_formula`` (autograd/ComplexGrad.h); a real dtype has
+    // nothing to conjugate.
+    static constexpr ComplexGrad kComplexGrad = ComplexGrad::AsWritten;
     static const OpSchema schema_v1;
     // Forward — calls ``IBackend::log2`` to compute $y = \log_2 x$.
     static Storage dispatch(backend::IBackend& be, const Storage& a, const Shape& s, Dtype dt) {
@@ -241,6 +245,10 @@ public:
 // MLX ``rsqrt``.
 class LUCID_API RsqrtBackward : public UnaryOp<RsqrtBackward> {
 public:
+    // The complex VJP is written out in the reference's order (``-0.5 * g * conj(y^3)``), so UnaryKernel
+    // does not conjugate around ``grad_formula`` (autograd/ComplexGrad.h); a real dtype has
+    // nothing to conjugate.
+    static constexpr ComplexGrad kComplexGrad = ComplexGrad::AsWritten;
     static constexpr bool kSavesInput = false;
     static constexpr bool kSavesOutput = true;
     static const OpSchema schema_v1;

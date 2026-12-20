@@ -89,11 +89,15 @@ const OpSchema Log2Backward::schema_v1{"log2", 1, AmpPolicy::ForceFP32, true};
 // dL/dx = dL/dy / (x * ln(2)).
 // kLn2 is specified to 50 significant digits so that it rounds correctly to
 // both float32 and float64 without rounding compensation.
+//
+// A complex dtype is ``g / (conj(x) * ln 2)``, the reference's order (kComplexGrad is AsWritten): the
+// conjugate comes before the product by the real constant (a complex product by ``ln 2 + 0j``).
 Storage Log2Backward::grad_formula(const Storage& g) {
     const std::size_t n = shape_numel(out_shape_);
 
     constexpr double kLn2 = 0.69314718055994530941723212145817656807550013436;
-    Storage x_ln2 = mul_scalar_storage(saved_inputs_[0], kLn2, n, dtype_, device_);
+    const Storage x = conj_if_complex(saved_inputs_[0], out_shape_, dtype_, device_);
+    Storage x_ln2 = mul_scalar_storage(x, kLn2, n, dtype_, device_);
     return divide_storages(g, x_ln2, n, dtype_, device_);
 }
 
@@ -105,7 +109,7 @@ TensorImplPtr Log2Backward::grad_formula_impl(const TensorImplPtr& g,
                                               const TensorImplPtr&) {
     // 1 / (x ln 2)
     constexpr double kLn2 = 0.6931471805599453;
-    return div_op(g, mul_op(x, full_like_op(x, kLn2)));
+    return div_op(g, mul_op(conj_if_complex(x), full_like_op(x, kLn2)));
 }
 
 LUCID_REGISTER_OP(Log2Backward)
@@ -155,11 +159,19 @@ const OpSchema RsqrtBackward::schema_v1{"rsqrt", 1, AmpPolicy::Promote, true, ""
 
 // dL/dx = dL/dy * (-0.5) * y^3  where y = rsqrt(x) = x^(-1/2).
 // Uses saved_output_ (y) to compute y^3 = y * y * y without re-running rsqrt.
+//
+// A complex dtype is ``(-0.5 * g) * conj(y^3)``, the reference's order (kComplexGrad is AsWritten):
+// the constant multiplies the upstream gradient first (a complex product by ``-0.5 + 0j``), and
+// the conjugate is of the cube.
 Storage RsqrtBackward::grad_formula(const Storage& g) {
     const std::size_t n = shape_numel(out_shape_);
     const Storage& y = saved_output_;
     Storage y2 = multiply_storages(y, y, n, dtype_, device_);
     Storage y3 = multiply_storages(y2, y, n, dtype_, device_);
+    if (is_complex(dtype_))
+        return multiply_storages(mul_scalar_storage(g, -0.5, n, dtype_, device_),
+                                 conj_if_complex(y3, out_shape_, dtype_, device_), n, dtype_,
+                                 device_);
     Storage neg_half_y3 = mul_scalar_storage(y3, -0.5, n, dtype_, device_);
     return multiply_storages(g, neg_half_y3, n, dtype_, device_);
 }
@@ -170,6 +182,11 @@ TensorImplPtr rsqrt_op(const TensorImplPtr& a) {
 TensorImplPtr RsqrtBackward::grad_formula_impl(const TensorImplPtr& g,
                                                const TensorImplPtr&,
                                                const TensorImplPtr& out) {
+    // Complex: dx = (-0.5 * g) * conj((out * out) * out), see grad_formula.
+    if (is_complex(dtype_)) {
+        auto cubed = mul_op(mul_op(out, out), out);
+        return mul_op(mul_op(g, full_like_op(out, -0.5)), conj_if_complex(cubed));
+    }
     // d/dx x^(-1/2) = -1/2 x^(-3/2) = -1/2 * out^3
     auto cubed = mul_op(out, mul_op(out, out));
     return mul_op(g, mul_op(full_like_op(out, -0.5), cubed));

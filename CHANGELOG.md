@@ -600,6 +600,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - complex sqrt follows the reference algorithm (LCD-1163)
 
+- complex VJPs in the reference's operation order (LCD-1163)
+
 ### Added
 
 - expose Tracer.is_constant for a value kept past the call

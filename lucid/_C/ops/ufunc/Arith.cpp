@@ -225,18 +225,25 @@ LUCID_REGISTER_OP(ReciprocalBackward)
 // square — saves input to compute 2*x in the backward pass.
 const OpSchema SquareBackward::schema_v1{"square", 1, AmpPolicy::Promote, true};
 
-// dL/dx = 2*x * dL/dy.
+// dL/dx = 2*x * dL/dy.  A complex dtype is ``g * conj(2 * x)``, the reference's order (its ``square``
+// is ``x ** 2`` and the power backward is ``g * conj(2 * x)``; kComplexGrad is AsWritten): ``2 * x``
+// is a complex product by ``2 + 0j``, which makes an infinite lane beside a zero one NaN.
 Storage SquareBackward::grad_formula(const Storage& g) {
     const std::size_t n = shape_numel(out_shape_);
 
     Storage two_x = mul_scalar_storage(saved_inputs_[0], 2.0, n, dtype_, device_);
+    if (is_complex(dtype_))
+        return multiply_storages(g, conj_if_complex(two_x, out_shape_, dtype_, device_), n, dtype_,
+                                 device_);
     return multiply_storages(two_x, g, n, dtype_, device_);
 }
 
 TensorImplPtr SquareBackward::grad_formula_impl(const TensorImplPtr& g,
                                                 const TensorImplPtr& x,
                                                 const TensorImplPtr&) {
-    // dx = 2*x * g = (x+x) * g
+    // dx = 2*x * g = (x+x) * g; a complex dtype is g * conj(2 * x)
+    if (is_complex(dtype_))
+        return mul_op(g, conj_if_complex(mul_op(x, full_like_op(x, 2.0))));
     return mul_op(add_op(x, x), g);
 }
 

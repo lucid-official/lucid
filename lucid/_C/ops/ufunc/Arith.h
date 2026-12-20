@@ -238,6 +238,10 @@ public:
 // Dispatch: Accelerate ``vDSP_vsq`` (CPU) / MLX ``square`` (GPU).
 class LUCID_API SquareBackward : public UnaryOp<SquareBackward> {
 public:
+    // The complex VJP is written out in the reference's order (``g * conj(2 * x)``), so UnaryKernel
+    // does not conjugate around ``grad_formula`` (autograd/ComplexGrad.h); a real dtype has
+    // nothing to conjugate.
+    static constexpr ComplexGrad kComplexGrad = ComplexGrad::AsWritten;
     static const OpSchema schema_v1;
     // Forward — calls ``IBackend::square`` to compute $y = x^2$.
     static Storage dispatch(backend::IBackend& be, const Storage& a, const Shape& s, Dtype dt) {

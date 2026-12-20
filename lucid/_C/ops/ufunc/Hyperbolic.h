@@ -41,6 +41,10 @@ namespace lucid {
 // to ``+inf`` / ``-inf``.
 class LUCID_API SinhBackward : public UnaryOp<SinhBackward> {
 public:
+    // The complex VJP is written out in the reference's order (``g * conj(cosh(x))``), so UnaryKernel
+    // does not conjugate around ``grad_formula`` (autograd/ComplexGrad.h); a real dtype has
+    // nothing to conjugate.
+    static constexpr ComplexGrad kComplexGrad = ComplexGrad::AsWritten;
     static const OpSchema schema_v1;
     // Forward — calls ``IBackend::sinh`` to compute $y = \sinh x$.
     static Storage dispatch(backend::IBackend& be, const Storage& a, const Shape& s, Dtype dt) {
@@ -79,6 +83,10 @@ public:
 // Output magnitude grows exponentially.
 class LUCID_API CoshBackward : public UnaryOp<CoshBackward> {
 public:
+    // The complex VJP is written out in the reference's order (``g * conj(sinh(x))``), so UnaryKernel
+    // does not conjugate around ``grad_formula`` (autograd/ComplexGrad.h); a real dtype has
+    // nothing to conjugate.
+    static constexpr ComplexGrad kComplexGrad = ComplexGrad::AsWritten;
     static const OpSchema schema_v1;
     // Forward — calls ``IBackend::cosh`` to compute $y = \cosh x$.
     static Storage dispatch(backend::IBackend& be, const Storage& a, const Shape& s, Dtype dt) {
@@ -122,6 +130,10 @@ public:
 // Dispatch: Accelerate ``vvtanhf``/``vvtanh`` (CPU) / MLX ``tanh`` (GPU).
 class LUCID_API TanhBackward : public UnaryOp<TanhBackward> {
 public:
+    // The complex VJP is written out in the reference's order (``g * conj(1 - y^2)``), so UnaryKernel
+    // does not conjugate around ``grad_formula`` (autograd/ComplexGrad.h); a real dtype has
+    // nothing to conjugate.
+    static constexpr ComplexGrad kComplexGrad = ComplexGrad::AsWritten;
     static constexpr bool kSavesInput = false;
     static constexpr bool kSavesOutput = true;
     static const OpSchema schema_v1;
