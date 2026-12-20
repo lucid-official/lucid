@@ -463,7 +463,7 @@ def __rtruediv__(self: Tensor, other: TensorOrScalar) -> Tensor:
     >>> 20 / a
     tensor([10.,  5.,  4.])
     """
-    return _reflected_true_divide(self, other)
+    return _wrap(_reflected_true_divide(self._impl, other))
 
 
 def __itruediv__(self: Tensor, other: TensorOrScalar) -> Tensor:

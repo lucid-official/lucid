@@ -20,7 +20,7 @@ from collections.abc import Callable
 
 from lucid import _promotion
 from lucid._C import engine as _C_engine
-from lucid._dispatch import _REAL_FLOATS, _binary_operands
+from lucid._dispatch import _REAL_FLOATS, _binary_operands, _reflected_true_divide
 from lucid._dtype import _ENGINE_TO_DTYPE
 from lucid._ops._adapters import _BINARY_SIGNATURE
 from lucid._scalar_args import _as_int
@@ -110,6 +110,11 @@ def _make_div_adapter(*, inplace: bool = False) -> Callable[..., _Impl]:
 
     def _adapter(input: _Impl, other: _Impl, /, *, rounding_mode: str | None = None) -> _Impl:
         if rounding_mode is None:
+            if not inplace and isinstance(_promotion.as_number(input), _promotion.NUMBER):
+                divisor = _promotion.try_unwrap(other)
+                if divisor is not None:
+                    # A number over a tensor is ``/``'s reflected division (``__rtruediv__``).
+                    return _reflected_true_divide(divisor, input)
             a, b = _binary_operands(input, other, true_div=True, opmath=True, inplace=inplace)
             return _C_engine.div_(a, b) if inplace else _C_engine.div(a, b)
         if rounding_mode not in ("trunc", "floor"):

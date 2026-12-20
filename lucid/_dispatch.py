@@ -470,22 +470,24 @@ def _wrap(impl: _C_engine.TensorImpl) -> Tensor:
     return obj
 
 
-def _reflected_true_divide(tensor: Tensor, other: object) -> Tensor:
-    """``other / tensor``, the reflected form of true division.
+def _reflected_true_divide(divisor: _C_engine.TensorImpl, dividend: object) -> _C_engine.TensorImpl:
+    """``dividend / divisor`` for a ``dividend`` that stands first: a number, or a tensor.
 
     The reference reflects a Python number on a complex tensor as
-    ``tensor.reciprocal() * other``, not as the quotient ``other / tensor``: the
-    two differ at a divisor that is zero in both lanes (``nan + nan j`` against
-    ``inf + nan j``).  A 0-d tensor takes the quotient (``__truediv__``), so only
-    a number reaches the reciprocal route, and only on a complex dtype.
+    ``divisor.reciprocal() * dividend``, not as the quotient ``dividend / divisor``:
+    the two differ at a divisor that is zero in both lanes (``nan + nan j``
+    against ``inf + nan j``) and, on Metal, by an ulp.  ``/`` takes that route
+    through ``__rtruediv__`` and so does ``lucid.div`` with a number first, so the
+    spellings of one division answer alike.  A 0-d tensor takes the quotient, and
+    so does every other pairing.
     """
-    if _promotion.is_complex(tensor._impl.dtype):
-        number = _promotion.as_number(other)
+    if _promotion.is_complex(divisor.dtype):
+        number = _promotion.as_number(dividend)
         if isinstance(number, _promotion.NUMBER):
-            a, b = _binary_operands(_C_engine.reciprocal(tensor._impl), number, opmath=True)
-            return _wrap(_C_engine.mul(a, b))
-    a, b = _binary_operands(other, tensor, true_div=True, opmath=True)
-    return _wrap(_C_engine.div(a, b))
+            a, b = _binary_operands(_C_engine.reciprocal(divisor), number, opmath=True)
+            return _C_engine.mul(a, b)
+    a, b = _binary_operands(dividend, divisor, true_div=True, opmath=True)
+    return _C_engine.div(a, b)
 
 
 def normalize_factory_kwargs(
