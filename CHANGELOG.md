@@ -574,6 +574,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - drop the stray name parameter of the Metal weight-grad microbench
 
+- complex neg lane negation, VJPs in the reference order
+
 ### Added
 
 - expose Tracer.is_constant for a value kept past the call

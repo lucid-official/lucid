@@ -75,6 +75,11 @@ public:
     // ``d/da = 1/b`` reads ``b`` alone; ``d/db = -a/b^2`` reads both.
     static constexpr GradReads<2> kGradReads{{{false, true}, {true, true}}};
 
+    // On a complex dtype ``grad_formula`` writes the reference's complex VJP itself
+    // (``g / conj(b)`` and ``-g * conj((a / b) / b)``), so BinaryKernel does not conjugate
+    // around it; a real dtype has nothing to conjugate.
+    static constexpr ComplexGrad kComplexGrad = ComplexGrad::AsWritten;
+
     // Forward dispatch hook called by BinaryKernel::forward.
     //
     // Parameters

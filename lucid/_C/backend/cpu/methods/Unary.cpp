@@ -88,8 +88,22 @@ Storage CpuBackend::abs(const Storage& a, const Shape& shape, Dtype dt) {
 }
 
 Storage CpuBackend::neg(const Storage& a, const Shape& shape, Dtype dt) {
-    if (is_complex(dt))
-        return sub(zeros(shape, dt), a, shape, dt);
+    if (is_complex(dt)) {
+        // Both lanes of the interleaved buffer negated, as the reference does: ``-(0+0j)`` is
+        // ``-0-0j``.  ``0 - z`` (the route this took) gives ``+0+0j`` because ``0 - 0`` is
+        // ``+0``, and every backward that negates a complex gradient inherited that.
+        const auto& cs = std::get<CpuStorage>(a);
+        const std::size_t n = shape_numel(shape);
+        const std::size_t nb = n * dtype_size(dt);
+        auto ptr = allocate_aligned_bytes(nb, Device::CPU);
+        if (dt == Dtype::C128)
+            cpu::vneg_f64(reinterpret_cast<const double*>(cs.ptr.get()),
+                          reinterpret_cast<double*>(ptr.get()), 2 * n);
+        else
+            cpu::vneg_f32(reinterpret_cast<const float*>(cs.ptr.get()),
+                          reinterpret_cast<float*>(ptr.get()), 2 * n);
+        return Storage{CpuStorage{ptr, nb, dt}};
+    }
     // A bool has no negation.  It went through the integer path as
     // uint8, where ``-1`` wraps to 255 and 255 reads back as ``true``,
     // so ``-tensor([True, False])`` answered ``[True, False]`` — the

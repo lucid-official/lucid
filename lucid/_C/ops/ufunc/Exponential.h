@@ -54,6 +54,10 @@ class LUCID_API ExpBackward : public UnaryOp<ExpBackward> {
 public:
     static constexpr bool kSavesInput = false;
     static constexpr bool kSavesOutput = true;
+    // The complex VJP is written out in the reference's order (``g * conj(y)``), so UnaryKernel does not
+    // conjugate around ``grad_formula`` (autograd/ComplexGrad.h); a real dtype has nothing to
+    // conjugate.
+    static constexpr ComplexGrad kComplexGrad = ComplexGrad::AsWritten;
     static const OpSchema schema_v1;
     // Forward — calls ``IBackend::exp`` to compute $y = e^x$.
     static Storage dispatch(backend::IBackend& be, const Storage& a, const Shape& shape, Dtype dt) {
@@ -90,6 +94,10 @@ public:
 // Dispatch: Accelerate ``vvlogf``/``vvlog`` (CPU) / MLX ``log`` (GPU).
 class LUCID_API LogBackward : public UnaryOp<LogBackward> {
 public:
+    // The complex VJP is written out in the reference's order (``g / conj(x)``), so UnaryKernel does not
+    // conjugate around ``grad_formula`` (autograd/ComplexGrad.h); a real dtype has nothing to
+    // conjugate.
+    static constexpr ComplexGrad kComplexGrad = ComplexGrad::AsWritten;
     static const OpSchema schema_v1;
     // Forward — calls ``IBackend::log`` to compute $y = \ln x$.
     static Storage dispatch(backend::IBackend& be, const Storage& a, const Shape& shape, Dtype dt) {
@@ -185,6 +193,10 @@ class LUCID_API SqrtBackward : public UnaryOp<SqrtBackward> {
 public:
     static constexpr bool kSavesInput = false;
     static constexpr bool kSavesOutput = true;
+    // The complex VJP is written out in the reference's order (``g / (conj(y) * 2)``), so UnaryKernel does not
+    // conjugate around ``grad_formula`` (autograd/ComplexGrad.h); a real dtype has nothing to
+    // conjugate.
+    static constexpr ComplexGrad kComplexGrad = ComplexGrad::AsWritten;
     static const OpSchema schema_v1;
     // Forward — calls ``IBackend::sqrt`` to compute $y = \sqrt{x}$.
     static Storage dispatch(backend::IBackend& be, const Storage& a, const Shape& shape, Dtype dt) {

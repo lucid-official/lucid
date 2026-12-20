@@ -199,6 +199,10 @@ public:
 // MLX element-wise reciprocal (GPU).
 class LUCID_API ReciprocalBackward : public UnaryOp<ReciprocalBackward> {
 public:
+    // The complex VJP is written out in the reference's order (``-g * conj(y * y)``, ``y = 1 / x``), so UnaryKernel does not
+    // conjugate around ``grad_formula`` (autograd/ComplexGrad.h); a real dtype has nothing to
+    // conjugate.
+    static constexpr ComplexGrad kComplexGrad = ComplexGrad::AsWritten;
     static const OpSchema schema_v1;
     // Forward — calls ``IBackend::reciprocal`` to compute $y = 1/x$.
     static Storage dispatch(backend::IBackend& be, const Storage& a, const Shape& s, Dtype dt) {

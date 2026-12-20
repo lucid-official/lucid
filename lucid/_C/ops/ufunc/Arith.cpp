@@ -112,18 +112,19 @@ TensorImplPtr complex_abs_forward(const TensorImplPtr& a) {
 
 namespace {
 
-// ``g * z / |z|``, lane by lane, with the quotient forced to zero where the
-// magnitude is — the direction of a zero vector is not defined and the
-// reference reports 0.  Built from ops so graph mode can record it.
+// ``g * sgn(z)`` with ``sgn(z) = z / |z|`` forced to zero where the magnitude is — the direction of
+// a zero vector is not defined and the reference reports 0.  The reference's order, written out:
+// the real ``g`` becomes ``g + 0j``, ``sgn`` is the complex quotient by ``|z| + 0j``, and the two
+// multiply as complex numbers, so an infinite or NaN lane gives the NaN pair it does and a zero
+// lane keeps the sign it does (the lane-wise ``z * (g / |z|)`` it replaces returned ``nan + 0j``
+// for an infinite ``z``).  Built from ops so graph mode can record it.
 TensorImplPtr complex_abs_grad(const TensorImplPtr& g, const TensorImplPtr& z) {
-    auto re = real_op(z);
-    auto im = imag_op(z);
     auto mag = complex_abs_forward(z);
     auto zero = zeros_like_op(mag);
-    auto nonzero = greater_op(mag, zero);
-    auto safe = where_op(nonzero, mag, ones_like_op(mag));
-    auto scale = where_op(nonzero, div_op(g, safe), zero);
-    return complex_op(mul_op(re, scale), mul_op(im, scale));
+    auto at_zero = equal_op(mag, zero);
+    auto safe = where_op(at_zero, ones_like_op(mag), mag);
+    auto sgn = where_op(at_zero, zeros_like_op(z), div_op(z, complex_op(safe, zero)));
+    return mul_op(complex_op(g, zero), sgn);
 }
 
 }  // namespace
@@ -185,9 +186,20 @@ const OpSchema ReciprocalBackward::schema_v1{"reciprocal", 1, AmpPolicy::Promote
 // dL/dx = -dL/dy / x^2, evaluated as -(dL/dy / x) / x: x^2 leaves float32 for a |x|
 // outside ~1e-19 .. 1e19, where a dL/dy of x's own scale still has a float32 gradient
 // (DivBackward's dB is the same product).
+//
+// A complex dtype is ``-g * conj(y * y)`` with ``y = 1 / x``, the reference's order
+// (kComplexGrad is AsWritten): at ``x = 0`` the forward is ``inf + nan j``, its square is NaN in
+// both lanes, and the gradient is NaN; the quotient form returned an infinity there.
 Storage ReciprocalBackward::grad_formula(const Storage& g) {
     const std::size_t n = shape_numel(out_shape_);
 
+    if (is_complex(dtype_)) {
+        const Storage y = reciprocal_storage(saved_inputs_[0], n, dtype_, device_);
+        const Storage y_squared = multiply_storages(y, y, n, dtype_, device_);
+        return multiply_storages(negate_storage(g, n, dtype_, device_),
+                                 conj_if_complex(y_squared, out_shape_, dtype_, device_), n, dtype_,
+                                 device_);
+    }
     Storage g_div = divide_storages(g, saved_inputs_[0], n, dtype_, device_);
     Storage g_div_twice = divide_storages(g_div, saved_inputs_[0], n, dtype_, device_);
     return negate_storage(g_div_twice, n, dtype_, device_);
@@ -196,6 +208,11 @@ Storage ReciprocalBackward::grad_formula(const Storage& g) {
 TensorImplPtr ReciprocalBackward::grad_formula_impl(const TensorImplPtr& g,
                                                     const TensorImplPtr& x,
                                                     const TensorImplPtr&) {
+    // Complex: dx = -g * conj(y * y), y = 1 / x (see grad_formula).
+    if (is_complex(dtype_)) {
+        const TensorImplPtr y = reciprocal_op(x);
+        return mul_op(neg_op(g), conj_if_complex(mul_op(y, y)));
+    }
     // dx = -(g / x) / x
     return neg_op(div_op(div_op(g, x), x));
 }

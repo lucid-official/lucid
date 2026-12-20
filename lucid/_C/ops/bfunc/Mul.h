@@ -73,6 +73,11 @@ public:
     // a constant ``c`` does not guard ``x``.
     static constexpr GradReads<2> kGradReads{{{false, true}, {true, false}}};
 
+    // On a complex dtype ``grad_formula`` writes the reference's VJP itself (``g * conj(other)``),
+    // so BinaryKernel does not conjugate around it; ``conj(conj(g) * other)`` is the same number at
+    // a finite operand and signs a zero lane differently at a signed-zero ``g`` (LCD-1139).
+    static constexpr ComplexGrad kComplexGrad = ComplexGrad::AsWritten;
+
     // Forward dispatch hook called by BinaryKernel::forward.
     //
     // Parameters

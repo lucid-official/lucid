@@ -34,10 +34,16 @@ Two differences are not CPU kernel arithmetic and stay strict expected failures:
   textbook), so the BLAS products are held to the formula, not to the reference, below.  A BLAS is
   not rewritten for operands that are already non-finite; the finite products agree.
 
-The gradient of a quotient is compared at divisors that are not zero in both lanes: at a zero
-divisor the reference conjugates the divisor before dividing and Lucid conjugates the quotient
-(``autograd/ComplexGrad.h``), which differ in the sign of the infinity, and that is a convention of
-the gradient machinery, not of the kernel.
+Gradients (LCD-1139).  ``z.grad`` is the reference's ``dL/dx + i dL/dy`` (``autograd/ComplexGrad.h``),
+and its backward formulas are written ``g / conj(b)``, ``-g * conj((a / b) / b)``, ``g * conj(other)``,
+``-g * conj(y * y)`` and so on, not the real chain rule between two conjugations.  The two are the
+same number at a finite operand and differ at the special ones: the quotient by a divisor that is zero
+in both lanes divides each lane by its own ``|.|`` (so ``-0`` keeps its sign), which puts the sign of
+the infinity on the other side when the divisor is conjugated last instead of first, and a product
+with a zero lane signs it by the order of the factors.  The gradient tests run every special pair
+against several upstream gradients (``_UPSTREAM``, signed zeros and an infinity among them) and compare
+the sign of every zero lane as well.  Complex ``neg`` is a lane negation: ``-(0+0j)`` is ``-0-0j``,
+where the CPU stream computed ``0 - z`` and answered ``+0+0j``.
 """
 
 import operator
@@ -92,6 +98,18 @@ def _assert_same(got: np.ndarray, want: np.ndarray, name: str) -> None:
     assert got.shape == want.shape
     np.testing.assert_allclose(got.real, want.real, **_TOL[name])
     np.testing.assert_allclose(got.imag, want.imag, **_TOL[name])
+
+
+def _assert_same_signed(got: np.ndarray, want: np.ndarray, name: str) -> None:
+    """``_assert_same``, and a zero lane has the sign the reference's has."""
+    _assert_same(got, want, name)
+    for lane in ("real", "imag"):
+        g, w = getattr(got, lane), getattr(want, lane)
+        wrong = (g == 0) & (w == 0) & (np.signbit(g) != np.signbit(w))
+        assert not wrong.any(), (
+            f"{int(wrong.sum())} zero lanes of the {lane} part have the wrong sign, "
+            f"first at {np.flatnonzero(wrong)[0]}: got {g[wrong][0]!r}, want {w[wrong][0]!r}"
+        )
 
 
 def _index(lib: ModuleType, n: int, device: str) -> Any:
@@ -219,17 +237,36 @@ def test_cpu_dot_products_take_the_plain_product(op: str, dtype: lucid.dtype) ->
     _assert_same(got, _plain_outer(_VALUES, _VALUES, name), name)
 
 
+#: The gradient the output receives: a finite pair, a pair with a signed zero in one lane or both,
+#: and an infinite lane.
+_UPSTREAM = [
+    complex(1.0, 1.0),
+    complex(-2.0, 0.5),
+    complex(1.0, -2.0),
+    complex(0.0, 1.0),
+    complex(1.0, -0.0),
+    complex(-0.0, -0.0),
+    complex(_INF, 1.0),
+]
+#: The same for an op whose output is real.
+_UPSTREAM_REAL = [1.0, -2.0, 0.5, 0.0, -0.0, _INF, _NAN]
+
+
+def _upstream_id(g: complex) -> str:
+    return f"g={g.real!r}{g.imag:+}j".replace(" ", "")
+
+
 @dataclass(frozen=True)
 class _GradCase:
     name: str
     fn: Callable[[Any, Any], Any]
-    #: Divisors that are zero in both lanes are left out (see the module docstring).
-    nonzero_divisor: bool = False
 
 
 _GRAD_CASES = [
+    _GradCase("add", lambda a, b: a + b),
+    _GradCase("sub", lambda a, b: a - b),
     _GradCase("mul", lambda a, b: a * b),
-    _GradCase("div", lambda a, b: a / b, nonzero_divisor=True),
+    _GradCase("div", lambda a, b: a / b),
 ]
 
 
@@ -237,28 +274,209 @@ def _grad_params() -> list[Any]:
     out = []
     for case in _GRAD_CASES:
         for placement in _PLACEMENTS:
-            out.append(pytest.param(case, *placement.values, id=f"{case.name}-{placement.id}"))
+            for g in _UPSTREAM:
+                out.append(
+                    pytest.param(
+                        case,
+                        g,
+                        *placement.values,
+                        id=f"{case.name}-{placement.id}-{_upstream_id(g)}",
+                    )
+                )
     return out
 
 
 @pytest.mark.parity
-@pytest.mark.parametrize(("case", "device", "dtype"), _grad_params())
+@pytest.mark.parametrize(("case", "upstream", "device", "dtype"), _grad_params())
 def test_complex_gradient_matches_the_reference_at_every_special_pair(
-    ref: ModuleType, case: _GradCase, device: str, dtype: lucid.dtype
+    ref: ModuleType, case: _GradCase, upstream: complex, device: str, dtype: lucid.dtype
 ) -> None:
+    """Every ordered pair, zero and ``-0`` divisors included, for each upstream gradient."""
     name = str(dtype).removeprefix("lucid.")
-    keep = (_RIGHT != 0) if case.nonzero_divisor else np.ones(len(_RIGHT), dtype=bool)
-    left, right = _LEFT[keep], _RIGHT[keep]
+    gradient = np.full(len(_LEFT), upstream, dtype=np.complex128)
 
     def grads(lib: ModuleType) -> list[np.ndarray]:
-        a = _tensor(lib, left, name, device).requires_grad_(True)
-        b = _tensor(lib, right, name, device).requires_grad_(True)
+        a = _tensor(lib, _LEFT, name, device).requires_grad_(True)
+        b = _tensor(lib, _RIGHT, name, device).requires_grad_(True)
         out = case.fn(a, b)
-        loss = lib.real(out).sum() + lib.imag(out).sum()
-        return [_numpy(g) for g in lib.autograd.grad(loss, [a, b])]
+        return [
+            _numpy(g)
+            for g in lib.autograd.grad(
+                out, [a, b], grad_outputs=[_tensor(lib, gradient, name, device)]
+            )
+        ]
 
     for g, w in zip(grads(lucid), grads(ref), strict=True):
+        _assert_same_signed(g, w, name)
+
+
+@dataclass(frozen=True)
+class _UnaryGradCase:
+    name: str
+    fn: Callable[[ModuleType, Any], Any]
+    #: The CPU stream's complex ``sqrt`` is ``std::sqrt``, which is not exact where the reference's
+    #: is: ``sqrt(-2 + 0j)`` is ``1.07e-07 + 1.414j``, and the quotient by it is NaN where the
+    #: reference's is an infinity.  Only the infinite upstream gradient meets it.
+    cpu_xfail: str | None = None
+
+
+_CPU_SQRT = (
+    "LCD-1139 (found): CPU complex sqrt is libc++'s std::sqrt, 1.07e-07 + 1.414j at -2+0j where the "
+    "reference is 0 + 1.414j, so the gradient (a quotient by it) differs at an infinite upstream"
+)
+_UNARY_GRAD_CASES = [
+    _UnaryGradCase("reciprocal", lambda lib, x: lib.reciprocal(x)),
+    _UnaryGradCase("log", lambda lib, x: lib.log(x)),
+    _UnaryGradCase("exp", lambda lib, x: lib.exp(x)),
+    _UnaryGradCase("sqrt", lambda lib, x: lib.sqrt(x), cpu_xfail=_CPU_SQRT),
+]
+
+
+def _unary_grad_params() -> list[Any]:
+    out = []
+    for case in _UNARY_GRAD_CASES:
+        for placement in _PLACEMENTS:
+            device, dtype = placement.values
+            for g in _UPSTREAM:
+                marks = (
+                    [pytest.mark.xfail(strict=True, raises=AssertionError, reason=case.cpu_xfail)]
+                    if case.cpu_xfail and device == "cpu" and np.isinf(g.real)
+                    else []
+                )
+                out.append(
+                    pytest.param(
+                        case,
+                        g,
+                        device,
+                        dtype,
+                        marks=marks,
+                        id=f"{case.name}-{placement.id}-{_upstream_id(g)}",
+                    )
+                )
+    return out
+
+
+@pytest.mark.parity
+@pytest.mark.parametrize(("case", "upstream", "device", "dtype"), _unary_grad_params())
+def test_complex_unary_gradient_matches_the_reference_at_every_special_value(
+    ref: ModuleType, case: _UnaryGradCase, upstream: complex, device: str, dtype: lucid.dtype
+) -> None:
+    """``reciprocal`` at a zero, ``log`` at a zero, ``sqrt`` at ``-0`` are the unary cases of the
+    quotient above: a division by an input or its function, conjugated first."""
+    name = str(dtype).removeprefix("lucid.")
+    gradient = np.full(len(_VALUES), upstream, dtype=np.complex128)
+
+    def grad(lib: ModuleType) -> np.ndarray:
+        x = _tensor(lib, _VALUES, name, device).requires_grad_(True)
+        out = case.fn(lib, x)
+        return _numpy(
+            lib.autograd.grad(out, [x], grad_outputs=[_tensor(lib, gradient, name, device)])[0]
+        )
+
+    _assert_same_signed(grad(lucid), grad(ref), name)
+
+
+@pytest.mark.parity
+@pytest.mark.parametrize("upstream", _UPSTREAM_REAL, ids=lambda g: f"g={g!r}")
+@pytest.mark.parametrize(("device", "dtype"), _PLACEMENTS)
+def test_complex_abs_gradient_matches_the_reference_at_every_special_value(
+    ref: ModuleType, upstream: float, device: str, dtype: lucid.dtype
+) -> None:
+    """``abs`` takes ``g * sgn(z)``: the real ``g`` becomes ``g + 0j`` and multiplies the complex
+    ``z / |z|`` (zero at ``z = 0``), so an infinite lane gives a NaN pair, not ``nan + 0j``."""
+    name = str(dtype).removeprefix("lucid.")
+    lane = "float32" if name == "complex64" else "float64"
+    gradient = np.full(len(_VALUES), upstream, dtype=np.float64)
+
+    def grad(lib: ModuleType) -> np.ndarray:
+        x = _tensor(lib, _VALUES, name, device).requires_grad_(True)
+        g = _tensor(lib, gradient, lane, device)
+        return _numpy(lib.autograd.grad(lib.abs(x), [x], grad_outputs=[g])[0])
+
+    _assert_same_signed(grad(lucid), grad(ref), name)
+
+
+_FINITE_GRAD_OPS: dict[str, Callable[[ModuleType, Any, Any], Any]] = {
+    "div": lambda lib, a, b: a / b,
+    "mul": lambda lib, a, b: a * b,
+    "reciprocal": lambda lib, a, b: lib.reciprocal(b),
+    "log": lambda lib, a, b: lib.log(b),
+    "exp": lambda lib, a, b: lib.exp(a * b),
+    "sqrt": lambda lib, a, b: lib.sqrt(b),
+}
+
+
+@pytest.mark.parity
+@pytest.mark.parametrize("op", list(_FINITE_GRAD_OPS))
+@pytest.mark.parametrize(("device", "dtype"), _PLACEMENTS)
+def test_complex_second_order_gradient_matches_the_reference(
+    ref: ModuleType, op: str, device: str, dtype: lucid.dtype
+) -> None:
+    """The graph form of each rewritten backward (``create_graph=True``) differentiates again to the
+    reference's second derivative at ordinary operands."""
+    name = str(dtype).removeprefix("lucid.")
+    rng = np.random.default_rng(7)
+
+    def sample() -> np.ndarray:
+        return rng.standard_normal(24) + 1j * rng.standard_normal(24) + (1.5 + 0.5j)
+
+    left, right, upstream = sample(), sample(), sample()
+    fn = _FINITE_GRAD_OPS[op]
+
+    def second(lib: ModuleType) -> list[np.ndarray]:
+        a = _tensor(lib, left, name, device).requires_grad_(True)
+        b = _tensor(lib, right, name, device).requires_grad_(True)
+        out = fn(lib, a, b)
+        g = _tensor(lib, upstream, name, device)
+        first = lib.autograd.grad(
+            out, [a, b], grad_outputs=[g], create_graph=True, allow_unused=True
+        )
+        live = [t for t in first if t is not None]
+        scalar = sum(lib.real(t).sum() + lib.imag(t).sum() * 0.5 for t in live)
+        return [
+            _numpy(t) if t is not None else np.zeros(24, dtype=np.complex128)
+            for t in lib.autograd.grad(scalar, [a, b], allow_unused=True)
+        ]
+
+    for g, w in zip(second(lucid), second(ref), strict=True):
         _assert_same(g, w, name)
+
+
+@pytest.mark.parametrize(("device", "dtype"), _PLACEMENTS)
+def test_complex_neg_is_a_lane_negation(ref: ModuleType, device: str, dtype: lucid.dtype) -> None:
+    """``-(0+0j)`` is ``-0-0j``: the CPU stream computed ``0 - z``, which is ``+0+0j``."""
+    name = str(dtype).removeprefix("lucid.")
+
+    def run(lib: ModuleType) -> list[np.ndarray]:
+        x = _tensor(lib, _VALUES, name, device)
+        grid = x.reshape(7, 7).transpose(0, 1)
+        return [
+            _numpy(-x),
+            _numpy(lib.neg(x)),
+            _numpy(x.neg()),
+            _numpy(-grid),
+            _numpy(-x[3].reshape(())),
+            _numpy(-x[:0]),
+        ]
+
+    for g, w in zip(run(lucid), run(ref), strict=True):
+        _assert_same_signed(g, w, name)
+    for z in (complex(0.0, 0.0), complex(0.0, -0.0), complex(-0.0, 0.0), complex(-0.0, -0.0)):
+        t = lucid.tensor([z], dtype=dtype, device=device)
+        got = (-t).tolist()[0]
+        assert (np.signbit(got.real), np.signbit(got.imag)) == (
+            not np.signbit(z.real),
+            not np.signbit(z.imag),
+        )
+
+
+@pytest.mark.parametrize("dtype", [lucid.float32, lucid.float64])
+def test_real_neg_keeps_the_sign_of_zero(dtype: lucid.dtype, device: str) -> None:
+    """The real negation was already a lane negation; the complex one now agrees with it."""
+    if device == "metal" and dtype is lucid.float64:
+        pytest.skip("Metal holds no float64")
+    t = lucid.tensor([0.0, -0.0], dtype=dtype, device=device)
+    assert [bool(np.signbit(v)) for v in (-t).tolist()] == [True, False]
 
 
 @pytest.mark.parity

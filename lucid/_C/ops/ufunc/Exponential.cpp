@@ -22,18 +22,21 @@ namespace lucid {
 const OpSchema ExpBackward::schema_v1{"exp", 1, AmpPolicy::ForceFP32, true};
 
 // dL/dx = dL/dy * y  (since d/dx e^x = e^x = y).
-// Using saved_output_ avoids re-running the vForce exp kernel.
+// Using saved_output_ avoids re-running the vForce exp kernel.  A complex dtype is
+// ``g * conj(y)``, the reference's order (kComplexGrad is AsWritten; a real y is its own
+// conjugate).
 Storage ExpBackward::grad_formula(const Storage& g) {
     const std::size_t n = shape_numel(out_shape_);
 
-    return multiply_storages(g, saved_output_, n, dtype_, device_);
+    return multiply_storages(g, conj_if_complex(saved_output_, out_shape_, dtype_, device_), n,
+                             dtype_, device_);
 }
 
 TensorImplPtr ExpBackward::grad_formula_impl(const TensorImplPtr& g,
                                              const TensorImplPtr&,
                                              const TensorImplPtr& out) {
-    // dx = out * g  (out = exp(x) was saved as the forward output)
-    return mul_op(g, out);
+    // dx = g * conj(out)  (out = exp(x) was saved as the forward output)
+    return mul_op(g, conj_if_complex(out));
 }
 
 TensorImplPtr exp_op(const TensorImplPtr& a) {
@@ -44,16 +47,19 @@ LUCID_REGISTER_OP(ExpBackward)
 // log — ForceFP32 for consistent behaviour with vvlogf.
 const OpSchema LogBackward::schema_v1{"log", 1, AmpPolicy::ForceFP32, true};
 
-// dL/dx = dL/dy / x.
+// dL/dx = dL/dy / x.  A complex dtype divides by ``conj(x)``, as the reference does
+// (kComplexGrad is AsWritten): at ``x = 0`` the quotient's lanes keep the sign of the divisor's
+// zero, so conjugating the quotient instead puts the infinity on the other side.
 Storage LogBackward::grad_formula(const Storage& g) {
     const std::size_t n = shape_numel(out_shape_);
-    return divide_storages(g, saved_inputs_[0], n, dtype_, device_);
+    return divide_storages(g, conj_if_complex(saved_inputs_[0], out_shape_, dtype_, device_), n,
+                           dtype_, device_);
 }
 
 TensorImplPtr LogBackward::grad_formula_impl(const TensorImplPtr& g,
                                              const TensorImplPtr& x,
                                              const TensorImplPtr&) {
-    return div_op(g, x);
+    return div_op(g, conj_if_complex(x));
 }
 
 TensorImplPtr log_op(const TensorImplPtr& a) {
@@ -110,9 +116,21 @@ const OpSchema SqrtBackward::schema_v1{"sqrt", 1, AmpPolicy::Promote, true, "", 
 // dL/dx = 0.5 * dL/dy / y  (since d/dx sqrt(x) = 1 / (2*sqrt(x)) = 1/(2*y)).
 // Dividing by saved_output_ rather than recomputing sqrt(x) avoids a second
 // vForce call and keeps the formula numerically stable near x = 0.
+//
+// A complex dtype is ``g / (conj(y) * 2)``, the reference's order (kComplexGrad is AsWritten).  The
+// ``* 2`` is a complex product by ``2 + 0j``, not ``y + y``: at ``x = -0`` the conjugate's imaginary
+// zero is ``-0`` and the product makes it ``+0`` where the sum keeps ``-0``, which signs the
+// infinity the quotient by it returns.
 Storage SqrtBackward::grad_formula(const Storage& g) {
     const std::size_t n = shape_numel(out_shape_);
 
+    if (is_complex(dtype_)) {
+        const Storage two = mul_scalar_storage(make_ones_storage(out_shape_, dtype_, device_), 2.0,
+                                               n, dtype_, device_);
+        const Storage conj_y = conj_if_complex(saved_output_, out_shape_, dtype_, device_);
+        return divide_storages(g, multiply_storages(conj_y, two, n, dtype_, device_), n, dtype_,
+                               device_);
+    }
     Storage half_g = mul_scalar_storage(g, 0.5, n, dtype_, device_);
     return divide_storages(half_g, saved_output_, n, dtype_, device_);
 }
@@ -120,6 +138,9 @@ Storage SqrtBackward::grad_formula(const Storage& g) {
 TensorImplPtr SqrtBackward::grad_formula_impl(const TensorImplPtr& g,
                                               const TensorImplPtr&,
                                               const TensorImplPtr& out) {
+    // Complex: dx = g / (conj(y) * 2), see grad_formula.
+    if (is_complex(dtype_))
+        return div_op(g, mul_op(conj_if_complex(out), full_like_op(out, 2.0)));
     // dx = g / (2*y) where y = sqrt(x) is the saved output
     return div_op(g, add_op(out, out));
 }

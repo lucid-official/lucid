@@ -39,8 +39,14 @@ namespace lucid {
 //
 // ``Conjugate`` (the default): the formula is the real-dtype chain rule, and
 // the base conjugates the upstream gradient before it and the result after.
-// ``AsWritten``: every local derivative the formula multiplies by is real
-// (``add``, ``sub``), so it is already the complex VJP and runs unchanged.
+// ``AsWritten``: the formula is already the complex VJP and runs unchanged —
+// either every local derivative it multiplies by is real (``add``, ``sub``), or
+// it writes the reference's own order for a complex dtype (``mul``, ``div``,
+// ``exp``, ``log``, ``sqrt``, ``reciprocal``: ``g * conj(f')`` with ``conj``
+// where the reference puts it).  The two orders are the same number at a finite
+// operand and differ in the sign of a zero or an infinity at the special ones
+// (``-0`` divisor, ``log`` at 0), so a formula that must agree there is written
+// out, not wrapped.
 enum class ComplexGrad : std::uint8_t { Conjugate, AsWritten };
 
 // ``s`` (at ``shape`` / ``dt``) conjugated when ``dt`` is complex.  A real
