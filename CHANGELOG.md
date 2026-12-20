@@ -535,6 +535,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - complex square/sqrt/rsqrt/exp and libm unaries (LCD-1136)
 
+- complex asinh/acosh/atanh principal values on every stream
+
 ### Added
 
 - expose Tracer.is_constant for a value kept past the call

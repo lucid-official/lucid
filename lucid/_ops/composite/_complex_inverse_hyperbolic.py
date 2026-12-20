@@ -1,9 +1,43 @@
-"""Principal inverse hyperbolic functions for Metal complex tensors."""
+"""Principal inverse hyperbolic functions of complex tensors (both streams, both widths).
+
+One owner for ``asinh`` / ``acosh`` / ``atanh`` of a complex tensor: the CPU and Metal streams
+and ``complex64`` / ``complex128`` run the same graph of real ops, so every branch cut, signed zero,
+infinity and huge value is decided in one place.  The naive ``log(z + sqrt(z * z + 1))`` this
+replaced lands on the other sheet for ``Re z < 0``, cancels to ``-inf`` for a large negative
+``Re z``, and returns NaN at the poles of ``atanh``.
+
+Only the radii where a formula changes form depend on the width (:class:`_Reach`): they are set so
+that the term a formula drops is far below the width's precision.
+"""
 
 import math
+from dataclasses import dataclass
 
 import lucid
 from lucid._tensor.tensor import Tensor
+
+
+@dataclass(frozen=True)
+class _Reach:
+    """The radii where a formula changes form, for one component width.
+
+    ``far`` is the magnitude past which ``acosh z`` is ``log(2 z)`` and ``atanh z`` is ``1 / z``
+    (plus ``i pi / 2``) to the last digit: the dropped terms go as ``1 / (4 |z|^2)``.
+    ``small`` is the ratio ``y / x`` below which ``atan(y / x)`` and ``y / x`` round alike
+    (``t^2 / 3`` is the relative gap, kept 2^9 under half an ulp).
+    """
+
+    far: float
+    small: float
+
+
+_REACH_32 = _Reach(far=2.0**20, small=2.0**-16)
+_REACH_64 = _Reach(far=2.0**32, small=2.0**-32)
+
+
+def _reach(x: Tensor) -> _Reach:
+    """The radii of the width of ``x``, a real component or a complex tensor."""
+    return _REACH_64 if x.dtype in (lucid.float64, lucid.complex128) else _REACH_32
 
 
 def _root_components(x: Tensor, y: Tensor) -> tuple[Tensor, Tensor]:
@@ -34,7 +68,7 @@ def _tail_ratio(numerator: Tensor, denominator: Tensor) -> Tensor:
 
 
 def _tail_angle(y: Tensor, x: Tensor) -> Tensor:
-    small = (x > 0.0) & y.isfinite() & (y <= x * 2.0**-16)
+    small = (x > 0.0) & y.isfinite() & (y <= x * _reach(x).small)
     # Here atan(y/x) and y/x round alike, including below the smallest normal.
     ratio = _tail_ratio(lucid.where(small, y, 0.0), lucid.where(small, x, 1.0))
     return lucid.where(small, ratio, lucid.atan2(y, x))
@@ -44,7 +78,7 @@ def _inverse_cosh_coordinates(x: Tensor, y: Tensor, rotated: bool) -> tuple[Tens
     """Read the angle or its complement directly, including when it is smaller than one ulp of pi/2."""
     scale = lucid.maximum(x.abs(), y.abs())
     # Beyond this radius the correction to log(2*z) is O(1/|z|^2).
-    far = scale >= 2.0**20
+    far = scale >= _reach(x).far
     xx = lucid.where(far, 1.0, x.abs())
     yy = lucid.where(far, 1.0, y.abs())
     sinh_u, perpendicular = _ellipse(xx, yy)
@@ -64,7 +98,10 @@ def asinh_value(z: Tensor) -> Tensor:
     """Rotate the coordinates into the principal acosh half-plane. Recover the signs of both components from the original input, including signed zero on an axis."""
     u, angle = _inverse_cosh_coordinates(z.imag, z.real, True)
     angle = lucid.where(z.imag == 0, 0.0, angle)
-    return lucid.complex(lucid.copysign(u, z.real), lucid.copysign(angle, z.imag))
+    # ``asinh(nan + i*inf)`` is an infinity of either sign in the standard (C99 Annex G.6.2.2);
+    # the reference takes the sign of the imaginary part, so a NaN real part cedes the sign to it.
+    sign = lucid.where(z.real.isnan(), z.imag, z.real)
+    return lucid.complex(lucid.copysign(u, sign), lucid.copysign(angle, z.imag))
 
 
 def acosh_value(z: Tensor) -> Tensor:
@@ -94,7 +131,7 @@ def atanh_value(z: Tensor) -> Tensor:
     )
     # Beyond this scale Re atanh(z) rounds to Re(1/z). Divide once
     # more using a scaled result so x/|z|^2 can be subnormal.
-    far = scale >= 2.0**20
+    far = scale >= _reach(x).far
     norm = lucid.where(far, xs * xs + ys * ys, 1.0)
     tail = _tail_ratio(xs / norm, scale)
     real = lucid.where(far, tail, real)

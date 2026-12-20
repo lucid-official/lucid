@@ -244,24 +244,15 @@ def _apply_atanh(x: Tensor) -> Tensor:
 
 
 def _asinh(input: Tensor) -> Tensor:
-    """``lucid.asinh``: a 16-bit input is evaluated in float32, a Metal complex input uses the principal value."""
-    x = _float_input(input)
-    if x.is_complex() and x.device.type != "metal":
-        return lucid.log(x + lucid.sqrt(x * x + 1.0))
-    return _in_float32(_apply_asinh, x)
+    """``lucid.asinh``: a 16-bit input is evaluated in float32, a complex input gives the principal value."""
+    return _in_float32(_apply_asinh, _float_input(input))
 
 
 def _acosh(input: Tensor) -> Tensor:
-    """``lucid.acosh``: a 16-bit input is evaluated in float32, a Metal complex input uses the principal value."""
-    x = _float_input(input)
-    if x.is_complex() and x.device.type != "metal":
-        return lucid.log(x + lucid.sqrt(x * x - 1.0))
-    return _in_float32(_apply_acosh, x)
+    """``lucid.acosh``: a 16-bit input is evaluated in float32, a complex input gives the principal value."""
+    return _in_float32(_apply_acosh, _float_input(input))
 
 
 def _atanh(input: Tensor) -> Tensor:
-    """``lucid.atanh``: a 16-bit input is evaluated in float32, a Metal complex input uses the principal value."""
-    x = _float_input(input)
-    if x.is_complex() and x.device.type != "metal":
-        return lucid.log((1.0 + x) / (1.0 - x)) * 0.5
-    return _in_float32(_apply_atanh, x)
+    """``lucid.atanh``: a 16-bit input is evaluated in float32, a complex input gives the principal value."""
+    return _in_float32(_apply_atanh, _float_input(input))

@@ -161,6 +161,10 @@ def arccosh(input: Tensor) -> Tensor:
     Value and derivative hold to a few ulp over the whole dtype range
     (``acosh(3e19)`` is 45.54), through the third derivative (``create_graph``).
 
+    A complex ``input`` gives the principal value on either stream and width: the real part is
+    non-negative, the imaginary part is in :math:`[-\pi, \pi]`, and the sign of a zero
+    imaginary part picks the side of the cut :math:`(-\infty, 1)`.
+
     Examples
     --------
     >>> import lucid
@@ -240,6 +244,9 @@ def arcsinh(input: Tensor) -> Tensor:
     :func:`asinh` are one composite.  Value and derivative hold to a few ulp
     over the whole dtype range (``asinh(1e-8)`` is ``1e-8``, ``asinh(1e20)``
     is 46.74), through the third derivative (``create_graph``).
+
+    A complex ``input`` gives the principal value on either stream and width: the cuts are the
+    imaginary rays beyond :math:`\pm i`, and the sign of a zero real part picks the side.
 
     Examples
     --------
@@ -321,6 +328,10 @@ def arctanh(input: Tensor) -> Tensor:
     Both ``arctanh`` and :func:`atanh` are one composite.  Value and
     derivative hold to a few ulp over the whole dtype range
     (``atanh(1e-8)`` is ``1e-8``), through the third derivative (``create_graph``).
+
+    A complex ``input`` gives the principal value on either stream and width: the cuts are the
+    real rays :math:`|x| > 1`, the sign of a zero imaginary part picks the side, and
+    :math:`\pm 1` give :math:`\pm\infty`.
 
     Examples
     --------
