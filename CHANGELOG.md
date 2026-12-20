@@ -558,7 +558,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The gradient of a complex `scatter_reduce(..., "prod")` is now conjugated (`z.grad = dL/dx + i dL/dy`, the same convention as every other op) on CPU and Metal; it used to return the real-dtype chain rule `g * others` instead of `g * conj(others)`. Real dtypes are unchanged. (LCD-1138)
 
-- complex ** number uses the reference exponent table (LCD-1090)
+- A complex tensor raised to a Python number takes the reference's exponent table on both devices, for every spelling (`lucid.pow`, `Tensor.pow`, `**`, `pow_`, `**=`, `lucid.float_power`): `0` is ones, `1` a copy, `2` and `3` are `x * x` and `x * x * x`, `-1` and `-2` are `1 / x` and `1 / (x * x)`, `0.5` and `-0.5` are `sqrt` and `rsqrt` (LCD-1090). `lucid.pow(lucid.zeros(2, dtype=lucid.complex64), 0)` was `nan+nanj` where the reference gives `1+0j`, and `x ** 2` of an infinity or a NaN was not `x * x`.
+- The derivative of a complex `x ** 1` at a zero base is 1 (it was NaN), and of `x ** 0` is 0, as the reference's (LCD-1090).
+- `1 ** z` of a complex tensor is ones for every `z`, an infinite or NaN element included, and a real tensor raised to a complex number (`x ** (2 + 0j)`) is computed in a complex dtype with the same table (LCD-1090).
+- `lucid.float_power(x, number)` keeps the number a scalar, so its power takes the scalar-exponent rules; float64 `float_power(x, 2)` is exactly `x * x` as the reference's (LCD-1090).
 
 ### Added
 
@@ -760,6 +763,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The zoo's accept-side config guard (`test_the_zoo_matrix_shrunken_config_is_not_refused`) replays the compile-matrix shrink over every registered default in every domain, not only vision (LCD-1113).
 
 ### Changed
+
+- **Behaviour change:** results differ at zero, infinite and NaN elements of a complex tensor raised to 0, 1, 2, 3, -1, -2, 0.5 or -0.5 (CPU and Metal); Metal now agrees with the reference there because the powers -1, -2, ±0.5 are `ComplexDiv.h`'s reciprocal/rsqrt/sqrt (LCD-1137). At a pole the derivative of `x ** -1` follows the reciprocal's (`-inf+nanj` at 0 on the CPU, was `nan+nanj`). Finite elements are unchanged to rounding (LCD-1090).
 
 - `check_token_ids` raises `TokenIdRangeError` (a `ValueError`) naming every id it refuses, instead of only the first (LCD-1151).
 
