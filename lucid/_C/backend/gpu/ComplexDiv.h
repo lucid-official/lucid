@@ -39,8 +39,10 @@
 // Each is one custom ``mx::fast::metal_kernel`` pass over the operands, like
 // ``mx::divide`` itself, not a patch of ``mx::divide``'s output, so a finite
 // operand costs no extra pass: on an M1 Pro the quotient, reciprocal, sqrt and
-// rsqrt of 16M complex64 elements run within 3% of the MLX primitive (2.43 and
-// 2.45 ms for the quotient).  A kernel rather than MLX ops because the answers
+// rsqrt of 16M complex64 elements run within 2% of the MLX primitive (the
+// quotient 2.48 and 2.48 ms).  Around 0.5-1M elements the quotient and
+// reciprocal trail it by up to ~20% (0.06 ms): MLX reads several elements per
+// thread where this reads one.  A kernel rather than MLX ops because the answers
 // are a function of the NaN / infinity / sign class of each part, and an
 // ``mx::compile``-fused expression of those tests is not reliable on them (see
 // DivMod.h, ComplexPow.h).  The operands are read as DivMod.h reads them:
