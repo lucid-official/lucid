@@ -244,10 +244,13 @@ jobs:
   # after a land, rather than turning main red for an improvement.  No
   # engine build: the tools read source only.  macOS so mypy sees the same
   # platform and installed packages as the Macs that wrote the baseline.
+  # The gate's own tests run here too (LCD-1155): tools/test_quality_gate.py
+  # sat outside `testpaths` and in no job, so a whitelist entry that went stale
+  # (`test_every_whitelist_entry_is_needed`) stayed red on main unseen.
   quality-gate:
     name: Quality gate (ratchet)
     runs-on: macos-26
-    timeout-minutes: 20          # measured ~40 s of gate on an M1 Pro
+    timeout-minutes: 20          # measured ~40 s of gate + ~100 s of its tests on an M1 Pro
 
     steps:
       - uses: actions/checkout@v4
@@ -262,9 +265,22 @@ jobs:
           python -m pip install --group quality
           # What lucid/ imports, so mypy types it as it does locally.
           python -m pip install numpy mlx safetensors
+          # The `quality` group has no pytest; same pin as the `test` extra.
+          python -m pip install "pytest>=7,<9.2"
 
       - name: Gate (--full)
         run: python -m tools.quality_gate --full --allow-slack
+
+      # The tests of the tools this job runs and of the build stamp.  Source
+      # only, like the gate: `lucid` is not importable here (no engine build),
+      # so pyproject's addopts and its `filterwarnings` (which imports
+      # `lucid.nn` to resolve a warning category) are switched off.  The other
+      # two tools suites, test_rules.py and test_agent_ws.py, run in the core
+      # part through lucid/test/unit/test_*_tooling.py.
+      - name: Gate and tools tests
+        run: >-
+          python -m pytest -o addopts= -o filterwarnings= -p no:cacheprovider -q
+          tools/test_quality_gate.py tools/test_engine_stamp.py
 
   coverage:
     name: Coverage

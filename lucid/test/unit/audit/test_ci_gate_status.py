@@ -250,3 +250,30 @@ def test_pyproject_test_extra_includes_quality_gate_collectors() -> None:
     for pkg in ("lizard", "vulture"):
         pinned = next(d for d in quality_deps if d.startswith(f"{pkg}=="))
         assert pinned in test_deps, f"{pinned!r} missing from [project.optional-dependencies].test"
+
+
+def _unwired_tools_tests(root: Path, ci_yml: str) -> list[str]:
+    """The ``tools/**/test_*.py`` files that neither ``ci_yml`` names nor a shim imports."""
+    named = "\n".join(line for line in ci_yml.splitlines() if not line.lstrip().startswith("#"))
+    shims = "".join(p.read_text() for p in (root / "lucid/test/unit").glob("test_*_tooling.py"))
+    return [
+        rel
+        for path in sorted((root / "tools").rglob("test_*.py"))
+        if (rel := path.relative_to(root).as_posix()) not in named and path.name not in shims
+    ]
+
+
+def test_every_tools_test_file_is_run_by_ci() -> None:
+    """LCD-1155: ``tools/test_quality_gate.py`` is outside ``testpaths`` and was in no
+    job, so its red ``test_every_whitelist_entry_is_needed`` sat on main unseen.  A
+    ``tools/test_*.py`` reaches CI by a shim under ``lucid/test/unit/`` (collected by
+    the core part) or by name in a ``ci.yml`` step."""
+    root = Path(__file__).resolve().parents[4]
+    ci_yml = (root / ".github/workflows/ci.yml").read_text()
+    assert _unwired_tools_tests(root, ci_yml) == []
+    # The instrument can go red: without the quality-gate job's step, both are unwired.
+    without = "\n".join(line for line in ci_yml.splitlines() if "tools/test_" not in line)
+    assert _unwired_tools_tests(root, without) == [
+        "tools/test_engine_stamp.py",
+        "tools/test_quality_gate.py",
+    ]

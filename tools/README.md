@@ -426,5 +426,9 @@ package's own suite.
 Tests: `.venv/bin/python3 -m pytest tools/test_quality_gate.py` (scratch git
 repositories; the jscpd case skips without Node;
 `test_every_whitelist_entry_is_needed` runs vulture over the real `lucid/`).
+CI runs this file, with `tools/test_engine_stamp.py`, in the `quality-gate` job
+of `ci.yml` (about 100 s), so a stale whitelist entry fails the push rather than
+waiting for someone to run it. Its other two sibling suites reach CI through
+`lucid/test/unit/test_rules_tooling.py` and `test_agent_ws_tooling.py`.
 The dead-code collectors' and the contract's unit tests are in
 `lucid/test/unit/test_quality_gate_deadcode.py` and run with the suite.
