@@ -9,7 +9,9 @@ its backward and update never ran inside the clock.  Nothing here is timed.
   device queue must also force something -- ``lucid.eval`` through the shared ``force``, a
   materialising read, or a ``sync`` that is handed the output;
 * ``force`` itself, against a recorder in place of ``lucid.eval``;
-* each training mode of ``bench_train`` forces the loss, then the gradients or the update.
+* each training mode of ``bench_train`` forces the loss, then the gradients or the update;
+* the step closures of ``bench_models`` and the README figure do the same, and their timers force
+  what a step hands back.
 """
 
 import ast
@@ -22,8 +24,9 @@ import lucid
 import lucid.nn as nn
 import lucid.nn.functional as F
 import lucid.optim as optim
-from lucid.benchmarks import _core, bench_train
+from lucid.benchmarks import _core, bench_models, bench_train
 from lucid.test._fixtures.devices import metal_available
+from lucid.test.perf import bench_readme_figure
 
 ROOT = Path(__file__).resolve().parents[3]
 BENCH_FILES = sorted(
@@ -31,6 +34,7 @@ BENCH_FILES = sorted(
         *(ROOT / "tools").glob("bench_*.py"),
         *(ROOT / "tools").glob("_bench_*.py"),
         *(ROOT / "lucid" / "benchmarks").glob("bench_*.py"),
+        *(ROOT / "lucid" / "test" / "perf").glob("bench_*.py"),
     ]
 )
 
@@ -45,6 +49,15 @@ RunStep = Callable[[str], tuple[list[list[object]], nn.Module]]
 def same(got: list[object], want: list[object]) -> bool:
     """Element-wise identity: an engine handle is the same object while something holds it."""
     return len(got) == len(want) and all(a is b for a, b in zip(got, want, strict=True))
+
+
+def recorder(calls: list[list[object]]) -> Callable[..., None]:
+    """A stand-in for ``force`` that notes the engine handle of every tensor it is handed."""
+
+    def record(*outputs: object) -> None:
+        calls.append([t._impl for o in outputs for t in _core._tensors_in(o)])
+
+    return record
 
 
 def _call_name(call: ast.Call) -> str:
@@ -77,7 +90,13 @@ def unforced_timers(source: str) -> list[str]:
 class TestStaticRule:
     def test_the_scan_finds_the_scripts(self) -> None:
         names = {path.name for path in BENCH_FILES}
-        assert {"bench_conv_pool_metal.py", "_bench_timing.py", "bench_train.py"} <= names
+        assert {
+            "bench_conv_pool_metal.py",
+            "_bench_timing.py",
+            "bench_train.py",
+            "bench_models.py",
+            "bench_readme_figure.py",
+        } <= names
 
     @pytest.mark.parametrize("path", BENCH_FILES, ids=lambda p: str(p.relative_to(ROOT)))
     def test_every_device_timer_forces_what_it_times(self, path: Path) -> None:
@@ -145,13 +164,7 @@ class TestTrainModes:
     def run(self, monkeypatch: pytest.MonkeyPatch) -> RunStep:
         def go(mode: str) -> tuple[list[list[object]], nn.Module]:
             forced: list[list[object]] = []
-            monkeypatch.setattr(
-                bench_train,
-                "force",
-                lambda *outputs: forced.append(
-                    [t._impl for o in outputs for t in _core._tensors_in(o)]
-                ),
-            )
+            monkeypatch.setattr(bench_train, "force", recorder(forced))
             model = bench_train._MLP()
             opt = optim.SGD(model.parameters(), lr=0.01)
             bench_train._run_step(model, opt, lucid.randn(4, 256), lucid.randint(0, 10, (4,)), mode)
@@ -176,20 +189,17 @@ class TestTrainModes:
 
 
 class TestBenchModels:
-    """``bench_models`` step closures forced only the loss, so the update never ran in the clock.
+    """``bench_models`` step closures forced only the loss, so the update never ran in the clock."""
 
-    ``_train_step`` is the one place the five closures share; it lands with the patch at
-    ``/tmp/LCD-1148-bench_models.patch`` once LCD-1146 releases the file.
-    """
+    @pytest.fixture
+    def forced(self, monkeypatch: pytest.MonkeyPatch) -> list[list[object]]:
+        calls: list[list[object]] = []
+        monkeypatch.setattr(bench_models, "force", recorder(calls))
+        return calls
 
-    @pytest.mark.xfail(
-        strict=True,
-        reason="LCD-1146 claim; patch at /tmp/LCD-1148-bench_models.patch",
-        raises=AttributeError,
-    )
-    def test_a_train_step_hands_back_the_loss_and_every_parameter(self) -> None:
-        from lucid.benchmarks import bench_models
-
+    def test_a_train_step_hands_back_the_loss_and_every_parameter(
+        self, forced: list[list[object]]
+    ) -> None:
         model = nn.Linear(3, 2)
         opt = optim.SGD(model.parameters(), lr=0.1)
         x, t = lucid.randn(4, 3), lucid.randn(4, 2)
@@ -197,3 +207,31 @@ class TestBenchModels:
         loss, *params = step()
         assert loss.shape == ()
         assert same([p._impl for p in params], [p._impl for p in model.parameters()])
+        assert len(forced) == 1 and same(forced[0], [loss._impl])
+
+    def test_the_timer_forces_every_call_it_makes(self, forced: list[list[object]]) -> None:
+        out = lucid.ones(2)
+        bench_models._time_tensor_fn(lambda: out, warmup=2, iters=3)
+        assert len(forced) == 5 and all(same(f, [out._impl]) for f in forced)
+
+    def test_the_decode_loop_forces_the_prompt_and_every_step(
+        self, forced: list[list[object]]
+    ) -> None:
+        bench_models._bench_gpt2_decode("cpu", compiled=False)
+        assert len(forced) == 1 + 4 + 20 and all(len(f) == 1 for f in forced)
+
+
+class TestReadmeFigure:
+    """The README figure's training step is one clock over forward, backward and update."""
+
+    def test_the_step_forces_the_loss_then_the_updated_parameters(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        forced: list[list[object]] = []
+        monkeypatch.setattr(bench_readme_figure, "force", recorder(forced))
+        model = nn.Sequential(nn.Linear(8, 8), nn.ReLU(), nn.Linear(8, 8))
+        opt = optim.Adam(model.parameters(), lr=1e-3)
+        step = bench_readme_figure._lucid_step(model, opt, lucid.randn(4, 8), lucid.randn(4, 8))
+        step()
+        assert len(forced) == 2 and len(forced[0]) == 1
+        assert same(forced[1], [p._impl for p in model.parameters()])

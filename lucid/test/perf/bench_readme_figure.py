@@ -11,7 +11,9 @@ What is measured
 Both panels are GPU-resident and synchronised before the clock stops, which
 is the part that is easy to get wrong: MLX defers execution, so timing a
 forward without flushing measures graph *construction*, not compute.  The
-reference side gets the equivalent device synchronise.
+training step forces the loss, then the updated parameters, so the backward and
+the Adam update are inside the clock too.  The reference side gets the
+equivalent device synchronise.
 
 * Left  — one full training step: forward, backward, and an Adam update.
 * Right — forward-only latency under no-grad.
@@ -36,6 +38,7 @@ from typing import Any, Callable
 import lucid
 import lucid.nn as nn
 import lucid.optim as optim
+from lucid.benchmarks._core import force
 from lucid.test._fixtures.ref_framework import REF_DISPLAY_NAME, require_ref
 
 WARMUP = 8
@@ -56,6 +59,28 @@ def _time(fn: Callable[[], object], warmup: int = WARMUP, iters: int = ITERS) ->
     return statistics.median(samples)
 
 
+def _lucid_step(
+    model: nn.Module, opt: optim.Optimizer, x: lucid.Tensor, y: lucid.Tensor
+) -> Callable[[], None]:
+    """One forward + backward + Adam update, every lazy stage run before the call returns.
+
+    The loss is forced ahead of the backward and the updated parameters after the update, the
+    pattern ``lucid.eval`` documents.  Forcing only the loss would leave the gradients and the
+    update to run inside the next step's forward, and the last one never inside the clock
+    (LCD-1154).
+    """
+
+    def step() -> None:
+        loss = nn.functional.mse_loss(model(x), y)
+        force(loss)
+        opt.zero_grad()
+        loss.backward()
+        opt.step()
+        force(*model.parameters())
+
+    return step
+
+
 def _train_step(width: int, ref: Any) -> tuple[float, float]:
     """One forward + backward + Adam update on an MLP of the given width."""
     model = nn.Sequential(nn.Linear(width, width), nn.ReLU(), nn.Linear(width, width)).to("metal")
@@ -63,12 +88,7 @@ def _train_step(width: int, ref: Any) -> tuple[float, float]:
     x = lucid.randn(BATCH, width, device="metal")
     y = lucid.randn(BATCH, width, device="metal")
 
-    def lucid_step() -> None:
-        loss = nn.functional.mse_loss(model(x), y)
-        loss.eval()  # flush the lazy graph before it is timed
-        opt.zero_grad()
-        loss.backward()
-        opt.step()
+    lucid_step = _lucid_step(model, opt, x, y)
 
     ref_model = ref.nn.Sequential(
         ref.nn.Linear(width, width), ref.nn.ReLU(), ref.nn.Linear(width, width)

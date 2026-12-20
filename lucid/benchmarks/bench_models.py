@@ -17,7 +17,7 @@ import lucid
 import lucid.nn as nn
 import lucid.nn.functional as F
 import lucid.optim as optim
-from lucid.benchmarks._core import BenchResult, fmt_table, metal_available
+from lucid.benchmarks._core import BenchResult, fmt_table, force, metal_available
 from lucid.compile._entry.decode_step import compiled_decode_step
 from lucid.models.text.gpt2 import GPT2Config, GPT2LMHeadModel
 from lucid.models.text.t5 import T5Config, T5ForSeq2SeqLM
@@ -26,29 +26,43 @@ from lucid.models.vision.vit import ViTConfig, ViTForImageClassification
 from lucid.utils.cache import StaticCache
 
 
-def _sync(tensor: lucid.Tensor) -> None:
-    if tensor.is_metal:
-        from lucid._C import engine as _C_engine
-
-        _C_engine.eval_gpu(tensor._impl)
-
-
-def _time_tensor_fn(fn: Callable[[], lucid.Tensor], *, warmup: int, iters: int) -> BenchResult:
+def _time_tensor_fn(fn: Callable[[], object], *, warmup: int, iters: int) -> BenchResult:
     for _ in range(warmup):
-        _sync(fn())
+        force(fn())
     times: list[int] = []
     for _ in range(iters):
         t0 = time.perf_counter_ns()
-        _sync(fn())
+        force(fn())
         times.append(time.perf_counter_ns() - t0)
     return BenchResult("model_fn", times)
+
+
+def _train_step(
+    model: nn.Module, opt: optim.Optimizer, loss_fn: Callable[[], lucid.Tensor]
+) -> Callable[[], tuple[lucid.Tensor, ...]]:
+    """One training step, handing back every tensor it computed lazily.
+
+    The loss is forced before the backward and the parameters after the update, the pattern
+    ``lucid.eval`` documents.  The timer forces what this returns, so the backward and the
+    update run inside the clock instead of in the next step's forward (LCD-1148).
+    """
+
+    def step() -> tuple[lucid.Tensor, ...]:
+        opt.zero_grad()
+        loss = loss_fn()
+        force(loss)
+        loss.backward()
+        opt.step()
+        return (loss, *model.parameters())
+
+    return step
 
 
 def _bench_arch_pair(
     name: str,
     device: str,
-    fwd_fn: Callable[[], lucid.Tensor],
-    step_fn: Callable[[], lucid.Tensor],
+    fwd_fn: Callable[[], object],
+    step_fn: Callable[[], object],
     *,
     units_per_step: int,
     unit_key: str,
@@ -80,12 +94,7 @@ def _bench_vision_and_transformer(device: str) -> list[dict[str, object]]:
     rn_x = lucid.randn(2, 3, 64, 64, device=device)
     rn_y = lucid.randint(0, 10, (2,), device=device)
 
-    def _rn_step() -> lucid.Tensor:
-        rn_opt.zero_grad()
-        loss = F.cross_entropy(rn.forward(rn_x).logits, rn_y)
-        loss.backward()
-        rn_opt.step()
-        return loss
+    _rn_step = _train_step(rn, rn_opt, lambda: F.cross_entropy(rn.forward(rn_x).logits, rn_y))
 
     rows.append(
         _bench_arch_pair(
@@ -108,12 +117,7 @@ def _bench_vision_and_transformer(device: str) -> list[dict[str, object]]:
     vit_x = lucid.randn(4, 3, 64, 64, device=device)
     vit_y = lucid.randint(0, 10, (4,), device=device)
 
-    def _vit_step() -> lucid.Tensor:
-        vit_opt.zero_grad()
-        loss = F.cross_entropy(vit.forward(vit_x).logits, vit_y)
-        loss.backward()
-        vit_opt.step()
-        return loss
+    _vit_step = _train_step(vit, vit_opt, lambda: F.cross_entropy(vit.forward(vit_x).logits, vit_y))
 
     rows.append(
         _bench_arch_pair(
@@ -135,12 +139,7 @@ def _bench_vision_and_transformer(device: str) -> list[dict[str, object]]:
     enc_x = lucid.randn(4, 16, 64, device=device)
     enc_t = lucid.randn(4, 16, 64, device=device)
 
-    def _enc_step() -> lucid.Tensor:
-        enc_opt.zero_grad()
-        loss = F.mse_loss(enc.forward(enc_x), enc_t)
-        loss.backward()
-        enc_opt.step()
-        return loss
+    _enc_step = _train_step(enc, enc_opt, lambda: F.mse_loss(enc.forward(enc_x), enc_t))
 
     rows.append(
         _bench_arch_pair(
@@ -174,13 +173,12 @@ def _bench_lm_suite(device: str) -> list[dict[str, object]]:
     gpt_opt = optim.AdamW(gpt.parameters(), lr=1e-3)
     ids = lucid.randint(0, 256, (2, 16), device=device)
 
-    def _gpt_step() -> lucid.Tensor:
-        gpt_opt.zero_grad()
+    def _gpt_loss() -> lucid.Tensor:
         out = gpt.forward(ids, labels=ids)
         assert out.loss is not None
-        out.loss.backward()
-        gpt_opt.step()
         return out.loss
+
+    _gpt_step = _train_step(gpt, gpt_opt, _gpt_loss)
 
     rows.append(
         _bench_arch_pair(
@@ -209,13 +207,12 @@ def _bench_lm_suite(device: str) -> list[dict[str, object]]:
     t5 = T5ForSeq2SeqLM(t5_cfg).to(device).eval()
     t5_opt = optim.AdamW(t5.parameters(), lr=1e-3)
 
-    def _t5_step() -> lucid.Tensor:
-        t5_opt.zero_grad()
+    def _t5_loss() -> lucid.Tensor:
         out = t5.forward(input_ids=ids, labels=ids)
         assert out.loss is not None
-        out.loss.backward()
-        t5_opt.step()
         return out.loss
+
+    _t5_step = _train_step(t5, t5_opt, _t5_loss)
 
     rows.append(
         _bench_arch_pair(
@@ -249,7 +246,7 @@ def _bench_gpt2_decode(device: str, *, compiled: bool) -> dict[str, object]:
 
     with lucid.no_grad():
         cp0 = lucid.arange(0, 4, device=device).long()
-        _sync(gpt.forward(prompt, past_key_values=cache, use_cache=True, cache_position=cp0).logits)
+        force(gpt.forward(prompt, past_key_values=cache, use_cache=True, cache_position=cp0).logits)
 
         def _fwd(x: lucid.Tensor, cp: lucid.Tensor) -> lucid.Tensor:
             return gpt.forward(x, past_key_values=cache, use_cache=True, cache_position=cp).logits
@@ -258,11 +255,11 @@ def _bench_gpt2_decode(device: str, *, compiled: bool) -> dict[str, object]:
         pos_list = [lucid.tensor([4 + (i % 48)], device=device).long() for i in range(40)]
 
         for i in range(4):
-            _sync(step(tok, pos_list[i]))
+            force(step(tok, pos_list[i]))
         times: list[int] = []
         for i in range(4, 24):
             t0 = time.perf_counter_ns()
-            _sync(step(tok, pos_list[i]))
+            force(step(tok, pos_list[i]))
             times.append(time.perf_counter_ns() - t0)
 
     br = BenchResult("gpt2_decode", times)
