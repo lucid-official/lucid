@@ -167,6 +167,8 @@ def _bench_lm_suite(device: str) -> list[dict[str, object]]:
         num_hidden_layers=2,
         num_attention_heads=4,
         intermediate_size=128,
+        bos_token_id=None,
+        eos_token_id=None,
     )
     gpt = GPT2LMHeadModel(gpt_cfg).to(device).eval()
     gpt_opt = optim.AdamW(gpt.parameters(), lr=1e-3)
@@ -237,6 +239,8 @@ def _bench_gpt2_decode(device: str, *, compiled: bool) -> dict[str, object]:
         num_hidden_layers=6,
         num_attention_heads=4,
         intermediate_size=128,
+        bos_token_id=None,
+        eos_token_id=None,
     )
     gpt = GPT2LMHeadModel(cfg).to(device).eval()
     prompt = lucid.randint(0, 256, (1, 4), device=device).long()

@@ -43,6 +43,7 @@ from lucid.models._sampling import (
     _top_k_filter,
     _top_p_filter,
 )
+from lucid.test._helpers.special_tokens import NO_SPECIAL_TOKENS
 
 _NAN = float("nan")
 _INF = float("inf")
@@ -236,6 +237,7 @@ def _tiny_gpt2() -> object:
         num_attention_heads=2,
         intermediate_size=64,
         max_position_embeddings=32,
+        **NO_SPECIAL_TOKENS,
     ).eval()
 
 

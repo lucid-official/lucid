@@ -38,6 +38,7 @@ from lucid.compile import compile as compile_module
 from lucid.compile import compiled_step, fused_step, make_step
 from lucid.compile._entry.decode_step import compiled_decode_step
 from lucid.test._fixtures.devices import metal_available
+from lucid.test._helpers.special_tokens import NO_SPECIAL_TOKENS
 from lucid.test.unit.compile._helpers import COMPILE_DEVICE
 from lucid.utils.cache import StaticCache
 
@@ -153,6 +154,7 @@ def _small_gpt2() -> nn.Module:
         max_position_embeddings=32,
         hidden_dropout=0.0,
         attention_dropout=0.0,
+        **NO_SPECIAL_TOKENS,
     )
 
 

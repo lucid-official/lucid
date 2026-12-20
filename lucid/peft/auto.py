@@ -174,7 +174,7 @@ class _BaseAutoPeftModel:
         >>> from lucid.models import create_model
         >>> from lucid.peft import AutoPeftModelForCausalLM, LoraConfig, get_peft_model
         >>> small = dict(vocab_size=32, hidden_size=16, num_hidden_layers=1,
-        ...              num_attention_heads=2, intermediate_size=32, max_position_embeddings=16)
+        ...              num_attention_heads=2, bos_token_id=None, eos_token_id=None)
         >>> with tempfile.TemporaryDirectory() as base, tempfile.TemporaryDirectory() as adapter:
         ...     model = create_model("gpt2_small_lm", **small)
         ...     model.save_pretrained(base)

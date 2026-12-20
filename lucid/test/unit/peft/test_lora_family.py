@@ -37,6 +37,7 @@ from lucid.peft.tuners._base import _ALL_TUNERS
 from lucid.peft.tuners.c3a._circulant import _circulant_apply, _circulant_matrix
 from lucid.peft.tuners.miss._modes import _Mode
 from lucid.serialization import load_safetensors
+from lucid.test._helpers.special_tokens import NO_SPECIAL_TOKENS
 from lucid.test.unit.peft._parity import adapter_library, gap
 
 
@@ -426,6 +427,7 @@ class TestVBLoRA:
             num_attention_heads=2,
             intermediate_size=16,
             max_position_embeddings=8,
+            **NO_SPECIAL_TOKENS,
         )
         peft = get_peft_model(net, VBLoRAConfig(r=1, num_vectors=4, vector_length=8, topk=2))
         assert peft.base_model.targeted_module_names == ["transformer.h.0.attn.c_attn"]
@@ -645,6 +647,7 @@ class TestTrainableTokens:
             intermediate_size=16,
             max_position_embeddings=8,
             tie_word_embeddings=False,
+            **NO_SPECIAL_TOKENS,
         )
         peft = get_peft_model(net, TrainableTokensConfig(token_indices=[1, 2]))
         assert peft.base_model.targeted_module_names == ["transformer.wte"]
@@ -678,6 +681,7 @@ class TestTrainableTokens:
             num_attention_heads=2,
             intermediate_size=16,
             max_position_embeddings=8,
+            **NO_SPECIAL_TOKENS,
         )
         assert net.lm_head.weight is net.transformer.wte.weight
         with pytest.raises(NotImplementedError, match="lm_head"):

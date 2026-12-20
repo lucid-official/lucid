@@ -94,7 +94,8 @@ class XLoraModel(_FileFormat, _AdapterHost, peft_type=PeftType.XLORA):
     >>> from lucid.models import create_model
     >>> from lucid.peft import LoraConfig, XLoraConfig, XLoraModel, get_peft_model
     >>> arch = dict(vocab_size=32, hidden_size=16, num_hidden_layers=2, num_attention_heads=2,
-    ...             intermediate_size=32, max_position_embeddings=16)
+    ...             intermediate_size=32, max_position_embeddings=16,
+    ...             bos_token_id=None, eos_token_id=None)
     >>> with tempfile.TemporaryDirectory() as d:
     ...     for name in ("a", "b"):
     ...         get_peft_model(create_model("gpt2_small_lm", **arch),

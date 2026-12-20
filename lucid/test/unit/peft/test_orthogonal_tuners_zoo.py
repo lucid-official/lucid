@@ -30,6 +30,7 @@ from lucid.peft import (
     get_peft_model,
 )
 from lucid.peft.tuners._base import _tuner_layers
+from lucid.test._helpers.special_tokens import NO_SPECIAL_TOKENS
 
 _DEPTH = 2
 _TEXT: dict[str, object] = {
@@ -41,6 +42,7 @@ _TEXT: dict[str, object] = {
     "max_position_embeddings": 32,
     "hidden_dropout": 0.0,
     "attention_dropout": 0.0,
+    **NO_SPECIAL_TOKENS,
 }
 _VIT: dict[str, object] = {
     "image_size": 16,

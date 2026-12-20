@@ -37,6 +37,7 @@ from lucid.peft._convert import (
     t5_reference_name,
 )
 from lucid.serialization import load_safetensors, save_safetensors
+from lucid.test._helpers.special_tokens import NO_SPECIAL_TOKENS
 from tools import convert_adapters
 
 _PREFIX = "base_model.model."
@@ -50,6 +51,7 @@ _TEXT: dict[str, object] = {
     "hidden_dropout": 0.0,
     "attention_dropout": 0.0,
 }
+_GPT2: dict[str, object] = {**_TEXT, **NO_SPECIAL_TOKENS}
 _T5: dict[str, object] = {**_TEXT, "num_decoder_layers": 2, "head_dim": 16}
 _VIT: dict[str, object] = {
     "image_size": 16,
@@ -703,9 +705,9 @@ def test_gpt2_sequence_classification_score_is_the_zoo_classifier(tmp_path: Path
         task_type="SEQ_CLS",
     )
     _write(tmp_path, config, tensors)
-    base = _base("gpt2_small_cls", _TEXT)
+    base = _base("gpt2_small_cls", _GPT2)
     expected = _with_weights(
-        _base("gpt2_small_cls", _TEXT),
+        _base("gpt2_small_cls", _GPT2),
         {
             **{
                 f"{module}.weight": base.state_dict()[f"{module}.weight"] + 2.0 * (b @ a)

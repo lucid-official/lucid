@@ -32,6 +32,7 @@ from lucid.models.text.bert import BERTForMaskedLM
 from lucid.models.text.t5 import T5ForSeq2SeqLM
 from lucid.models.text.transformer import TransformerConfig, TransformerForSeq2SeqLM
 from lucid.test._default_device import metal_available
+from lucid.test._helpers.special_tokens import NO_SPECIAL_TOKENS
 
 _V, _H = 40, 16
 _SHARED = dict(
@@ -41,7 +42,7 @@ _SHARED = dict(
 # override is how a test gets a small model, the factory is the family's own).
 _FAMILIES: dict[str, dict[str, object]] = {
     "gpt": dict(_SHARED, max_position_embeddings=16),
-    "gpt2": dict(_SHARED, max_position_embeddings=16),
+    "gpt2": dict(_SHARED, max_position_embeddings=16, **NO_SPECIAL_TOKENS),
     "bert": dict(_SHARED, max_position_embeddings=16),
     "roformer": dict(_SHARED, max_position_embeddings=16),
     "t5": dict(_SHARED, num_decoder_layers=1, head_dim=8),

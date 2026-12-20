@@ -21,6 +21,7 @@ import lucid
 import lucid.models as M
 import lucid.nn as nn
 
+from lucid.test._helpers.special_tokens import NO_SPECIAL_TOKENS
 from lucid.test.unit.compile._helpers import COMPILE_DEVICE, assert_compiles, metal_tensor, to_metal
 
 # Compiled forwards under grad mode run eagerly (LCD-582); these test them.
@@ -44,6 +45,7 @@ def _text(cfg_cls: type, model_cls: type) -> nn.Module:
         num_attention_heads=4,
         intermediate_size=64,
         max_position_embeddings=64,
+        **NO_SPECIAL_TOKENS,
     )
     return model_cls(cfg)
 

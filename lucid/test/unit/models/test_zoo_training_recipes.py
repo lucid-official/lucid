@@ -41,6 +41,7 @@ from lucid.models import create_model
 from lucid.models.generative import DDPMScheduler
 from lucid.test._fixtures.devices import metal_available
 from lucid.test._helpers.compare import assert_close
+from lucid.test._helpers.special_tokens import NO_SPECIAL_TOKENS
 
 _STEPS = 3  # per leg; the continuous run takes 2 * _STEPS
 _LR = 1e-2
@@ -160,7 +161,7 @@ RECIPES: list[Recipe] = [
     Recipe(
         id="gpt2",
         factory="gpt2_small_lm",
-        overrides=_TEXT,
+        overrides={**_TEXT, **NO_SPECIAL_TOKENS},
         make_batch=_tokens,
         loss=lambda m, b: m(b["ids"], labels=b["ids"]).loss,
         infer=lambda m, b: m(b["ids"]),

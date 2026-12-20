@@ -23,6 +23,7 @@ import lucid.models as M
 import lucid.nn as nn
 import lucid.nn.functional as F
 from lucid.compile._entry.decode_step import compiled_decode_step
+from lucid.test._helpers.special_tokens import NO_SPECIAL_TOKENS
 from lucid.utils.cache import DynamicCache, StaticCache
 
 from lucid.test.unit.compile._helpers import COMPILE_DEVICE
@@ -115,6 +116,7 @@ def test_gpt2_compiled_decode_matches_eager() -> None:
         num_attention_heads=4,
         intermediate_size=64,
         max_position_embeddings=64,
+        **NO_SPECIAL_TOKENS,
     )
     gpt = M.GPT2LMHeadModel(cfg).to(COMPILE_DEVICE).eval()
     prompt = lucid.tensor([[5, 9, 2, 7]], device=COMPILE_DEVICE).long()
@@ -420,6 +422,7 @@ def test_gpt2_batched_compiled_decode_and_static_cache_reset_reuse() -> None:
         intermediate_size=64,
         hidden_dropout=0.0,
         attention_dropout=0.0,
+        **NO_SPECIAL_TOKENS,
     )
     model = GPT2LMHeadModel(cfg).to(COMPILE_DEVICE).eval()
     prompts = lucid.tensor(

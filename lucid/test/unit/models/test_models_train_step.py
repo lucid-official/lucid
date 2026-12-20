@@ -35,6 +35,7 @@ import lucid
 import lucid.models as models
 import lucid.optim as optim
 from lucid.models._registry import _REGISTRY
+from lucid.test._helpers.special_tokens import NO_SPECIAL_TOKENS
 
 _BATCH = 2
 _CLASSES = 4
@@ -218,7 +219,7 @@ CASES: list[Any] = [
     # -- text: ``model(ids, labels=ids)`` answers ``.loss`` --
     ("bert", "bert_base_mlm", _TEXT, _tokens(64)),
     ("gpt", "gpt_lm", _TEXT, _tokens(64)),
-    ("gpt2", "gpt2_small_lm", _TEXT, _tokens(64)),
+    ("gpt2", "gpt2_small_lm", {**_TEXT, **NO_SPECIAL_TOKENS}, _tokens(64)),
     ("roformer", "roformer_mlm", {**_TEXT, "embedding_size": 16}, _tokens(64)),
     ("transformer", "transformer_base_seq2seq", {**_TEXT, "num_decoder_layers": 1}, _seq2seq(64)),
     # T5's attention width is heads x head_dim, not hidden_size; the

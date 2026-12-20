@@ -36,6 +36,7 @@ from lucid.peft import (
 )
 from lucid.peft.tuners._layer import _tuner_layers
 from lucid.peft.tuners.adaption_prompt import AdaptionPromptConfig
+from lucid.test._helpers.special_tokens import NO_SPECIAL_TOKENS
 from lucid.test.audit._builders import _EXAMPLE_CONFIGS
 
 
@@ -130,6 +131,7 @@ def _text(dtype: lucid.dtype, device: str) -> nn.Module:
         intermediate_size=16,
         max_position_embeddings=16,
         tie_word_embeddings=False,
+        **NO_SPECIAL_TOKENS,
     )
     return model.to(device).to(dtype)
 

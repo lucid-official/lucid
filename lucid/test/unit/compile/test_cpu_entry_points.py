@@ -25,6 +25,7 @@ import lucid.nn as nn
 import lucid.nn.functional as F
 import lucid.optim as optim
 from lucid.compile._core import fallback
+from lucid.test._helpers.special_tokens import NO_SPECIAL_TOKENS
 
 _STEPS = 3
 
@@ -265,6 +266,7 @@ def test_compiled_decode_step_equals_eager_decoding_on_the_cpu() -> None:
         num_attention_heads=4,
         intermediate_size=64,
         max_position_embeddings=64,
+        **NO_SPECIAL_TOKENS,
     )
     gpt = M.GPT2LMHeadModel(cfg).eval()
     prompt = lucid.tensor([[5, 9, 2, 7]]).long()

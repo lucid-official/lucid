@@ -18,6 +18,7 @@ from lucid.peft import (
     load_peft_weights,
     set_base_model_state_dict,
 )
+from lucid.test._helpers.special_tokens import NO_SPECIAL_TOKENS
 
 _TEXT: dict[str, object] = {
     "vocab_size": 50,
@@ -28,6 +29,7 @@ _TEXT: dict[str, object] = {
     "max_position_embeddings": 64,
     "hidden_dropout": 0.0,
     "attention_dropout": 0.0,
+    **NO_SPECIAL_TOKENS,
 }
 
 

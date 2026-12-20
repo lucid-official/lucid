@@ -43,6 +43,7 @@ from lucid.peft import (
 from lucid.peft.tuners._base import _TUNERS
 from lucid.peft.tuners._layer import _tuner_layers
 from lucid.peft.tuners._tuner import _BaseTuner
+from lucid.test._helpers.special_tokens import NO_SPECIAL_TOKENS
 from lucid.test.unit.peft._tuner_recipes import RECIPES, adapted, perturb_adapter, same
 
 _F32 = lucid.float32
@@ -293,6 +294,7 @@ class TestTrainableTokensInjectAdapter:
             num_attention_heads=2,
             intermediate_size=16,
             max_position_embeddings=8,
+            **NO_SPECIAL_TOKENS,
         )
         assert net.lm_head.weight is net.transformer.wte.weight
         host = TrainableTokensModel(
@@ -339,6 +341,7 @@ class TestGetModelConfig:
             num_attention_heads=2,
             intermediate_size=16,
             max_position_embeddings=8,
+            **NO_SPECIAL_TOKENS,
         )
         read = LoraModel.get_model_config(net)
         assert read == net.config.to_dict() and read["model_type"] == net.config.model_type

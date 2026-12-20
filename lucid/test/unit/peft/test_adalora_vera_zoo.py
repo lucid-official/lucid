@@ -22,6 +22,7 @@ from lucid.peft import PeftModel, PeftModelForCausalLM, get_peft_model
 from lucid.peft.tuners._base import _tuner_layers
 from lucid.peft.tuners.adalora import AdaLoraConfig, AdaLoraLayer, AdaLoraModel
 from lucid.peft.tuners.vera import VeraConfig, VeraLayer
+from lucid.test._helpers.special_tokens import NO_SPECIAL_TOKENS
 
 _DEPTH = 2
 _TEXT: dict[str, object] = {
@@ -34,6 +35,7 @@ _TEXT: dict[str, object] = {
     "hidden_dropout": 0.0,
     "attention_dropout": 0.0,
 }
+_GPT2_TEXT: dict[str, object] = {**_TEXT, **NO_SPECIAL_TOKENS}
 _VIT: dict[str, object] = {
     "image_size": 16,
     "patch_size": 8,
@@ -81,7 +83,7 @@ _ROWS = [
     _Row(
         "gpt2",
         "gpt2_small_lm",
-        _TEXT,
+        _GPT2_TEXT,
         _lm_batch,
         "CAUSAL_LM",
         None,
@@ -280,7 +282,7 @@ class _Default(NamedTuple):
 
 
 _DEFAULTS = {
-    "gpt2": _Default("gpt2_small_lm", _TEXT, _GPT2),
+    "gpt2": _Default("gpt2_small_lm", _GPT2_TEXT, _GPT2),
     "bert": _Default("bert_base_cls", _TEXT, _BERT),
     "t5": _Default(
         "t5_small_seq2seq", {**_TEXT, "num_decoder_layers": _DEPTH, "head_dim": 16}, _T5

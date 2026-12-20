@@ -108,6 +108,7 @@ from lucid.peft.tuners.prompt_tuning import PromptTuningConfig, PromptTuningMode
 from lucid.peft.tuners.road import RoadLayer
 from lucid.peft.tuners.vera import VeraConfig, VeraLayer, VeraModel
 from lucid.peft.tuners.xlora import XLoraClassifier
+from lucid.test._helpers.special_tokens import NO_SPECIAL_TOKENS
 
 
 def _base_model() -> nn.Module:
@@ -130,6 +131,7 @@ def _text_model() -> nn.Module:
         intermediate_size=16,
         max_position_embeddings=8,
         tie_word_embeddings=False,
+        **NO_SPECIAL_TOKENS,
     )
 
 

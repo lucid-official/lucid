@@ -54,7 +54,8 @@ class AdaptedAttention(_ConfigLayer, _Unmergeable, family=True, base_type=nn.Mod
     >>> from lucid.peft import AdaptionPromptConfig
     >>> from lucid.peft.tuners.adaption_prompt import AdaptedAttention
     >>> gpt = GPT2Model(GPT2Config(num_hidden_layers=1, hidden_size=16, num_attention_heads=2,
-    ...                            intermediate_size=32, vocab_size=20)).eval()
+    ...                            intermediate_size=32, vocab_size=20,
+    ...                            bos_token_id=None, eos_token_id=None)).eval()
     >>> attn = gpt.h[0].attn
     >>> layer = AdaptedAttention(attn, "default", AdaptionPromptConfig(adapter_len=4, adapter_layers=1))
     >>> tuple(layer.adaption_prompt["default"].shape), float(layer.adaption_gate["default"].item())

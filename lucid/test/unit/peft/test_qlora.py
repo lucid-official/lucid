@@ -17,6 +17,7 @@ from lucid.peft import LoraConfig, get_peft_model, prepare_model_for_kbit_traini
 from lucid.peft.tuners.lora import QuantizedLinear
 from lucid.peft.tuners.lora._weight_site import _QuantizedInt8, _QuantizedMLX, _WeightSite
 from lucid.quantization._qgemm import dequantize, is_available, quantize, quantized_matmul
+from lucid.test._helpers.special_tokens import NO_SPECIAL_TOKENS
 
 pytestmark = pytest.mark.skipif(not is_available(), reason="MLX quantized kernels not built")
 
@@ -170,6 +171,7 @@ class TestQLoRAGPT2EndToEnd:
             hidden_dropout=0.0,
             attention_dropout=0.0,
             tie_word_embeddings=False,
+            **NO_SPECIAL_TOKENS,
         ).to("metal")
 
         bf16_model = copy.deepcopy(base_model).to(lucid.bfloat16)

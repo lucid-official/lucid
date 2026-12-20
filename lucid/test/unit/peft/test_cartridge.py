@@ -33,6 +33,7 @@ from lucid.peft import (
 )
 from lucid.peft.tuners.cartridge import CartridgeModel
 from lucid.serialization import load_safetensors, save_safetensors
+from lucid.test._helpers.special_tokens import NO_SPECIAL_TOKENS
 from lucid.test.unit.peft._parity import adapter_library
 from lucid.test.unit.peft._tuner_recipes import same, span
 from lucid.utils.cache import DynamicCache
@@ -47,6 +48,7 @@ _SIZES = {
     "max_position_embeddings": 64,
     "hidden_dropout": 0.0,
     "attention_dropout": 0.0,
+    **NO_SPECIAL_TOKENS,
 }
 #: The width of a row: ``num_layers * 2 * token_dim`` of that model.
 _WIDTH = 2 * 2 * 16

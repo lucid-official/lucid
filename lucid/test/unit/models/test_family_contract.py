@@ -49,6 +49,7 @@ from lucid.models.text.bert import BERTForPreTrainingOutput
 from lucid.models._registry import _REGISTRY, is_model, list_models, model_entrypoint
 from lucid.models._utils._common import reject_unavailable_pretrained
 from lucid.nn._shadow import shadow_alloc
+from lucid.test._helpers.special_tokens import NO_SPECIAL_TOKENS
 from lucid.weights import weights_for
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
@@ -587,6 +588,7 @@ _SMALL_TEXT: dict[str, object] = {
     "num_attention_heads": 2,
     "intermediate_size": 64,
     "vocab_size": 50,
+    **NO_SPECIAL_TOKENS,
 }
 _RUNTIME_PROBES: list[tuple[str, dict[str, object], tuple[int, ...]]] = [
     ("googlenet_cls", {"num_classes": 4}, (1, 3, 64, 64)),

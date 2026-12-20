@@ -21,6 +21,7 @@ import lucid.nn as nn
 import lucid.optim as optim
 from lucid.peft import OSFConfig, OSFModel, PeftModel, get_peft_model, get_peft_model_state_dict
 from lucid.peft.tuners import osf
+from lucid.test._helpers.special_tokens import NO_SPECIAL_TOKENS
 from lucid.test.unit.peft import _spectral_forms as forms
 from lucid.test.unit.peft._parity import adapter_library, gap
 from lucid.test.unit.peft._tuner_recipes import magnitude, span
@@ -348,6 +349,7 @@ class TestTargets:
             intermediate_size=16,
             max_position_embeddings=16,
             tie_word_embeddings=False,
+            **NO_SPECIAL_TOKENS,
         )
         peft = get_peft_model(model, OSFConfig(effective_rank=2))
         assert {n.rpartition(".")[2] for n in peft.base_model.targeted_module_names} == {

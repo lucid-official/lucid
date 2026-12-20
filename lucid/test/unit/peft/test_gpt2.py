@@ -13,6 +13,7 @@ import lucid.nn as nn
 import lucid.optim as optim
 from lucid.models import create_model
 from lucid.peft import LoraConfig, PeftModel, get_peft_model, get_peft_model_state_dict
+from lucid.test._helpers.special_tokens import NO_SPECIAL_TOKENS
 
 _TINY = {
     "vocab_size": 64,
@@ -23,6 +24,7 @@ _TINY = {
     "max_position_embeddings": 32,
     "hidden_dropout": 0.0,
     "attention_dropout": 0.0,
+    **NO_SPECIAL_TOKENS,
 }
 
 

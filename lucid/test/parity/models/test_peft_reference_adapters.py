@@ -26,6 +26,7 @@ import lucid.nn as nn
 from lucid.models import create_model
 from lucid.peft import PeftModel
 from lucid.peft._convert import t5_reference_name
+from lucid.test._helpers.special_tokens import NO_SPECIAL_TOKENS
 from lucid.test.unit.peft._reference_files import (
     MODEL_PREFIX,
     lora_tensors,
@@ -310,7 +311,7 @@ def _arch(name: str, ref: ModuleType) -> _Arch:
         return _Arch(
             name,
             _gpt2_reference,
-            lambda: create_model("gpt2_small_lm", **_TEXT),
+            lambda: create_model("gpt2_small_lm", **_TEXT, **NO_SPECIAL_TOKENS),
             _gpt2_transfer,
             lambda _state: gpt2_targets,
             lambda _state: {

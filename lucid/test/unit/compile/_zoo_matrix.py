@@ -127,15 +127,24 @@ def shrink(cfg: Any) -> dict[str, Any]:
     A ``Literal``-typed field names one of a few allowed values (UNet's
     spatial rank ``dim``: 2 or 3), not a size, so the size rules skip it —
     ``dim`` is also the transformers' hidden width, and shrinking it to 32
-    would hand UNet a rank its config refuses.
+    would hand UNet a rank its config refuses.  An ``init=False`` field is derived,
+    and neither the constructor nor ``dataclasses.replace`` takes it, so it is skipped.
+
+    A special-token id past the shrunk vocabulary (GPT-2's published 50256) has no row
+    in it, and the config refuses it: the toy vocabulary has no such token.
     """
     overrides: dict[str, Any] = {}
     for f in dataclasses.fields(cfg):
-        if get_origin(f.type) is Literal:
+        if not f.init or get_origin(f.type) is Literal:
             continue
         new = _shrink_value(f.name, getattr(cfg, f.name))
         if new is not None and new != getattr(cfg, f.name):
             overrides[f.name] = new
+    if "vocab_size" in overrides:
+        for name in getattr(cfg, "token_id_fields", ()):
+            value = getattr(cfg, name)
+            if value is not None and value >= overrides["vocab_size"]:
+                overrides[name] = None
     return overrides
 
 

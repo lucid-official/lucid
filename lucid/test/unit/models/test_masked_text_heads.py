@@ -22,6 +22,7 @@ from lucid.models.text.gpt import GPTConfig, GPTDoubleHeadsModel
 from lucid.models.text.gpt2 import GPT2Config, GPT2DoubleHeadsModel
 from lucid.test._default_device import device_of
 from lucid.test._fixtures.devices import metal_available
+from lucid.test._helpers.special_tokens import NO_SPECIAL_TOKENS
 
 DEVICES = ["cpu", "metal"] if metal_available() else ["cpu"]
 
@@ -143,7 +144,7 @@ def test_no_mask_still_pools_the_last_position(name: str, device: str) -> None:
 )
 def test_double_heads_pool_the_named_token(model_cls: type, config_cls: type, device: str) -> None:
     lucid.manual_seed(0)
-    model = model_cls(config_cls(vocab_size=100, **TINY)).eval().to(device)
+    model = model_cls(config_cls(vocab_size=100, **TINY, **NO_SPECIAL_TOKENS)).eval().to(device)
     ids = lucid.randint(0, 100, (2, 3, L)).to(device)
     mc = lucid.tensor([[0, 7, 3], [5, 1, 7]]).long().to(device)
     new = model(ids, mc_token_ids=mc).mc_logits
@@ -201,7 +202,7 @@ def test_compile_does_not_fall_back_to_eager(name: str) -> None:
 )
 def test_double_heads_compile_without_eager_fallback(model_cls: type, config_cls: type) -> None:
     lucid.manual_seed(0)
-    model = model_cls(config_cls(vocab_size=100, **TINY)).eval().to("metal")
+    model = model_cls(config_cls(vocab_size=100, **TINY, **NO_SPECIAL_TOKENS)).eval().to("metal")
     compiled = lucid.compile.compile(model)
     ids = lucid.randint(0, 100, (2, 3, L)).to("metal")
     first = lucid.tensor([[0, 7, 3], [5, 1, 7]]).long().to("metal")

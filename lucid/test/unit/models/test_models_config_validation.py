@@ -703,3 +703,25 @@ def test_the_zoo_matrix_shrunken_config_is_not_refused(name: str) -> None:
         **zoo.SPECS.get(str(entry.family), zoo.Spec()).overrides,
     }
     dataclasses.replace(entry.default_config, **overrides)
+
+
+def test_the_shrink_skips_a_field_the_constructor_does_not_take() -> None:
+    """An ``init=False`` field is derived: ``dataclasses.replace`` refuses it, and the zoo tests
+    build each model from ``replace(default, **shrink(default))``."""
+
+    @dataclasses.dataclass(frozen=True)
+    class Derived:
+        hidden_size: int = 768
+        dim: int = dataclasses.field(init=False, default=512)
+
+    assert zoo.shrink(Derived()) == {"hidden_size": 32}
+
+
+def test_the_shrink_names_no_special_token_the_smaller_vocabulary_has_no_row_for() -> None:
+    """GPT-2's published bos/eos is the last row of the full table; the shrunk table has none."""
+    shrunk = zoo.shrink(_REGISTRY["gpt2_small_lm"].default_config)
+    assert shrunk["vocab_size"] == 128
+    assert (shrunk["bos_token_id"], shrunk["eos_token_id"]) == (None, None)
+    # an id the shrunk vocabulary does have is left as the family publishes it
+    assert "pad_token_id" not in zoo.shrink(_REGISTRY["bert_base"].default_config)
+    assert "eos_token_id" not in zoo.shrink(_REGISTRY["t5_small_seq2seq"].default_config)

@@ -20,6 +20,7 @@ from lucid.peft.tuners._base import _TUNERS, _AdapterHost
 from lucid.peft.tuners._prompt._encoder import _Injection
 from lucid.peft.tuners._prompt._tuner import _PromptLearningTuner
 from lucid.peft.tuners.lora._inits import _Init
+from lucid.test._helpers.special_tokens import NO_SPECIAL_TOKENS
 from lucid.test.audit._builders import BUILDERS
 
 _HOSTS = sorted(_TUNERS.values(), key=lambda host: host.__name__)
@@ -114,6 +115,7 @@ def _lm() -> nn.Module:
         intermediate_size=16,
         max_position_embeddings=8,
         tie_word_embeddings=False,
+        **NO_SPECIAL_TOKENS,
     )
 
 

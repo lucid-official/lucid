@@ -46,6 +46,7 @@ from lucid.peft import (
 )
 from lucid.peft._refusals import refuse_kwargs, refuse_value, reject_unexpected
 from lucid.peft.tuners.lora import LoraRuntimeConfig
+from lucid.test._helpers.special_tokens import NO_SPECIAL_TOKENS
 
 
 def _net() -> nn.Sequential:
@@ -243,6 +244,7 @@ class TestPeftModelOptions:
                     num_attention_heads=2,
                     intermediate_size=32,
                     vocab_size=20,
+                    **NO_SPECIAL_TOKENS,
                 )
             )
 

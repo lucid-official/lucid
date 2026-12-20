@@ -56,7 +56,8 @@ class AdaptionPromptModel(_ConfigTuner, peft_type=PeftType.ADAPTION_PROMPT):
     >>> from lucid.models.text.gpt2 import GPT2Config, GPT2Model
     >>> from lucid.peft import AdaptionPromptConfig, AdaptionPromptModel
     >>> gpt = GPT2Model(GPT2Config(num_hidden_layers=3, hidden_size=16, num_attention_heads=2,
-    ...                            intermediate_size=32, vocab_size=20))
+    ...                            intermediate_size=32, vocab_size=20,
+    ...                            bos_token_id=None, eos_token_id=None))
     >>> tuned = AdaptionPromptModel(gpt, AdaptionPromptConfig(adapter_len=4, adapter_layers=2), "default")
     >>> tuned.targeted_module_names
     ['h.1.attn', 'h.2.attn']

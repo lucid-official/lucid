@@ -22,6 +22,7 @@ from lucid.peft import (
 )
 from lucid.peft.tuners import ln_tuning
 from lucid.peft.tuners.ln_tuning._defaults import LN_TUNING_DEFAULT_TARGET_MODULES
+from lucid.test._helpers.special_tokens import NO_SPECIAL_TOKENS
 from lucid.test.unit.peft._parity import adapter_library, gap
 
 
@@ -170,6 +171,7 @@ class TestModel:
                 "num_attention_heads": 2,
             },
             **{"intermediate_size": 16, "max_position_embeddings": 8},
+            **NO_SPECIAL_TOKENS,
         )
         peft = get_peft_model(gpt2, LNTuningConfig())
         names = peft.base_model.targeted_module_names

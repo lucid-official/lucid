@@ -26,6 +26,7 @@ from lucid.peft import (
     get_peft_model_state_dict,
 )
 from lucid.peft.tuners.adaption_prompt import AdaptedAttention
+from lucid.test._helpers.special_tokens import NO_SPECIAL_TOKENS
 
 _TEXT: dict[str, object] = {
     "vocab_size": 64,
@@ -36,6 +37,7 @@ _TEXT: dict[str, object] = {
     "max_position_embeddings": 32,
     "hidden_dropout": 0.0,
     "attention_dropout": 0.0,
+    **NO_SPECIAL_TOKENS,
 }
 
 

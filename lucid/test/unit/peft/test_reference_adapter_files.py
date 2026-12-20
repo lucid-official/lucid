@@ -21,6 +21,7 @@ import lucid
 import lucid.nn as nn
 from lucid.models import create_model
 from lucid.peft import PeftModel, get_peft_model_state_dict
+from lucid.test._helpers.special_tokens import NO_SPECIAL_TOKENS
 from lucid.test.unit.peft._reference_files import (
     MODEL_PREFIX,
     lora_tensors,
@@ -41,6 +42,7 @@ _TEXT: dict[str, object] = {
     "max_position_embeddings": 32,
     "hidden_dropout": 0.0,
     "attention_dropout": 0.0,
+    **NO_SPECIAL_TOKENS,
 }
 _DIM = 32
 _RANK = 4

@@ -31,6 +31,7 @@ from lucid.peft import (
 )
 from lucid.peft.tuners._base import _tuner_layers
 from lucid.test.unit.peft.test_new_tuners_zoo import (
+    _GPT2_TEXT,
     _TEXT,
     _VIT,
     _Batch,
@@ -59,7 +60,7 @@ class _Row:
 
 
 _ROWS = [
-    _Row("gpt2", "gpt2_small_lm", _TEXT, _lm_batch, "CAUSAL_LM", None, ["c_attn"]),
+    _Row("gpt2", "gpt2_small_lm", _GPT2_TEXT, _lm_batch, "CAUSAL_LM", None, ["c_attn"]),
     _Row("bert", "bert_base_cls", _TEXT, _cls_batch, "SEQ_CLS", None, ["query", "value"]),
     _Row("vit", "vit_base_16_cls", _VIT, _image_batch, None, ["head"], ["qkv"]),
 ]
@@ -168,7 +169,7 @@ def test_merging_gives_the_same_logits(method: str, row: _Row, device: str) -> N
 # ── trainable tokens ─────────────────────────────────────────────────────────
 
 _TOKEN_ROWS = [
-    ("gpt2", "gpt2_small_lm", {**_TEXT, "tie_word_embeddings": False}, "transformer.wte"),
+    ("gpt2", "gpt2_small_lm", {**_GPT2_TEXT, "tie_word_embeddings": False}, "transformer.wte"),
     ("bert", "bert_base_cls", _TEXT, "bert.embeddings.word_embeddings"),
 ]
 

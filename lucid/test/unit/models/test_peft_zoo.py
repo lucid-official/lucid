@@ -73,6 +73,7 @@ from lucid.models._registry import _REGISTRY
 from lucid.peft._target_defaults import DEFAULT_LORA_TARGET_MODULES, DEFAULT_LORA_TARGET_PARAMETERS
 from lucid.peft.tuners import lora
 from lucid.serialization import load_safetensors, save_safetensors
+from lucid.test._helpers.special_tokens import NO_SPECIAL_TOKENS
 from lucid.test.unit.models._peft_matrix import (
     Trial,
     ZooRow,
@@ -98,6 +99,8 @@ class _Overrides(TypedDict, total=False):
     head_dim: int
     hidden_dropout: float
     attention_dropout: float
+    bos_token_id: int | None
+    eos_token_id: int | None
     image_size: int
     patch_size: int
     dim: int
@@ -268,7 +271,7 @@ _FAMILIES = [
     _Family(
         name="gpt2",
         factory="gpt2_small_lm",
-        overrides=_TEXT,
+        overrides=_Overrides(**_TEXT, **NO_SPECIAL_TOKENS),
         batch=_lm_batch,
         task_type="CAUSAL_LM",
         targets=["c_attn"],

@@ -20,6 +20,7 @@ from lucid.models.text.t5._model import T5ForSeq2SeqLM, T5Model
 from lucid.models.text.transformer._config import TransformerConfig
 from lucid.models.text.transformer._model import TransformerForSeq2SeqLM, TransformerModel
 from lucid.test._helpers.compare import assert_close
+from lucid.test._helpers.special_tokens import NO_SPECIAL_TOKENS
 from lucid.utils.cache import DynamicCache
 
 
@@ -31,6 +32,7 @@ def _gpt2() -> GPT2LMHeadModel:
         num_hidden_layers=2,
         intermediate_size=64,
         max_position_embeddings=32,
+        **NO_SPECIAL_TOKENS,
     )
     return GPT2LMHeadModel(cfg).eval()
 

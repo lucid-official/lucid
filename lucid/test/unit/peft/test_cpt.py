@@ -19,6 +19,7 @@ from lucid.models import create_model
 from lucid.peft import CPTConfig, CPTEmbedding, CPTModel, PeftModel, PeftType, get_peft_model
 from lucid.peft import get_peft_model_state_dict, set_peft_model_state_dict
 from lucid.peft.tuners.cpt._loss import _call_labels, _call_types, _cpt_loss
+from lucid.test._helpers.special_tokens import NO_SPECIAL_TOKENS
 
 _LM: dict[str, object] = {
     "vocab_size": 32,
@@ -29,6 +30,7 @@ _LM: dict[str, object] = {
     "max_position_embeddings": 24,
     "hidden_dropout": 0.0,
     "attention_dropout": 0.0,
+    **NO_SPECIAL_TOKENS,
 }
 _IDS = [3, 4, 5, 6]
 _TYPES = [1, 2, 3, 4]

@@ -17,6 +17,7 @@ from lucid.models import (
     create_model,
     is_model,
 )
+from lucid.test._helpers.special_tokens import NO_SPECIAL_TOKENS
 
 _VOCAB = 64
 _HIDDEN = 32
@@ -35,6 +36,7 @@ def _tiny_config(**overrides: object) -> GPT2Config:
         "intermediate_size": _INTER,
         "max_position_embeddings": _MAX_POS,
         "num_labels": 3,
+        **NO_SPECIAL_TOKENS,
     }
     base.update(overrides)
     return GPT2Config(**base)  # type: ignore[arg-type]
@@ -208,6 +210,7 @@ class TestGPT2Registry:
             num_attention_heads=_HEADS,
             intermediate_size=_INTER,
             max_position_embeddings=_MAX_POS,
+            **NO_SPECIAL_TOKENS,
         )
         assert isinstance(m, GPT2Model)
         out = m.eval()(lucid.tensor([[1, 2, 3]]).long())

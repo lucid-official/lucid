@@ -25,6 +25,7 @@ import lucid.coreml as cml
 import lucid.models as M
 import lucid.nn as nn
 from lucid._C import engine as _C_engine
+from lucid.test._helpers.special_tokens import NO_SPECIAL_TOKENS
 
 pytestmark = pytest.mark.skipif(
     not hasattr(_C_engine, "coreml"), reason="the engine was built without the Core ML writer"
@@ -65,6 +66,7 @@ _TEXT = {
     "num_attention_heads": 2,
     "intermediate_size": 64,
     "max_position_embeddings": 256,
+    **NO_SPECIAL_TOKENS,
 }
 _LENGTHS = (4, 7, 16, 50, 128)
 

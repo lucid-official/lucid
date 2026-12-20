@@ -35,6 +35,7 @@ from lucid.peft import (
 )
 from lucid.peft.tuners._prompt._sites import _Applied, _put_prefix
 from lucid.serialization import load_safetensors
+from lucid.test._helpers.special_tokens import NO_SPECIAL_TOKENS
 from lucid.utils.cache import DynamicCache
 
 _V = 3  # virtual tokens
@@ -47,6 +48,7 @@ _TEXT: dict[str, object] = {
     "max_position_embeddings": 64,
     "hidden_dropout": 0.0,
     "attention_dropout": 0.0,
+    **NO_SPECIAL_TOKENS,
 }
 _T5: dict[str, object] = {
     "vocab_size": 50,

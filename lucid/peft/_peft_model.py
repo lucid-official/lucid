@@ -578,7 +578,7 @@ class PeftModel(_AdaptedModel):
         >>> from lucid.models import create_model
         >>> from lucid.peft import PrefixTuningConfig, get_peft_model
         >>> lm = create_model("gpt2_small_lm", vocab_size=32, hidden_size=8, num_hidden_layers=1,
-        ...                   num_attention_heads=2, intermediate_size=16, max_position_embeddings=16)
+        ...                   num_attention_heads=2, bos_token_id=None, eos_token_id=None)
         >>> prefix = PrefixTuningConfig(num_virtual_tokens=2, task_type="CAUSAL_LM")
         >>> get_peft_model(lm, prefix).get_prompt_embedding_to_save("default").shape
         (2, 16)
@@ -622,7 +622,7 @@ class PeftModel(_AdaptedModel):
         >>> from lucid.models import create_model
         >>> from lucid.peft import PromptTuningConfig, get_peft_model
         >>> lm = create_model("gpt2_small_lm", vocab_size=32, hidden_size=16, num_hidden_layers=1,
-        ...                   num_attention_heads=2, intermediate_size=32, max_position_embeddings=16)
+        ...                   num_attention_heads=2, bos_token_id=None, eos_token_id=None)
         >>> peft = get_peft_model(lm, PromptTuningConfig(num_virtual_tokens=3, task_type="CAUSAL_LM"))
         >>> peft.get_prompt(batch_size=2).shape
         (2, 3, 16)

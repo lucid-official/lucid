@@ -21,6 +21,7 @@ import lucid.nn as nn
 from lucid.models import CausalLMOutput, LanguageModelConfig, PretrainedModel
 from lucid.models._mixins import CausalLMMixin
 from lucid.models._tasks import TaskModel
+from lucid.test._helpers.special_tokens import NO_SPECIAL_TOKENS
 
 # ─────────────────────────────────────────────────────────────────────────────
 # LanguageModelConfig
@@ -189,6 +190,7 @@ def _tiny_config(config_cls: Any, **overrides: object) -> Any:
         "num_attention_heads": 2,
         "intermediate_size": 32,
         "max_position_embeddings": 16,
+        **NO_SPECIAL_TOKENS,
         **overrides,
     }
     names = set(inspect.signature(config_cls).parameters)

@@ -30,6 +30,7 @@ from lucid.peft import (
 from lucid.peft.tuners._base import _tuner_layers
 from lucid.peft.tuners.lora import Linear
 from lucid.peft.tuners.xlora import XLoraClassifier
+from lucid.test._helpers.special_tokens import NO_SPECIAL_TOKENS
 
 _ARCH: dict[str, object] = {
     "vocab_size": 32,
@@ -42,6 +43,7 @@ _ARCH: dict[str, object] = {
     "attention_dropout": 0.0,
     # Wide enough weights that the logits, and so the loss, respond to the mixture.
     "initializer_range": 0.3,
+    **NO_SPECIAL_TOKENS,
 }
 _EXPERTS = ("a", "b", "c")
 

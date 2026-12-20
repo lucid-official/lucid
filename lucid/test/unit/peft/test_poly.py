@@ -25,6 +25,7 @@ from lucid.peft import (
 )
 from lucid.peft.tuners.poly import Linear, PolyLayer
 from lucid.peft.tuners.poly._router import _PolyRouter, _Router
+from lucid.test._helpers.special_tokens import NO_SPECIAL_TOKENS
 
 _LM: dict[str, object] = {
     "vocab_size": 32,
@@ -35,6 +36,7 @@ _LM: dict[str, object] = {
     "max_position_embeddings": 24,
     "hidden_dropout": 0.0,
     "attention_dropout": 0.0,
+    **NO_SPECIAL_TOKENS,
 }
 
 

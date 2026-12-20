@@ -22,6 +22,7 @@ from lucid.models.text.gpt2._config import GPT2Config
 from lucid.models.text.gpt2._model import _GPT2SelfAttention
 from lucid.models.text.roformer._config import RoFormerConfig
 from lucid.models.text.roformer._model import _RoFormerSelfAttention
+from lucid.test._helpers.special_tokens import NO_SPECIAL_TOKENS
 
 _MODELS = Path(__file__).resolve().parents[3] / "models"
 B, T, HIDDEN, HEADS = 2, 4, 16, 2
@@ -98,7 +99,7 @@ def test_bert_head_mask_refuses_anything_finer_than_per_head(shape: tuple[int, .
 
 
 def _gpt(cls: type, cfg: type) -> lucid.nn.Module:
-    return cls(cfg(**_SMALL, attention_dropout=0.5, max_position_embeddings=8))
+    return cls(cfg(**_SMALL, attention_dropout=0.5, max_position_embeddings=8, **NO_SPECIAL_TOKENS))
 
 
 @pytest.mark.parametrize(

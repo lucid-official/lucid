@@ -28,6 +28,7 @@ from lucid.models._mixins import CausalLMMixin
 from lucid.models.text.t5._model import T5ForSeq2SeqLM
 from lucid.models.text.transformer._model import TransformerForSeq2SeqLM
 from lucid.test._helpers.compare import assert_close
+from lucid.test._helpers.special_tokens import NO_SPECIAL_TOKENS
 from lucid.utils.cache import StaticCache
 
 # ``initializer_range`` is widened so the greedy tokens actually vary with the
@@ -42,7 +43,7 @@ _DECODER_SIZE: dict[str, object] = {
     "num_hidden_layers": 2,
     "intermediate_size": 64,
     "max_position_embeddings": 32,
-    "eos_token_id": None,
+    **NO_SPECIAL_TOKENS,
     "initializer_range": 1.0,
 }
 _SEQ2SEQ: dict[str, dict[str, object]] = {
