@@ -6,6 +6,8 @@ namespace lucid {
 namespace backend {
 
 Storage CpuBackend::exp(const Storage& a, const Shape& shape, Dtype dt) {
+    if (is_complex(dt))
+        return detail::map_complex(a, shape, dt, [](const auto& z) { return std::exp(z); });
     return unary_op(a, shape, dt, cpu::vexp_f32, cpu::vexp_f64,
                     [](const std::int32_t* ip, std::int32_t* op, std::size_t n) {
                         for (std::size_t i = 0; i < n; ++i)
@@ -36,6 +38,8 @@ Storage CpuBackend::log(const Storage& a, const Shape& shape, Dtype dt) {
 }
 
 Storage CpuBackend::sqrt(const Storage& a, const Shape& shape, Dtype dt) {
+    if (is_complex(dt))
+        return detail::map_complex(a, shape, dt, [](const auto& z) { return std::sqrt(z); });
     return unary_op(a, shape, dt, cpu::vsqrt_f32, cpu::vsqrt_f64,
                     [](const std::int32_t* ip, std::int32_t* op, std::size_t n) {
                         for (std::size_t i = 0; i < n; ++i)
@@ -50,6 +54,11 @@ Storage CpuBackend::rsqrt(const Storage& a, const Shape& shape, Dtype dt) {
     // operands travel through untouched.  See detail::widen_half.
     if (detail::is_half_like(dt))
         return detail::back_to_f16(rsqrt(detail::as_f32(a), shape, Dtype::F32), dt);
+    // ``1 / sqrt(z)`` is the reference's quotient, not ``std::complex``'s (ComplexArith.h).
+    if (is_complex(dt))
+        return detail::map_complex(a, shape, dt, [](const auto& z) {
+            return cpu::complex_div(std::remove_cvref_t<decltype(z)>(1, 0), std::sqrt(z));
+        });
     auto sq = sqrt(a, shape, dt);
     const auto& cs = std::get<CpuStorage>(sq);
     std::size_t n = shape_numel(shape);
@@ -165,6 +174,8 @@ Storage CpuBackend::round(const Storage& a, const Shape& shape, Dtype dt) {
 }
 
 Storage CpuBackend::sin(const Storage& a, const Shape& shape, Dtype dt) {
+    if (is_complex(dt))
+        return detail::map_complex(a, shape, dt, [](const auto& z) { return std::sin(z); });
     return unary_op(a, shape, dt, cpu::vsin_f32, cpu::vsin_f64,
                     [](const std::int32_t* ip, std::int32_t* op, std::size_t n) {
                         for (std::size_t i = 0; i < n; ++i)
@@ -173,6 +184,8 @@ Storage CpuBackend::sin(const Storage& a, const Shape& shape, Dtype dt) {
 }
 
 Storage CpuBackend::cos(const Storage& a, const Shape& shape, Dtype dt) {
+    if (is_complex(dt))
+        return detail::map_complex(a, shape, dt, [](const auto& z) { return std::cos(z); });
     return unary_op(a, shape, dt, cpu::vcos_f32, cpu::vcos_f64,
                     [](const std::int32_t* ip, std::int32_t* op, std::size_t n) {
                         for (std::size_t i = 0; i < n; ++i)
@@ -181,6 +194,8 @@ Storage CpuBackend::cos(const Storage& a, const Shape& shape, Dtype dt) {
 }
 
 Storage CpuBackend::tanh(const Storage& a, const Shape& shape, Dtype dt) {
+    if (is_complex(dt))
+        return detail::map_complex(a, shape, dt, [](const auto& z) { return std::tanh(z); });
     return unary_op(a, shape, dt, cpu::vtanh_f32, cpu::vtanh_f64,
                     [](const std::int32_t* ip, std::int32_t* op, std::size_t n) {
                         for (std::size_t i = 0; i < n; ++i)
@@ -205,6 +220,13 @@ Storage CpuBackend::log1p(const Storage& a, const Shape& shape, Dtype dt) {
 }
 
 Storage CpuBackend::log2(const Storage& a, const Shape& shape, Dtype dt) {
+    // ``ln z / (ln 2 + 0i)``: the reference divides by a complex ``ln 2``, a quotient, so an
+    // infinite logarithm beside a zero lane is NaN there where scaling each lane keeps the zero.
+    if (is_complex(dt))
+        return detail::map_complex(log(a, shape, dt), shape, dt, [](const auto& ln) {
+            using C = std::remove_cvref_t<decltype(ln)>;
+            return cpu::complex_div(ln, C(static_cast<typename C::value_type>(M_LN2), 0));
+        });
     return unary_op(a, shape, dt, cpu::vlog2_f32, cpu::vlog2_f64,
                     [](const std::int32_t* ip, std::int32_t* op, std::size_t n) {
                         for (std::size_t i = 0; i < n; ++i)
@@ -318,6 +340,23 @@ Storage CpuBackend::reciprocal(const Storage& a, const Shape& shape, Dtype dt) {
 }
 
 Storage CpuBackend::square(const Storage& a, const Shape& shape, Dtype dt) {
+    // ``x * x`` by the plain product (ComplexArith.h), the reference's complex square, and the
+    // same kernel ``a * a`` takes.
+    if (is_complex(dt)) {
+        const auto& cs = std::get<CpuStorage>(a);
+        const std::size_t n = shape_numel(shape);
+        const std::size_t nb = n * dtype_size(dt);
+        auto ptr = allocate_aligned_bytes(nb, Device::CPU);
+        if (dt == Dtype::C128)
+            cpu::vzmul_c128(reinterpret_cast<const double*>(cs.ptr.get()),
+                            reinterpret_cast<const double*>(cs.ptr.get()),
+                            reinterpret_cast<double*>(ptr.get()), n);
+        else
+            cpu::vzmul_c64(reinterpret_cast<const float*>(cs.ptr.get()),
+                           reinterpret_cast<const float*>(cs.ptr.get()),
+                           reinterpret_cast<float*>(ptr.get()), n);
+        return Storage{CpuStorage{ptr, nb, dt}};
+    }
     if (dt == Dtype::I64)
         return detail::map_int64(a, shape, [](std::int64_t v) { return wrapping_mul(v, v); });
     return unary_op(a, shape, dt, cpu::vsq_f32, cpu::vsq_f64,
@@ -386,6 +425,8 @@ Storage CpuBackend::cube_root(const Storage& a, const Shape& shape, Dtype dt) {
 }
 
 Storage CpuBackend::tan(const Storage& a, const Shape& shape, Dtype dt) {
+    if (is_complex(dt))
+        return detail::map_complex(a, shape, dt, [](const auto& z) { return std::tan(z); });
     return unary_op(a, shape, dt, cpu::vtan_f32, cpu::vtan_f64,
                     [](const std::int32_t* ip, std::int32_t* op, std::size_t n) {
                         for (std::size_t i = 0; i < n; ++i)
@@ -394,6 +435,8 @@ Storage CpuBackend::tan(const Storage& a, const Shape& shape, Dtype dt) {
 }
 
 Storage CpuBackend::asin(const Storage& a, const Shape& shape, Dtype dt) {
+    if (is_complex(dt))
+        return detail::map_complex(a, shape, dt, [](const auto& z) { return std::asin(z); });
     return unary_op(a, shape, dt, cpu::vasin_f32, cpu::vasin_f64,
                     [](const std::int32_t* ip, std::int32_t* op, std::size_t n) {
                         for (std::size_t i = 0; i < n; ++i)
@@ -402,6 +445,8 @@ Storage CpuBackend::asin(const Storage& a, const Shape& shape, Dtype dt) {
 }
 
 Storage CpuBackend::acos(const Storage& a, const Shape& shape, Dtype dt) {
+    if (is_complex(dt))
+        return detail::map_complex(a, shape, dt, [](const auto& z) { return std::acos(z); });
     return unary_op(a, shape, dt, cpu::vacos_f32, cpu::vacos_f64,
                     [](const std::int32_t* ip, std::int32_t* op, std::size_t n) {
                         for (std::size_t i = 0; i < n; ++i)
@@ -410,6 +455,8 @@ Storage CpuBackend::acos(const Storage& a, const Shape& shape, Dtype dt) {
 }
 
 Storage CpuBackend::atan(const Storage& a, const Shape& shape, Dtype dt) {
+    if (is_complex(dt))
+        return detail::map_complex(a, shape, dt, [](const auto& z) { return std::atan(z); });
     return unary_op(a, shape, dt, cpu::vatan_f32, cpu::vatan_f64,
                     [](const std::int32_t* ip, std::int32_t* op, std::size_t n) {
                         for (std::size_t i = 0; i < n; ++i)
@@ -418,6 +465,8 @@ Storage CpuBackend::atan(const Storage& a, const Shape& shape, Dtype dt) {
 }
 
 Storage CpuBackend::sinh(const Storage& a, const Shape& shape, Dtype dt) {
+    if (is_complex(dt))
+        return detail::map_complex(a, shape, dt, [](const auto& z) { return std::sinh(z); });
     return unary_op(a, shape, dt, cpu::vsinh_f32, cpu::vsinh_f64,
                     [](const std::int32_t* ip, std::int32_t* op, std::size_t n) {
                         for (std::size_t i = 0; i < n; ++i)
@@ -426,6 +475,8 @@ Storage CpuBackend::sinh(const Storage& a, const Shape& shape, Dtype dt) {
 }
 
 Storage CpuBackend::cosh(const Storage& a, const Shape& shape, Dtype dt) {
+    if (is_complex(dt))
+        return detail::map_complex(a, shape, dt, [](const auto& z) { return std::cosh(z); });
     return unary_op(a, shape, dt, cpu::vcosh_f32, cpu::vcosh_f64,
                     [](const std::int32_t* ip, std::int32_t* op, std::size_t n) {
                         for (std::size_t i = 0; i < n; ++i)

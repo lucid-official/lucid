@@ -29,6 +29,7 @@
 #include "../../core/WrappingArith.h"
 #include "../IBackend.h"
 #include "ComplexArith.h"
+#include "ComplexMath.h"
 #include "NullSafeBytes.h"
 #include "Parallel.h"
 #include "Vforce.h"
@@ -175,6 +176,25 @@ inline Storage map_int64(const Storage& a, const Shape& shape, Fn fn) {
     for (std::size_t i = 0; i < n; ++i)
         op[i] = fn(ip[i]);
     return Storage{CpuStorage{ptr, nb, Dtype::I64}};
+}
+
+// ``out[i] = fn(in[i])`` over a complex64 or complex128 storage: the CPU stream's answer for the
+// complex dtypes ``unary_op`` has no branch for (vForce is real-only).  ``fn`` is generic over
+// ``std::complex<float>`` and ``std::complex<double>`` and follows the reference's formula for the
+// op, so the special values agree with it (``cpu::vz_apply``, ComplexMath.h).
+template <typename Fn>
+inline Storage map_complex(const Storage& a, const Shape& shape, Dtype dt, Fn fn) {
+    const auto& cs = std::get<CpuStorage>(a);
+    const std::size_t n = shape_numel(shape);
+    const std::size_t nb = n * dtype_size(dt);
+    auto ptr = allocate_aligned_bytes(nb, Device::CPU);
+    if (dt == Dtype::C128)
+        cpu::vz_apply(reinterpret_cast<const double*>(cs.ptr.get()),
+                      reinterpret_cast<double*>(ptr.get()), n, fn);
+    else
+        cpu::vz_apply(reinterpret_cast<const float*>(cs.ptr.get()),
+                      reinterpret_cast<float*>(ptr.get()), n, fn);
+    return Storage{CpuStorage{ptr, nb, dt}};
 }
 
 //: The narrow integers, as a set — the ones with no native kernel.

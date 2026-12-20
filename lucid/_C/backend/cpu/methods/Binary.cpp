@@ -770,6 +770,12 @@ Storage CpuBackend::mul_scalar(const Storage& a, const Shape& shape, Dtype dt, d
     else if (dt == Dtype::F64)
         cpu::vsmul_f64(reinterpret_cast<const double*>(ca.ptr.get()), scalar,
                        reinterpret_cast<double*>(ptr.get()), n);
+    else if (dt == Dtype::C64)
+        cpu::vzsmul(reinterpret_cast<const float*>(ca.ptr.get()), static_cast<float>(scalar),
+                    reinterpret_cast<float*>(ptr.get()), n);
+    else if (dt == Dtype::C128)
+        cpu::vzsmul(reinterpret_cast<const double*>(ca.ptr.get()), scalar,
+                    reinterpret_cast<double*>(ptr.get()), n);
     else
         ErrorBuilder("cpu_backend::mul_scalar").not_implemented("dtype not supported");
     return Storage{CpuStorage{ptr, nb, dt}};

@@ -85,8 +85,9 @@ CPU_LIBM_ALLOWLIST: dict[tuple[str, str], tuple[int, str]] = {
         "rotate_bilinear: single scalar rotation angle sine per call",
     ),
     ("lucid/_C/backend/cpu/methods/Unary.cpp", "exp"): (
-        2,
-        "int32 fallback in CpuBackend::exp (1) and erfinv Newton step (1)",
+        3,
+        "int32 fallback in CpuBackend::exp (1), erfinv Newton step (1) and the complex lane, a "
+        "std::complex libm call that vForce has no entry for (1; LCD-1136)",
     ),
     ("lucid/_C/backend/cpu/methods/Unary.cpp", "log"): (
         2,
@@ -96,15 +97,51 @@ CPU_LIBM_ALLOWLIST: dict[tuple[str, str], tuple[int, str]] = {
         2,
         "int32 fallback in CpuBackend::erf (1) and erfinv Newton step (1)",
     ),
-    ("lucid/_C/backend/cpu/methods/Unary.cpp", "sin"): (1, "int32 fallback in CpuBackend::sin"),
-    ("lucid/_C/backend/cpu/methods/Unary.cpp", "cos"): (1, "int32 fallback in CpuBackend::cos"),
-    ("lucid/_C/backend/cpu/methods/Unary.cpp", "tan"): (1, "int32 fallback in CpuBackend::tan"),
-    ("lucid/_C/backend/cpu/methods/Unary.cpp", "asin"): (1, "int32 fallback in CpuBackend::asin"),
-    ("lucid/_C/backend/cpu/methods/Unary.cpp", "acos"): (1, "int32 fallback in CpuBackend::acos"),
-    ("lucid/_C/backend/cpu/methods/Unary.cpp", "atan"): (1, "int32 fallback in CpuBackend::atan"),
-    ("lucid/_C/backend/cpu/methods/Unary.cpp", "sinh"): (1, "int32 fallback in CpuBackend::sinh"),
-    ("lucid/_C/backend/cpu/methods/Unary.cpp", "cosh"): (1, "int32 fallback in CpuBackend::cosh"),
-    ("lucid/_C/backend/cpu/methods/Unary.cpp", "tanh"): (1, "int32 fallback in CpuBackend::tanh"),
+    ("lucid/_C/backend/cpu/methods/Unary.cpp", "sin"): (
+        2,
+        "int32 fallback in CpuBackend::sin (1) and the complex lane, a std::complex libm call "
+        "that vForce has no entry for (1; LCD-1136)",
+    ),
+    ("lucid/_C/backend/cpu/methods/Unary.cpp", "cos"): (
+        2,
+        "int32 fallback in CpuBackend::cos (1) and the complex lane, a std::complex libm call "
+        "that vForce has no entry for (1; LCD-1136)",
+    ),
+    ("lucid/_C/backend/cpu/methods/Unary.cpp", "tan"): (
+        2,
+        "int32 fallback in CpuBackend::tan (1) and the complex lane, a std::complex libm call "
+        "that vForce has no entry for (1; LCD-1136)",
+    ),
+    ("lucid/_C/backend/cpu/methods/Unary.cpp", "asin"): (
+        2,
+        "int32 fallback in CpuBackend::asin (1) and the complex lane, a std::complex libm call "
+        "that vForce has no entry for (1; LCD-1136)",
+    ),
+    ("lucid/_C/backend/cpu/methods/Unary.cpp", "acos"): (
+        2,
+        "int32 fallback in CpuBackend::acos (1) and the complex lane, a std::complex libm call "
+        "that vForce has no entry for (1; LCD-1136)",
+    ),
+    ("lucid/_C/backend/cpu/methods/Unary.cpp", "atan"): (
+        2,
+        "int32 fallback in CpuBackend::atan (1) and the complex lane, a std::complex libm call "
+        "that vForce has no entry for (1; LCD-1136)",
+    ),
+    ("lucid/_C/backend/cpu/methods/Unary.cpp", "sinh"): (
+        2,
+        "int32 fallback in CpuBackend::sinh (1) and the complex lane, a std::complex libm call "
+        "that vForce has no entry for (1; LCD-1136)",
+    ),
+    ("lucid/_C/backend/cpu/methods/Unary.cpp", "cosh"): (
+        2,
+        "int32 fallback in CpuBackend::cosh (1) and the complex lane, a std::complex libm call "
+        "that vForce has no entry for (1; LCD-1136)",
+    ),
+    ("lucid/_C/backend/cpu/methods/Unary.cpp", "tanh"): (
+        2,
+        "int32 fallback in CpuBackend::tanh (1) and the complex lane, a std::complex libm call "
+        "that vForce has no entry for (1; LCD-1136)",
+    ),
     ("lucid/_C/backend/cpu/methods/Activation.cpp", "erf"): (
         2,
         "gelu_exact / gelu_exact_backward F64 branch (Accelerate has no double vForce erf)",

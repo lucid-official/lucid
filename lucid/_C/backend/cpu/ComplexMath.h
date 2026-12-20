@@ -16,6 +16,7 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "ComplexArith.h"
 #include "Parallel.h"
 #include "Vforce.h"
 
@@ -61,6 +62,23 @@ void vzlog(const Scalar* in, Scalar* out, std::size_t n) {
     });
 }
 
+// ``out[i] = fn(in[i])`` over interleaved complex values, ``fn`` taking and returning a
+// ``std::complex<Scalar>``.  This is the loop of every complex function that is a libm call on
+// the element (``exp``, ``sqrt``, the trigonometric and hyperbolic families): vForce has no
+// complex entry, and the reference's CPU kernels call the same ``std::`` functions, so the
+// special-value answers agree.  A function built on a product or a quotient must take
+// ``complex_mul`` / ``complex_div`` (ComplexArith.h), not the operators.  Each element costs
+// tens of nanoseconds, so a large run is split across cores like ``vzlog``.
+template <typename Scalar, typename Fn>
+void vz_apply(const Scalar* in, Scalar* out, std::size_t n, Fn fn) {
+    const auto* src = reinterpret_cast<const std::complex<Scalar>*>(in);
+    auto* dst = reinterpret_cast<std::complex<Scalar>*>(out);
+    parallel_for(n, kComplexMathGrain, [&](std::size_t lo, std::size_t hi) {
+        for (std::size_t i = lo; i < hi; ++i)
+            dst[i] = fn(src[i]);
+    });
+}
+
 // ``out[i] = std::pow(base[i], expo[i])`` over interleaved complex values.
 // There is no vForce power for a complex base, and ``std::pow`` is the
 // function the reference's CPU kernel calls, so the special cases agree with
@@ -84,6 +102,19 @@ void vzsadd(const Scalar* in, Scalar scalar, Scalar* out, std::size_t n) {
     auto* dst = reinterpret_cast<std::complex<Scalar>*>(out);
     for (std::size_t i = 0; i < n; ++i)
         dst[i] = std::complex<Scalar>(src[i].real() + scalar, src[i].imag());
+}
+
+// ``out[i] = in[i] * (scalar + 0i)``: a real scalar times a complex element is a complex
+// product, as ``tensor * 2.5`` is (so a lane that is infinite beside a NaN one gives NaN in both,
+// where scaling each lane would keep it).  The backward formulas of ``sqrt``, ``rsqrt``,
+// ``square`` and the trigonometric family reach it with a chain-rule constant.
+template <typename Scalar>
+void vzsmul(const Scalar* in, Scalar scalar, Scalar* out, std::size_t n) {
+    const auto* src = reinterpret_cast<const std::complex<Scalar>*>(in);
+    auto* dst = reinterpret_cast<std::complex<Scalar>*>(out);
+    const std::complex<Scalar> factor(scalar, Scalar(0));
+    for (std::size_t i = 0; i < n; ++i)
+        dst[i] = complex_mul(src[i], factor);
 }
 
 }  // namespace lucid::backend::cpu
