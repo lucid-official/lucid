@@ -47,6 +47,10 @@ TRACE_FORM: frozenset[str] = frozenset(
         "_StirlingSeries",
         # The reference's one-sided ``lerp`` gradient under its two-sided value (LCD-1101)
         "_Lerp",
+        # Complex ``sgn`` / ``angle`` / table-exponent power: the reference's gradient order (LCD-1163)
+        "_Sgn",
+        "_Angle",
+        "_ComplexScalarPower",
     }
 )
 

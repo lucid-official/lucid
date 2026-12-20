@@ -19,6 +19,7 @@ import lucid
 from lucid._C import engine as _C_engine
 from lucid._dispatch import _float_input, _unwrap, _wrap
 from lucid._ops._bool_refusal import refuse, refuse_unlike
+from lucid._ops.composite._complex_phase import _angle_complex
 from lucid._ops.composite._opmath import _promote_pair
 from lucid._types import TensorOrScalar
 
@@ -71,7 +72,7 @@ def angle(input: Tensor) -> Tensor:
     """
     x = _float_input(input)
     if lucid.is_complex(x):
-        return lucid.atan2(lucid.imag(x), lucid.real(x))
+        return _angle_complex(x)
     half_turn = lucid.where(x < 0.0, lucid.full_like(x, math.pi), lucid.zeros_like(x))
     return lucid.where(lucid.isnan(x), x, half_turn)
 

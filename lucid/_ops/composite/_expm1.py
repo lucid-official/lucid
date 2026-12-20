@@ -5,6 +5,7 @@ import math
 import lucid
 from lucid._C import engine as _C_engine
 from lucid._dispatch import _REAL_FLOATS, _binary_operands, _float_operand, _unwrap, _wrap
+from lucid._ops.composite._complex_phase import _sgn_complex
 from lucid._tensor.tensor import Tensor
 from lucid._types import TensorOrScalar
 
@@ -85,11 +86,7 @@ def _sgn(input: Tensor) -> Tensor:
     """Element-wise sign (z / |z| for complex, sign(x) for real/int)."""
     if not input.is_complex():
         return lucid.sign(input)
-    mag = lucid.abs(input)
-    is_zero = mag == 0.0
-    safe_mag = lucid.where(is_zero, lucid.ones_like(mag), mag)
-    zero_mask = lucid.where(is_zero, lucid.zeros_like(mag), lucid.ones_like(mag))
-    return (input * zero_mask) / safe_mag
+    return _sgn_complex(input)
 
 
 def _logaddexp2(input: TensorOrScalar, other: TensorOrScalar) -> Tensor:

@@ -147,7 +147,14 @@ def _complex_scalar_power(
     if not _promotion.is_complex(dt):
         return None
     operand = base if base.dtype == dt else _C_engine.astype(base, dt)
-    return rule(_C_engine.contiguous(operand) if inplace else operand)
+    if inplace:
+        operand = _C_engine.contiguous(operand)
+    if not (_C_engine.grad_enabled() and operand.requires_grad):
+        return rule(operand)
+    # The reference's gradient is the power's, not the composite's (LCD-1163).
+    from lucid._ops.composite._complex_power import _complex_power
+
+    return _unwrap(_complex_power(_wrap(operand), complex(exponent)))
 
 
 def _scalar_power(
