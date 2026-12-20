@@ -30,7 +30,7 @@
   "vulture_ignore_decorators": "@_emitter,@register_kl,@register_model,@register_weights,@_register_preset,@_register",
   "vulture_ignore_names": "__*__",
   "vulture_min_confidence": 60,
-  "vulture_whitelist_ast_sha256": "34a2fcb30c7c021b"
+  "vulture_whitelist_ast_sha256": "9ed06c4d22772809"
  },
  "rebaselines": [
   {
@@ -171,6 +171,11 @@
   {
    "date": "2026-12-20",
    "reason": "LCD-1144: jscpd ignores a clone pair that is mostly import header (import statement + at most 3 logic lines on both sides; 41 of 1854 pairs on 2026-12-20, incl. the LCD-1129/LCD-1132 header pairs); counts only fall",
+   "by": "chanlee"
+  },
+  {
+   "date": "2026-12-20",
+   "reason": "LCD-1155: drop 15 stale vulture whitelist entries; counts unchanged, contract hash only",
    "by": "chanlee"
   }
  ],
