@@ -716,6 +716,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - add conv weight-grad GEMM and pool-gather helpers (LCD-1141)
 
+- use the conv dW GEMM and pool gather kernels (LCD-1141)
+
 ### Tooling
 
 - `tools/bench_vs_ref.py`: a Lucid-versus-reference benchmark for the performance gates (`python -m tools.bench_vs_ref`). It times four model workloads (ResNet-18 train step, GPT-2-small-shape train step, ViT-B/16 inference, a small GPT) and the conv2d, batch_norm, matmul, scaled-dot-product attention, layer_norm, softmax, reduction and strided-argmax micro workloads on `cpu` and `metal`, each framework in a fresh process, three rounds alternating who goes first, reporting the median of the round medians with the machine load. The table is sorted by ratio with cells over 1.5x flagged; `--json` saves a run and `--compare BASELINE` exits non-zero when a cell got more than `--threshold` worse (judged by ratio, so the reference's own drift cancels). Without the reference installed it prints Lucid's times alone and exits 0 (LCD-1143).

@@ -742,6 +742,13 @@ std::vector<Storage> GpuBackend::gpu_conv_empty_grads(GradMask3 grad_mask,
                                                     const ::mlx::core::array& grad,
                                                     const ConvGradGeometry& geo) {
     const int N = geo.N;
+    // One group: the im2col matrix product, where MLX's convolution (the
+    // route below, and every grouped one) runs a few threadgroups over a
+    // very long reduction.  See ConvWeightGrad.h for where each wins.
+    if (geo.G == 1) {
+        if (auto dw = gpu::conv_weight_grad_gemm(x, grad, geo.K, geo.stride, geo.pad, geo.dilation))
+            return std::move(*dw);
+    }
     const std::vector<int> ones_n(N, 1);
     const std::vector<int> perm = gpu_w_to_transpose_perm(N);
     const auto dw_of = [&](const ::mlx::core::array& x_arr, const ::mlx::core::array& grad_arr,

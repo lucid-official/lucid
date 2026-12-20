@@ -119,21 +119,16 @@ Storage GpuBackend::max_pool_nd_backward(const Storage& grad_out,
     const int N = opts.N;
     const int B = static_cast<int>(x_shape[0]);
     const int C = static_cast<int>(x_shape[1]);
-    int S[3], O[3], Sp[3];
+    int S[3], O[3];
     for (int i = 0; i < N; ++i) {
         S[i] = static_cast<int>(x_shape[2 + i]);
         O[i] = static_cast<int>(out_shape[2 + i]);
-        Sp[i] = S[i] + 2 * opts.pad[i];
     }
 
-    // 3.5+ FAST PATH: non-overlapping 2-D pool (stride==K, pad==0) — the
-    // VGG/CNN common case.  The general ``scatter_add_axis`` path below is
-    // 38-75x slower than the reference framework because MLX's scatter uses
-    // collision atomics; with non-overlapping windows there are NO
-    // collisions, so reconstruct dx via onehot(argmax)*grad +
-    // interleave-reshape (pure elementwise, no scatter).  Measured 72x
-    // faster (730->10ms @64ch@224, reference-class) with exact parity.
-    // Overlapping / padded pools fall through to the scatter path.
+    // Non-overlapping 2-D pool (stride==K, pad==0): the windows tile the
+    // input, so dx is onehot(argmax) * grad interleaved back, with no scatter
+    // and no gather.  Measured 72x faster than the old scatter (730 -> 10 ms
+    // @64ch@224) with exact parity.  Every other pool takes the gather below.
     bool nonoverlap_2d = (N == 2);
     for (int i = 0; i < N && nonoverlap_2d; ++i)
         // The interleave-reshape reconstruction assumes the windows tile
@@ -185,62 +180,12 @@ Storage GpuBackend::max_pool_nd_backward(const Storage& grad_out,
         return Storage{gpu::wrap_mlx_array(std::move(dx), dt)};
     }
 
-    int K_suffix[4];
-    K_suffix[N] = 1;
-    for (int i = N - 1; i >= 0; --i)
-        K_suffix[i] = K_suffix[i + 1] * opts.K[i];
-    using SE = ::mlx::core::ShapeElem;
-    const auto idt = ::mlx::core::int32;
-    auto compute_ih = [&](int i) -> ::mlx::core::array {
-        return pool_window_axis_coord(*gA.arr, K_suffix[i + 1], opts.K[i], O[i], opts.stride[i],
-                                      N + 2, i);
-    };
-    ::mlx::core::array flat_idx = compute_ih(0);
-    for (int i = 1; i < N; ++i)
-        flat_idx = ::mlx::core::add(
-            ::mlx::core::multiply(flat_idx,
-                                  ::mlx::core::array(static_cast<std::int32_t>(Sp[i]), idt)),
-            compute_ih(i));
-    ::mlx::core::Shape full_O;
-    full_O.push_back(B);
-    full_O.push_back(C);
-    for (int i = 0; i < N; ++i)
-        full_O.push_back(O[i]);
-    flat_idx = ::mlx::core::broadcast_to(flat_idx, full_O);
-    const SE BC = static_cast<SE>(B) * static_cast<SE>(C);
-    std::int64_t Sp_total = 1;
-    for (int i = 0; i < N; ++i)
-        Sp_total *= Sp[i];
-    // The reshape pair previously here (idx_2d / g_2d using x_shape[2]
-    // / out_shape[2]) was leftover dead code from a 1-D-only iteration
-    // of this impl.  For 2-D and 3-D pools O_total != out_shape[2] and
-    // the reshape would attempt a size mismatch, raising "[reshape]
-    // Cannot reshape array of size N into shape …".  MLX evaluates
-    // even unused graph nodes when the parent computation runs, so
-    // marking the result with ``(void)`` did not avoid the failure.
-    // The actual scatter uses idx_2d_flat / g_2d_flat below.
-    auto zero_pad = ::mlx::core::zeros({BC, static_cast<SE>(Sp_total)}, gpu::to_mlx_dtype(dt));
-
-    std::int64_t O_total = 1;
-    for (int i = 0; i < N; ++i)
-        O_total *= O[i];
-    auto idx_2d_flat = ::mlx::core::reshape(flat_idx, {BC, static_cast<SE>(O_total)});
-    auto g_2d_flat = ::mlx::core::reshape(*gG.arr, {BC, static_cast<SE>(O_total)});
-    auto dx_pad_2d = scatter_add_axis_widened(zero_pad, idx_2d_flat, g_2d_flat, 1);
-    ::mlx::core::Shape full_Sp;
-    full_Sp.push_back(B);
-    full_Sp.push_back(C);
-    for (int i = 0; i < N; ++i)
-        full_Sp.push_back(Sp[i]);
-    auto dx_pad = ::mlx::core::reshape(dx_pad_2d, full_Sp);
-    ::mlx::core::Shape crop_lo(N + 2, 0), crop_hi;
-    crop_hi.push_back(B);
-    crop_hi.push_back(C);
-    for (int i = 0; i < N; ++i) {
-        crop_lo[2 + i] = static_cast<SE>(opts.pad[i]);
-        crop_hi.push_back(static_cast<SE>(opts.pad[i] + S[i]));
-    }
-    auto dx = ::mlx::core::slice(dx_pad, crop_lo, crop_hi);
+    // Overlapping, padded, ceil-overhanging, 1-d and 3-d pools: gather the
+    // gradient of every window covering an input element (see
+    // PoolBackward.h), not scatter it with atomics.
+    auto dx = gpu::max_pool_backward_gather(
+        *gG.arr, *gA.arr, gpu::make_pool_geometry(B, C, S, O, opts.K, opts.stride, opts.pad, N),
+        gpu::to_mlx_dtype(dt));
     return Storage{gpu::wrap_mlx_array(std::move(dx), dt)};
 }
 
@@ -297,81 +242,17 @@ Storage GpuBackend::avg_pool_nd_backward(const Storage& grad_out,
     const int N = opts.N;
     const int B = static_cast<int>(x_shape[0]);
     const int C = static_cast<int>(x_shape[1]);
-    int S[3], O[3], Sp[3];
-    int K_total = 1;
+    int S[3], O[3];
     for (int i = 0; i < N; ++i) {
         S[i] = static_cast<int>(x_shape[2 + i]);
         O[i] = static_cast<int>(out_shape[2 + i]);
-        Sp[i] = S[i] + 2 * opts.pad[i] +
-                gpu_ceil_overhang(S[i], opts.K[i], opts.stride[i], opts.pad[i], O[i]);
-        K_total *= opts.K[i];
     }
-    using SE = ::mlx::core::ShapeElem;
-    const auto idt = ::mlx::core::int32;
-    ::mlx::core::Shape g_with_k;
-    g_with_k.push_back(B);
-    g_with_k.push_back(C);
-    for (int i = 0; i < N; ++i)
-        g_with_k.push_back(O[i]);
-    g_with_k.push_back(1);
     // Each output's gradient is spread over the elements that fed it, so
     // it carries that window's own divisor — not a uniform 1/prod(K).
     auto g_scaled = gpu_apply_pool_divisor(*gG.arr, B, C, S, O, opts.K, opts.stride, opts, N, dt);
-    auto g_exp = ::mlx::core::reshape(g_scaled, g_with_k);
-    ::mlx::core::Shape full_k = g_with_k;
-    full_k[N + 2] = static_cast<SE>(K_total);
-    auto updates = ::mlx::core::broadcast_to(g_exp, full_k);
-    ::mlx::core::Shape kr_shape(N + 3, 1);
-    kr_shape[N + 2] = static_cast<SE>(K_total);
-    auto k_range = ::mlx::core::reshape(::mlx::core::arange(0, K_total, 1, idt), kr_shape);
-    int K_suffix[4];
-    K_suffix[N] = 1;
-    for (int i = N - 1; i >= 0; --i)
-        K_suffix[i] = K_suffix[i + 1] * opts.K[i];
-    auto compute_ih = [&](int i) -> ::mlx::core::array {
-        auto div_a = ::mlx::core::array(static_cast<std::int32_t>(K_suffix[i + 1]), idt);
-        auto mod_a = ::mlx::core::array(static_cast<std::int32_t>(opts.K[i]), idt);
-        auto ki = ::mlx::core::remainder(::mlx::core::floor_divide(k_range, div_a), mod_a);
-        ::mlx::core::Shape rs(N + 3, 1);
-        rs[2 + i] = static_cast<SE>(O[i]);
-        auto o_r = ::mlx::core::reshape(::mlx::core::arange(0, O[i], 1, idt), rs);
-        return ::mlx::core::add(
-            ::mlx::core::multiply(
-                o_r, ::mlx::core::array(static_cast<std::int32_t>(opts.stride[i]), idt)),
-            ki);
-    };
-    ::mlx::core::array flat_idx = compute_ih(0);
-    for (int i = 1; i < N; ++i)
-        flat_idx = ::mlx::core::add(
-            ::mlx::core::multiply(flat_idx,
-                                  ::mlx::core::array(static_cast<std::int32_t>(Sp[i]), idt)),
-            compute_ih(i));
-    flat_idx = ::mlx::core::broadcast_to(flat_idx, full_k);
-    const SE BC = static_cast<SE>(B) * static_cast<SE>(C);
-    std::int64_t Sp_total = 1;
-    for (int i = 0; i < N; ++i)
-        Sp_total *= Sp[i];
-    std::int64_t O_total = 1;
-    for (int i = 0; i < N; ++i)
-        O_total *= O[i];
-    auto idx_2d = ::mlx::core::reshape(flat_idx, {BC, static_cast<SE>(O_total * K_total)});
-    auto upd_2d = ::mlx::core::reshape(updates, {BC, static_cast<SE>(O_total * K_total)});
-    auto zero_pad = ::mlx::core::zeros({BC, static_cast<SE>(Sp_total)}, gpu::to_mlx_dtype(dt));
-    auto dx_pad_2d = scatter_add_axis_widened(zero_pad, idx_2d, upd_2d, 1);
-    ::mlx::core::Shape full_Sp;
-    full_Sp.push_back(B);
-    full_Sp.push_back(C);
-    for (int i = 0; i < N; ++i)
-        full_Sp.push_back(Sp[i]);
-    auto dx_pad = ::mlx::core::reshape(dx_pad_2d, full_Sp);
-    ::mlx::core::Shape crop_lo(N + 2, 0), crop_hi;
-    crop_hi.push_back(B);
-    crop_hi.push_back(C);
-    for (int i = 0; i < N; ++i) {
-        crop_lo[2 + i] = static_cast<SE>(opts.pad[i]);
-        crop_hi.push_back(static_cast<SE>(opts.pad[i] + S[i]));
-    }
-    auto dx = ::mlx::core::slice(dx_pad, crop_lo, crop_hi);
+    auto dx = gpu::avg_pool_backward_gather(
+        g_scaled, gpu::make_pool_geometry(B, C, S, O, opts.K, opts.stride, opts.pad, N),
+        gpu::to_mlx_dtype(dt));
     return Storage{gpu::wrap_mlx_array(std::move(dx), dt)};
 }
 
