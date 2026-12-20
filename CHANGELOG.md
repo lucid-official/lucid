@@ -586,6 +586,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `resize_token_embeddings` pads the row the config's pad id names, as a model rebuilt from the resized config does (LCD-1158). A negative (from-the-end) `pad_token_id` on BERT / RoFormer lost its table's `padding_idx` on a shrink and kept the old last row on a grow, so the pad row was neither zero nor gradient-masked; a pad id moved with the `pad_token_id=` keyword, at the same size or another, was ignored the same way. The table's padding row is now the new config's pad id resolved against the new row count (rounded size included); a pad row past the old table is zero, and every row the old table had keeps its values. Moving only the pad id at the same size now returns a table with the new `padding_idx` (a new `Embedding`, same rows). A family whose table has no padding row (GPT-2, T5) still has none.
 
+- refuse unknown string mode values at config time (LCD-1165)
+
 ### Added
 
 - expose Tracer.is_constant for a value kept past the call

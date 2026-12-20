@@ -12,11 +12,12 @@ a 200-unit deterministic state, a 30-unit stochastic state, 3-layer
 """
 
 from dataclasses import dataclass
-from typing import ClassVar, override
+from typing import ClassVar, get_args, override
 
 from lucid.models._meta import model_family_meta
-from lucid.models._utils._common import check_positive
+from lucid.models._utils._common import check_choice, check_positive
 from lucid.models.generative._common._config import (
+    ActionSpace,
     GenerativeActivation,
     WorldModelConfig,
     check_imagination_agent,
@@ -224,15 +225,12 @@ class DreamerConfig(WorldModelConfig):
     pcont_scale: float = 10.0
     pcont_layers: int = 3
 
-    action_space: str = "continuous"
+    action_space: ActionSpace = "continuous"
 
     @override
     def __post_init__(self) -> None:
         super().__post_init__()
-        if self.action_space not in ("continuous", "discrete"):
-            raise ValueError(
-                f"action_space must be 'continuous' or 'discrete', got {self.action_space!r}"
-            )
+        check_choice(type(self).__name__, "cnn_act", self.cnn_act, get_args(GenerativeActivation))
         check_imagination_agent(self)
         check_positive(
             type(self).__name__,

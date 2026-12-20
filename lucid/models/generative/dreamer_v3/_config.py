@@ -22,6 +22,7 @@ from lucid.models._utils._common import (
     check_positive,
 )
 from lucid.models.generative._common._config import (
+    ActionSpace,
     DenseInit,
     GenerativeActivation,
     WorldModelConfig,
@@ -329,7 +330,7 @@ class DreamerV3Config(WorldModelConfig):
     pcont_scale: float = 1.0
     pcont_layers: int = 1
 
-    action_space: str = "continuous"
+    action_space: ActionSpace = "continuous"
     # Added after the released fields (LCD-950, LCD-993): new fields go last so
     # the released positional order stays binding.
     actor_max_std: float = 1.0
@@ -372,10 +373,6 @@ class DreamerV3Config(WorldModelConfig):
             replay_value_scale=self.replay_value_scale,
             actor_outscale=self.actor_outscale,
         )
-        if self.action_space not in ("continuous", "discrete"):
-            raise ValueError(
-                f"action_space must be 'continuous' or 'discrete', got {self.action_space!r}"
-            )
         check_dense_init(self.dense_init)
         self._validate_actor_head()
 

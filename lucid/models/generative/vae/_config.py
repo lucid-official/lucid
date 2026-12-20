@@ -17,12 +17,13 @@ three modes.
 """
 
 from dataclasses import dataclass, field
-from typing import ClassVar, Literal, override
+from typing import ClassVar, get_args, override
 
 from lucid.models._meta import model_family_meta
-from lucid.models._utils._common import check_non_negative, check_positive
+from lucid.models._utils._common import check_choice, check_non_negative, check_positive
 from lucid.models.generative._common._config import (
     GenerativeModelConfig,
+    ReconLoss,
     check_sample_space_channels,
     check_sample_tiles,
 )
@@ -143,7 +144,7 @@ class VAEConfig(GenerativeModelConfig):
     down_block_channels: tuple[int, ...] = field(default_factory=lambda: (64, 128, 256))
 
     kl_weight: float = 1.0
-    recon_loss: Literal["mse", "bce"] = "mse"
+    recon_loss: ReconLoss = "mse"
 
     @override
     def __post_init__(self) -> None:
@@ -152,6 +153,7 @@ class VAEConfig(GenerativeModelConfig):
         if not self.down_block_channels:
             raise ValueError("down_block_channels must have at least one stage")
         owner = type(self).__name__
+        check_choice(owner, "recon_loss", self.recon_loss, get_args(ReconLoss))
         check_positive(owner, down_block_channels=self.down_block_channels)
 
         # Validate latent_dim per mode.

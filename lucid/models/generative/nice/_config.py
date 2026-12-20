@@ -8,11 +8,17 @@ config with per-dataset defaults covers all four reported models
 """
 
 from dataclasses import dataclass
-from typing import ClassVar, Literal, override
+from typing import ClassVar, Literal, get_args, override
 
 from lucid.models._meta import model_family_meta
-from lucid.models._utils._common import check_divisible, check_positive
+from lucid.models._utils._common import check_choice, check_divisible, check_positive
 from lucid.models.generative._common._config import GenerativeActivation, NormalizingFlowConfig
+
+# How the sample is ordered before the couplings split it in half.  ``"tile"`` sends even
+# indices to the first block and odd indices to the second, turning each coupling layer's
+# contiguous half-split into the paper's odd/even partition.  ``"none"`` keeps raster
+# order, so the split becomes top-half / bottom-half of the image.
+InputReorder = Literal["tile", "none"]
 
 
 class _DerivedSampleSize(tuple[int, int]):
@@ -168,11 +174,7 @@ class NICEConfig(NormalizingFlowConfig):
     num_coupling_layers: int = 4
     num_hidden_layers: int = 5
     hidden_dim: int = 1000
-    # ``"tile"`` sends even indices to the first block and odd indices to the
-    # second, turning each coupling layer's contiguous half-split into the
-    # paper's odd/even partition.  ``"none"`` keeps raster order, so the
-    # split becomes top-half / bottom-half of the image.
-    input_reorder: Literal["tile", "none"] = "tile"
+    input_reorder: InputReorder = "tile"
     init_range: float = 0.01
 
     @override
@@ -199,6 +201,7 @@ class NICEConfig(NormalizingFlowConfig):
         object.__setattr__(self, "sample_size", derived)
 
         super().__post_init__()
+        check_choice(owner, "input_reorder", self.input_reorder, get_args(InputReorder))
         check_positive(
             owner,
             num_coupling_layers=self.num_coupling_layers,

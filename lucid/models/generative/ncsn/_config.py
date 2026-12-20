@@ -16,10 +16,10 @@ the same modern U-Net as diffusion).  The differences live in:
 """
 
 from dataclasses import dataclass, field
-from typing import ClassVar, Final, override, Literal
+from typing import ClassVar, Final, Literal, get_args, override
 
 from lucid.models._meta import model_family_meta
-from lucid.models._utils._common import check_positive, check_stage_lengths
+from lucid.models._utils._common import check_choice, check_positive, check_stage_lengths
 from lucid.models.generative._common._config import (
     GenerativeModelConfig,
     check_sample_space_channels,
@@ -33,6 +33,15 @@ from lucid.models.generative._common._config import (
 # place of subsampling.  ``_RefineNetScoreNet`` builds exactly one cascade per entry, so this is
 # also how many widths ``channel_mult`` must name when ``backbone == "refinenet"``.
 _REFINENET_DILATIONS: Final[tuple[int, ...]] = (1, 1, 2, 4)
+
+
+# Which network scores a noisy sample.  ``"ddpm_unet"`` reuses the diffusion U-Net
+# (GroupNorm / SiLU / attention / sinusoidal t), which is what NCSN++ moved to and what
+# every factory here has always built.  ``"refinenet"`` is the backbone v1/v2 actually
+# specify — a 4-cascade RefineNet with conditional InstanceNorm++, ELU, and dilation in
+# place of subsampling.  The model builds ``"refinenet"`` and falls back to the U-Net for
+# anything else, so the config is what refuses a value that is neither.
+NCSNBackbone = Literal["ddpm_unet", "refinenet"]
 
 
 @model_family_meta(
@@ -149,13 +158,8 @@ class NCSNConfig(GenerativeModelConfig):
     num_heads: int = 1
     dropout: float = 0.0
     resnet_groups: int = 32
-    # "ddpm_unet" reuses the diffusion U-Net (GroupNorm / SiLU / attention /
-    # sinusoidal t), which is what NCSN++ moved to and what every factory
-    # here has always built.  "refinenet" is the backbone v1/v2 actually
-    # specify — a 4-cascade RefineNet with conditional InstanceNorm++, ELU,
-    # and dilation in place of subsampling.  Default unchanged so no
-    # existing run shifts under a caller.
-    backbone: Literal["ddpm_unet", "refinenet"] = "ddpm_unet"
+    # Default unchanged so no existing run shifts under a caller.
+    backbone: NCSNBackbone = "ddpm_unet"
 
     # Score-based: sigma schedule + Langevin sampler.
     # v1 defaults: sigma_1 = 1.0 with L = 10.  The registered factories
@@ -179,8 +183,9 @@ class NCSNConfig(GenerativeModelConfig):
     @override
     def __post_init__(self) -> None:
         super().__post_init__()
-        check_sample_space_channels(self.in_channels, self.out_channels, "the score")
         owner = type(self).__name__
+        check_choice(owner, "backbone", self.backbone, get_args(NCSNBackbone))
+        check_sample_space_channels(self.in_channels, self.out_channels, "the score")
         check_unet_trunk(self)
         check_positive(
             owner,

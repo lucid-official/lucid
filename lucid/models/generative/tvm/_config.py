@@ -13,10 +13,15 @@ also carries the paper's minimal architectural fix for it.
 """
 
 from dataclasses import dataclass
-from typing import ClassVar, Literal, override
+from typing import ClassVar, Literal, get_args, override
 
 from lucid.models._meta import model_family_meta
-from lucid.models._utils._common import check_finite, check_positive, check_probability
+from lucid.models._utils._common import (
+    check_choice,
+    check_finite,
+    check_positive,
+    check_probability,
+)
 from lucid.models.generative._common._config import (
     GenerativeModelConfig,
     check_transformer_backbone,
@@ -314,6 +319,11 @@ class TVMConfig(GenerativeModelConfig):
     def __post_init__(self) -> None:
         super().__post_init__()
         check_transformer_backbone(self)
+        owner = type(self).__name__
+        check_choice(owner, "time_sampler", self.time_sampler, get_args(TimeSampler))
+        check_choice(
+            owner, "time_embedding_init", self.time_embedding_init, get_args(TimeEmbeddingInit)
+        )
         self._check_guidance()
         self._check_times()
         self._check_latent()

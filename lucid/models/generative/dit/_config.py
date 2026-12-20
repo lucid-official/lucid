@@ -14,9 +14,10 @@ adaLN-Zero — is a few lines rather than an architecture.
 """
 
 from dataclasses import dataclass
-from typing import ClassVar, Literal, override
+from typing import ClassVar, Literal, get_args, override
 
 from lucid.models._meta import model_family_meta
+from lucid.models._utils._common import check_choice
 from lucid.models.generative._common._config import (
     DiffusionModelConfig,
     check_noise_prediction_channels,
@@ -194,6 +195,9 @@ class DiTConfig(DiffusionModelConfig):
     @override
     def __post_init__(self) -> None:
         super().__post_init__()
+        check_choice(
+            type(self).__name__, "conditioning", self.conditioning, get_args(DiTConditioning)
+        )
         check_transformer_backbone(self)
         if not 0.0 <= self.class_dropout <= 1.0:
             raise ValueError(f"class_dropout is a probability, got {self.class_dropout}")

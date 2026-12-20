@@ -43,7 +43,7 @@ from lucid.models._output import (
     Seq2SeqLMOutput,
 )
 from lucid.models.text._common._seq2seq import seq2seq_generate
-from lucid.models.text.transformer._config import TransformerConfig
+from lucid.models.text.transformer._config import _LAYER_ACTIVATIONS, TransformerConfig
 from lucid.models._sampling import _SamplingParams
 from lucid.models._utils._text import resolve_generation_length
 from lucid.utils.cache import EncoderDecoderCache, StaticCache
@@ -76,7 +76,7 @@ def _key_padding_to_kpm(mask: Tensor | None) -> Tensor | None:
 
 def _activation(config: TransformerConfig) -> str:
     """``hidden_act`` mapped onto the set the stock encoder layers accept."""
-    return "gelu" if config.hidden_act in ("gelu", "gelu_new") else "relu"
+    return _LAYER_ACTIVATIONS[config.hidden_act]
 
 
 class _EncoderStack(nn.Module):

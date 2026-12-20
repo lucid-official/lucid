@@ -6,11 +6,15 @@ tokenizers / checkpoints map 1-to-1 against Lucid weights.
 """
 
 from dataclasses import dataclass
-from typing import ClassVar, Literal, override
+from typing import ClassVar, Literal, get_args, override
 
 from lucid.models._meta import model_family_meta
-from lucid.models._utils._common import check_positive
+from lucid.models._utils._common import check_choice, check_positive
 from lucid.models.text._common._config import LanguageModelConfig, check_classifier_head
+
+# How token positions enter the model.  BERT adds a learned absolute table; HuggingFace's
+# ``relative_key`` / ``relative_key_query`` change the attention scores and are not built here.
+PositionEmbeddingType = Literal["absolute"]
 
 
 @model_family_meta(
@@ -159,7 +163,7 @@ class BERTConfig(LanguageModelConfig):
 
     # BERT-specific
     type_vocab_size: int = 2
-    position_embedding_type: Literal["absolute"] = "absolute"
+    position_embedding_type: PositionEmbeddingType = "absolute"
 
     # Downstream task knobs (used by the ``For*`` heads).
     num_labels: int = 2
@@ -168,5 +172,11 @@ class BERTConfig(LanguageModelConfig):
     @override
     def __post_init__(self) -> None:
         super().__post_init__()
+        check_choice(
+            type(self).__name__,
+            "position_embedding_type",
+            self.position_embedding_type,
+            get_args(PositionEmbeddingType),
+        )
         check_positive(type(self).__name__, type_vocab_size=self.type_vocab_size)
         check_classifier_head(self)

@@ -1,9 +1,10 @@
 """Shared configuration base for the multimodal domain."""
 
 from dataclasses import dataclass
-from typing import ClassVar, Literal
+from typing import ClassVar, Literal, get_args
 
 from lucid.models._base import ModelConfig
+from lucid.models._utils._common import check_choice
 
 __all__ = ["MultimodalActivation", "MultimodalModelConfig"]
 
@@ -61,6 +62,7 @@ class MultimodalModelConfig(ModelConfig):
     act_fn: MultimodalActivation = "quick_gelu"
 
     def __post_init__(self) -> None:
-        """Reject a joint space that cannot hold anything."""
+        """Reject a joint space that cannot hold anything, and an activation no tower names."""
+        check_choice(type(self).__name__, "act_fn", self.act_fn, get_args(MultimodalActivation))
         if self.embed_dim < 1:
             raise ValueError(f"embed_dim must be positive, got {self.embed_dim}")

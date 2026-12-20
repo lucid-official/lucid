@@ -8,11 +8,14 @@ and plus the RoPE-specific ``rotary_base``.
 """
 
 from dataclasses import dataclass
-from typing import ClassVar, Literal, override
+from typing import ClassVar, Literal, get_args, override
 
 from lucid.models._meta import model_family_meta
-from lucid.models._utils._common import check_divisible, check_positive
+from lucid.models._utils._common import check_choice, check_divisible, check_positive
 from lucid.models.text._common._config import LanguageModelConfig, check_classifier_head
+
+# How token positions enter the model: RoFormer rotates queries and keys, and has no table.
+PositionEmbeddingType = Literal["rotary"]
 
 
 @model_family_meta(
@@ -126,7 +129,7 @@ class RoFormerConfig(LanguageModelConfig):
     # rotates V.  The paper's Eq. 16 rotates Q and K only, and every released
     # checkpoint was trained that way, so this defaults off.
     rotary_value: bool = False
-    position_embedding_type: Literal["rotary"] = "rotary"
+    position_embedding_type: PositionEmbeddingType = "rotary"
 
     # Inherited-from-BERT extras.
     type_vocab_size: int = 2
@@ -137,6 +140,12 @@ class RoFormerConfig(LanguageModelConfig):
     def __post_init__(self) -> None:
         super().__post_init__()
         owner = type(self).__name__
+        check_choice(
+            owner,
+            "position_embedding_type",
+            self.position_embedding_type,
+            get_args(PositionEmbeddingType),
+        )
         check_positive(
             owner,
             embedding_size=self.embedding_size,

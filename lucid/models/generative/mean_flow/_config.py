@@ -17,10 +17,11 @@ the instantaneous velocity, which is available in closed form.
 """
 
 from dataclasses import dataclass
-from typing import ClassVar, Literal, override
+from typing import ClassVar, Literal, get_args, override
 
 from lucid.models._meta import model_family_meta
 from lucid.models._utils._common import (
+    check_choice,
     check_finite,
     check_non_negative,
     check_positive,
@@ -255,6 +256,8 @@ class MeanFlowConfig(GenerativeModelConfig):
         check_transformer_backbone(self)
         check_sample_space_channels(self.in_channels, self.out_channels, "the average velocity")
         owner = type(self).__name__
+        check_choice(owner, "time_conditioning", self.time_conditioning, get_args(TimeConditioning))
+        check_choice(owner, "time_sampler", self.time_sampler, get_args(TimeSampler))
         check_probability(owner, ratio_r_not_t=self.ratio_r_not_t, class_dropout=self.class_dropout)
         # adaptive_weight_eps keeps the weight finite at zero error.
         check_positive(

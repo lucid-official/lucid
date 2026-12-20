@@ -1,13 +1,18 @@
 """CLIP configuration (Radford et al., 2021)."""
 
 from dataclasses import dataclass
-from typing import ClassVar, override
+from typing import ClassVar, Final, override
 
 from lucid.models._meta import model_family_meta
-from lucid.models._utils._common import check_divisible, check_positive
+from lucid.models._utils._common import check_choice, check_divisible, check_positive
 from lucid.models.multimodal._common._config import MultimodalModelConfig
 
 __all__ = ["CLIPConfig"]
+
+# Both towers are built from ``_ResidualAttentionBlock``, whose MLP is ``_QuickGELU`` — the
+# activation the released weights were trained with — and no tower reads ``act_fn`` to pick
+# another.  Of the multimodal base's activations this family therefore builds exactly one.
+_TOWER_ACTIVATIONS: Final = ("quick_gelu",)
 
 
 @model_family_meta(
@@ -161,6 +166,7 @@ class CLIPConfig(MultimodalModelConfig):
         """Reject configurations that cannot be built or trained."""
         super().__post_init__()
         owner = type(self).__name__
+        check_choice(owner, "act_fn", self.act_fn, _TOWER_ACTIVATIONS)
         check_positive(
             owner,
             image_size=self.image_size,

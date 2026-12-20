@@ -15,12 +15,19 @@ evaluations: not fewer than a hundred, but one.
 
 from collections.abc import Sequence
 from dataclasses import dataclass, field
-from typing import ClassVar, Literal, override
+from typing import ClassVar, Literal, get_args, override
 
 from lucid.models._meta import model_family_meta
-from lucid.models._utils._common import check_divisible, check_non_negative, check_positive
+from lucid.models._utils._common import (
+    check_choice,
+    check_divisible,
+    check_non_negative,
+    check_positive,
+)
 from lucid.models.generative._common._config import (
     GenerativeModelConfig,
+    TraceMethod,
+    TraceNoise,
     check_ode_solver,
     check_sample_space_channels,
     check_unet_trunk,
@@ -49,14 +56,6 @@ TimeEmbedding = Literal["positional", "fourier"]
 # input down / read the output up through progressively resized copies.
 Progressive = Literal["none", "output_skip"]
 ProgressiveInput = Literal["none", "input_skip"]
-
-# How the divergence is obtained when scoring likelihood.  Training needs
-# none of this — the objective is a regression — but reporting bits/dim
-# does.
-TraceMethod = Literal["exact", "hutchinson"]
-
-# Distribution the Hutchinson probe is drawn from.
-TraceNoise = Literal["rademacher", "gaussian"]
 
 
 def _norm_groups(channels: int, limit: int) -> int:
@@ -343,6 +342,9 @@ class RectifiedFlowConfig(GenerativeModelConfig):
         if not self.fir_kernel or any(k <= 0 for k in self.fir_kernel):
             raise ValueError(f"fir_kernel taps must be positive, got {self.fir_kernel}")
         owner = type(self).__name__
+        check_choice(owner, "embedding_type", self.embedding_type, get_args(TimeEmbedding))
+        check_choice(owner, "progressive", self.progressive, get_args(Progressive))
+        check_choice(owner, "progressive_input", self.progressive_input, get_args(ProgressiveInput))
         check_positive(owner, fourier_scale=self.fourier_scale)
         check_non_negative(owner, init_scale=self.init_scale)
         # ``bool`` is a subtype of ``int``, so a stray ``True`` would sail

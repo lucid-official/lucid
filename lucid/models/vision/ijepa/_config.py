@@ -17,11 +17,11 @@ is :math:`\\ell_2`, the code's is smooth L1.  Each says so where it stands.
 """
 
 from dataclasses import dataclass
-from typing import ClassVar, Literal
+from typing import ClassVar, Literal, get_args
 
 from lucid.models._base import ModelConfig
 from lucid.models._meta import model_family_meta
-from lucid.models._utils._common import check_positive
+from lucid.models._utils._common import check_choice, check_positive
 from lucid.models.vision._common._jepa import check_jepa_backbone
 
 #: Which discrepancy measure the predictor is trained under.
@@ -213,6 +213,7 @@ class IJEPAConfig(ModelConfig):
             object.__setattr__(self, name, (float(value[0]), float(value[1])))
 
         check_jepa_backbone(self)
+        check_choice(type(self).__name__, "objective", self.objective, get_args(IJEPAObjective))
         check_positive(
             type(self).__name__,
             layer_norm_eps=self.layer_norm_eps,

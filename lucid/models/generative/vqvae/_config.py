@@ -12,12 +12,13 @@ units throughout, a codebook of ``K = 512`` entries of dimension
 """
 
 from dataclasses import dataclass
-from typing import ClassVar, Literal, override
+from typing import ClassVar, Literal, get_args, override
 
 from lucid.models._meta import model_family_meta
-from lucid.models._utils._common import check_non_negative, check_positive
+from lucid.models._utils._common import check_choice, check_non_negative, check_positive
 from lucid.models.generative._common._config import (
     GenerativeModelConfig,
+    ReconLoss,
     check_sample_space_channels,
     check_sample_tiles,
 )
@@ -177,13 +178,14 @@ class VQVAEConfig(GenerativeModelConfig):
     residual_hidden_channels: int = 256
 
     commitment_cost: float = 0.25
-    recon_loss: Literal["mse", "bce"] = "mse"
+    recon_loss: ReconLoss = "mse"
 
     @override
     def __post_init__(self) -> None:
         super().__post_init__()
         check_sample_space_channels(self.in_channels, self.out_channels, "the reconstruction")
         owner = type(self).__name__
+        check_choice(owner, "recon_loss", self.recon_loss, get_args(ReconLoss))
         check_positive(
             owner,
             num_embeddings=self.num_embeddings,

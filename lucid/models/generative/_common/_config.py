@@ -19,6 +19,7 @@ from typing import ClassVar, Literal, Protocol, get_args, override
 
 from lucid.models._base import ModelConfig
 from lucid.models._utils._common import (
+    check_choice,
     check_divisible,
     check_dropout,
     check_non_negative,
@@ -38,6 +39,27 @@ DenseInit = Literal["default", "fan_in_trunc_normal"]
 
 # Noise schedule shape — see ``make_beta_schedule`` in ``_utils/_generative``.
 BetaSchedule = Literal["linear", "cosine", "scaled_linear"]
+
+# What a diffusion network is trained to emit at each step.
+PredictionType = Literal["epsilon", "sample", "v_prediction"]
+
+# The likelihood a reconstructing model scores its output under: squared error on the
+# pixels, or Bernoulli cross-entropy on logits.
+ReconLoss = Literal["mse", "bce"]
+
+# Whether a world model's actions are a bounded vector or a choice among alternatives.
+ActionSpace = Literal["continuous", "discrete"]
+
+# How a continuous flow obtains the divergence of its vector field when it scores
+# likelihood.  ``"exact"`` sums the diagonal of the Jacobian, one vector-Jacobian
+# product per dimension, which is affordable only at low dimension.  ``"hutchinson"``
+# spends one product on an unbiased estimate, which is what lets the same flow reach
+# image scale.  Training the regression-style flows needs none of this.
+TraceMethod = Literal["exact", "hutchinson"]
+
+# Distribution the Hutchinson probe vector is drawn from.  Both give an unbiased
+# estimate; Rademacher has the lower variance of the two and is the usual default.
+TraceNoise = Literal["rademacher", "gaussian"]
 
 # Factorised base distribution of a normalizing flow's latent space — see
 # ``flow_prior_log_prob`` in ``_utils/_generative``.
@@ -76,6 +98,7 @@ class GenerativeModelConfig(ModelConfig):
     act_fn: GenerativeActivation = "silu"
 
     def __post_init__(self) -> None:
+        check_choice(type(self).__name__, "act_fn", self.act_fn, get_args(GenerativeActivation))
         if isinstance(self.sample_size, tuple):
             # Annotated as a pair, but a dataclass does not enforce the arity.
             sides: tuple[int, ...] = self.sample_size
@@ -134,12 +157,15 @@ class DiffusionModelConfig(GenerativeModelConfig):
     beta_start: float = 1e-4
     beta_end: float = 0.02
     beta_schedule: BetaSchedule = "linear"
-    prediction_type: Literal["epsilon", "sample", "v_prediction"] = "epsilon"
+    prediction_type: PredictionType = "epsilon"
 
     @override
     def __post_init__(self) -> None:
         super().__post_init__()
-        check_positive(type(self).__name__, num_train_timesteps=self.num_train_timesteps)
+        owner = type(self).__name__
+        check_choice(owner, "beta_schedule", self.beta_schedule, get_args(BetaSchedule))
+        check_choice(owner, "prediction_type", self.prediction_type, get_args(PredictionType))
+        check_positive(owner, num_train_timesteps=self.num_train_timesteps)
         if not 0.0 < self.beta_start < self.beta_end < 1.0:
             raise ValueError(
                 f"Require 0 < beta_start < beta_end < 1, got "
@@ -177,6 +203,11 @@ class NormalizingFlowConfig(GenerativeModelConfig):
 
     prior: FlowPrior = "logistic"
 
+    @override
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        check_choice(type(self).__name__, "prior", self.prior, get_args(FlowPrior))
+
 
 __all__ = [
     "GenerativeModelConfig",
@@ -186,7 +217,12 @@ __all__ = [
     "GenerativeActivation",
     "DenseInit",
     "BetaSchedule",
+    "PredictionType",
+    "ActionSpace",
+    "ReconLoss",
     "FlowPrior",
+    "TraceMethod",
+    "TraceNoise",
     "check_dense_init",
     "square_side",
     "patch_grid_side",
@@ -840,33 +876,41 @@ class _ODESolverConfig(Protocol):
     def atol(self) -> float: ...
     @property
     def exact_trace_max_dim(self) -> int: ...
+    @property
+    def trace_method(self) -> TraceMethod | None: ...
+    @property
+    def trace_noise(self) -> TraceNoise: ...
 
 
 def check_ode_solver(config: _ODESolverConfig) -> None:
-    """Refuse solver tolerances or a trace cut-off no adaptive solve can use.
+    """Refuse solver tolerances, a trace cut-off or a trace mode no solve can use.
 
     Neural ODE, Flow Matching and Rectified Flow integrate a vector field
     with an adaptive solver and pick the exact or the Hutchinson divergence
     by comparing the data dimension to ``exact_trace_max_dim``; they refuse
-    the same values for it.
+    the same values for it.  A ``trace_method`` other than ``"exact"`` is
+    read as Hutchinson, so a misspelt one would score likelihood with a
+    stochastic estimate it never asked for.
 
     Parameters
     ----------
     config : NeuralODEConfig or FlowMatchingConfig or RectifiedFlowConfig
-        A config with ``rtol``, ``atol`` and ``exact_trace_max_dim``.
+        A config with ``rtol``, ``atol``, ``exact_trace_max_dim``,
+        ``trace_method`` and ``trace_noise``.
 
     Raises
     ------
     ValueError
-        If ``rtol`` or ``atol`` is not positive, or ``exact_trace_max_dim``
-        is below 1.
+        If ``rtol`` or ``atol`` is not positive, ``exact_trace_max_dim``
+        is below 1, or ``trace_method`` / ``trace_noise`` names no mode.
     """
+    owner = type(config).__name__
     check_positive(
-        type(config).__name__,
-        rtol=config.rtol,
-        atol=config.atol,
-        exact_trace_max_dim=config.exact_trace_max_dim,
+        owner, rtol=config.rtol, atol=config.atol, exact_trace_max_dim=config.exact_trace_max_dim
     )
+    if config.trace_method is not None:
+        check_choice(owner, "trace_method", config.trace_method, get_args(TraceMethod))
+    check_choice(owner, "trace_noise", config.trace_noise, get_args(TraceNoise))
 
 
 class _ImaginationAgentConfig(Protocol):
@@ -896,6 +940,8 @@ class _ImaginationAgentConfig(Protocol):
     def actor_min_std(self) -> float: ...
     @property
     def pcont_scale(self) -> float: ...
+    @property
+    def action_space(self) -> ActionSpace: ...
 
 
 def check_imagination_agent(config: _ImaginationAgentConfig) -> None:
@@ -903,8 +949,9 @@ def check_imagination_agent(config: _ImaginationAgentConfig) -> None:
 
     Dreamer, Dreamer-v2 and Dreamer-v3 learn an actor and a critic on
     latent rollouts and share the sizes of those heads, the discount of the
-    return, its :math:`\\lambda`, the policy's std floor and the weight of the
-    continuation head.
+    return, its :math:`\\lambda`, the policy's std floor, the weight of the
+    continuation head and the action space.  Anything but ``"discrete"``
+    builds the continuous head, so a misspelt space would train the wrong policy.
 
     Parameters
     ----------
@@ -916,10 +963,11 @@ def check_imagination_agent(config: _ImaginationAgentConfig) -> None:
     ValueError
         If a rollout length or head size is not positive, ``discount`` is
         outside ``(0, 1]``, ``lambda_`` is outside ``[0, 1]``, ``actor_min_std``
-        is not positive, or ``pcont_scale`` is negative (``nan`` and ``inf``
-        included).
+        is not positive, ``pcont_scale`` is negative (``nan`` and ``inf``
+        included), or ``action_space`` is neither ``"continuous"`` nor ``"discrete"``.
     """
     owner = type(config).__name__
+    check_choice(owner, "action_space", config.action_space, get_args(ActionSpace))
     check_positive(
         owner,
         horizon=config.horizon,

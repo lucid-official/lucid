@@ -13,15 +13,25 @@ side) and adds the seq2seq-specific knobs:
     * ``tie_word_embeddings``   — tie LM head to the *target* embedding.
 """
 
+from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import ClassVar, override
+from types import MappingProxyType
+from typing import ClassVar, Final, override
 
 from lucid.models._meta import model_family_meta
-from lucid.models._utils._common import check_positive, check_probability
+from lucid.models._utils._common import check_choice, check_positive, check_probability
 from lucid.models.text._common._config import (
     LanguageModelConfig,
     TextActivation,
     check_classifier_head,
+)
+
+# The ``hidden_act`` values the stock encoder / decoder layers can run, mapped to the layer
+# activation each selects.  ``nn.TransformerEncoderLayer`` offers ``"relu"`` and ``"gelu"``
+# only, so ``"gelu_new"`` (the tanh form) runs the exact GELU, and ``"silu"`` / ``"swish"``
+# have no layer at all: the config refuses them rather than build a ReLU network.
+_LAYER_ACTIVATIONS: Final[Mapping[str, str]] = MappingProxyType(
+    {"gelu": "gelu", "gelu_new": "gelu", "relu": "relu"}
 )
 
 
@@ -149,6 +159,7 @@ class TransformerConfig(LanguageModelConfig):
             decoder_vocab_size=self.decoder_vocab_size,
         )
         super().__post_init__()
+        check_choice(owner, "hidden_act", self.hidden_act, tuple(_LAYER_ACTIVATIONS))
         check_classifier_head(self)
         check_probability(owner, label_smoothing=self.label_smoothing)
         if self.share_embeddings:

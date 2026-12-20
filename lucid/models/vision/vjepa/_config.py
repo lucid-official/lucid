@@ -14,11 +14,11 @@ found more stable.  Here paper and released code agree, unlike I-JEPA's.
 """
 
 from dataclasses import dataclass
-from typing import ClassVar, Literal
+from typing import ClassVar, Literal, get_args
 
 from lucid.models._base import ModelConfig
 from lucid.models._meta import model_family_meta
-from lucid.models._utils._common import check_divisible, check_positive
+from lucid.models._utils._common import check_choice, check_divisible, check_positive
 from lucid.models.vision._common._jepa import check_jepa_backbone
 
 #: Which discrepancy the predictor is trained under.  The paper and the
@@ -220,6 +220,7 @@ class VJEPAConfig(ModelConfig):
 
         owner = type(self).__name__
         check_jepa_backbone(self)
+        check_choice(owner, "objective", self.objective, get_args(VJEPAObjective))
         check_positive(
             owner,
             tubelet_size=self.tubelet_size,

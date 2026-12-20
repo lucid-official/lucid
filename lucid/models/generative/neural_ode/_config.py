@@ -7,29 +7,18 @@ that composition needs.
 """
 
 from dataclasses import dataclass
-from typing import ClassVar, Literal, override
+from typing import ClassVar, Literal, get_args, override
 
 from lucid.models._meta import model_family_meta
+from lucid.models._utils._common import check_choice
 from lucid.models.generative._common._config import (
     FlowPrior,
     NormalizingFlowConfig,
+    TraceMethod,
+    TraceNoise,
     check_ode_solver,
     check_sample_space_channels,
 )
-
-# How the divergence of the vector field is obtained each step.
-#
-# ``"exact"`` sums the diagonal of the Jacobian, which costs one
-# vector-Jacobian product per dimension — what the paper uses, and only
-# affordable at the two dimensions it experiments with.  ``"hutchinson"``
-# spends one product on an unbiased estimate instead, which is what makes
-# the same flow reach image scale.
-TraceMethod = Literal["exact", "hutchinson"]
-
-# Distribution the Hutchinson probe vector is drawn from.  Both give an
-# unbiased estimate; Rademacher has the lower variance of the two, and is
-# the usual default.
-TraceNoise = Literal["rademacher", "gaussian"]
 
 #: Which vector field to build.  ``"planar"`` is the paper's eq. (9)+(10)
 #: — a single layer of gated planar units — and is what the authors' own
@@ -217,6 +206,7 @@ class NeuralODEConfig(NormalizingFlowConfig):
         check_sample_space_channels(
             self.in_channels, self.out_channels, "a flow is a bijection: its image"
         )
+        check_choice(type(self).__name__, "field", self.field, get_args(VectorFieldKind))
         if self.hidden_dim <= 0:
             raise ValueError(f"hidden_dim must be positive, got {self.hidden_dim}")
         if self.num_blocks <= 0:

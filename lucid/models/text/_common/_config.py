@@ -13,10 +13,11 @@ decision — if only one family uses it, keep it in that family's config.
 
 from dataclasses import dataclass
 from collections.abc import Mapping
-from typing import ClassVar, Literal, Protocol
+from typing import ClassVar, Literal, Protocol, get_args
 
 from lucid.models._base import ModelConfig
 from lucid.models._utils._common import (
+    check_choice,
     check_divisible,
     check_dropout,
     check_positive,
@@ -24,7 +25,7 @@ from lucid.models._utils._common import (
 )
 
 # Activation alias accepted by every text family — narrower than the full
-# nn.functional surface so misspellings raise a Literal error early.
+# nn.functional surface; ``LanguageModelConfig`` refuses anything else.
 TextActivation = Literal["gelu", "gelu_new", "relu", "silu", "swish"]
 
 
@@ -124,6 +125,7 @@ class LanguageModelConfig(ModelConfig):
 
     def __post_init__(self) -> None:
         owner = type(self).__name__
+        check_choice(owner, "hidden_act", self.hidden_act, get_args(TextActivation))
         check_positive(
             owner,
             vocab_size=self.vocab_size,

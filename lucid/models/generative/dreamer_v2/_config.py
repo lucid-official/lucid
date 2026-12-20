@@ -12,11 +12,12 @@ so nothing is lost by not picking one.
 """
 
 from dataclasses import dataclass
-from typing import ClassVar, Literal, override
+from typing import ClassVar, Literal, get_args, override
 
 from lucid.models._meta import model_family_meta
-from lucid.models._utils._common import check_non_negative, check_positive
+from lucid.models._utils._common import check_choice, check_non_negative, check_positive
 from lucid.models.generative._common._config import (
+    ActionSpace,
     GenerativeActivation,
     WorldModelConfig,
     check_imagination_agent,
@@ -29,9 +30,6 @@ from lucid.models.generative._common._config import (
 #: analytic path for a continuous action, the score function for a discrete
 #: one, where there is no path to differentiate.
 ActorGradient = Literal["auto", "dynamics", "reinforce", "both"]
-
-#: Whether actions are a bounded vector or a choice among alternatives.
-ActionSpace = Literal["continuous", "discrete"]
 
 
 @model_family_meta(
@@ -258,6 +256,7 @@ class DreamerV2Config(WorldModelConfig):
         super().__post_init__()
         owner = type(self).__name__
         check_imagination_agent(self)
+        check_choice(owner, "actor_grad", self.actor_grad, get_args(ActorGradient))
         check_positive(owner, slow_target_update=self.slow_target_update)
         if self.discrete < 2:
             raise ValueError(

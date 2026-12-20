@@ -7,12 +7,14 @@ field and removes the solve.
 """
 
 from dataclasses import dataclass, field
-from typing import ClassVar, Literal, override
+from typing import ClassVar, Literal, get_args, override
 
 from lucid.models._meta import model_family_meta
-from lucid.models._utils._common import check_dropout, check_positive
+from lucid.models._utils._common import check_choice, check_dropout, check_positive
 from lucid.models.generative._common._config import (
     GenerativeModelConfig,
+    TraceMethod,
+    TraceNoise,
     check_ode_solver,
     check_sample_space_channels,
     check_unet_group_widths,
@@ -26,14 +28,6 @@ from lucid.models.generative._common._config import (
 # is included because the paper's central claim is a comparison between
 # them on the same objective.
 ProbabilityPath = Literal["ot", "diffusion"]
-
-# How the divergence is obtained when scoring likelihood.  Training needs
-# none of this — that is the whole point of the method — but reporting
-# bits/dim does.
-TraceMethod = Literal["exact", "hutchinson"]
-
-# Distribution the Hutchinson probe is drawn from.
-TraceNoise = Literal["rademacher", "gaussian"]
 
 
 @model_family_meta(
@@ -245,6 +239,7 @@ class FlowMatchingConfig(GenerativeModelConfig):
         check_unet_group_widths(self)
         check_sample_space_channels(self.in_channels, self.out_channels, "the velocity field")
         owner = type(self).__name__
+        check_choice(owner, "path", self.path, get_args(ProbabilityPath))
         # The target path ends at noise of std sigma_min: [0, 1), and 0 is the plain linear path.
         check_dropout(owner, sigma_min=self.sigma_min)
         check_positive(owner, beta_min=self.beta_min, beta_max=self.beta_max)

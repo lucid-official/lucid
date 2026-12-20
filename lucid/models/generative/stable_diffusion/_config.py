@@ -1,10 +1,11 @@
 """Stable Diffusion configuration (Rombach et al., 2022)."""
 
 from dataclasses import dataclass
-from typing import ClassVar, override
+from typing import ClassVar, Final, override
 
 from lucid.models._meta import model_family_meta
 from lucid.models._utils._common import (
+    check_choice,
     check_divisible,
     check_non_negative,
     check_positive,
@@ -17,6 +18,10 @@ from lucid.models.generative._common._config import (
 )
 
 __all__ = ["StableDiffusionConfig"]
+
+# The curves the family's sampler schedule builds.  ``"cosine"`` is a ``BetaSchedule`` this
+# scheduler does not implement, and it reads any value but ``"scaled_linear"`` as linear.
+_BETA_SCHEDULES: Final = ("linear", "scaled_linear")
 
 
 def _check_unet_widths(owner: str, widths: tuple[int, ...], head_dim: int) -> None:
@@ -265,10 +270,7 @@ class StableDiffusionConfig(DiffusionModelConfig):
                 owner, name, widths, "norm_num_groups", (self.norm_num_groups,) * len(widths)
             )
         _check_unet_widths(owner, self.unet_block_out_channels, self.attention_head_dim)
-        if self.beta_schedule not in ("linear", "scaled_linear"):
-            raise ValueError(
-                f"beta_schedule must be 'linear' or 'scaled_linear', got {self.beta_schedule!r}"
-            )
+        check_choice(owner, "beta_schedule", self.beta_schedule, _BETA_SCHEDULES)
         if not 0.0 < self.beta_start < self.beta_end < 1.0:
             raise ValueError(
                 f"betas must satisfy 0 < start < end < 1, got {self.beta_start} and {self.beta_end}"
