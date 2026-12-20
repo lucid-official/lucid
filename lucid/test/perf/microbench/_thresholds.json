@@ -1,5 +1,5 @@
 {
-  "_comment": "Per-op timing ceilings in seconds. Threshold checks apply a 25% tolerance band on top of these values. A case with a _provenance entry is a hosted-runner ceiling; the rest were set by hand on Apple M-series CPU and sit 2x or more above the slowest hosted run (LCD-947 audit). Record a ceiling from many runs, never one: tools/record_perf_ceilings.py; --audit sweeps the whole file against the perf-history artifacts. Re-record after intentional kernel changes.",
+  "_comment": "Per-op timing ceilings in seconds. Threshold checks apply a 25% tolerance band on top of these values. A case with a _provenance entry is a hosted-runner ceiling; the rest were set by hand on Apple M-series CPU and sit 2x or more above the slowest hosted run (LCD-947 audit). Record a ceiling from many runs, never one: tools/record_perf_ceilings.py; --audit sweeps the whole file against the perf-history artifacts. Re-record after intentional kernel changes. The *_metal cases run only where there is a Metal device (hosted CI has none); they were set by hand from the Mac Studio M4 Max measurements in LCD-1141 (each limit sits below the time before that change) and are to be re-recorded from the Studio.",
   "add_2048_cpu": 0.005,
   "mul_2048_cpu": 0.005,
   "matmul_64x64_cpu": 0.01,
@@ -18,6 +18,10 @@
   "ifft_256x4096_cpu": 0.00446,
   "kaiser_64_cpu": 0.000757,
   "batch_norm_backward_32x64x56x56_cpu": 0.006,
+  "conv2d_weight_grad_stem_16x3x224x224_metal": 0.004,
+  "conv2d_weight_grad_3x3_16x64x56x56_metal": 0.0016,
+  "conv2d_weight_grad_1x1s2_16x64x56x56_metal": 0.0006,
+  "max_pool2d_backward_16x64x112x112_metal": 0.0018,
   "_provenance": {
     "roll_256x4096_cpu": "LCD-867/947: slowest of 55+ hosted CI runs 2026-11-04..10 = 0.952 ms; ceiling 0.876 ms * 1.25 puts the limit 1.15x above it",
     "fftshift_256x4096_cpu": "LCD-867/947: slowest of 55+ hosted CI runs 2026-11-04..10 = 0.956 ms; ceiling 0.880 ms * 1.25 puts the limit 1.15x above it",

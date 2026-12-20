@@ -214,3 +214,98 @@ class TestBatchNormMicrobench:
             assert_no_regression(
                 f"batch_norm_backward_32x64x56x56_{device}", bench.last_elapsed, _THRESHOLDS
             )
+
+
+@pytest.mark.perf
+class TestMetalConvPoolBackwardMicrobench:
+    """The ResNet-18 backward layers that cost Metal its training step (LCD-1141), batch 16.
+
+    On the Mac Studio the stem's weight gradient took 11.4 ms (the reference 2.3), a 3x3
+    body layer 2.8 (0.76), a 1x1 stride-2 projection 0.91 (0.24), and the overlapping
+    3x3 stride-2 max pool's backward 12.1 (1.65): MLX's own convolution reduces the whole
+    batch in a few threadgroups, and the pool scattered with atomics.  Each ceiling sits
+    below the time before that change, so it fails if the old formulation comes back.
+    Backward only, through ``autograd.grad`` for just the gradient that is timed (a
+    ``.backward()`` would also compute the input gradient and accumulate into the leaves);
+    the forward is evaluated, and one backward run, beforehand.
+    """
+
+    def _weight_grad(self, bench, device, name, x_shape, w_shape, stride, padding):
+        from lucid.nn.functional import conv2d
+
+        rng = np.random.default_rng(0)
+        x = lucid.tensor(rng.standard_normal(x_shape).astype(np.float32), device=device)
+        w = lucid.tensor(
+            rng.standard_normal(w_shape).astype(np.float32), device=device, requires_grad=True
+        )
+        y = conv2d(x, w, None, stride, padding)
+        seed = lucid.tensor(rng.standard_normal(tuple(y.shape)).astype(np.float32), device=device)
+        y[0, 0, 0, 0].item()
+
+        def step():
+            (dw,) = lucid.autograd.grad(y, [w], grad_outputs=seed, retain_graph=True)
+            return dw
+
+        step()  # the first call compiles the kernels; the timed ones should not
+        bench(step)
+        if hasattr(bench, "last_elapsed"):
+            assert_no_regression(name, bench.last_elapsed, _THRESHOLDS)
+
+    def test_conv2d_weight_grad_stem_16x3x224x224(self, bench, device_gpu_only: str) -> None:
+        self._weight_grad(
+            bench,
+            device_gpu_only,
+            "conv2d_weight_grad_stem_16x3x224x224_metal",
+            (16, 3, 224, 224),
+            (64, 3, 7, 7),
+            2,
+            3,
+        )
+
+    def test_conv2d_weight_grad_3x3_16x64x56x56(self, bench, device_gpu_only: str) -> None:
+        self._weight_grad(
+            bench,
+            device_gpu_only,
+            "conv2d_weight_grad_3x3_16x64x56x56_metal",
+            (16, 64, 56, 56),
+            (64, 64, 3, 3),
+            1,
+            1,
+        )
+
+    def test_conv2d_weight_grad_1x1s2_16x64x56x56(self, bench, device_gpu_only: str) -> None:
+        self._weight_grad(
+            bench,
+            device_gpu_only,
+            "conv2d_weight_grad_1x1s2_16x64x56x56_metal",
+            (16, 64, 56, 56),
+            (128, 64, 1, 1),
+            2,
+            0,
+        )
+
+    def test_max_pool2d_backward_16x64x112x112(self, bench, device_gpu_only: str) -> None:
+        from lucid.nn.functional import max_pool2d
+
+        rng = np.random.default_rng(0)
+        x = lucid.tensor(
+            rng.standard_normal((16, 64, 112, 112)).astype(np.float32),
+            device=device_gpu_only,
+            requires_grad=True,
+        )
+        y = max_pool2d(x, 3, 2, 1)
+        seed = lucid.tensor(
+            rng.standard_normal(tuple(y.shape)).astype(np.float32), device=device_gpu_only
+        )
+        y[0, 0, 0, 0].item()
+
+        def step():
+            (dx,) = lucid.autograd.grad(y, [x], grad_outputs=seed, retain_graph=True)
+            return dx
+
+        step()  # the first call compiles the kernels; the timed ones should not
+        bench(step)
+        if hasattr(bench, "last_elapsed"):
+            assert_no_regression(
+                "max_pool2d_backward_16x64x112x112_metal", bench.last_elapsed, _THRESHOLDS
+            )
