@@ -7,7 +7,6 @@ knobs — see :mod:`lucid.models.text.gpt2._model` for the architectural
 choices that follow from them.
 """
 
-from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import ClassVar, override
 
@@ -16,11 +15,6 @@ from lucid.models.text._common._config import (
     LanguageModelConfig,
     TextActivation,
     check_classifier_head,
-)
-
-
-_DEFAULT_ID_DEBT = (
-    "defaults to 50256 whatever vocab_size is; call sites to fix (LCD-1132 follow-up)"
 )
 
 
@@ -75,6 +69,10 @@ class GPT2Config(LanguageModelConfig):
     overriding ``hidden_size`` / ``num_hidden_layers`` / ``num_attention_heads``
     — see :mod:`lucid.models.text.gpt2._pretrained` for the canonical table.
 
+    ``bos_token_id`` and ``eos_token_id`` default to the published
+    ``<|endoftext|>`` row (50256).  With a smaller ``vocab_size`` pass ids
+    inside it, or ``None``: an id outside the vocabulary is refused.
+
     Examples
     --------
     >>> from lucid.models.text.gpt2._config import GPT2Config
@@ -83,16 +81,15 @@ class GPT2Config(LanguageModelConfig):
     'gpt2'
     >>> cfg.hidden_size, cfg.vocab_size
     (768, 50257)
+    >>> GPT2Config(vocab_size=32)
+    Traceback (most recent call last):
+        ...
+    ValueError: GPT2Config: bos_token_id must be a token id in [0, 32), got 50256
+    >>> GPT2Config(vocab_size=32, bos_token_id=None, eos_token_id=31).vocab_size
+    32
     """
 
     model_type: ClassVar[str] = "gpt2"
-    # The published defaults (50256, the last id of the 50257 vocabulary) are kept when a
-    # test or a fine-tune shrinks ``vocab_size``.  Dozens of call sites do that, so the
-    # range check waits for the follow-up to LCD-1132 that fixes them; delete this entry then.
-    unchecked_token_ids: ClassVar[Mapping[str, str]] = {
-        "bos_token_id": _DEFAULT_ID_DEBT,
-        "eos_token_id": _DEFAULT_ID_DEBT,
-    }
 
     # GPT-2 small (124M) defaults.
     vocab_size: int = 50_257  # BPE merges from the official release
@@ -104,7 +101,10 @@ class GPT2Config(LanguageModelConfig):
     hidden_act: TextActivation = "gelu_new"
 
     # The released BPE tokenizer assigns the EOT token (``<|endoftext|>``) id
-    # 50256 — used as both BOS and EOS, with no padding token.
+    # 50256 — used as both BOS and EOS, with no padding token.  The ids are the
+    # published ones whatever ``vocab_size`` is, so a config with a smaller
+    # vocabulary names its own (or ``None``): ``check_token_ids`` refuses a row
+    # the table does not have.
     pad_token_id: int | None = None
     bos_token_id: int | None = 50_256
     eos_token_id: int | None = 50_256
