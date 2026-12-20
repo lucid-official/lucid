@@ -247,6 +247,18 @@ def _resolve_dtype_name(d: _DtypeCls | type[_DtypeCls] | _C_engine.Dtype | str) 
     raise TypeError(f"Cannot resolve dtype name for {type(d).__name__}: {d!r}")
 
 
+# (bits, explicit mantissa bits, largest exponent, resolution) of each floating
+# format.  ``finfo`` derives every other limit from these, exactly: a decimal
+# rounding of ``eps`` / ``max`` / ``tiny`` is the same number once stored back
+# in its own dtype, but not as the Python float callers compare it against.
+_FINFO_FORMATS: dict[str, tuple[int, int, int, float]] = {
+    "float64": (64, 52, 1023, 1e-15),
+    "float32": (32, 23, 127, 1e-6),
+    "float16": (16, 10, 15, 1e-3),
+    "bfloat16": (16, 7, 127, 1e-2),
+}
+
+
 @_dc.dataclass(frozen=True)
 class finfo:
     """Floating-point dtype info — mirrors ``numpy.finfo`` (and the reference framework's ``finfo``).
@@ -283,30 +295,23 @@ class finfo:
         --------
         >>> import lucid
         >>> lucid.finfo(lucid.float32).eps
-        1.1920929e-07
+        1.1920928955078125e-07
         >>> lucid.finfo(lucid.float32).max
-        3.4028235e+38
+        3.4028234663852886e+38
         """
         # Resolve to a lucid dtype name first — bfloat16 and float16 share the
         # same engine enum (F16), so we can't distinguish them via the engine.
         name = _resolve_dtype_name(dt)
         name = {"complex64": "float32", "complex128": "float64"}.get(name, name)
-        table: dict[str, tuple[int, float, float, float, float, float]] = {
-            "float64": (
-                64,
-                2.220446049250313e-16,
-                1.7976931348623157e308,
-                -1.7976931348623157e308,
-                2.2250738585072014e-308,
-                1e-15,
-            ),
-            "float32": (32, 1.1920929e-7, 3.4028235e38, -3.4028235e38, 1.1754944e-38, 1e-6),
-            "float16": (16, 9.7656e-4, 65504.0, -65504.0, 6.1035e-5, 1e-3),
-            "bfloat16": (16, 7.8125e-3, 3.3895314e38, -3.3895314e38, 1.1754944e-38, 1e-2),
-        }
-        if name not in table:
+        if name not in _FINFO_FORMATS:
             raise TypeError(f"finfo expects a floating dtype, got {dt!r}")
-        bits, eps, mx, mn, tiny, res = table[name]
+        bits, mantissa_bits, max_exponent, res = _FINFO_FORMATS[name]
+        # Powers of two, so each product below is exact in a float64.  The
+        # largest finite value is the all-ones mantissa at the top exponent.
+        eps = 2.0**-mantissa_bits
+        mx = (2.0 - eps) * 2.0**max_exponent
+        tiny = 2.0 ** (1 - max_exponent)
+        mn = -mx
         object.__setattr__(self, "bits", bits)
         object.__setattr__(self, "eps", eps)
         object.__setattr__(self, "max", mx)

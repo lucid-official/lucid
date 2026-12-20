@@ -550,6 +550,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - derive tableaux in their own decimal context (LCD-1156)
 
+- finfo holds the exact IEEE constants (LCD-1156)
+
 ### Added
 
 - expose Tracer.is_constant for a value kept past the call
