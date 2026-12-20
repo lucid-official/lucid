@@ -118,6 +118,7 @@
 #include "MlxBridge.h"
 #include "PNorm.h"
 #include "PoolBackward.h"
+#include "PoolForward.h"
 #include "Pow.h"
 #include "SdpaHeadDim.h"
 #include "ShapelessFused.h"

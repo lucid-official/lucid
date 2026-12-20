@@ -57,6 +57,14 @@ std::vector<Storage> GpuBackend::max_pool_nd_forward(const Storage& x,
         right_extra[i] = extra;
         K_total *= K[i];
     }
+    // One pass over the input per output element; the MLX formulation below stays for the
+    // calls the kernel declines (an empty tensor, a dtype it does not take, more than 2^32
+    // elements).
+    if (auto fast = gpu::max_pool_forward(
+            *gx.arr, gpu::make_pool_geometry(B, C, S, O, K, stride, opts.pad, N))) {
+        return {Storage{gpu::wrap_mlx_array(std::move((*fast)[0]), dt)},
+                Storage{gpu::wrap_mlx_array(std::move((*fast)[1]), Dtype::I32)}};
+    }
     auto neg_inf = max_pool_pad_value(dt);
     std::vector<std::pair<int, int>> pad_widths;
     pad_widths.emplace_back(0, 0);
@@ -208,6 +216,11 @@ Storage GpuBackend::avg_pool_nd_forward(const Storage& x,
         // it adds nothing to the sum, and the divisor below excludes it.
         right_extra[i] = gpu_ceil_overhang(S[i], K[i], stride[i], opts.pad[i], O[i]);
         Sp[i] = S[i] + 2 * opts.pad[i] + right_extra[i];
+    }
+    if (auto fast = gpu::avg_pool_forward(
+            *gx.arr, gpu::make_pool_geometry(B, C, S, O, K, stride, opts.pad, N),
+            opts.count_include_pad)) {
+        return Storage{gpu::wrap_mlx_array(std::move(*fast), dt)};
     }
     // The window sums and their division accumulate in float32 for a
     // half input (see ``widen_half``): a float16 global average over a

@@ -84,6 +84,22 @@ inline PoolGeometry make_pool_geometry(int batch,
     return geo;
 }
 
+// The template constants of a pooling kernel: the dtype ``T`` and the window geometry ``K*``,
+// ``ST*`` and ``PD*`` (kernel, stride, padding per dimension).  A kernel that takes them
+// compiles once per geometry, which unrolls its window loops.
+inline std::vector<std::pair<std::string, ::mlx::core::fast::TemplateArg>>
+pool_window_constants(::mlx::core::Dtype dtype, const PoolGeometry& geo) {
+    std::vector<std::pair<std::string, ::mlx::core::fast::TemplateArg>> constants{{"T", dtype}};
+    const auto add = [&constants](const char* prefix, const std::array<int, 3>& values) {
+        for (std::size_t d = 0; d < 3; ++d)
+            constants.emplace_back(prefix + std::to_string(d), values[d]);
+    };
+    add("K", geo.kernel);
+    add("ST", geo.stride);
+    add("PD", geo.pad);
+    return constants;
+}
+
 namespace pool_bwd_detail {
 
 // One thread per input element; ``thread_position_in_grid`` is (last spatial
@@ -175,20 +191,11 @@ inline ::mlx::core::array run(bool with_argmax,
         inputs.push_back(*argmax);
     inputs.emplace_back(extents.data(), mx::Shape{6}, mx::int32);
 
-    std::vector<std::pair<std::string, mx::fast::TemplateArg>> constants{{"T", dtype}};
-    const auto add = [&constants](const char* prefix, const std::array<int, 3>& values) {
-        for (std::size_t d = 0; d < 3; ++d)
-            constants.emplace_back(prefix + std::to_string(d), values[d]);
-    };
-    add("K", geo.kernel);
-    add("ST", geo.stride);
-    add("PD", geo.pad);
-
     const int tx = std::min(geo.in[2], 32);
     const int ty = std::min(geo.in[1], 256 / tx);
     return kernel(with_argmax)(inputs, {geo.in_shape}, {dtype},
                                {geo.in[2], geo.in[1], static_cast<int>(rows)}, {tx, ty, 1},
-                               std::move(constants), std::nullopt, false, {})[0];
+                               pool_window_constants(dtype, geo), std::nullopt, false, {})[0];
 }
 
 }  // namespace pool_bwd_detail
