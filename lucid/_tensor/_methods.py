@@ -284,7 +284,7 @@ def _mode(self: Tensor, dim: int = -1, keepdim: bool = False) -> tuple[Tensor, T
 
 def _quantile(
     self: Tensor,
-    q: float | Sequence[float] | Tensor,
+    q: float | Tensor,
     dim: int | None = None,
     keepdim: bool = False,
     *,
@@ -298,7 +298,7 @@ def _quantile(
 
 def _nanquantile(
     self: Tensor,
-    q: float | Sequence[float] | Tensor,
+    q: float | Tensor,
     dim: int | None = None,
     keepdim: bool = False,
     *,

@@ -610,6 +610,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - honour or refuse generative act_fn (LCD-1166)
 
+- refuse a 2-D, mistyped or list q in quantile (LCD-1135)
+
 ### Added
 
 - expose Tracer.is_constant for a value kept past the call

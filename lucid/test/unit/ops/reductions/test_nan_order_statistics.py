@@ -389,20 +389,22 @@ def test_nanquantile_matches_reference(
     np.testing.assert_allclose(_np(x.grad), _np(want_x.grad), rtol=1e-6)
 
 
-@pytest.mark.parametrize("q", [0.4, [0.25, 0.75]], ids=["scalar_q", "list_q"])
+@pytest.mark.parametrize("q", [0.4, [0.25, 0.75]], ids=["scalar_q", "vector_q"])
 @pytest.mark.parametrize("keepdim", [False, True], ids=["drop", "keep"])
 @pytest.mark.parametrize("data", [5.0, [3.0, 1.0, 2.0], _DATA["no_nan"]])
 def test_quantile_keepdim_and_method_match_reference(
     ref: ModuleType, device: str, data: object, keepdim: bool, q: object
 ) -> None:
     x, want_x = _pair(ref, data, "float32", device, False)
+    # A vector of quantiles is a tensor on the input's device and of its dtype, in both.
     q_ref = ref.tensor(q) if isinstance(q, list) else q
+    q_mine = lucid.tensor(q, device=device) if isinstance(q, list) else q
     for fn_l, m_name, fn_r in (
         (lucid.quantile, "quantile", ref.quantile),
         (lucid.nanquantile, "nanquantile", ref.nanquantile),
     ):
-        got = fn_l(x, q, None, keepdim=keepdim)
-        got_m = getattr(x, m_name)(q, None, keepdim=keepdim)
+        got = fn_l(x, q_mine, None, keepdim=keepdim)
+        got_m = getattr(x, m_name)(q_mine, None, keepdim=keepdim)
         want = fn_r(want_x, q_ref, None, keepdim=keepdim)
         assert tuple(got.shape) == tuple(want.shape)
         assert tuple(got_m.shape) == tuple(want.shape)

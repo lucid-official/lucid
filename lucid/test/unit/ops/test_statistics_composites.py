@@ -38,6 +38,12 @@ def _v(x):
     return np.asarray(x.numpy())
 
 
+def _q(values):
+    """A ``q`` vector: a tensor of the data's dtype, which is the only form a vector of
+    quantiles takes (a list is refused, and a float32 ``q`` beside float64 data too)."""
+    return lucid.tensor(values, dtype=lucid.float64)
+
+
 def _close(got, want, atol=1e-8):
     assert got.shape == want.shape, f"shape {got.shape} != {want.shape}"
     assert np.allclose(got, want, atol=atol, equal_nan=True)
@@ -51,8 +57,8 @@ def test_quantile_of_a_vector(q):
     _close(_v(lucid.quantile(_t(V), q)), np.quantile(V, q))
 
 
-def test_a_list_of_quantiles_adds_a_leading_axis():
-    _close(_v(lucid.quantile(_t(V), [0.1, 0.5, 0.9])), np.quantile(V, [0.1, 0.5, 0.9]))
+def test_a_vector_of_quantiles_adds_a_leading_axis():
+    _close(_v(lucid.quantile(_t(V), _q([0.1, 0.5, 0.9]))), np.quantile(V, [0.1, 0.5, 0.9]))
 
 
 @pytest.mark.parametrize("dim", [0, 1])
@@ -84,7 +90,9 @@ def test_an_unknown_interpolation_rule_is_refused():
 
 def test_nanquantile_ignores_the_nans():
     _close(_v(lucid.nanquantile(_t(V_NAN), 0.5)), np.nanquantile(V_NAN, 0.5))
-    _close(_v(lucid.nanquantile(_t(V_NAN), [0.25, 0.75])), np.nanquantile(V_NAN, [0.25, 0.75]))
+    _close(
+        _v(lucid.nanquantile(_t(V_NAN), _q([0.25, 0.75]))), np.nanquantile(V_NAN, [0.25, 0.75])
+    )
 
 
 def test_a_single_nan_is_what_separates_it_from_quantile():
@@ -110,9 +118,10 @@ def test_quantile_poisons_only_the_slices_holding_a_nan(dim, keepdim):
     )
 
 
-def test_quantile_poisons_per_slice_for_a_list_of_quantiles():
+def test_quantile_poisons_per_slice_for_a_vector_of_quantiles():
     _close(
-        _v(lucid.quantile(_t(X_NAN), [0.25, 0.75], dim=0)), np.quantile(X_NAN, [0.25, 0.75], axis=0)
+        _v(lucid.quantile(_t(X_NAN), _q([0.25, 0.75]), dim=0)),
+        np.quantile(X_NAN, [0.25, 0.75], axis=0),
     )
 
 

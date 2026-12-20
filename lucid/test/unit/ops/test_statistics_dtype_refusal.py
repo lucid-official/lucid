@@ -153,8 +153,6 @@ def test_every_element_of_a_tensor_q_is_checked(device: str, op: str, bad: float
     with pytest.raises(RuntimeError, match="must be in the range"):
         getattr(lucid, op)(x, lucid.tensor([0.25, bad, 0.75], device=device))
     with pytest.raises(RuntimeError, match="must be in the range"):
-        getattr(lucid, op)(x, [0.25, 0.5, bad])
-    with pytest.raises(RuntimeError, match="must be in the range"):
         getattr(lucid, op)(x, lucid.tensor(bad, device=device))
 
 

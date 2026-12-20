@@ -2181,7 +2181,6 @@
     "lucid/utils/transforms/functional.py": 1
    },
    "RET505": {
-    "lucid/_ops/composite/statistics.py": 1,
     "lucid/_tensor/_indexing.py": 1,
     "lucid/nn/functional/normalization.py": 1
    },

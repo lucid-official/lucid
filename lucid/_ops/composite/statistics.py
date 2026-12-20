@@ -8,7 +8,7 @@ import lucid
 from lucid import _promotion
 from lucid._C import engine as _C_engine
 from lucid._dispatch import _unwrap, _wrap
-from lucid._scalar_args import _as_int
+from lucid._scalar_args import _as_float, _as_int
 from lucid._ops._autocast import _autocast_entry
 from lucid._ops._bool_refusal import (
     refuse,
@@ -139,26 +139,32 @@ def _nanquantile_along(
     return results
 
 
-def _read_q(q: float | Sequence[float] | Tensor) -> tuple[list[float], bool, bool]:
-    """``q`` as floats, whether it names one quantile, and whether it is a plain number."""
+def _read_q(op: str, q: float | Tensor) -> tuple[list[float], bool, bool]:
+    """``q`` as floats, whether it names one quantile, and whether it is a plain number.
+
+    ``q`` is a number or a tensor — a sequence is not a quantile, as in the reference, whose
+    argument parser answers a ``TypeError`` before any check of the input.  A tensor is a scalar
+    or a vector; the rank is refused here, the dtype and device where the input's are known
+    (:func:`_require_q_matches`).
+    """
     if isinstance(q, lucid.Tensor):
+        if q.ndim > 1:
+            raise _C_engine.InvalidArgument("quantile() q must be a scalar or 1D tensor")
         if q.ndim == 0:
             return [float(q.item())], True, False
         return [float(q[i].item()) for i in range(q.shape[0])], False, False
-    elif hasattr(q, "__iter__"):
-        return [float(v) for v in q], False, False
-    else:
-        return [float(q)], True, True
+    return [_as_float(op, "q", q)], True, True
 
 
-def _parse_q(q: float | Sequence[float] | Tensor) -> tuple[list[float], bool]:
+def _parse_q(op: str, q: float | Tensor) -> tuple[list[float], bool]:
     """Return (q_list of floats, scalar_flag); a ``q`` outside ``[0, 1]`` is refused.
 
     The reference reads ``q`` before it looks at the input, so the entries call this first.  A
-    NaN is outside the range.  A plain number is named in the message; a tensor or a sequence
-    is not, as in the reference.
+    NaN is outside the range.  A plain number is named in the message; a tensor is not, as in
+    the reference.  A ``q`` that is neither a number nor a tensor (a list, a tuple), or a tensor
+    of more than one dimension, is refused too.
     """
-    values, scalar, number = _read_q(q)
+    values, scalar, number = _read_q(op, q)
     bad = [v for v in values if not 0.0 <= v <= 1.0]
     if bad and number:
         raise _C_engine.InvalidArgument(
@@ -169,12 +175,43 @@ def _parse_q(q: float | Sequence[float] | Tensor) -> tuple[list[float], bool]:
     return values, scalar
 
 
+def _quantile_operands(input: Tensor, q: float | Tensor) -> tuple[_C_engine.TensorImpl, ...]:
+    """The operands autocast casts at the entry: ``input``, and ``q`` when it is a tensor.
+
+    The reference's autocast casts every floating tensor an op is handed, so a half ``q`` beside
+    a half input reaches the check below as float32 and float32, and is answered.
+    """
+    if isinstance(q, lucid.Tensor):
+        return (_unwrap(input), _unwrap(q))
+    return (_unwrap(input),)
+
+
+def _require_q_matches(x: _C_engine.TensorImpl, held: Sequence[_C_engine.TensorImpl]) -> None:
+    """Refuse a ``q`` tensor whose dtype or device is not the input's, as the reference does.
+
+    Run after the cast and after the input's own dtype refusal, in the reference's order: a
+    float64 ``q`` beside a float32 input is the same refusal as an integer one, and the dtype is
+    asked before the device.  ``held`` is the operands past ``x``: empty for a number, which
+    takes the input's dtype and device.
+    """
+    if not held:
+        return
+    if held[0].dtype != x.dtype:
+        raise _C_engine.InvalidArgument(
+            "quantile() q tensor must be same dtype as the input tensor"
+        )
+    if held[0].device != x.device:
+        raise _C_engine.InvalidArgument(
+            "quantile() q tensor must be on the same device as the input tensor"
+        )
+
+
 # ── public API ────────────────────────────────────────────────────────────────
 
 
 def quantile(
     input: Tensor,
-    q: float | Sequence[float] | Tensor,
+    q: float | Tensor,
     dim: int | None = None,
     keepdim: bool = False,
     *,
@@ -186,10 +223,12 @@ def quantile(
     ----------
     input : Tensor
         Real-valued input.
-    q : float, sequence of float, or Tensor
-        Quantile(s) in :math:`[0, 1]`.  A single ``q`` returns a tensor
-        without the leading quantile axis; a sequence/tensor adds a
-        leading axis of length ``len(q)``.
+    q : float or Tensor
+        Quantile(s) in :math:`[0, 1]`.  A number or a 0-d tensor returns a
+        tensor without the leading quantile axis; a 1-D tensor adds a
+        leading axis of length ``len(q)``.  A tensor ``q`` has the dtype and
+        device of ``input`` and at most one dimension; a list or tuple is
+        not accepted — pass ``lucid.tensor(q, dtype=input.dtype)``.
     dim : int, optional
         Axis along which to reduce.  ``None`` (default) reduces over
         the flattened input.
@@ -210,25 +249,30 @@ def quantile(
     Raises
     ------
     RuntimeError
-        ``q`` is outside :math:`[0, 1]` (any element of a sequence or tensor, NaN included), or
-        ``input`` is a bool, integer, complex, float16 or bfloat16 tensor, as in the reference
-        framework (a half input is answered under autocast, which widens it to float32 first).
+        ``q`` is outside :math:`[0, 1]` (any element of a tensor, NaN included), a tensor of more
+        than one dimension, or a tensor whose dtype or device is not ``input``'s; or ``input`` is
+        a bool, integer, complex, float16 or bfloat16 tensor, as in the reference framework (a
+        half input is answered under autocast, which widens it, and a tensor ``q``, to float32
+        first).
+    TypeError
+        ``q`` is neither a number nor a tensor (a list or a tuple, for one).
 
     See Also
     --------
     nanquantile : NaN-aware sibling.
     """
-    q_list, scalar_q = _parse_q(q)
+    q_list, scalar_q = _parse_q("quantile", q)
     refuse("quantile", input)
     refuse_complex("quantile", input)
     if dim is not None:
         dim = _wrap_dim(dim, input.ndim, "quantile")
     if input.numel() == 0:
         raise _C_engine.InvalidArgument("quantile() input tensor must be non-empty")
-    with _autocast_entry("quantile", _unwrap(input)) as (xi,):
+    with _autocast_entry("quantile", *_quantile_operands(input, q)) as (xi, *held):
         input = _wrap(xi)
         # After the cast: the reference widens a half under autocast, and refuses it otherwise.
         refuse_half("quantile", input)
+        _require_q_matches(xi, held)
 
         # A NaN anywhere in the slice poisons its quantile — that is the whole
         # difference from :func:`nanquantile`, and it has to be stated rather
@@ -247,7 +291,7 @@ def quantile(
             if input.ndim == 0:
                 # A 0-d tensor's notional axis is the whole of it, with or
                 # without ``keepdim``: the quantile of its one-element view.
-                return quantile(input.reshape(1), q, 0, False, interpolation=interpolation)
+                input, dim, keepdim = input.reshape(1), 0, False
             sorted_x = lucid.sort(input, dim).values
             n = input.shape[dim]
             results = _quantile_sorted(sorted_x, q_list, dim, keepdim, interpolation, n)
@@ -269,7 +313,7 @@ def _pack_quantile_results(
 
 def nanquantile(
     input: Tensor,
-    q: float | Sequence[float] | Tensor,
+    q: float | Tensor,
     dim: int | None = None,
     keepdim: bool = False,
     *,
@@ -284,10 +328,12 @@ def nanquantile(
     input : Tensor
         Real-valued input.  ``NaN`` entries are masked out before
         sorting.
-    q : float, sequence of float, or Tensor
-        Quantile(s) in :math:`[0, 1]`.  A single ``q`` returns a tensor
-        without the leading quantile axis; a sequence/tensor adds a
-        leading axis of length ``len(q)``.
+    q : float or Tensor
+        Quantile(s) in :math:`[0, 1]`.  A number or a 0-d tensor returns a
+        tensor without the leading quantile axis; a 1-D tensor adds a
+        leading axis of length ``len(q)``.  A tensor ``q`` has the dtype and
+        device of ``input`` and at most one dimension; a list or tuple is
+        not accepted — pass ``lucid.tensor(q, dtype=input.dtype)``.
     dim : int, optional
         Axis along which to reduce.  ``None`` (default) reduces over
         the flattened input.
@@ -308,23 +354,27 @@ def nanquantile(
     Raises
     ------
     RuntimeError
-        As :func:`quantile`: ``q`` outside :math:`[0, 1]`, or an ``input`` that is not a float32
-        or float64 tensor.
+        As :func:`quantile`: ``q`` outside :math:`[0, 1]`, a tensor ``q`` of more than one
+        dimension or of another dtype or device than ``input``, or an ``input`` that is not a
+        float32 or float64 tensor.
+    TypeError
+        As :func:`quantile`: ``q`` is neither a number nor a tensor.
 
     See Also
     --------
     quantile : NaN-unaware version (a single ``NaN`` poisons the slice).
     """
-    q_list, scalar_q = _parse_q(q)
+    q_list, scalar_q = _parse_q("nanquantile", q)
     refuse("nanquantile", input)
     refuse_complex("nanquantile", input)
     if dim is not None:
         dim = _wrap_dim(dim, input.ndim, "nanquantile")
     if input.numel() == 0:
         raise _C_engine.InvalidArgument("quantile() input tensor must be non-empty")
-    with _autocast_entry("nanquantile", _unwrap(input)) as (xi,):
+    with _autocast_entry("nanquantile", *_quantile_operands(input, q)) as (xi, *held):
         input = _wrap(xi)
         refuse_half("nanquantile", input)
+        _require_q_matches(xi, held)
         # The whole tensor is the one slice of its flattening, so it takes the
         # per-slice path: the count stays a tensor on the device, and an all-NaN
         # input reads its first NaN with the gradient attached.
