@@ -544,7 +544,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The vulture whitelist lost 15 entries that hid nothing, so `tools/test_quality_gate.py::test_every_whitelist_entry_is_needed` is green again; it now names every stale entry with its line. CI's `quality-gate` job runs the gate's own tests (`tools/test_quality_gate.py`, `tools/test_engine_stamp.py`), which no job ran before, and a new test fails when a `tools/**/test_*.py` is in no CI job (LCD-1155).
 
-- complex divide, sqrt, rsqrt match the reference (LCD-1137)
+- On Metal, complex64 `a / b`, `reciprocal`, `sqrt` and `rsqrt` give the reference's value at an infinite, NaN or zero operand, where MLX's complex kernels answered NaN. One owner, `backend/gpu/ComplexDiv.h`, evaluates the reference's scaled quotient (`ComplexArith.h`'s `complex_div`, the CPU stream's) in a single custom kernel pass: `(1+0j) / (0+0j)` is `inf+nanj` (was `nan+nanj`), `1 / (inf+0j)` is `0` where it was NaN, and `number / tensor` follows through `reciprocal` as on the CPU. `sqrt` takes the `std::sqrt` value at an infinite or zero lane (`sqrt(-inf+0j) = 0+infj`, was `nan+infj`; `sqrt(-0-0j)` keeps its signed zero), and `rsqrt` is `1 / sqrt(z)` through the same quotient. Over the 7x7 special pool (2401 pairs) divide differed in 416 pairs, a number over a tensor in 784, reciprocal in 980, sqrt in 686 and rsqrt in 588; all now agree, signs of zero included. (LCD-1137.)
 
 ### Added
 
@@ -729,7 +729,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - parallel int64 reductions and a fast adjacent-axis variance
 
-- parallel blocked BatchNorm/GroupNorm forward and BN eval kernels (LCD-1145)
+- `_C.engine` CPU norm kernels (`backend/cpu/Norm.cpp`): move the frozen-BatchNorm (eval) forward and backward, the GroupNorm forward and the BatchNorm training forward off serial scalar loops onto the vDSP plane reductions, parallel `cpu::parallel_for` cells and vectorised affine passes that the BatchNorm and GroupNorm backward gained in LCD-1140. A BatchNorm channel's work is now cut into blocks of the batch (a 64-channel tile for `[N, C]`, so BatchNorm1d no longer pays one vDSP call per element), and the blocks are folded in a fixed order, so a layer with three channels (the stem) uses every core and every result is bitwise identical for any core count and independent of how many other channels share the layer. The forward's mean and variance are a corrected two-pass (a rough mean, then the exact correction about it), so a float32 mean at 100 is rounded once instead of losing a step or more to float block sums; GroupNorm keeps its double-accurate statistics. On a loaded M1 Pro the eval backward at `[32, 64, 56, 56]` fell from 7.4 to under 1 ms, the GroupNorm forward from 12.5 to under 1 ms and the `[4096, 256]` BatchNorm forward and backward from 4.8 and 3.0 to 0.3 ms (Python-level before, kernel-only after; Studio figures pending) (LCD-1145).
 
 ### Tooling
 
@@ -742,6 +742,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The zoo's accept-side config guard (`test_the_zoo_matrix_shrunken_config_is_not_refused`) replays the compile-matrix shrink over every registered default in every domain, not only vision (LCD-1113).
 
 ### Changed
+
+- **Behaviour change:** Metal complex64 `sqrt` and `rsqrt` are accurate at finite operands where `|imag| << |real|`: MLX computed the small part as `sqrt((|z| - Re z) / 2)`, which cancels (relative error up to 1.4e-4 on normal samples; now 1.3e-7, as the reference). Metal complex64 `a / b` and `reciprocal` no longer overflow, underflow or lose accuracy when `|b|^2` leaves float32 (operands near 1e+-20 were NaN or off by up to 18%; now within 2e-7 of the reference), because the divisor is scaled by its larger lane before it is squared. A complex quotient by a real-valued divisor `n + 0j` is `a * (1 / n)`, as in the reference, so it can differ from `a / n` by one ulp. Finite quotient and reciprocal results are otherwise unchanged to rounding, and a 16M-element complex64 quotient, reciprocal, sqrt and rsqrt run within 2% of the MLX primitive they replace. `cumprod` of a complex64 Metal tensor with an infinite lane stays NaN where the reference gives `inf+nanj` (still a strict expected failure). (LCD-1137).
 
 - **Behaviour change:** `GPT2Config.bos_token_id` and `eos_token_id` are now range-checked against `vocab_size` like every other text config, so `GPT2Config(vocab_size=32)` (and `create_model("gpt2_small_lm", vocab_size=32)`) raises `ValueError: GPT2Config: bos_token_id must be a token id in [0, 32), got 50256` where it built a model whose ids pointed past its table. The default stays the published `<|endoftext|>` row, 50256, and does not follow `vocab_size`: a config with a smaller vocabulary passes ids inside it, or `None` (`create_model("gpt2_small_lm", vocab_size=32, bos_token_id=None, eos_token_id=None)`). This removes the one named exemption LCD-1132 left (`unchecked_token_ids` stays on `LanguageModelConfig` as an empty mechanism, and the sweep test asserts no config uses it). The 50-odd tests, doctests and benchmark configs that shrink the vocabulary now name their ids; `resize_token_embeddings` of a default GPT-2 below 50257 rows is refused the same way and leaves the model untouched (LCD-1146).
 
