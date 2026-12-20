@@ -20,8 +20,10 @@ tensor, and ``CpuBackend::reciprocal`` runs the reference's ``1 / z``.
 Metal's complex divide, reciprocal, square root and reciprocal square root are one owner too
 (``backend/gpu/ComplexDiv.h``, LCD-1137).  MLX's own kernels evaluate the textbook quotient, which is
 NaN where the reference's scaled quotient is an infinity (a zero divisor, an infinite lane), and
-``sqrt`` forms ``(|z| + Re z) / 2``, which is NaN for ``-inf + y j``.  The CPU stream has no complex
-``sqrt`` or ``rsqrt`` (they are refused), so those cases run on Metal alone.
+``sqrt`` forms ``(|z| + Re z) / 2``, which is NaN for ``-inf + y j``.  The CPU stream's complex ``sqrt``
+is the reference's own algorithm (``backend/cpu/ComplexMath.h``, LCD-1163), not libc++'s polar form
+(``sqrt(-2 + 0j)`` is ``0 + 1.414j``, not ``1.07e-07 + 1.414j``), and ``rsqrt`` is ``1 / sqrt``
+through the reference's quotient, so the same cases run on both streams.
 
 Two differences are not CPU kernel arithmetic and stay strict expected failures:
 
@@ -44,6 +46,19 @@ with a zero lane signs it by the order of the factors.  The gradient tests run e
 against several upstream gradients (``_UPSTREAM``, signed zeros and an infinity among them) and compare
 the sign of every zero lane as well.  Complex ``neg`` is a lane negation: ``-(0+0j)`` is ``-0-0j``,
 where the CPU stream computed ``0 - z`` and answered ``+0+0j``.
+
+The same holds for the rest of the unary table (LCD-1163): ``rsqrt``, ``square``, ``sin``, ``cos``,
+``tan``, ``sinh``, ``cosh``, ``tanh``, ``asin``, ``acos``, ``atan``, ``log2`` and the table powers
+(``x ** 2`` and the others of ``_COMPLEX_POWERS``) take the reference's formula in the reference's
+operation order (``g * conj(cos x)``, ``(-0.5 * g) * conj(y * y * y)``, ``g * conj(e * x ** (e - 1))``),
+not the real chain rule between two conjugations.  ``sgn`` and ``angle`` write the reference's
+quotients (``(g - sgn^2 * conj(g)) / (2 |z|)`` and ``g * z / |z|^2 * 1j``).
+
+Metal's complex ``sin`` / ``cos`` / ``tan`` / ``sinh`` / ``cosh`` / ``tanh`` differ from the reference at
+a non-finite input (LCD-1152, forward), and MLX's complex ``pow`` does for the exponents ``-3`` and
+``-1.5`` that the slopes of ``x ** -2`` and ``x ** -0.5`` take.  A gradient built from one of those
+is compared on the elements where that forward agrees (``_UnaryGradCase.metal_factor``); drop the
+field when the forward is fixed.
 """
 
 import operator
@@ -132,8 +147,6 @@ class _Case:
     cpu_xfail: str | None = None
     #: Metal's scatter has no complex kernel (an engine refusal, not arithmetic).
     cpu_only: bool = False
-    #: The CPU stream refuses complex ``sqrt`` and ``rsqrt``.
-    metal_only: bool = False
 
 
 _CASES = [
@@ -146,8 +159,12 @@ _CASES = [
     _Case("real-scalar-div", lambda lib, a, b, dev: 2.5 / a),
     _Case("complex-scalar-div", lambda lib, a, b, dev: (1 + 2j) / a),
     _Case("reciprocal", lambda lib, a, b, dev: lib.reciprocal(a)),
-    _Case("sqrt", lambda lib, a, b, dev: lib.sqrt(a), metal_only=True),
-    _Case("rsqrt", lambda lib, a, b, dev: lib.rsqrt(a), metal_only=True),
+    _Case("sqrt", lambda lib, a, b, dev: lib.sqrt(a)),
+    _Case("rsqrt", lambda lib, a, b, dev: lib.rsqrt(a)),
+    # The phase of a number: ``sgn`` is ``z / |z|`` by the complex quotient (the sign of each zero
+    # lane comes from the scaling), ``angle`` is the real ``atan2``.  (LCD-1163)
+    _Case("sgn", lambda lib, a, b, dev: lib.sgn(a)),
+    _Case("angle", lambda lib, a, b, dev: lib.angle(a)),
     _Case("prod", lambda lib, a, b, dev: lib.prod(_pairs_stack(lib, a, b), dim=1)),
     _Case(
         "cumprod",
@@ -174,7 +191,7 @@ def _params(cases: list[_Case]) -> list[Any]:
     for case in cases:
         for placement in _PLACEMENTS:
             device, dtype = placement.values
-            if (case.cpu_only and device == "metal") or (case.metal_only and device == "cpu"):
+            if case.cpu_only and device == "metal":
                 continue
             reason = case.metal_xfail if device == "metal" else case.cpu_xfail
             marks = (
@@ -314,21 +331,45 @@ def test_complex_gradient_matches_the_reference_at_every_special_pair(
 class _UnaryGradCase:
     name: str
     fn: Callable[[ModuleType, Any], Any]
-    #: The CPU stream's complex ``sqrt`` is ``std::sqrt``, which is not exact where the reference's
-    #: is: ``sqrt(-2 + 0j)`` is ``1.07e-07 + 1.414j``, and the quotient by it is NaN where the
-    #: reference's is an infinity.  Only the infinite upstream gradient meets it.
-    cpu_xfail: str | None = None
+    #: The forward the gradient is built from, for a case whose Metal forward is not the reference's
+    #: at a non-finite input: ``sin``'s slope is ``cos``, ``tanh``'s is ``1 - tanh^2`` (LCD-1152), and
+    #: the slopes of ``x ** -2`` and ``x ** -0.5`` are ``x ** -3`` and ``x ** -1.5``, which MLX's complex
+    #: ``pow`` gets wrong there.  On Metal the gradient is compared on the elements where this
+    #: forward is the reference's, so the gradient formula is still checked everywhere it can be.
+    metal_factor: Callable[[ModuleType, Any], Any] | None = None
 
 
-_CPU_SQRT = (
-    "LCD-1139 (found): CPU complex sqrt is libc++'s std::sqrt, 1.07e-07 + 1.414j at -2+0j where the "
-    "reference is 0 + 1.414j, so the gradient (a quotient by it) differs at an infinite upstream"
-)
+def _power(exponent: float) -> Callable[[ModuleType, Any], Any]:
+    return lambda lib, x: x**exponent
+
+
+_POWER_ROWS = [2, 3, -1, -2, 0.5, -0.5, 1, 0]
 _UNARY_GRAD_CASES = [
     _UnaryGradCase("reciprocal", lambda lib, x: lib.reciprocal(x)),
     _UnaryGradCase("log", lambda lib, x: lib.log(x)),
     _UnaryGradCase("exp", lambda lib, x: lib.exp(x)),
-    _UnaryGradCase("sqrt", lambda lib, x: lib.sqrt(x), cpu_xfail=_CPU_SQRT),
+    _UnaryGradCase("sqrt", lambda lib, x: lib.sqrt(x)),
+    # The reference's operation order, LCD-1163: each backward is written as the reference writes it
+    # and is not the real chain rule between two conjugations.
+    _UnaryGradCase("rsqrt", lambda lib, x: lib.rsqrt(x)),
+    _UnaryGradCase("square", lambda lib, x: lib.square(x)),
+    _UnaryGradCase("sin", lambda lib, x: lib.sin(x), metal_factor=lambda lib, x: lib.cos(x)),
+    _UnaryGradCase("cos", lambda lib, x: lib.cos(x), metal_factor=lambda lib, x: lib.sin(x)),
+    _UnaryGradCase("tan", lambda lib, x: lib.tan(x), metal_factor=lambda lib, x: lib.tan(x)),
+    _UnaryGradCase("sinh", lambda lib, x: lib.sinh(x), metal_factor=lambda lib, x: lib.cosh(x)),
+    _UnaryGradCase("cosh", lambda lib, x: lib.cosh(x), metal_factor=lambda lib, x: lib.sinh(x)),
+    _UnaryGradCase("tanh", lambda lib, x: lib.tanh(x), metal_factor=lambda lib, x: lib.tanh(x)),
+    _UnaryGradCase("asin", lambda lib, x: lib.asin(x)),
+    _UnaryGradCase("acos", lambda lib, x: lib.acos(x)),
+    _UnaryGradCase("atan", lambda lib, x: lib.atan(x)),
+    _UnaryGradCase("log2", lambda lib, x: lib.log2(x)),
+    _UnaryGradCase("sgn", lambda lib, x: lib.sgn(x)),
+    *(
+        _UnaryGradCase(
+            f"pow{e}", _power(e), metal_factor={-2: _power(-3), -0.5: _power(-1.5)}.get(e)
+        )
+        for e in _POWER_ROWS
+    ),
 ]
 
 
@@ -338,22 +379,20 @@ def _unary_grad_params() -> list[Any]:
         for placement in _PLACEMENTS:
             device, dtype = placement.values
             for g in _UPSTREAM:
-                marks = (
-                    [pytest.mark.xfail(strict=True, raises=AssertionError, reason=case.cpu_xfail)]
-                    if case.cpu_xfail and device == "cpu" and np.isinf(g.real)
-                    else []
-                )
                 out.append(
                     pytest.param(
-                        case,
-                        g,
-                        device,
-                        dtype,
-                        marks=marks,
-                        id=f"{case.name}-{placement.id}-{_upstream_id(g)}",
+                        case, g, device, dtype, id=f"{case.name}-{placement.id}-{_upstream_id(g)}"
                     )
                 )
     return out
+
+
+def _agreeing(got: np.ndarray, want: np.ndarray, name: str) -> np.ndarray:
+    """The elements where ``got`` is ``want`` (NaN and the same infinity count) in both lanes."""
+    ok = np.ones(got.shape, dtype=bool)
+    for lane in ("real", "imag"):
+        ok &= np.isclose(getattr(got, lane), getattr(want, lane), equal_nan=True, **_TOL[name])
+    return ok
 
 
 @pytest.mark.parity
@@ -362,7 +401,9 @@ def test_complex_unary_gradient_matches_the_reference_at_every_special_value(
     ref: ModuleType, case: _UnaryGradCase, upstream: complex, device: str, dtype: lucid.dtype
 ) -> None:
     """``reciprocal`` at a zero, ``log`` at a zero, ``sqrt`` at ``-0`` are the unary cases of the
-    quotient above: a division by an input or its function, conjugated first."""
+    quotient above: a division by an input or its function, conjugated first.  The rest are the
+    reference's formulas in its operation order (``g * conj(cos x)``, ``g * conj(e * x ** (e - 1))``).
+    """
     name = str(dtype).removeprefix("lucid.")
     gradient = np.full(len(_VALUES), upstream, dtype=np.complex128)
 
@@ -373,17 +414,36 @@ def test_complex_unary_gradient_matches_the_reference_at_every_special_value(
             lib.autograd.grad(out, [x], grad_outputs=[_tensor(lib, gradient, name, device)])[0]
         )
 
-    _assert_same_signed(grad(lucid), grad(ref), name)
+    got, want = grad(lucid), grad(ref)
+    if device == "metal" and case.metal_factor is not None:
+        factor = case.metal_factor
+
+        def forward(lib: ModuleType) -> np.ndarray:
+            return _numpy(factor(lib, _tensor(lib, _VALUES, name, device)))
+
+        keep = _agreeing(forward(lucid), forward(ref), name)
+        assert keep.sum() >= 16, "the forward the gradient is built from agrees nowhere"
+        got, want = got[keep], want[keep]
+    _assert_same_signed(got, want, name)
+
+
+#: Ops of a complex tensor with a real output, whose upstream gradient is real.
+_REAL_OUTPUT_OPS: dict[str, Callable[[ModuleType, Any], Any]] = {
+    "abs": lambda lib, x: lib.abs(x),
+    "angle": lambda lib, x: lib.angle(x),
+}
 
 
 @pytest.mark.parity
 @pytest.mark.parametrize("upstream", _UPSTREAM_REAL, ids=lambda g: f"g={g!r}")
+@pytest.mark.parametrize("op", list(_REAL_OUTPUT_OPS))
 @pytest.mark.parametrize(("device", "dtype"), _PLACEMENTS)
-def test_complex_abs_gradient_matches_the_reference_at_every_special_value(
-    ref: ModuleType, upstream: float, device: str, dtype: lucid.dtype
+def test_complex_real_output_gradient_matches_the_reference_at_every_special_value(
+    ref: ModuleType, op: str, upstream: float, device: str, dtype: lucid.dtype
 ) -> None:
     """``abs`` takes ``g * sgn(z)``: the real ``g`` becomes ``g + 0j`` and multiplies the complex
-    ``z / |z|`` (zero at ``z = 0``), so an infinite lane gives a NaN pair, not ``nan + 0j``."""
+    ``z / |z|`` (zero at ``z = 0``), so an infinite lane gives a NaN pair, not ``nan + 0j``.
+    ``angle`` takes ``g * z / |z|^2 * 1j`` the same way, and ``0`` at ``z = 0`` (LCD-1163)."""
     name = str(dtype).removeprefix("lucid.")
     lane = "float32" if name == "complex64" else "float64"
     gradient = np.full(len(_VALUES), upstream, dtype=np.float64)
@@ -391,7 +451,7 @@ def test_complex_abs_gradient_matches_the_reference_at_every_special_value(
     def grad(lib: ModuleType) -> np.ndarray:
         x = _tensor(lib, _VALUES, name, device).requires_grad_(True)
         g = _tensor(lib, gradient, lane, device)
-        return _numpy(lib.autograd.grad(lib.abs(x), [x], grad_outputs=[g])[0])
+        return _numpy(lib.autograd.grad(_REAL_OUTPUT_OPS[op](lib, x), [x], grad_outputs=[g])[0])
 
     _assert_same_signed(grad(lucid), grad(ref), name)
 
@@ -403,6 +463,22 @@ _FINITE_GRAD_OPS: dict[str, Callable[[ModuleType, Any, Any], Any]] = {
     "log": lambda lib, a, b: lib.log(b),
     "exp": lambda lib, a, b: lib.exp(a * b),
     "sqrt": lambda lib, a, b: lib.sqrt(b),
+    # LCD-1163: the graph form of each backward written in the reference's order.
+    "rsqrt": lambda lib, a, b: lib.rsqrt(b),
+    "square": lambda lib, a, b: lib.square(b),
+    "sin": lambda lib, a, b: lib.sin(b),
+    "cos": lambda lib, a, b: lib.cos(b),
+    "tan": lambda lib, a, b: lib.tan(b),
+    "sinh": lambda lib, a, b: lib.sinh(b),
+    "cosh": lambda lib, a, b: lib.cosh(b),
+    "tanh": lambda lib, a, b: lib.tanh(b),
+    "asin": lambda lib, a, b: lib.asin(b),
+    "acos": lambda lib, a, b: lib.acos(b),
+    "atan": lambda lib, a, b: lib.atan(b),
+    "log2": lambda lib, a, b: lib.log2(b),
+    "sgn": lambda lib, a, b: lib.sgn(b),
+    # ``x ** 0`` has the constant ``1``: its gradient is a plain zero tensor with nothing to differentiate.
+    **{f"pow{e}": (lambda lib, a, b, e=e: b**e) for e in _POWER_ROWS if e != 0},
 }
 
 
@@ -440,6 +516,33 @@ def test_complex_second_order_gradient_matches_the_reference(
 
     for g, w in zip(second(lucid), second(ref), strict=True):
         _assert_same(g, w, name)
+
+
+@pytest.mark.parity
+@pytest.mark.parametrize(("device", "dtype"), _PLACEMENTS)
+def test_complex_angle_second_order_gradient_matches_the_reference(
+    ref: ModuleType, device: str, dtype: lucid.dtype
+) -> None:
+    """``angle`` has a real output, so its upstream gradient is real; the graph form of its backward
+    differentiates again to the reference's second derivative (LCD-1163)."""
+    name = str(dtype).removeprefix("lucid.")
+    lane = "float32" if name == "complex64" else "float64"
+    rng = np.random.default_rng(11)
+    values = rng.standard_normal(24) + 1j * rng.standard_normal(24) + (1.5 + 0.5j)
+    upstream = rng.standard_normal(24)
+
+    def second(lib: ModuleType) -> np.ndarray:
+        x = _tensor(lib, values, name, device).requires_grad_(True)
+        first = lib.autograd.grad(
+            lib.angle(x),
+            [x],
+            grad_outputs=[_tensor(lib, upstream, lane, device)],
+            create_graph=True,
+        )[0]
+        scalar = lib.real(first).sum() + lib.imag(first).sum() * 0.5
+        return _numpy(lib.autograd.grad(scalar, [x])[0])
+
+    _assert_same(second(lucid), second(ref), name)
 
 
 @pytest.mark.parametrize(("device", "dtype"), _PLACEMENTS)
@@ -566,23 +669,19 @@ def test_special_pairs_through_broadcast_strided_zero_d_and_empty_operands(
         _assert_same(g, w, name)
 
 
-#: ``(name, function, Metal only)``: the CPU stream refuses complex ``sqrt`` and ``rsqrt``.
-_UNARY_OPS: list[tuple[str, Callable[[Any], Any], bool]] = [
-    ("reciprocal", lambda x: x.reciprocal(), False),
-    ("sqrt", lambda x: x.sqrt(), True),
-    ("rsqrt", lambda x: x.rsqrt(), True),
+_UNARY_OPS: list[tuple[str, Callable[[Any], Any]]] = [
+    ("reciprocal", lambda x: x.reciprocal()),
+    ("sqrt", lambda x: x.sqrt()),
+    ("rsqrt", lambda x: x.rsqrt()),
 ]
 
 
 def _unary_params() -> list[Any]:
-    out = []
-    for name, fn, metal_only in _UNARY_OPS:
-        for placement in _PLACEMENTS:
-            device, dtype = placement.values
-            if metal_only and device == "cpu":
-                continue
-            out.append(pytest.param(fn, device, dtype, id=f"{name}-{placement.id}"))
-    return out
+    return [
+        pytest.param(fn, *placement.values, id=f"{name}-{placement.id}")
+        for name, fn in _UNARY_OPS
+        for placement in _PLACEMENTS
+    ]
 
 
 @pytest.mark.parity
@@ -607,24 +706,62 @@ def test_unary_special_values_through_strided_zero_d_and_empty_operands(
         _assert_same(g, w, name)
 
 
-_FINITE_OPS: list[tuple[str, Callable[[Any, Any], Any], bool]] = [
-    ("div", lambda a, b: a / b, False),
-    ("reciprocal", lambda a, b: a.reciprocal(), False),
-    ("sqrt", lambda a, b: a.sqrt(), True),
-    ("rsqrt", lambda a, b: a.rsqrt(), True),
+def _bits(values: np.ndarray, name: str) -> np.ndarray:
+    """Both lanes of ``values`` as raw bits, every NaN one NaN (its payload and sign are not the point)."""
+    lane = np.float32 if name == "complex64" else np.float64
+    word = np.uint32 if name == "complex64" else np.uint64
+    out = []
+    for part in (values.real, values.imag):
+        part = part.astype(lane)
+        out.append(np.where(np.isnan(part), lane(np.nan), part).view(word))
+    return np.stack(out)
+
+
+@pytest.mark.parity
+@pytest.mark.parametrize("op", ["sqrt", "rsqrt"])
+@pytest.mark.parametrize("sample", ["special", "normal", "wide-range", "axes"])
+@pytest.mark.parametrize("dtype", [lucid.complex64, lucid.complex128])
+def test_cpu_complex_sqrt_and_rsqrt_are_the_references_to_the_last_bit(
+    ref: ModuleType, op: str, sample: str, dtype: lucid.dtype
+) -> None:
+    """The reference's complex ``sqrt`` is neither ``csqrt`` nor libc++'s polar ``std::sqrt``
+    (``sqrt(-2 + 0j)`` is ``0 + 1.414j``, where the polar form leaves ``1.07e-07`` in the real
+    lane): ``t = sqrt((|z| -+ x) / 2)`` on one lane, ``|y| / (2 t)`` on the other, with the axes,
+    the infinities and NaN written out (LCD-1163).  ``rsqrt`` is the reference's ``1 / sqrt``.
+    The comparison is bitwise, signed zeros and infinities included."""
+    name = str(dtype).removeprefix("lucid.")
+    rng = np.random.default_rng(3)
+    if sample == "special":
+        values = _VALUES
+    elif sample == "normal":
+        values = rng.standard_normal(4096) + 1j * rng.standard_normal(4096)
+    elif sample == "wide-range":
+        scale = 10.0 ** rng.integers(-18, 19, size=(2, 4096))
+        values = rng.standard_normal(4096) * scale[0] + 1j * rng.standard_normal(4096) * scale[1]
+    else:
+        # Zero and signed-zero lanes beside every finite one: the cases of the algorithm's branches.
+        lanes = np.array([0.0, -0.0, 1.0, -1.0, 2.5, -2.5, 1e-30, -1e-30, 1e30, -1e30])
+        values = np.array([complex(re, im) for re in lanes for im in lanes])
+    got = _numpy(getattr(_tensor(lucid, values, name, "cpu"), op)())
+    want = _numpy(getattr(_tensor(ref, values, name, "cpu"), op)())
+    np.testing.assert_array_equal(_bits(got, name), _bits(want, name))
+
+
+_FINITE_OPS: list[tuple[str, Callable[[Any, Any], Any]]] = [
+    ("div", lambda a, b: a / b),
+    ("reciprocal", lambda a, b: a.reciprocal()),
+    ("sqrt", lambda a, b: a.sqrt()),
+    ("rsqrt", lambda a, b: a.rsqrt()),
 ]
 _FINITE_REL_TOL = {"complex64": 2e-6, "complex128": 1e-13}
 
 
 def _finite_params() -> list[Any]:
-    out = []
-    for name, fn, metal_only in _FINITE_OPS:
-        for placement in _PLACEMENTS:
-            device, dtype = placement.values
-            if metal_only and device == "cpu":
-                continue
-            out.append(pytest.param(fn, device, dtype, id=f"{name}-{placement.id}"))
-    return out
+    return [
+        pytest.param(fn, *placement.values, id=f"{name}-{placement.id}")
+        for name, fn in _FINITE_OPS
+        for placement in _PLACEMENTS
+    ]
 
 
 @pytest.mark.parity
@@ -636,7 +773,7 @@ def test_complex_quotient_and_roots_are_accurate_at_finite_operands(
     """The reference rounds each of these to a few ulp.  On normal samples MLX's own ``sqrt`` is
     1.4e-4 off (``(|z| - Re z) / 2`` cancels), and on samples scaled by 1e-20 .. 1e20 its quotient
     and reciprocal are NaN or far off (``c^2 + d^2`` leaves float32), where the operands' ratio is
-    of order one."""
+    of order one.  The CPU ``sqrt`` is the reference's algorithm and agrees to the last bit."""
     name = str(dtype).removeprefix("lucid.")
     rng = np.random.default_rng(0)
     scale = 10.0 ** rng.integers(-spread, spread + 1, size=4096)
