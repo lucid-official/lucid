@@ -527,11 +527,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `F.avg_pool2d` / `avg_pool3d` `divisor_override`, `F.pixel_shuffle` / `pixel_unshuffle` factors, `F.channel_shuffle` `groups` and `F.multi_head_attention_forward` `embed_dim_to_check` / `num_heads` read their integers through the shared scalar-argument owner: a bool, a float or a many-element tensor is refused with `TypeError`, as the reference refuses it. (LCD-1128)
 
-- an in-place write keeps a tracked tensor in the graph
+- An in-place write into a tensor that is in the autograd graph keeps it there, as the reference does, instead of cutting it out. `Tensor.copy_` of a constant over a tracked tensor (`buf = w * 1; buf.copy_(const)`) returned a tensor with no `grad_fn` and `requires_grad=False`, so a loss built from it raised "does not require grad" at `backward()`; the reference keeps it with a copy node and a zero gradient toward its old position. The same cut hit `fill_` / `zero_` through the engine's assignment path, and the in-place comparison and logical ops (`eq_`, `ne_`, `ge_`, `gt_`, `le_`, `lt_`, `greater_`, `less_`, `logical_and_`, `logical_or_`, `logical_xor_`, `logical_not_`, ...) through the Python in-place writer. One owner now decides: `lucid.autograd._overwritten.land` wraps any source that carries no graph into the "write" node (zero toward the old value, the source's gradient routed through when the source requires grad), and the engine's two silent cuts (`TensorImpl::assign_from`, `inplace::overwrite_and_bump`) are fail-safes — the first refuses a graph-less source for a tracked tensor before any value changes, the second keeps the tensor in the graph with a zero derivative. `buf.copy_(src)` with a grad-requiring `src` still routes the gradient to `src`, and the old position's `.grad` is zeros where it used to be `None` (LCD-1130).
 
-- copy_, fill_ and in-place index writes stay in the graph
-
-- grad writers state the detach the engine no longer does
+- `Tensor.fill_`, `Tensor.index_fill_` and `index_fill` (`Tensor.index_fill`, `lucid.index_fill`) take a 0-d tensor value that requires grad and route its gradient (`b.fill_(w[0])` gives `w.grad == [n, 0, 0]`); the value used to be read as a constant. The signatures are `fill_(value: Tensor | float)` and `index_fill(..., value: Tensor | float)`; the value is cast to the input's dtype and device without leaving the graph. A value tensor that is not 0-d now raises `RuntimeError`, as the reference does, worded once in `lucid.autograd._overwritten.scalar_value` (LCD-1130).
 
 ### Added
 
@@ -698,9 +696,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `~OpScope` no longer reads a thread-local on every op when no tracer is open: the LCD-1045 exit hook is gated on a process-wide count of threads that have one installed, and the thread-local read is kept out of line. The untraced destructor is `adrp / ldr / cbnz` again, with no call into the TLV thunk (LCD-1125).
 
-- spread the BatchNorm forward over channels (LCD-1140)
+- **CPU BatchNorm forward runs its channels in parallel.** The per-channel loop is unchanged, so outputs are identical (LCD-1140).
 
-- vDSP, parallel BatchNorm/GroupNorm backward (LCD-1140)
+- **CPU BatchNorm / GroupNorm backward 5-7x faster (LCD-1140).** The CPU backward was one serial scalar loop per channel with the grad-mask tests inside the element loop. It is now two vDSP reductions and one elementwise pass per plane, spread over channels (BatchNorm) or (sample, group) units (GroupNorm) with `parallel_for`. Results are bit-for-bit the same at any core count; f32 differs from the old kernel by a few ulp (the sums are float vDSP blocks added in double instead of one double accumulator). Kernel-only on an M1 Pro, f32 backward: `[32, 64, 56, 56]` 7.8 -> 1.15 ms, `[16, 64, 112, 112]` 14.4 -> 1.9 ms, `[16, 512, 7, 7]` 0.455 -> 0.08 ms. On the Mac Studio, Python-level forward+backward is 3.1-4.4x faster and at or below the reference's time (`[16, 512, 7, 7]` 0.54 -> 0.17 ms vs 0.23 ms).
 
 ### Tooling
 
@@ -712,6 +710,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The zoo's accept-side config guard (`test_the_zoo_matrix_shrunken_config_is_not_refused`) replays the compile-matrix shrink over every registered default in every domain, not only vision (LCD-1113).
 
 ### Changed
+
+- **Behaviour change:** a tensor that requires grad and has been written in place by a graph-less source (`copy_` / `fill_` / `zero_` of a constant, the in-place comparison and logical ops) stays a non-leaf tensor with `requires_grad=True` and a `grad_fn`; before, it became a leaf with `requires_grad=False` and a later `backward()` through it raised. `Tensor.fill_`, `Tensor.index_fill_` and `index_fill` raise `RuntimeError` for a value tensor with more than zero dimensions (a one-element 1-d tensor used to be accepted by `fill_`). The engine's `TensorImpl.assign_from` binding raises for a graph-less source written into a tracked tensor (the Python writers never reach that case) (LCD-1130).
 
 - **Behaviour change:** `F.max_pool1d(..., return_indices=True)` (and `F.max_pool1d_with_indices`, `nn.MaxPool1d(return_indices=True)`) with an integer input now answers where it raised `NotImplementedError` (LCD-1066).
 
