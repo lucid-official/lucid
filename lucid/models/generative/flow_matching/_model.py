@@ -145,14 +145,11 @@ class _ResBlock(nn.Module):
         groups: int,
     ) -> None:
         super().__init__()
-        g_in = min(groups, in_channels) if in_channels % groups != 0 else groups
-        g_out = min(groups, out_channels) if out_channels % groups != 0 else groups
-
         self._act_name = act_fn
-        self.norm1 = nn.GroupNorm(g_in, in_channels, eps=1e-6)
+        self.norm1 = nn.GroupNorm(groups, in_channels, eps=1e-6)
         self.conv1 = nn.Conv2d(in_channels, out_channels, 3, padding=1)
         self.time_proj = nn.Linear(time_emb_dim, out_channels)
-        self.norm2 = nn.GroupNorm(g_out, out_channels, eps=1e-6)
+        self.norm2 = nn.GroupNorm(groups, out_channels, eps=1e-6)
         self.dropout = nn.Dropout(p=dropout)
         self.conv2 = nn.Conv2d(out_channels, out_channels, 3, padding=1)
         # The reference zero-initialises this projection so the block is
@@ -193,8 +190,7 @@ class _AttentionBlock(nn.Module):
         heads = max(1, channels // head_channels)
         while channels % heads != 0:
             heads -= 1
-        g = min(groups, channels) if channels % groups != 0 else groups
-        self.norm = nn.GroupNorm(g, channels, eps=1e-6)
+        self.norm = nn.GroupNorm(groups, channels, eps=1e-6)
         self.qkv = nn.Conv2d(channels, channels * 3, 1)
         self.proj = nn.Conv2d(channels, channels, 1)
         # The reference zero-initialises this projection so the block is
@@ -414,12 +410,7 @@ class _VelocityField(nn.Module):
             else:
                 self.up_sample.append(nn.Identity())
 
-        g_out = (
-            min(config.resnet_groups, ch)
-            if ch % config.resnet_groups != 0
-            else config.resnet_groups
-        )
-        self.norm_out = nn.GroupNorm(g_out, ch, eps=1e-6)
+        self.norm_out = nn.GroupNorm(config.resnet_groups, ch, eps=1e-6)
         self.conv_out = nn.Conv2d(ch, config.in_channels, 3, padding=1)
         # The reference zero-initialises this projection so the block is
         # exactly the identity at step 0 — the standard diffusion U-Net

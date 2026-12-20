@@ -13,11 +13,12 @@ Euler step follows exactly, so the payoff is measured in function
 evaluations: not fewer than a hundred, but one.
 """
 
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import ClassVar, Literal, override
 
 from lucid.models._meta import model_family_meta
-from lucid.models._utils._common import check_non_negative, check_positive
+from lucid.models._utils._common import check_divisible, check_non_negative, check_positive
 from lucid.models.generative._common._config import (
     GenerativeModelConfig,
     check_ode_solver,
@@ -56,6 +57,41 @@ TraceMethod = Literal["exact", "hutchinson"]
 
 # Distribution the Hutchinson probe is drawn from.
 TraceNoise = Literal["rademacher", "gaussian"]
+
+
+def _norm_groups(channels: int, limit: int) -> int:
+    """GroupNorm group count for ``channels``: ``min(channels // 4, limit)``, at least 1.
+
+    The reference's rule, and the only place it is written: the config refuses
+    a width this count does not divide, and the network reads the same count.
+    """
+    return max(1, min(channels // 4, limit))
+
+
+def _norm_widths(base: int, mult: Sequence[int], blocks: int) -> frozenset[int]:
+    """Every channel count the velocity field puts a GroupNorm on.
+
+    Walks the U-Net's ladder the way ``_VelocityField`` builds it: the encoder
+    reads ``base`` and then each stage width, and the decoder reads a stage
+    width plus the width of the skip it concatenates, which comes from a
+    different stage or the stem.  The strided and up-sampling blocks, the
+    attention blocks, the pyramid and the head keep a stage width, so their
+    norms read widths already listed.
+    """
+    widths = {base}
+    ch, skips = base, [base]
+    for level, m in enumerate(mult):
+        for _ in range(blocks):
+            widths.update((ch, base * m))
+            ch = base * m
+            skips.append(ch)
+        if level != len(mult) - 1:
+            skips.append(ch)
+    for m in reversed(mult):
+        for _ in range(blocks + 1):
+            widths.update((ch + skips.pop(), base * m))
+            ch = base * m
+    return frozenset(widths)
 
 
 @model_family_meta(
@@ -168,7 +204,10 @@ class RectifiedFlowConfig(GenerativeModelConfig):
         Dropout inside residual blocks.
     resnet_groups : int, default=32
         Upper bound on GroupNorm groups; the actual count is
-        ``min(channels // 4, resnet_groups)``, as in the reference.
+        ``min(channels // 4, resnet_groups)``, as in the reference.  Every
+        width the network normalises (the stem, each stage, and each decoder
+        input, which adds a skip's width) must be a multiple of its count,
+        or the config is refused.
     fir : bool, default=False
         Whether resampling goes through a finite-impulse-response filter
         rather than nearest-neighbour / average pooling.  Off at
@@ -299,6 +338,7 @@ class RectifiedFlowConfig(GenerativeModelConfig):
     def __post_init__(self) -> None:
         super().__post_init__()
         check_unet_trunk(self)
+        _check_norm_groups(self)
         check_sample_space_channels(self.in_channels, self.out_channels, "the velocity field")
         if not self.fir_kernel or any(k <= 0 for k in self.fir_kernel):
             raise ValueError(f"fir_kernel taps must be positive, got {self.fir_kernel}")
@@ -325,6 +365,21 @@ class RectifiedFlowConfig(GenerativeModelConfig):
         if not 0.0 <= self.time_eps < 1.0:
             raise ValueError(f"time_eps must lie in [0, 1), got {self.time_eps}")
         check_ode_solver(self)
+
+
+def _check_norm_groups(config: RectifiedFlowConfig) -> None:
+    """Refuse a ``resnet_groups`` that gives some GroupNorm a count that does not divide it."""
+    owner = type(config).__name__
+    for width in sorted(
+        _norm_widths(config.base_channels, config.channel_mult, config.num_res_blocks)
+    ):
+        check_divisible(
+            owner,
+            "GroupNorm width",
+            width,
+            "its group count min(width // 4, resnet_groups)",
+            _norm_groups(width, config.resnet_groups),
+        )
 
 
 __all__ = [

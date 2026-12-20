@@ -49,7 +49,11 @@ from lucid.models._utils._generative import (
     resolve_generation_device,
     start_noise,
 )
-from lucid.models.generative.rectified_flow._config import RectifiedFlowConfig, TimeSchedule
+from lucid.models.generative.rectified_flow._config import (
+    RectifiedFlowConfig,
+    TimeSchedule,
+    _norm_groups,
+)
 
 # What ``lucid.diffeq`` calls a state: one tensor, or a tuple of them when
 # more than one quantity is integrated at once.
@@ -94,11 +98,6 @@ def _conv3x3(in_ch: int, out_ch: int, *, scale: float = 1.0) -> nn.Conv2d:
 
 def _conv1x1(in_ch: int, out_ch: int, *, scale: float = 1.0) -> nn.Conv2d:
     return _init_conv(nn.Conv2d(in_ch, out_ch, 1), scale)
-
-
-def _groups(channels: int, limit: int) -> int:
-    """GroupNorm group count — ``min(channels // 4, limit)``, as in the reference."""
-    return max(1, min(channels // 4, limit))
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -291,13 +290,13 @@ class _ResBlock(nn.Module):
         if up or down:
             self._resample = _Resample(in_channels, taps, up=up, fir=fir)
 
-        self.norm1 = nn.GroupNorm(_groups(in_channels, group_limit), in_channels, eps=1e-6)
+        self.norm1 = nn.GroupNorm(_norm_groups(in_channels, group_limit), in_channels, eps=1e-6)
         self.conv1 = _conv3x3(in_channels, out_channels)
         self.time_proj = nn.Linear(time_dim, out_channels)
         nn.init.xavier_uniform_(self.time_proj.weight, gain=_gain(1.0))
         if self.time_proj.bias is not None:
             nn.init.zeros_(self.time_proj.bias)
-        self.norm2 = nn.GroupNorm(_groups(out_channels, group_limit), out_channels, eps=1e-6)
+        self.norm2 = nn.GroupNorm(_norm_groups(out_channels, group_limit), out_channels, eps=1e-6)
         self.dropout = nn.Dropout(p=dropout)
         self.conv2 = _conv3x3(out_channels, out_channels, scale=init_scale)
 
@@ -340,7 +339,7 @@ class _AttnBlock(nn.Module):
     ) -> None:
         super().__init__()
         self._skip_rescale = skip_rescale
-        self.norm = nn.GroupNorm(_groups(channels, group_limit), channels, eps=1e-6)
+        self.norm = nn.GroupNorm(_norm_groups(channels, group_limit), channels, eps=1e-6)
         # The reference's ``NIN`` is a 1x1 projection at gain sqrt(0.1).
         self.query = _conv1x1(channels, channels, scale=0.1)
         self.key = _conv1x1(channels, channels, scale=0.1)
@@ -559,7 +558,7 @@ class _VelocityField(nn.Module):
             )
             if config.progressive == "output_skip":
                 self.pyramid_norm.append(
-                    nn.GroupNorm(_groups(ch, config.resnet_groups), ch, eps=1e-6)
+                    nn.GroupNorm(_norm_groups(ch, config.resnet_groups), ch, eps=1e-6)
                 )
                 self.pyramid_conv.append(_conv3x3(ch, config.in_channels, scale=config.init_scale))
             else:
@@ -575,7 +574,7 @@ class _VelocityField(nn.Module):
             self.norm_out: nn.GroupNorm | nn.Identity = nn.Identity()
             self.conv_out: nn.Conv2d | nn.Identity = nn.Identity()
         else:
-            self.norm_out = nn.GroupNorm(_groups(ch, config.resnet_groups), ch, eps=1e-6)
+            self.norm_out = nn.GroupNorm(_norm_groups(ch, config.resnet_groups), ch, eps=1e-6)
             self.conv_out = _conv3x3(ch, config.in_channels, scale=config.init_scale)
 
     def _time_embedding(self, t: Tensor) -> Tensor:

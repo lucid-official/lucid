@@ -15,10 +15,14 @@ weighted towards:
   vacuous.
 """
 
+import itertools
+import re
+
 import numpy as np
 import pytest
 
 import lucid
+import lucid.models.generative.rectified_flow._config as _rf_config
 import lucid.nn as nn
 from lucid.models import (
     DiffusionModelOutput,
@@ -30,6 +34,7 @@ from lucid.models import (
     is_model,
 )
 from lucid.models.generative.flow_matching import FlowMatchingConfig, FlowMatchingModel
+from lucid.models.generative.rectified_flow._config import _norm_groups, _norm_widths
 from lucid.models.generative.rectified_flow._model import _TIME_SCALE, _FIRResample, _VelocityField
 from lucid.test._fixtures.devices import metal_available
 
@@ -113,6 +118,142 @@ def test_integer_one_is_refused_rather_than_aliased() -> None:
     """``k = 1`` and ``"t0"`` would mean the same thing; only one spelling."""
     with pytest.raises(ValueError, match="use 't0'"):
         RectifiedFlowConfig(t_schedule=1)
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# GroupNorm group counts — one rule, owned by the config
+# ─────────────────────────────────────────────────────────────────────────────
+
+
+def _group_norms(field: _VelocityField) -> list[nn.GroupNorm]:
+    return [m for m in field.modules() if isinstance(m, nn.GroupNorm)]
+
+
+@pytest.mark.parametrize(
+    "kwargs, width, groups",
+    [
+        # A cap (5) that does not divide the stem width.
+        ({"base_channels": 24, "resnet_groups": 5}, 24, 5),
+        # Stage widths 16 and 32 split into 4 and 8 groups, and the decoder's
+        # skip-concat 32 + 32 = 64 does not split into 12.
+        ({"base_channels": 16, "resnet_groups": 12}, 64, 12),
+        # The quarter rule itself: 11 // 4 = 2 does not divide 11, and no
+        # cap can change that.
+        ({"base_channels": 11, "channel_mult": (1,), "resnet_groups": 32}, 11, 2),
+    ],
+)
+def test_a_group_count_that_does_not_divide_a_width_is_refused_at_config_time(
+    kwargs: dict[str, object], width: int, groups: int
+) -> None:
+    owner = "RectifiedFlowConfig"
+    rule = re.escape("its group count min(width // 4, resnet_groups)")
+    with pytest.raises(
+        ValueError,
+        match=rf"{owner}: GroupNorm width \({width}\) must be divisible by {rule} \({groups}\)",
+    ):
+        _cfg(**kwargs)
+
+
+@pytest.mark.parametrize("groups", [1, 2, 4, 8, 16, 32])
+def test_a_valid_group_count_reaches_every_norm(groups: int) -> None:
+    """A cap that never binds (32 here) is as valid as one that does."""
+    cfg = _cfg(resnet_groups=groups)
+    norms = _group_norms(_VelocityField(cfg))
+    assert norms
+    assert all(n.num_groups == _norm_groups(n.num_channels, groups) for n in norms)
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {},
+        {"channel_mult": (1, 2, 2), "num_res_blocks": 2, "sample_size": 16},
+        {"channel_mult": (2, 1, 3), "resnet_groups": 4, "sample_size": 16},
+        {"attention_resolutions": ()},
+        {"progressive": "output_skip"},
+        {
+            "sample_size": 16,
+            "channel_mult": (1, 2, 2),
+            "fir": True,
+            "progressive": "output_skip",
+            "progressive_input": "input_skip",
+            "embedding_type": "fourier",
+        },
+    ],
+)
+def test_the_config_names_exactly_the_widths_the_network_normalises(
+    overrides: dict[str, object],
+) -> None:
+    """The config's width walk mirrors the U-Net's ladder; this is what keeps it honest."""
+    cfg = _cfg(**overrides)
+    built = {n.num_channels for n in _group_norms(_VelocityField(cfg))}
+    assert built == _norm_widths(cfg.base_channels, cfg.channel_mult, cfg.num_res_blocks)
+
+
+def test_the_config_refuses_exactly_the_configs_the_network_cannot_build(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """With the config check off, GroupNorm itself is the oracle: refused <=> unbuildable."""
+    grid = itertools.product(
+        (8, 12, 16, 24), ((1,), (1, 2), (2, 1), (1, 2, 2)), (1, 2), (1, 3, 5, 8, 32)
+    )
+    wrong: list[tuple[int, tuple[int, ...], int, int]] = []
+    refused = built = 0
+    for base, mult, blocks, groups in grid:
+        kwargs: dict[str, object] = {
+            "sample_size": 2 ** (len(mult) + 1),
+            "base_channels": base,
+            "channel_mult": mult,
+            "num_res_blocks": blocks,
+            "attention_resolutions": (),
+            "resnet_groups": groups,
+        }
+        with monkeypatch.context() as unchecked:
+            unchecked.setattr(_rf_config, "_check_norm_groups", lambda config: None)
+            cfg = _cfg(**kwargs)
+        try:
+            _VelocityField(cfg)
+            buildable = True
+        except ValueError:
+            buildable = False
+        try:
+            _cfg(**kwargs)
+            accepted = True
+        except ValueError:
+            accepted = False
+        refused += not accepted
+        built += buildable
+        if accepted != buildable:
+            wrong.append((base, mult, blocks, groups))
+    assert not wrong
+    assert refused > 40 and built > 40  # the grid really crosses the boundary
+
+
+def test_a_factory_override_is_refused_when_the_config_is_made() -> None:
+    """``create_model`` builds the config first, so the refusal is ours, not GroupNorm's."""
+    with pytest.raises(ValueError, match=r"RectifiedFlowConfig: GroupNorm width \(24\)"):
+        create_model(
+            "rectified_flow_cifar",
+            sample_size=8,
+            base_channels=24,
+            channel_mult=(1, 2),
+            num_res_blocks=1,
+            attention_resolutions=(4,),
+            resnet_groups=5,
+        )
+
+
+def test_a_factory_override_with_a_valid_group_count_builds() -> None:
+    model = create_model(
+        "rectified_flow_cifar",
+        sample_size=8,
+        base_channels=24,
+        channel_mult=(1, 2),
+        num_res_blocks=1,
+        attention_resolutions=(4,),
+        resnet_groups=6,
+    )
+    assert model.config.resnet_groups == 6
 
 
 # ─────────────────────────────────────────────────────────────────────────────

@@ -546,6 +546,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - On Metal, complex64 `a / b`, `reciprocal`, `sqrt` and `rsqrt` give the reference's value at an infinite, NaN or zero operand, where MLX's complex kernels answered NaN. One owner, `backend/gpu/ComplexDiv.h`, evaluates the reference's scaled quotient (`ComplexArith.h`'s `complex_div`, the CPU stream's) in a single custom kernel pass: `(1+0j) / (0+0j)` is `inf+nanj` (was `nan+nanj`), `1 / (inf+0j)` is `0` where it was NaN, and `number / tensor` follows through `reciprocal` as on the CPU. `sqrt` takes the `std::sqrt` value at an infinite or zero lane (`sqrt(-inf+0j) = 0+infj`, was `nan+infj`; `sqrt(-0-0j)` keeps its signed zero), and `rsqrt` is `1 / sqrt(z)` through the same quotient. Over the 7x7 special pool (2401 pairs) divide differed in 416 pairs, a number over a tensor in 784, reciprocal in 980, sqrt in 686 and rsqrt in 588; all now agree, signs of zero included. (LCD-1137.)
 
+- rectified-flow groups refused at config time (LCD-1147)
+
 ### Added
 
 - expose Tracer.is_constant for a value kept past the call

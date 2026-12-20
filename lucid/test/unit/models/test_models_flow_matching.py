@@ -1,10 +1,12 @@
 """Unit tests for Flow Matching (Lipman et al., 2023) — simulation-free CNF."""
 
+import itertools
 import math
 
 import pytest
 
 import lucid
+import lucid.models.generative.flow_matching._config as _fm_config
 import lucid.nn as _nn
 from lucid.models import (
     DiffusionModelOutput,
@@ -15,7 +17,12 @@ from lucid.models import (
     create_model,
     is_model,
 )
-from lucid.models.generative.flow_matching._model import _path_coefficients, _VelocityField
+from lucid.models.generative.flow_matching._model import (
+    _AttentionBlock,
+    _path_coefficients,
+    _ResBlock,
+    _VelocityField,
+)
 
 _PATHS = ("ot", "diffusion")
 
@@ -376,12 +383,105 @@ class TestVelocityField:
         )
 
     def test_attention_head_count_follows_the_width(self) -> None:
-        from lucid.models.generative.flow_matching._model import _AttentionBlock
-
         assert _AttentionBlock(64, head_channels=16, groups=8).num_heads == 4
         assert _AttentionBlock(128, head_channels=16, groups=8).num_heads == 8
         # Never zero, and never a count the channels do not divide by.
         assert _AttentionBlock(8, head_channels=64, groups=8).num_heads == 1
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# GroupNorm group counts — the config guarantees what the network reads
+# ─────────────────────────────────────────────────────────────────────────────
+
+
+def _group_norms(field: _VelocityField) -> list[_nn.GroupNorm]:
+    return [m for m in field.modules() if isinstance(m, _nn.GroupNorm)]
+
+
+class TestGroupNormWidths:
+    def test_a_stem_the_groups_cannot_split_is_refused(self) -> None:
+        """Stage widths 32 split into 32 groups; the stem width 16 that feeds the first block does not."""
+        with pytest.raises(
+            ValueError,
+            match=r"FlowMatchingConfig: base_channels \(16\) must be divisible by resnet_groups \(32\)",
+        ):
+            _cfg(base_channels=16, channel_mult=(2, 2), resnet_groups=32)
+
+    def test_the_factory_override_is_refused_when_the_config_is_made(self) -> None:
+        with pytest.raises(ValueError, match=r"FlowMatchingConfig: base_channels \(16\)"):
+            create_model(
+                "flow_matching_cifar",
+                sample_size=8,
+                base_channels=16,
+                channel_mult=(2, 2),
+                num_res_blocks=1,
+                attention_resolutions=(),
+                resnet_groups=32,
+            )
+
+    @pytest.mark.parametrize(
+        "kwargs",
+        [
+            {"base_channels": 16, "channel_mult": (1, 2), "resnet_groups": 8},
+            {"base_channels": 16, "channel_mult": (2, 2), "resnet_groups": 8},
+            {"base_channels": 12, "channel_mult": (1, 2, 2), "resnet_groups": 4, "sample_size": 16},
+            {"base_channels": 16, "channel_mult": (1, 2), "resnet_groups": 16},
+        ],
+    )
+    def test_every_norm_uses_exactly_the_configured_count(self, kwargs: dict[str, object]) -> None:
+        """No clamp stands between ``resnet_groups`` and a GroupNorm, skip-concat widths included."""
+        norms = _group_norms(_VelocityField(_cfg(**kwargs)))
+        assert norms
+        assert {n.num_groups for n in norms} == {kwargs["resnet_groups"]}
+
+    def test_a_block_never_clamps_the_group_count(self) -> None:
+        """A width narrower than ``groups`` used to be quietly normalised in ``width`` groups."""
+        with pytest.raises(ValueError):
+            _ResBlock(4, 4, 8, act_fn="silu", dropout=0.0, groups=8)
+        with pytest.raises(ValueError):
+            _AttentionBlock(4, head_channels=4, groups=8)
+
+    def test_the_config_refuses_exactly_the_configs_the_network_cannot_build(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """With both config checks off, GroupNorm itself is the oracle: refused <=> unbuildable."""
+        grid = itertools.product(
+            (8, 12, 16, 24),
+            ((1,), (1, 2), (2, 1), (2, 2), (1, 2, 2)),
+            (1, 2),
+            (2, 4, 8, 12, 16, 32),
+        )
+        wrong: list[tuple[int, tuple[int, ...], int, int]] = []
+        refused = built = 0
+        for base, mult, blocks, groups in grid:
+            kwargs: dict[str, object] = {
+                "sample_size": 2 ** (len(mult) + 1),
+                "base_channels": base,
+                "channel_mult": mult,
+                "num_res_blocks": blocks,
+                "attention_resolutions": (),
+                "resnet_groups": groups,
+            }
+            with monkeypatch.context() as unchecked:
+                unchecked.setattr(_fm_config, "check_unet_group_widths", lambda config: None)
+                unchecked.setattr(_fm_config, "check_divisible", lambda *args: None)
+                cfg = _cfg(**kwargs)
+            try:
+                _VelocityField(cfg)
+                buildable = True
+            except ValueError:
+                buildable = False
+            try:
+                _cfg(**kwargs)
+                accepted = True
+            except ValueError:
+                accepted = False
+            refused += not accepted
+            built += buildable
+            if accepted != buildable:
+                wrong.append((base, mult, blocks, groups))
+        assert not wrong
+        assert refused > 40 and built > 40  # the grid really crosses the boundary
 
 
 # ─────────────────────────────────────────────────────────────────────────────
