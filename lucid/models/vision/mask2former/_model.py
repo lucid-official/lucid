@@ -49,6 +49,7 @@ from lucid.models._utils._segmentation import (
     sigmoid_ce_loss,
     uncertain_point_coords,
 )
+from lucid.models.vision._common._mask_pixel_decoder import PIXEL_DECODER_NORM_GROUPS
 from lucid.models.vision._common._padding import pad_to_patch_multiple
 from lucid.models.vision._common._position import SinePositionEmbedding
 from lucid.models.vision.mask2former._config import Mask2FormerConfig
@@ -712,7 +713,8 @@ class _PixelDecoder(nn.Module):
         transformer_in_channels = feature_channels[-self.num_feature_levels :]
         projections = [
             nn.Sequential(
-                nn.Conv2d(in_ch, feature_dim, kernel_size=1), nn.GroupNorm(32, feature_dim)
+                nn.Conv2d(in_ch, feature_dim, kernel_size=1),
+                nn.GroupNorm(PIXEL_DECODER_NORM_GROUPS, feature_dim),
             )
             for in_ch in transformer_in_channels[::-1]
         ]
@@ -733,11 +735,11 @@ class _PixelDecoder(nn.Module):
             in_ch = feature_channels[idx]
             lateral = nn.Sequential(
                 nn.Conv2d(in_ch, feature_dim, kernel_size=1, bias=False),
-                nn.GroupNorm(32, feature_dim),
+                nn.GroupNorm(PIXEL_DECODER_NORM_GROUPS, feature_dim),
             )
             output = nn.Sequential(
                 nn.Conv2d(feature_dim, feature_dim, kernel_size=3, padding=1, bias=False),
-                nn.GroupNorm(32, feature_dim),
+                nn.GroupNorm(PIXEL_DECODER_NORM_GROUPS, feature_dim),
                 nn.ReLU(),
             )
             self.add_module(f"adapter_{idx + 1}", lateral)

@@ -14,6 +14,7 @@ from lucid.models._utils._common import (
     check_stage_divisible,
     check_stage_lengths,
 )
+from lucid.models.vision._common._mask_pixel_decoder import check_pixel_decoder_norm_width
 
 
 @model_family_meta(
@@ -93,7 +94,8 @@ class Mask2FormerConfig(ModelConfig):
         swin_num_heads:        Swin per-stage head counts.
         swin_window_size:      Swin attention window size.
         swin_mlp_ratio:        Swin MLP expansion ratio.
-        d_model:               Transformer / pixel-decoder feature dim.
+        d_model:               Transformer / pixel-decoder feature dim; every pixel-decoder
+                               GroupNorm normalises it in 32 groups, so a multiple of 32.
         mask_feature_size:     Per-pixel mask-feature channel width.
         n_head:                Number of attention heads.
         num_encoder_layers:    Deformable pixel-decoder encoder depth.
@@ -221,6 +223,7 @@ class Mask2FormerConfig(ModelConfig):
         )
         check_probability(owner, importance_sample_ratio=self.importance_sample_ratio)
         check_divisible(owner, "d_model", self.d_model, "n_head", self.n_head)
+        check_pixel_decoder_norm_width(owner, "d_model", self.d_model)
         # Each Swin stage doubles ``swin_embed_dim``, and its window attention
         # splits that width across the stage's own head count (as ``SwinConfig``).
         widths = tuple(self.swin_embed_dim * 2**stage for stage in range(len(self.swin_num_heads)))

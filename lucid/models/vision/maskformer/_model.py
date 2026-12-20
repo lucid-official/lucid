@@ -51,6 +51,7 @@ import lucid.nn.functional as F
 from lucid._tensor.tensor import Tensor
 from lucid.models._tasks import SemanticSegmentationModel
 from lucid.models._output import SemanticSegmentationOutput
+from lucid.models.vision._common._mask_pixel_decoder import PIXEL_DECODER_NORM_GROUPS
 from lucid.models.vision._common._position import SinePositionEmbedding
 from lucid.models.vision.maskformer._config import MaskFormerConfig
 
@@ -236,7 +237,7 @@ class _ResNetBackbone(nn.Module):
 
 @final
 class _FPNConvLayer(nn.Sequential):
-    """3x3 conv → GroupNorm(32) → ReLU; reference ``MaskFormerFPNConvLayer``.
+    """3x3 conv → GroupNorm → ReLU; reference ``MaskFormerFPNConvLayer``.
 
     Subclasses :class:`nn.Sequential` so the persistent keys are ``0``
     (conv) / ``1`` (GroupNorm) — matching the reference
@@ -246,7 +247,7 @@ class _FPNConvLayer(nn.Sequential):
     def __init__(self, in_ch: int, out_ch: int) -> None:
         super().__init__(
             nn.Conv2d(in_ch, out_ch, 3, padding=1, bias=False),
-            nn.GroupNorm(32, out_ch),
+            nn.GroupNorm(PIXEL_DECODER_NORM_GROUPS, out_ch),
             nn.ReLU(inplace=True),
         )
 
@@ -263,7 +264,7 @@ class _FPNLayer(nn.Module):
         super().__init__()
         self.proj = nn.Sequential(
             nn.Conv2d(lateral_features, in_features, 1, padding=0, bias=False),
-            nn.GroupNorm(32, in_features),
+            nn.GroupNorm(PIXEL_DECODER_NORM_GROUPS, in_features),
         )
         self.block = _FPNConvLayer(in_features, in_features)
 

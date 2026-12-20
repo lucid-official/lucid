@@ -6,6 +6,7 @@ from typing import ClassVar
 from lucid.models._base import ModelConfig
 from lucid.models._meta import model_family_meta
 from lucid.models.vision._common._detection_transformer import validate_detection_transformer_config
+from lucid.models.vision._common._mask_pixel_decoder import check_pixel_decoder_norm_width
 
 
 @model_family_meta(
@@ -90,7 +91,8 @@ class MaskFormerConfig(ModelConfig):
         dim_feedforward:   FFN inner dimension in each transformer layer.
         dropout:           Dropout probability.
         num_queries:       Number of learnable object queries N.
-        fpn_out_channels:  FPN lateral / output channel width.
+        fpn_out_channels:  FPN lateral / output channel width; every pixel-decoder
+                           GroupNorm normalises it in 32 groups, so a multiple of 32.
 
     Examples
     --------
@@ -132,3 +134,6 @@ class MaskFormerConfig(ModelConfig):
     def __post_init__(self) -> None:
         object.__setattr__(self, "backbone_layers", tuple(self.backbone_layers))
         validate_detection_transformer_config(self, fpn_out_channels=self.fpn_out_channels)
+        check_pixel_decoder_norm_width(
+            type(self).__name__, "fpn_out_channels", self.fpn_out_channels
+        )
