@@ -42,6 +42,7 @@
 #include <variant>
 
 #include "../../autograd/AccumulateGrad.h"
+#include "../../autograd/ComplexGrad.h"
 #include "../../autograd/Helpers.h"
 #include "../../autograd/Node.h"
 #include "../../backend/Dispatcher.h"
@@ -1028,10 +1029,16 @@ struct ScatterProdNode : ScatterReduceNode {
                                  g, saved_base_, saved_indices_, saved_src_, dim_);
         }
         NoGradGuard no_grad;
+        // ``scatter_prod_grads`` is the real-dtype chain rule (g times the product of the
+        // others), so a complex gradient goes in conjugated and comes out conjugated: the
+        // complex VJP is g * conj(the others) (autograd/ComplexGrad.h, LCD-661).  Without it
+        // the gradient of ``a * s`` through this op was g * s, where ``mul`` gives g * conj(s).
+        g = conj_if_complex(g, base_shape_, dtype_, device_);
         auto g_impl = std::make_shared<TensorImpl>(g, base_shape_, dtype_, device_, false);
         auto [grad_base, grad_src] =
             scatter_prod_grads(g_impl, saved_base_, saved_indices_, saved_src_, dim_);
-        return {grad_base->storage(), grad_src->storage()};
+        return {conj_if_complex(grad_base->storage(), grad_base->shape(), dtype_, device_),
+                conj_if_complex(grad_src->storage(), grad_src->shape(), dtype_, device_)};
     }
 };
 

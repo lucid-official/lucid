@@ -554,6 +554,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `tools/check_dead_config_fields` no longer reports `ClassVar` annotations (`bert.signed_token_ids`, `roformer.signed_token_ids`, `t5.token_id_fields`) as dead config fields (LCD-1151).
 
+- conjugate the complex scatter_prod gradient (LCD-1138)
+
 ### Added
 
 - expose Tracer.is_constant for a value kept past the call
