@@ -546,7 +546,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - On Metal, complex64 `a / b`, `reciprocal`, `sqrt` and `rsqrt` give the reference's value at an infinite, NaN or zero operand, where MLX's complex kernels answered NaN. One owner, `backend/gpu/ComplexDiv.h`, evaluates the reference's scaled quotient (`ComplexArith.h`'s `complex_div`, the CPU stream's) in a single custom kernel pass: `(1+0j) / (0+0j)` is `inf+nanj` (was `nan+nanj`), `1 / (inf+0j)` is `0` where it was NaN, and `number / tensor` follows through `reciprocal` as on the CPU. `sqrt` takes the `std::sqrt` value at an infinite or zero lane (`sqrt(-inf+0j) = 0+infj`, was `nan+infj`; `sqrt(-0-0j)` keeps its signed zero), and `rsqrt` is `1 / sqrt(z)` through the same quotient. Over the 7x7 special pool (2401 pairs) divide differed in 416 pairs, a number over a tensor in 784, reciprocal in 980, sqrt in 686 and rsqrt in 588; all now agree, signs of zero included. (LCD-1137.)
 
-- rectified-flow groups refused at config time (LCD-1147)
+- Rectified Flow now refuses a `resnet_groups` that gives some GroupNorm a group count that does not divide its width when the config is made (for example `base_channels=24, resnet_groups=5`), not later with a GroupNorm error when the model is built. The count is `min(width // 4, resnet_groups)` as before; the config checks the stem width, every stage width and every decoder skip-concat width, and the network reads the same function. Flow Matching no longer carries a `min(groups, channels)` fallback inside its GroupNorm blocks; the config guarantees the count. The config also checks `base_channels` against `resnet_groups` (the stem and the last skip-concat read it even when `channel_mult[0] != 1`). (LCD-1147)
 
 ### Added
 
@@ -744,6 +744,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The zoo's accept-side config guard (`test_the_zoo_matrix_shrunken_config_is_not_refused`) replays the compile-matrix shrink over every registered default in every domain, not only vision (LCD-1113).
 
 ### Changed
+
+- **Behaviour change:** configs that Rectified Flow or Flow Matching could not build before (GroupNorm raised at construction) are now refused with a `ValueError` naming the width and the group count, from `RectifiedFlowConfig(...)`, `FlowMatchingConfig(...)` and `create_model(..., **overrides)`. Every config that built before still builds, with an identical `state_dict` and forward output (LCD-1147).
 
 - **Behaviour change:** Metal complex64 `sqrt` and `rsqrt` are accurate at finite operands where `|imag| << |real|`: MLX computed the small part as `sqrt((|z| - Re z) / 2)`, which cancels (relative error up to 1.4e-4 on normal samples; now 1.3e-7, as the reference). Metal complex64 `a / b` and `reciprocal` no longer overflow, underflow or lose accuracy when `|b|^2` leaves float32 (operands near 1e+-20 were NaN or off by up to 18%; now within 2e-7 of the reference), because the divisor is scaled by its larger lane before it is squared. A complex quotient by a real-valued divisor `n + 0j` is `a * (1 / n)`, as in the reference, so it can differ from `a / n` by one ulp. Finite quotient and reciprocal results are otherwise unchanged to rounding, and a 16M-element complex64 quotient, reciprocal, sqrt and rsqrt run within 2% of the MLX primitive they replace. `cumprod` of a complex64 Metal tensor with an infinite lane stays NaN where the reference gives `inf+nanj` (still a strict expected failure). (LCD-1137).
 
