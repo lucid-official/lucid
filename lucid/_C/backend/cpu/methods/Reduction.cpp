@@ -436,85 +436,21 @@ Storage CpuBackend::arg_reduce_index(
         inner *= static_cast<std::size_t>(shape[d]);
     const std::size_t L = static_cast<std::size_t>(shape[static_cast<std::size_t>(axis)]);
 
-    auto run = [&](const auto* src) {
-        for (std::size_t o = 0; o < outer; ++o) {
-            for (std::size_t j = 0; j < inner; ++j) {
-                std::int64_t best = 0;
-                auto best_v = src[o * L * inner + j];
-                using V = std::remove_cv_t<std::remove_reference_t<decltype(best_v)>>;
-                for (std::size_t k = 1; k < L; ++k) {
-                    const auto v = src[(o * L + k) * inner + j];
-                    // NaN wins, for both argmax and argmin.
-                    //
-                    // The comparison alone cannot say so — every test
-                    // against a NaN is false, so the first NaN in the
-                    // axis was skipped and the index of some ordinary
-                    // element came back instead.  ``max`` reports nan
-                    // and ``argmax`` reported the position of a number
-                    // that is not the maximum, which is worse than
-                    // either answer alone: the pair disagreed with each
-                    // other.  The reference framework returns the NaN's
-                    // index; once one is seen it cannot be displaced.
-                    if constexpr (std::is_floating_point_v<V>) {
-                        if (std::isnan(best_v))
-                            continue;
-                        if (std::isnan(v)) {
-                            best_v = v;
-                            best = static_cast<std::int64_t>(k);
-                            continue;
-                        }
-                    }
-                    if (is_min ? (v < best_v) : (v > best_v)) {
-                        best_v = v;
-                        best = static_cast<std::int64_t>(k);
-                    }
-                }
-                dst[o * inner + j] = best;
-            }
-        }
-    };
-
-    // A contiguous axis: the extreme first, by the vector reduction (NaN
-    // if any), then the first index holding it.  The same answer as the
-    // scan above — the first of equal values, the first NaN — without a
-    // compare-and-branch chained through every element (``argmax`` was
-    // twenty times ``sum``).
-    auto by_rows = [&](const auto* src, auto reduce) {
-        using V = std::remove_cv_t<std::remove_pointer_t<decltype(src)>>;
-        for (std::size_t o = 0; o < outer; ++o) {
-            const V* row = src + o * L;
-            V target;
-            reduce(row, &target, 1, L, 1);
-            std::size_t k = 0;
-            if (std::isnan(target)) {
-                while (!std::isnan(row[k]))
-                    ++k;
-            } else {
-                while (row[k] != target)
-                    ++k;
-            }
-            dst[o] = static_cast<std::int64_t>(k);
-        }
-    };
-    const bool rows = inner == 1 && L > 0;
-
-    if (dt == Dtype::F32 && rows) {
-        by_rows(reinterpret_cast<const float*>(ca.ptr.get()),
-                is_min ? &cpu::min_axis_f32 : &cpu::max_axis_f32);
-    } else if (dt == Dtype::F64 && rows) {
-        by_rows(reinterpret_cast<const double*>(ca.ptr.get()),
-                is_min ? &cpu::min_axis_f64 : &cpu::max_axis_f64);
-    } else if (dt == Dtype::F32) {
-        run(reinterpret_cast<const float*>(ca.ptr.get()));
-    } else if (dt == Dtype::F64) {
-        run(reinterpret_cast<const double*>(ca.ptr.get()));
-    } else if (dt == Dtype::I32) {
-        run(reinterpret_cast<const std::int32_t*>(ca.ptr.get()));
-    } else if (dt == Dtype::I64) {
-        run(reinterpret_cast<const std::int64_t*>(ca.ptr.get()));
-    } else {
+    // The kernels live in Reduce.cpp, split over the cores.  Of equal values the
+    // first index wins, and a NaN beats every number and keeps its first
+    // position: ``max`` reports nan, so ``argmax`` must name where it is — an
+    // index into ordinary data would make the pair disagree.
+    if (dt == Dtype::F32)
+        cpu::arg_extreme_f32(reinterpret_cast<const float*>(ca.ptr.get()), dst, outer, L, inner,
+                             is_min);
+    else if (dt == Dtype::F64)
+        cpu::arg_extreme_f64(reinterpret_cast<const double*>(ca.ptr.get()), dst, outer, L, inner,
+                             is_min);
+    else if (dt == Dtype::I64)
+        cpu::arg_extreme_i64(reinterpret_cast<const std::int64_t*>(ca.ptr.get()), dst, outer, L,
+                             inner, is_min);
+    else
         ErrorBuilder("cpu_backend::arg_reduce_index").not_implemented(detail::kArgReduceRefusal);
-    }
     return Storage{CpuStorage{ptr, nbytes, Dtype::I64}};
 }
 

@@ -12,8 +12,15 @@
 //
 // sum_axis_f32 uses vDSP_sve for the inner == 1 (contiguous) case because
 // vDSP provides a numerically stable single-pass summation that is faster
-// than the scalar loop.  All other operations use the generic axis_reduce
-// template defined in Reduce.cpp.
+// than the scalar loop.  The extremes use NEON FMAX / FMIN on a contiguous row,
+// and every strided reduction folds a tile of contiguous output columns one row
+// at a time (the generic axis_reduce template in Reduce.cpp).
+//
+// Every function here splits its work over the cores with cpu::parallel_for
+// once there is enough of it (about half a million elements), and the answer
+// never depends on the core count: a strided column is folded in row order
+// whatever the tile, and a contiguous row longer than 2^18 elements is cut into
+// fixed blocks whose results are joined in block order.
 
 #pragma once
 
@@ -55,7 +62,8 @@ namespace lucid::backend::cpu {
 // The contiguous fast path uses ``vDSP_sve`` which performs a vectorised
 // single-pass summation on Apple Silicon NEON.  Numerical results may differ
 // from the scalar loop by a few ULP for very long reductions but are typically
-// stabler.
+// stabler.  A row longer than 2^18 elements is summed in blocks of that length
+// and the block sums are added in a double, first block to last.
 //
 // See Also
 // --------
@@ -87,10 +95,10 @@ LUCID_INTERNAL void sum_axis_f64(
 // Reduces a single axis by elementwise maximum into a packed ``(outer, inner)``
 // output.
 //
-// The kernel always uses the generic ``axis_reduce`` template — Accelerate
-// does not expose a stride-aware vDSP equivalent for ``max`` with the same
-// semantics, so vectorisation is left to the compiler.  Initial accumulator
-// is ``-inf`` which means an empty reduce dimension yields ``-inf`` per cell.
+// Accelerate does not expose a stride-aware vDSP equivalent for ``max``, so the
+// kernel is NEON: FMAX across a contiguous row, and FMAX of whole rows of
+// accumulators for a strided axis.  Initial accumulator is ``-inf`` which
+// means an empty reduce dimension yields ``-inf`` per cell.
 //
 // Parameters
 // ----------
@@ -107,9 +115,8 @@ LUCID_INTERNAL void sum_axis_f64(
 //
 // Notes
 // -----
-// NaN propagation follows the C++ ``a > b`` semantics: a NaN on either side
-// of the comparison loses, so a NaN element will not necessarily survive the
-// reduction.  Downstream code that requires NaN-poisoning must guard explicitly.
+// NaN propagates: a slice holding one reduces to NaN, as the reference does.
+// A signed-zero tie reduces to ``+0`` for ``max`` and ``-0`` for ``min``.
 LUCID_INTERNAL void max_axis_f32(
     const float* in, float* out, std::size_t outer, std::size_t reduce_dim, std::size_t inner);
 
@@ -134,7 +141,7 @@ LUCID_INTERNAL void max_axis_f64(
 // output.
 //
 // Identity element is ``+inf``; an empty reduce dimension yields ``+inf`` per
-// output cell.  Uses the generic ``axis_reduce`` template.
+// output cell.  NaN propagates, as for :cpp:func:`max_axis_f32`.
 //
 // Parameters
 // ----------
@@ -175,7 +182,8 @@ LUCID_INTERNAL void min_axis_f64(
 // Uses the generic ``axis_reduce`` template — there is no vDSP equivalent.
 // Note that floating-point products are not associative, so the result is
 // deterministic only for a fixed loop order (the kernel iterates ``r`` from
-// ``0`` to ``reduce_dim - 1``).
+// ``0`` to ``reduce_dim - 1``); the work is split across output cells only,
+// never along ``reduce_dim``.
 //
 // Parameters
 // ----------
@@ -213,5 +221,56 @@ LUCID_INTERNAL void prod_axis_f32(
 // $$\text{out}[o, i] = \prod_{r=0}^{\text{reduce\_dim}-1} \text{in}[o, r, i].$$
 LUCID_INTERNAL void prod_axis_f64(
     const double* in, double* out, std::size_t outer, std::size_t reduce_dim, std::size_t inner);
+
+// Index of the extreme along one axis, into a packed ``(outer, inner)`` int64
+// output.
+//
+// For each ``(o, i)`` the first index ``r`` of the maximum (``is_min == false``)
+// or minimum of ``in[o, :, i]``, scanned in row order: of equal values the
+// earliest wins.  For a floating dtype a NaN beats every number and the first
+// NaN stays — ``max`` of that slice is NaN, and its index must name the NaN.
+//
+// Parameters
+// ----------
+// in : const T*
+//     Source buffer of shape ``(outer, reduce_dim, inner)``; T is ``float``,
+//     ``double`` or ``std::int64_t`` for the three entry points.
+// out : std::int64_t*
+//     Destination buffer of shape ``(outer, inner)``.  Written with 0 when
+//     ``reduce_dim`` is 0.
+// outer, reduce_dim, inner : std::size_t
+//     Layout extents; see :cpp:func:`sum_axis_f32`.
+// is_min : bool
+//     ``true`` for argmin, ``false`` for argmax.
+//
+// Notes
+// -----
+// A contiguous axis (``inner == 1``) takes the vector extreme first and then
+// the first index holding it.  A strided axis sweeps whole rows in order,
+// holding each output column's running extreme and index in a tile, rather than
+// walking one column at a time.  Signed zeros compare equal, so the earlier of
+// ``-0`` and ``+0`` is the extreme.
+LUCID_INTERNAL void arg_extreme_f32(const float* in,
+                                    std::int64_t* out,
+                                    std::size_t outer,
+                                    std::size_t reduce_dim,
+                                    std::size_t inner,
+                                    bool is_min);
+
+// Double-precision counterpart to :cpp:func:`arg_extreme_f32`.
+LUCID_INTERNAL void arg_extreme_f64(const double* in,
+                                    std::int64_t* out,
+                                    std::size_t outer,
+                                    std::size_t reduce_dim,
+                                    std::size_t inner,
+                                    bool is_min);
+
+// Int64 counterpart to :cpp:func:`arg_extreme_f32` (no NaN rule applies).
+LUCID_INTERNAL void arg_extreme_i64(const std::int64_t* in,
+                                    std::int64_t* out,
+                                    std::size_t outer,
+                                    std::size_t reduce_dim,
+                                    std::size_t inner,
+                                    bool is_min);
 
 }  // namespace lucid::backend::cpu
