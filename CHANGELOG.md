@@ -542,6 +542,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Quality gate: the jscpd duplication collector no longer counts a clone pair that is mostly an import header (an import statement or `#include`/`#import` and at most 3 logic lines on both sides; a docstring tail or opening cut by jscpd's window does not count as logic). Adopting a shared helper in several files no longer raises D2 and blocks the commit. 41 of 1854 pairs were ignored on 2026-12-20; D2 baseline 2406 -> 2324 (LCD-1144).
 
+- drop 15 stale vulture whitelist entries (LCD-1155)
+
 ### Added
 
 - expose Tracer.is_constant for a value kept past the call

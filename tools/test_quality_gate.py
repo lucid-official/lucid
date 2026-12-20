@@ -4,9 +4,11 @@ Each end-to-end case builds a scratch git repository with a small ``lucid/``
 tree, writes its baseline with ``--rebaseline``, commits, seeds one
 regression and runs the gate the way the hook and land do — as a process.
 
-Not under ``lucid/test`` (the default ``testpaths``), so it runs on request::
+Not under ``lucid/test`` (the default ``testpaths``), so a local run is on request::
 
     .venv/bin/python3 -m pytest tools/test_quality_gate.py
+
+CI runs it in the ``quality-gate`` job of ``ci.yml`` (LCD-1155), beside the gate.
 """
 
 import ast
@@ -366,8 +368,28 @@ def test_every_whitelist_entry_is_needed() -> None:
         if line.startswith("lucid/") and not line.startswith("lucid/test/") and "'" in line
     }
     tree = ast.parse(config.VULTURE_WHITELIST.read_text())
-    entries = {n.attr for n in ast.walk(tree) if isinstance(n, ast.Attribute)}
-    assert entries and not entries - reported, sorted(entries - reported)
+    lines: dict[str, list[int]] = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Attribute):
+            lines.setdefault(node.attr, []).append(node.lineno)
+    assert lines, f"{config.VULTURE_WHITELIST.name} holds no entry"
+    stale = sorted(set(lines) - reported, key=lambda name: min(lines[name]))
+    # pytest elides a long list in an assertion's own repr, so name every entry here.
+    assert not stale, "\n".join(
+        [
+            f"{len(stale)} whitelist entr{'y' if len(stale) == 1 else 'ies'} in "
+            f"tools/quality_gate/{config.VULTURE_WHITELIST.name} hide nothing (without the "
+            "whitelist vulture does not report the name):",
+            *(
+                f"  line {', '.join(map(str, sorted(lines[name])))}: `{name}`"
+                " -- already read elsewhere or its definition is gone: delete this line"
+                for name in stale
+            ),
+            "Then record the changed contract:"
+            " python -m tools.quality_gate --rebaseline --reason '<why>' --collectors vulture"
+            " (orchestrator only).",
+        ]
+    )
 
 
 def test_new_file_may_not_start_over_the_loc_cap(repo: Path) -> None:
