@@ -606,6 +606,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - isclose takes the integer gap without wrapping (LCD-1048)
 
+- DDPMScheduler supports v_prediction (LCD-1166)
+
 ### Added
 
 - expose Tracer.is_constant for a value kept past the call

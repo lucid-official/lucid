@@ -14,7 +14,7 @@ Today this module ships:
 from abc import ABC, abstractmethod
 from array import array
 from collections.abc import Callable
-from typing import Self, override
+from typing import Self, get_args, override
 
 import lucid
 from lucid._engine_scope import untraced
@@ -22,6 +22,7 @@ from lucid._tensor.tensor import Tensor
 from lucid._types import DeviceLike
 from lucid.models._utils._generative import extract_into_tensor, make_beta_schedule
 from lucid.models._utils._common import host_floats
+from lucid.models.generative._common._config import PredictionType
 
 __all__ = ["DiffusionScheduler", "DDPMScheduler"]
 
@@ -139,7 +140,7 @@ class DiffusionScheduler(ABC):
 
 
 class DDPMScheduler(DiffusionScheduler):
-    """Ho et al. (2020) ancestral DDPM sampler.
+    r"""Ho et al. (2020) ancestral DDPM sampler.
 
     Reverse process:
         ``x_{t-1} = (1/√α_t) · (x_t - (β_t / √(1-ᾱ_t)) · ε̂_θ(x_t, t)) + σ_t · z``
@@ -153,8 +154,13 @@ class DDPMScheduler(DiffusionScheduler):
         num_train_timesteps: Length of forward process ``T``.
         beta_start / beta_end / beta_schedule: see
             :func:`make_beta_schedule`.
-        prediction_type: ``"epsilon"`` (the noise, default) or ``"sample"``
-            (predict x_0 directly).  Both parameterisations are supported.
+        prediction_type: What the network emits: ``"epsilon"`` (the noise,
+            default), ``"sample"`` (:math:`x_0` directly) or ``"v_prediction"``
+            (the velocity :math:`v = \sqrt{\bar\alpha_t}\,\epsilon -
+            \sqrt{1-\bar\alpha_t}\,x_0` of Salimans & Ho, 2022).  The three are
+            the same posterior mean written in different variables; :meth:`step`
+            converts to :math:`x_0` and :meth:`get_velocity` builds the
+            ``"v_prediction"`` training target.
         device: Where the schedule's tables are placed; ``None`` is the
             default device.  :meth:`to` moves them later, and ``add_noise`` /
             ``step`` move them to their sample's device on first use.
@@ -202,9 +208,9 @@ class DDPMScheduler(DiffusionScheduler):
         clip_denoised: bool = True,
         device: DeviceLike = None,
     ) -> None:
-        if prediction_type not in ("epsilon", "sample"):
+        if prediction_type not in get_args(PredictionType):
             raise ValueError(
-                f"DDPMScheduler.prediction_type must be 'epsilon' or 'sample', "
+                f"DDPMScheduler.prediction_type must be one of {get_args(PredictionType)}, "
                 f"got {prediction_type!r}"
             )
         self.num_train_timesteps = num_train_timesteps
@@ -294,6 +300,47 @@ class DDPMScheduler(DiffusionScheduler):
         sqrt_one_minus_ab = extract_into_tensor(self._noise_scale, timesteps, shape, dtype=dtype)
         return sqrt_ab * original + sqrt_one_minus_ab * noise
 
+    def get_velocity(self, original: Tensor, noise: Tensor, timesteps: Tensor) -> Tensor:
+        r"""The ``"v_prediction"`` training target at arbitrary timesteps.
+
+        With :math:`x_t = \sqrt{\bar\alpha_t}\,x_0 + \sqrt{1-\bar\alpha_t}\,\epsilon`
+        (what :meth:`add_noise` returns), the velocity is
+
+        .. math::
+
+            v_t = \sqrt{\bar\alpha_t}\,\epsilon - \sqrt{1-\bar\alpha_t}\,x_0 .
+
+        Since :math:`\bar\alpha_t + (1-\bar\alpha_t) = 1` the pair
+        :math:`(x_t, v_t)` is a rotation of :math:`(x_0, \epsilon)`, so each is
+        recovered from the other two exactly:
+        :math:`x_0 = \sqrt{\bar\alpha_t}\,x_t - \sqrt{1-\bar\alpha_t}\,v_t` and
+        :math:`\epsilon = \sqrt{1-\bar\alpha_t}\,x_t + \sqrt{\bar\alpha_t}\,v_t`.
+        :meth:`step` uses the first when ``prediction_type="v_prediction"``.
+
+        Args:
+            original:  ``(B, C, H, W)`` clean images ``x_0``.
+            noise:     ``(B, C, H, W)`` the noise :meth:`add_noise` was given.
+            timesteps: ``(B,)`` int diffusion steps in ``[0, T)``.
+
+        Returns:
+            :math:`v_t`, the same shape and dtype as ``original``.
+
+        Examples
+        --------
+        >>> import lucid
+        >>> from lucid.models.generative._common._schedulers import DDPMScheduler
+        >>> scheduler = DDPMScheduler(num_train_timesteps=10, prediction_type="v_prediction")
+        >>> x0, eps = lucid.zeros(1, 1, 2, 2), lucid.ones(1, 1, 2, 2)
+        >>> v = scheduler.get_velocity(x0, eps, lucid.tensor([0]))
+        >>> v.shape
+        (1, 1, 2, 2)
+        """
+        self._follow(original)
+        shape, dtype = original.shape, original.dtype
+        sqrt_ab = extract_into_tensor(self._signal_scale, timesteps, shape, dtype=dtype)
+        sqrt_one_minus_ab = extract_into_tensor(self._noise_scale, timesteps, shape, dtype=dtype)
+        return sqrt_ab * noise - sqrt_one_minus_ab * original
+
     @override
     def step(self, model_output: Tensor, timestep: int, sample: Tensor) -> Tensor:
         """Single reverse-process step at integer ``timestep``.
@@ -324,6 +371,10 @@ class DDPMScheduler(DiffusionScheduler):
         if self.prediction_type == "epsilon":
             # x_0 reconstruction from predicted noise.
             x0_pred = (sample - (1.0 - ab_t) ** 0.5 * model_output) / (ab_t**0.5)
+        elif self.prediction_type == "v_prediction":
+            # v = sqrt(ab) * eps - sqrt(1 - ab) * x_0 and x_t = sqrt(ab) * x_0 +
+            # sqrt(1 - ab) * eps rotate (x_0, eps), so x_0 = sqrt(ab) * x_t - sqrt(1 - ab) * v.
+            x0_pred = (ab_t**0.5) * sample - (1.0 - ab_t) ** 0.5 * model_output
         else:  # "sample"
             x0_pred = model_output
 
