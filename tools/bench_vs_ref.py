@@ -30,8 +30,9 @@ Run it from the repository root, on a quiet machine (the Mac Studio for the real
     .venv/bin/python3 -m tools.bench_vs_ref --list
 
 The table is sorted by ratio, worst first; a cell over ``--limit`` (1.5) is marked OVER.
-``--only`` takes names, comma- or space-separated; a name selects every workload it is part of
-(``matmul``), and ``micro`` / ``model`` select a kind.  ``--json`` saves the cells.
+``--only`` takes names, comma- or space-separated; a workload's exact name selects just it,
+any other name every workload it is part of (``matmul``), and ``micro`` / ``model`` a kind.
+``--json`` saves the cells.
 ``--compare BASELINE`` reads such a file and reports every cell that got more than
 ``--threshold`` (default 15%) worse, judged by the ratio when both runs have one, since the
 reference ran beside Lucid and absorbed the same machine state, otherwise by Lucid's own time.
@@ -468,14 +469,16 @@ def select_workloads(
 ) -> list[Workload]:
     """The workloads ``--only`` names, in registry order; none given means all of them.
 
-    A name selects every workload it is a part of (``matmul``) or a whole kind (``micro``).
+    A name selects the workload it spells exactly (``conv2d_fwd``, and not ``conv2d_fwdbwd``),
+    else every workload it is a part of (``matmul``) or a whole kind (``micro``).
     One that selects nothing is an error — a typo must not silently time less.
     """
     if not names:
         return list(registry.values())
     chosen: dict[str, Workload] = {}
     for name in names:
-        hits = [w for w in registry.values() if name == w.kind or name in w.name]
+        exact = [w for w in registry.values() if w.name == name]
+        hits = exact or [w for w in registry.values() if name == w.kind or name in w.name]
         if not hits:
             raise ValueError(f"--only {name!r} matches no workload; see --list")
         chosen.update((w.name, w) for w in hits)

@@ -33,6 +33,30 @@ _FIXTURE_PATH = REPO_ROOT / "lucid" / "test" / "_fixtures" / "ref_framework.py"
 _REF_DEVICE = {"cpu": "cpu", "metal": "mps"}
 
 
+@dataclass(frozen=True)
+class Shapes:
+    """The operand shapes of the micro workloads; the defaults are what gets measured.
+
+    A field is a whole shape, so a smaller set (the unit test's) cannot drift out of step
+    with itself: ``conv_w`` must have ``conv_x``'s channel count, and the like.
+    """
+
+    conv_x: tuple[int, ...] = (32, 64, 56, 56)  # a ResNet stage-1 activation, batch 32
+    conv_w: tuple[int, ...] = (64, 64, 3, 3)
+    bn_x: tuple[int, ...] = (32, 64, 56, 56)
+    matmul_n: int = 2048
+    skinny: tuple[int, int, int] = (1024, 768, 3072)  # M, K, N: an FFN up-projection
+    sdpa: tuple[int, ...] = (8, 12, 512, 64)  # batch, heads, tokens, head size
+    layer_norm: tuple[int, ...] = (32, 512, 768)
+    scores: tuple[int, ...] = (8, 12, 512, 512)  # attention scores
+    plane: tuple[int, ...] = (4096, 4096)
+    mean_3d: tuple[int, ...] = (64, 512, 768)
+    argmax_3d: tuple[int, ...] = (64, 1024, 512)
+
+
+FULL = Shapes()
+
+
 class RefUnavailable(RuntimeError):
     """The reference framework (or its vision package) is not installed."""
 
@@ -55,12 +79,13 @@ def load_ref_fixture() -> ModuleType:
 class Adapter:
     """One framework on one device, with the few operations that are not spelled alike."""
 
-    def __init__(self, framework: str, device: str) -> None:
+    def __init__(self, framework: str, device: str, shapes: Shapes | None = None) -> None:
         if framework not in FRAMEWORKS:
             raise ValueError(f"framework must be one of {FRAMEWORKS}, got {framework!r}")
         if device not in DEVICES:
             raise ValueError(f"device must be one of {DEVICES}, got {device!r}")
         self.framework = framework
+        self.shapes = FULL if shapes is None else shapes
         self.on_metal = device == "metal"
         self.vision: ModuleType | None = None
         if framework == "lucid":
@@ -194,148 +219,106 @@ def count_params(parameters: Dynamic) -> int:
 
 # ── micro workloads ───────────────────────────────────────────────────────────
 
-_CONV_SHAPES = ((32, 64, 56, 56), (64, 64, 3, 3))  # ResNet stage 1, batch 32
-_BN_SHAPES = ((32, 64, 56, 56), (64,), (64,))
-_SDPA_SHAPES = ((8, 12, 512, 64),) * 3  # GPT-2 heads, causal
-_LN_SHAPES = ((32, 512, 768), (768,), (768,))
-_SOFTMAX_SHAPE = (8, 12, 512, 512)  # attention scores
+
+def _dims(shape: tuple[int, ...]) -> str:
+    return "[" + ",".join(str(n) for n in shape) + "]"
 
 
-def _conv_workloads() -> list[Workload]:
-    def op(a: Adapter) -> Callable[..., Tensor]:
-        return lambda x, w: a.F.conv2d(x, w, padding=1)
+def _micro(
+    name: str,
+    summary: str,
+    op: Callable[[Adapter], Callable[..., Tensor]],
+    operands: Callable[[Shapes], tuple[tuple[int, ...], ...]],
+    modes: tuple[str, ...] = ("fwd", "fwdbwd"),
+) -> list[Workload]:
+    """``name_fwd`` and/or ``name_fwdbwd`` of one operation over the shapes ``operands`` gives."""
 
+    def forward(a: Adapter) -> Built:
+        return forward_step(a, op(a), *(a.randn(*shape) for shape in operands(a.shapes)))
+
+    def backward(a: Adapter) -> Built:
+        return backward_step(a, op(a), *operands(a.shapes))
+
+    builders = {"fwd": (forward, summary), "fwdbwd": (backward, f"{summary}, forward+backward")}
+    return [Workload(f"{name}_{m}", "micro", builders[m][1], builders[m][0]) for m in modes]
+
+
+def _matmul(a: Adapter) -> Callable[..., Tensor]:
+    return lambda x, y: x @ y
+
+
+def _channels(shape: tuple[int, ...]) -> tuple[int, ...]:
+    return (shape[1],)
+
+
+def _reduction(name: str, what: str, reduce: Callable[[Tensor], Tensor], field: str) -> Workload:
+    """A forward-only reduction over the ``field`` shape of :class:`Shapes`."""
+
+    def build(a: Adapter) -> Built:
+        return forward_step(a, reduce, a.randn(*getattr(a.shapes, field)))
+
+    return Workload(name, "micro", f"{what} {_dims(getattr(FULL, field))}", build)
+
+
+def _micro_workloads() -> list[Workload]:
+    n = FULL.matmul_n
+    m, k, cols = FULL.skinny
     return [
-        Workload(
-            "conv2d_fwd",
-            "micro",
-            "conv2d 3x3 [32,64,56,56] * [64,64,3,3]",
-            lambda a: forward_step(a, op(a), *(a.randn(*s) for s in _CONV_SHAPES)),
+        *_micro(
+            "conv2d",
+            f"conv2d 3x3 {_dims(FULL.conv_x)} * {_dims(FULL.conv_w)}",
+            lambda a: lambda x, w: a.F.conv2d(x, w, padding=1),
+            lambda s: (s.conv_x, s.conv_w),
         ),
-        Workload(
-            "conv2d_fwdbwd",
-            "micro",
-            "conv2d 3x3 fwd+bwd, same shapes",
-            lambda a: backward_step(a, op(a), *_CONV_SHAPES),
+        *_micro(
+            "batch_norm",
+            f"batch_norm in training mode {_dims(FULL.bn_x)}",
+            lambda a: lambda x, w, b: a.F.batch_norm(x, None, None, w, b, training=True),
+            lambda s: (s.bn_x, _channels(s.bn_x), _channels(s.bn_x)),
+            modes=("fwdbwd",),
         ),
-        Workload(
-            "batch_norm_fwdbwd",
-            "micro",
-            "batch_norm train fwd+bwd [32,64,56,56]",
-            lambda a: backward_step(
-                a, lambda x, w, b: a.F.batch_norm(x, None, None, w, b, training=True), *_BN_SHAPES
-            ),
+        *_micro(
+            "matmul2048",
+            f"matmul {_dims((n, n))} @ {_dims((n, n))}",
+            _matmul,
+            lambda s: ((s.matmul_n,) * 2,) * 2,
         ),
-    ]
-
-
-def _matmul_workloads() -> list[Workload]:
-    def mm(x: Tensor, y: Tensor) -> Tensor:
-        return x @ y
-
-    return [
-        Workload(
-            "matmul2048_fwd",
-            "micro",
-            "matmul [2048,2048] @ [2048,2048]",
-            lambda a: forward_step(a, mm, a.randn(2048, 2048), a.randn(2048, 2048)),
+        *_micro(
+            "matmul_skinny",
+            f"matmul {_dims((m, k))} @ {_dims((k, cols))} (an FFN up-projection)",
+            _matmul,
+            lambda s: ((s.skinny[0], s.skinny[1]), (s.skinny[1], s.skinny[2])),
+            modes=("fwd",),
         ),
-        Workload(
-            "matmul2048_fwdbwd",
-            "micro",
-            "matmul 2048 fwd+bwd",
-            lambda a: backward_step(a, mm, (2048, 2048), (2048, 2048)),
+        *_micro(
+            "sdpa",
+            f"causal scaled-dot-product attention, q/k/v {_dims(FULL.sdpa)}",
+            lambda a: lambda q, k, v: a.F.scaled_dot_product_attention(q, k, v, is_causal=True),
+            lambda s: (s.sdpa,) * 3,
         ),
-        Workload(
-            "matmul_skinny_fwd",
-            "micro",
-            "matmul [1024,768] @ [768,3072] (an FFN up-projection)",
-            lambda a: forward_step(a, mm, a.randn(1024, 768), a.randn(768, 3072)),
+        *_micro(
+            "layer_norm",
+            f"layer_norm over the last dim of {_dims(FULL.layer_norm)}",
+            lambda a: lambda x, w, b: a.F.layer_norm(x, tuple(w.shape), w, b),
+            lambda s: (s.layer_norm, (s.layer_norm[-1],), (s.layer_norm[-1],)),
         ),
-    ]
-
-
-def _attention_workloads() -> list[Workload]:
-    def sdpa(a: Adapter) -> Callable[..., Tensor]:
-        return lambda q, k, v: a.F.scaled_dot_product_attention(q, k, v, is_causal=True)
-
-    def layer_norm(a: Adapter) -> Callable[..., Tensor]:
-        return lambda x, w, b: a.F.layer_norm(x, (768,), w, b)
-
-    def softmax(a: Adapter) -> Callable[..., Tensor]:
-        return lambda x: a.F.softmax(x, dim=-1)
-
-    return [
-        Workload(
-            "sdpa_fwd",
-            "micro",
-            "causal sdpa [8,12,512,64]",
-            lambda a: forward_step(a, sdpa(a), *(a.randn(*s) for s in _SDPA_SHAPES)),
+        *_micro(
+            "softmax",
+            f"softmax(-1) over attention scores {_dims(FULL.scores)}",
+            lambda a: lambda x: a.F.softmax(x, dim=-1),
+            lambda s: (s.scores,),
         ),
-        Workload(
-            "sdpa_fwdbwd",
-            "micro",
-            "causal sdpa fwd+bwd",
-            lambda a: backward_step(a, sdpa(a), *_SDPA_SHAPES),
+        _reduction("sum_all", "sum over every element of", lambda x: x.sum(), "plane"),
+        _reduction("sum_dim0", "sum(dim=0), the strided axis, of", lambda x: x.sum(dim=0), "plane"),
+        _reduction(
+            "sum_dim1", "sum(dim=1), the contiguous axis, of", lambda x: x.sum(dim=1), "plane"
         ),
-        Workload(
-            "layer_norm_fwd",
-            "micro",
-            "layer_norm [32,512,768]",
-            lambda a: forward_step(a, layer_norm(a), *(a.randn(*s) for s in _LN_SHAPES)),
-        ),
-        Workload(
-            "layer_norm_fwdbwd",
-            "micro",
-            "layer_norm fwd+bwd",
-            lambda a: backward_step(a, layer_norm(a), *_LN_SHAPES),
-        ),
-        Workload(
-            "softmax_fwd",
-            "micro",
-            "softmax(-1) over attention scores [8,12,512,512]",
-            lambda a: forward_step(a, softmax(a), a.randn(*_SOFTMAX_SHAPE)),
-        ),
-        Workload(
-            "softmax_fwdbwd",
-            "micro",
-            "softmax(-1) fwd+bwd",
-            lambda a: backward_step(a, softmax(a), _SOFTMAX_SHAPE),
-        ),
-    ]
-
-
-def _reduction_workloads() -> list[Workload]:
-    return [
-        Workload(
-            "sum_all",
-            "micro",
-            "sum over every element of [4096,4096]",
-            lambda a: forward_step(a, lambda x: x.sum(), a.randn(4096, 4096)),
-        ),
-        Workload(
-            "sum_dim0",
-            "micro",
-            "sum(dim=0) of [4096,4096] (the strided axis)",
-            lambda a: forward_step(a, lambda x: x.sum(dim=0), a.randn(4096, 4096)),
-        ),
-        Workload(
-            "sum_dim1",
-            "micro",
-            "sum(dim=1) of [4096,4096] (the contiguous axis)",
-            lambda a: forward_step(a, lambda x: x.sum(dim=1), a.randn(4096, 4096)),
-        ),
-        Workload(
-            "mean_last_3d",
-            "micro",
-            "mean(dim=-1) of [64,512,768]",
-            lambda a: forward_step(a, lambda x: x.mean(dim=-1), a.randn(64, 512, 768)),
-        ),
-        Workload(
+        _reduction("mean_last_3d", "mean(dim=-1) of", lambda x: x.mean(dim=-1), "mean_3d"),
+        _reduction(
             "argmax_strided",
-            "micro",
-            "argmax(dim=1) of [64,1024,512] (a strided axis)",
-            lambda a: forward_step(a, lambda x: x.argmax(dim=1), a.randn(64, 1024, 512)),
+            "argmax(dim=1), a strided axis, of",
+            lambda x: x.argmax(dim=1),
+            "argmax_3d",
         ),
     ]
 
@@ -400,7 +383,7 @@ class _GPT:
         return self.head(self.ln_f(h))
 
 
-def _gpt_train(
+def gpt_train(
     width: int, heads: int, depth: int, vocab: int, ctx: int, batch: int
 ) -> Callable[[Adapter], Built]:
     def build(a: Adapter) -> Built:
@@ -465,7 +448,7 @@ def _model_workloads() -> list[Workload]:
             "gpt2s_train_b4_t256",
             "model",
             "GPT-2-small shape (768x12, 12 layers, vocab 50257) train step, B4 T256, AdamW+clip",
-            _gpt_train(768, 12, 12, 50257, 256, 4),
+            gpt_train(768, 12, 12, 50257, 256, 4),
             cpu_budget=_SLOW_CPU,
             metal_budget=_SLOW_METAL,
         ),
@@ -482,19 +465,13 @@ def _model_workloads() -> list[Workload]:
             "gptsmall_train_b32_t64",
             "model",
             "small GPT (64x4, 2 layers, vocab 32) train step, B32 T64, AdamW+clip",
-            _gpt_train(64, 4, 2, 32, 64, 32),
+            gpt_train(64, 4, 2, 32, 64, 32),
         ),
     ]
 
 
 def _registry() -> dict[str, Workload]:
-    found = [
-        *_conv_workloads(),
-        *_matmul_workloads(),
-        *_attention_workloads(),
-        *_reduction_workloads(),
-        *_model_workloads(),
-    ]
+    found = [*_micro_workloads(), *_model_workloads()]
     registry = {w.name: w for w in found}
     if len(registry) != len(found):
         raise RuntimeError("two workloads share a name")
