@@ -548,6 +548,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Rectified Flow now refuses a `resnet_groups` that gives some GroupNorm a group count that does not divide its width when the config is made (for example `base_channels=24, resnet_groups=5`), not later with a GroupNorm error when the model is built. The count is `min(width // 4, resnet_groups)` as before; the config checks the stem width, every stage width and every decoder skip-concat width, and the network reads the same function. Flow Matching no longer carries a `min(groups, channels)` fallback inside its GroupNorm blocks; the config guarantees the count. The config also checks `base_channels` against `resnet_groups` (the stem and the last skip-concat read it even when `channel_mult[0] != 1`). (LCD-1147)
 
+- derive tableaux in their own decimal context (LCD-1156)
+
 ### Added
 
 - expose Tracer.is_constant for a value kept past the call

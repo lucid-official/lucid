@@ -14,10 +14,21 @@ outright and makes the check free: a collocation method's order is fixed by
 its node count, so the derivation can be verified against theory.
 
 Everything here runs once at import, in 60-digit decimal, and lands in the
-tableaux as ordinary floats.
+tableaux as ordinary floats.  The precision belongs to the derivation, not to
+the process: every entry point computes inside its own ``decimal.Context``, so a
+caller's ``decimal.getcontext()`` is neither read nor changed.
 """
 
-from decimal import Decimal, getcontext
+from decimal import (
+    ROUND_HALF_EVEN,
+    Context,
+    Decimal,
+    DivisionByZero,
+    InvalidOperation,
+    Overflow,
+    localcontext,
+)
+from functools import wraps
 from typing import Callable, Sequence
 
 __all__: list[str] = []
@@ -26,10 +37,24 @@ __all__: list[str] = []
 # Enough headroom that the derived coefficients are exact to well past what a
 # float64 can hold, so rounding happens once, at the very end.
 _PRECISION = 60
-_CONVERGED = Decimal(10) ** -50
+# Every field is spelled out so the derivation also ignores ``decimal.DefaultContext``,
+# which a caller may have edited before this module is first imported.
+_CONTEXT = Context(
+    prec=_PRECISION,
+    rounding=ROUND_HALF_EVEN,
+    Emin=-999999,
+    Emax=999999,
+    capitals=1,
+    clamp=0,
+    flags=[],
+    traps=[InvalidOperation, DivisionByZero, Overflow],
+)
+# Built from strings rather than by ``10 ** -n``: arithmetic consults the
+# importing thread's context, a string constructor does not.
+_CONVERGED = Decimal("1E-50")
 # Bisection only has to get close enough for Newton to be safe; Newton then
 # doubles its digits per step, so grinding the bracket down further is waste.
-_BRACKET = Decimal(10) ** -8
+_BRACKET = Decimal("1E-8")
 
 # Roots are isolated by scanning for sign changes, then polished.  The scan
 # only has to separate the roots, not locate them, so it stays coarse — this
@@ -39,7 +64,21 @@ _BRACKET = Decimal(10) ** -8
 # polynomial, where a sign change cannot be seen.
 _SCAN_INTERVALS = 401
 
-getcontext().prec = _PRECISION
+
+def _in_derivation_context[**P, R](fn: Callable[P, R]) -> Callable[P, R]:
+    """Run ``fn`` under the derivation's own decimal context.
+
+    The decimal context is thread-local state, so assigning to it would change
+    every other decimal computation the importing thread does afterwards.  The
+    context manager restores the caller's context on exit, exceptions included.
+    """
+
+    @wraps(fn)
+    def run(*args: P.args, **kwargs: P.kwargs) -> R:
+        with localcontext(_CONTEXT):
+            return fn(*args, **kwargs)
+
+    return run
 
 
 def _legendre(degree: int, x: Decimal) -> tuple[list[Decimal], list[Decimal]]:
@@ -142,6 +181,7 @@ def _roots(f: _Fn, low: Decimal, high: Decimal, expected: int) -> list[Decimal]:
     return found
 
 
+@_in_derivation_context
 def gauss_nodes(stages: int) -> list[Decimal]:
     """Gauss-Legendre collocation nodes on ``[0, 1]``.
 
@@ -164,6 +204,7 @@ def gauss_nodes(stages: int) -> list[Decimal]:
     return [(root + 1) / 2 for root in _roots(f, Decimal(-1), Decimal(1), stages)]
 
 
+@_in_derivation_context
 def radau_nodes(stages: int) -> list[Decimal]:
     """Radau IIA collocation nodes on ``[0, 1]``.
 
@@ -198,6 +239,7 @@ def radau_nodes(stages: int) -> list[Decimal]:
     return [(root + 1) / 2 for root in free] + [Decimal(1)]
 
 
+@_in_derivation_context
 def lobatto_nodes(stages: int) -> list[Decimal]:
     """Lobatto IIIA collocation nodes on ``[0, 1]``.
 
@@ -255,6 +297,7 @@ def _integrate(poly: Sequence[Decimal], upper: Decimal) -> Decimal:
     return total
 
 
+@_in_derivation_context
 def collocation_tableau(
     nodes: Sequence[Decimal],
 ) -> tuple[tuple[tuple[float, ...], ...], tuple[float, ...]]:
