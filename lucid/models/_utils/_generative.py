@@ -9,7 +9,8 @@
     * Reparameterisation sample (``reparameterize``)              — VAE
     * Flow prior density / sampling (``flow_prior_log_prob`` /
       ``flow_prior_sample``)                                      — flows
-    * Activation dispatch (``generative_activation``)             — all
+    * Activation dispatch (``generative_activation`` /
+      ``generative_activation_layer`` / ``timestep_mlp``)         — all
     * Vector-field divergence (``trace_probe`` /
       ``hutchinson_divergence`` / ``exact_divergence``)      — continuous flows
 
@@ -18,8 +19,9 @@ All operations are stateless and side-effect free.
 
 import math
 import struct
-from collections.abc import Callable, Sequence
-from typing import NamedTuple, Protocol, final, overload
+from collections.abc import Callable, Mapping, Sequence
+from types import MappingProxyType
+from typing import Final, NamedTuple, Protocol, final, overload
 
 import lucid
 import lucid.autograd
@@ -48,6 +50,9 @@ __all__ = [
     "flow_prior_log_prob",
     "flow_prior_sample",
     "generative_activation",
+    "generative_activation_layer",
+    "GENERATIVE_ACTIVATION_LAYERS",
+    "timestep_mlp",
     "trace_probe",
     "hutchinson_divergence",
     "exact_divergence",
@@ -816,6 +821,72 @@ def generative_activation(name: str, x: Tensor) -> Tensor:
     if name == "elu":
         return F.elu(x)
     raise ValueError(f"Unsupported generative activation {name!r}")
+
+
+# The layer each name builds, for a network that holds its activations as modules
+# (``nn.Sequential`` stacks, ``nn.TimestepEmbedding.act``).  ``swish`` is the same function
+# as ``silu``.  This is the module form of :func:`generative_activation`: a name is in both
+# or in neither, which ``test_models_activation_owner.py`` pins.
+GENERATIVE_ACTIVATION_LAYERS: Final[Mapping[str, type[nn.Module]]] = MappingProxyType(
+    {"silu": nn.SiLU, "swish": nn.SiLU, "relu": nn.ReLU, "gelu": nn.GELU, "elu": nn.ELU}
+)
+
+
+def generative_activation_layer(name: str) -> nn.Module:
+    """A fresh parameter-free layer applying the activation ``name`` names.
+
+    The module form of :func:`generative_activation`, for the places a network keeps its
+    activation as a layer rather than calling it in ``forward``.
+
+    Args:
+        name: One of ``"silu"`` / ``"swish"`` / ``"relu"`` / ``"gelu"`` / ``"elu"``.
+
+    Returns:
+        A new layer, so two networks never share one module instance.
+
+    Raises:
+        ValueError: If ``name`` is not a supported alias.
+
+    Examples
+    --------
+    >>> import lucid
+    >>> from lucid.models._utils._generative import generative_activation_layer
+    >>> generative_activation_layer("relu")(lucid.tensor([-1.0, 2.0])).tolist()
+    [0.0, 2.0]
+    """
+    layer_class = GENERATIVE_ACTIVATION_LAYERS.get(name)
+    if layer_class is None:
+        raise ValueError(f"Unsupported generative activation {name!r}")
+    return layer_class()
+
+
+def timestep_mlp(in_dim: int, out_dim: int, act_fn: str) -> nn.TimestepEmbedding:
+    """The sinusoidal timestep MLP of a DDPM-style U-Net, with ``act_fn`` between its Linears.
+
+    ``nn.TimestepEmbedding`` is Ho et al.'s ``[sin, cos]`` embedding followed by
+    ``Linear -> SiLU -> Linear``.  A U-Net whose config picks the activation has to put that
+    choice here as well as in its residual blocks, or the time branch stays SiLU whatever
+    was asked for.  The default ``act_fn="silu"`` builds exactly ``nn.TimestepEmbedding``
+    (same layers, same parameter names).
+
+    Args:
+        in_dim: Width of the sinusoid; even.
+        out_dim: Width of the conditioning vector the residual blocks consume.
+        act_fn: One of ``"silu"`` / ``"swish"`` / ``"relu"`` / ``"gelu"`` / ``"elu"``.
+
+    Returns:
+        The embedding, its ``act`` replaced by the layer ``act_fn`` names.
+
+    Examples
+    --------
+    >>> import lucid
+    >>> from lucid.models._utils._generative import timestep_mlp
+    >>> timestep_mlp(8, 32, "relu")(lucid.tensor([3, 7])).shape
+    (2, 32)
+    """
+    mlp = nn.TimestepEmbedding(in_dim=in_dim, out_dim=out_dim, flip_sin_to_cos=False)
+    mlp.add_module("act", generative_activation_layer(act_fn))
+    return mlp
 
 
 # ─────────────────────────────────────────────────────────────────────────────

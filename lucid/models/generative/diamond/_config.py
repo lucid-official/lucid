@@ -30,6 +30,7 @@ from lucid.models._utils._common import (
 )
 from lucid.models.generative._common._config import (
     GenerativeModelConfig,
+    SiLUActivation,
     check_sample_space_channels,
 )
 
@@ -286,6 +287,11 @@ class DIAMONDConfig(GenerativeModelConfig):
         8) is refused, for every width an attention block reads — the
         middle blocks', the deepest reward-encoder stage's, and each stage
         whose ``attn_depths`` flag is set.
+    act_fn : {"silu", "swish"}, default="silu"
+        Every activation of the denoiser, the reward model and the actor-critic is
+        SiLU, as in the released code.  The architecture fixes it, so the config
+        refuses any other activation rather than build the same network under
+        another name.
     denoise_steps : int, default=3
         Denoising steps per imagined frame.  The paper's ablation is
         explicit that 1 is cheaper and worse on multi-modal games.
@@ -355,6 +361,8 @@ class DIAMONDConfig(GenerativeModelConfig):
     """
 
     model_type: ClassVar[str] = "diamond"
+
+    act_fn: SiLUActivation = "silu"
 
     sample_size: int | tuple[int, int] = 64
     in_channels: int = 3

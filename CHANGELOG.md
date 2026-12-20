@@ -608,6 +608,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - DDPMScheduler supports v_prediction (LCD-1166)
 
+- honour or refuse generative act_fn (LCD-1166)
+
 ### Added
 
 - expose Tracer.is_constant for a value kept past the call

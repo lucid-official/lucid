@@ -135,6 +135,9 @@ class DDPMConfig(DiffusionModelConfig):
             ``1e-3``).  Only read when ``learn_sigma=True``.
         clip_denoised: Clip the predicted ``x_0`` to ``[-1, 1]`` during
             sampling (default True).
+        act_fn: The activation of every residual block, of the timestep MLP and
+            of the output head (inherited; default ``"silu"``, the Swish of Ho
+            2020).  Any of the generative activations builds a network.
 
     Examples
     --------

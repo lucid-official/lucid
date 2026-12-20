@@ -29,6 +29,7 @@ from lucid.models._utils._common import (
 )
 from lucid.models.generative._common._config import (
     GenerativeModelConfig,
+    SiLUActivation,
     check_transformer_backbone,
     check_sample_space_channels,
     patch_token_count,
@@ -187,6 +188,10 @@ class MeanFlowConfig(GenerativeModelConfig):
     guidance_interval : tuple of float, default=(0.0, 1.0)
         The range of :math:`t` over which guidance is applied at all.
         The larger models restrict it; ``XL/2+`` uses ``(0.3, 0.8)``.
+    act_fn : {"silu", "swish"}, default="silu"
+        The adaLN modulation and the time embedders apply SiLU: the DiT blocks are
+        used untouched.  The architecture fixes it, so the config refuses any other
+        activation rather than build the same network under another name.
 
     Notes
     -----
@@ -217,6 +222,8 @@ class MeanFlowConfig(GenerativeModelConfig):
     """
 
     model_type: ClassVar[str] = "mean_flow"
+
+    act_fn: SiLUActivation = "silu"
 
     sample_size: int | tuple[int, int] = 32
     in_channels: int = 4

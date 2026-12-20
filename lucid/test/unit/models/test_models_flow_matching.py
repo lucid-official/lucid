@@ -17,10 +17,10 @@ from lucid.models import (
     create_model,
     is_model,
 )
+from lucid.models.generative._common._unet_blocks import TimestepResBlock
 from lucid.models.generative.flow_matching._model import (
     _AttentionBlock,
     _path_coefficients,
-    _ResBlock,
     _VelocityField,
 )
 
@@ -437,7 +437,7 @@ class TestGroupNormWidths:
     def test_a_block_never_clamps_the_group_count(self) -> None:
         """A width narrower than ``groups`` used to be quietly normalised in ``width`` groups."""
         with pytest.raises(ValueError):
-            _ResBlock(4, 4, 8, act_fn="silu", dropout=0.0, groups=8)
+            TimestepResBlock(4, 4, 8, act_fn="silu", dropout=0.0, groups=8)
         with pytest.raises(ValueError):
             _AttentionBlock(4, head_channels=4, groups=8)
 

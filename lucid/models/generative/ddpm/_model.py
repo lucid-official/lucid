@@ -3,7 +3,9 @@
 Architecture summary
 --------------------
 Time embedding:
-    t → SinusoidalEmbedding(base_channels) → Linear(4·base_channels) → SiLU → Linear
+    t → SinusoidalEmbedding(base_channels) → Linear(4·base_channels) → act → Linear
+
+``act`` is the config's ``act_fn`` (SiLU, the paper's Swish, by default) everywhere below as well.
 
 Encoder (per stage l = 0 … L-1):
     L_l ResBlocks (in_ch → base_channels · channel_mult[l])
@@ -19,10 +21,10 @@ Decoder (per stage l = L-1 … 0):
     Upsample (nearest + Conv) — skipped for stage 0
 
 Out:
-    GroupNorm → SiLU → Conv 3×3 → ``out_channels_effective``
+    GroupNorm → act → Conv 3×3 → ``out_channels_effective``
 
 ResBlock conditioning recipe (Ho 2020 §3.2 + Appendix B):
-    h = Conv₂(SiLU(Norm₂(SiLU(t·Linear)+ Conv₁(SiLU(Norm₁(x))))))
+    h = Conv₂(act(Norm₂(act(t·Linear)+ Conv₁(act(Norm₁(x))))))
     out = h + Skip(x)
 """
 
@@ -46,79 +48,17 @@ from lucid.models._utils._generative import (
     diffusion_posterior_constants,
     diffusion_vlb_term,
     extract_into_tensor,
+    generative_activation,
     resolve_generation_device,
+    timestep_mlp,
 )
 from lucid.models.generative._common._schedulers import DDPMScheduler
+from lucid.models.generative._common._unet_blocks import TimestepResBlock
 from lucid.models.generative.ddpm._config import DDPMConfig
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Building blocks
 # ─────────────────────────────────────────────────────────────────────────────
-
-
-@final
-class _ResBlock(nn.Module):
-    """Residual block with timestep conditioning.
-
-    Two GroupNorm + SiLU + Conv 3×3 sub-layers, with a per-channel additive
-    timestep embedding injected between them.  Identity (or 1×1 Conv) skip.
-    """
-
-    def __init__(
-        self,
-        in_channels: int,
-        out_channels: int,
-        time_emb_dim: int,
-        *,
-        dropout: float = 0.0,
-        groups: int = 32,
-        scale_shift: bool = False,
-    ) -> None:
-        super().__init__()
-        # ``groups`` reaches GroupNorm as given: the config refuses a stem or
-        # stage width it does not divide (``check_unet_group_widths``, which
-        # also covers the decoder's ``ch + skip`` sums), and a block built by
-        # hand with a width it does not divide fails in GroupNorm itself.
-        #
-        # eps=1e-6 is the canonical DDPM GroupNorm epsilon (Ho 2020 TF code +
-        # diffusers ``norm_eps``); required for checkpoint parity.
-        self.norm1 = nn.GroupNorm(groups, in_channels, eps=1e-6)
-        self.conv1 = nn.Conv2d(in_channels, out_channels, 3, padding=1)
-        self._scale_shift = scale_shift
-        # FiLM needs two vectors per channel; additive needs one.
-        self.time_proj = nn.Linear(time_emb_dim, out_channels * 2 if scale_shift else out_channels)
-        self.norm2 = nn.GroupNorm(groups, out_channels, eps=1e-6)
-        self.dropout = nn.Dropout(p=dropout)
-        self.conv2 = nn.Conv2d(out_channels, out_channels, 3, padding=1)
-        # The reference zero-initialises this projection so the block is
-        # exactly the identity at step 0 — the standard diffusion U-Net
-        # recipe, and what keeps a deep stack stable from the first step.
-        nn.init.zeros_(self.conv2.weight)
-        if self.conv2.bias is not None:
-            nn.init.zeros_(self.conv2.bias)
-
-        if in_channels != out_channels:
-            self.skip: nn.Conv2d | nn.Identity = nn.Conv2d(in_channels, out_channels, 1)
-        else:
-            self.skip = nn.Identity()
-
-    @override
-    def forward(self, x: Tensor, t_emb: Tensor) -> Tensor:
-        h = self.conv1(F.silu(self.norm1(x)))
-        # (B, out_ch) → (B, out_ch, 1, 1) so it broadcasts across spatial.
-        t = self.time_proj(F.silu(t_emb)).unsqueeze(-1).unsqueeze(-1)
-        if self._scale_shift:
-            # Improved-DDPM: h = norm(h) * (1 + scale) + shift.
-            half = int(t.shape[1]) // 2
-            scale, shift = t[:, :half], t[:, half:]
-            h = self.norm2(h) * (1.0 + scale) + shift
-        else:
-            h = h + t
-            h = self.norm2(h)
-        h = F.silu(h)
-        h = self.dropout(h)
-        h = self.conv2(h)
-        return h + self.skip(x)
 
 
 @final
@@ -265,15 +205,17 @@ class _DDPMUNet(nn.Module):
     .. math::
 
         h = \mathrm{Conv}_2\!\big(
-            \mathrm{SiLU}(
+            \mathrm{act}(
                 \mathrm{Norm}_2(
-                    \mathrm{SiLU}(t \cdot W_t) + \mathrm{Conv}_1(
-                        \mathrm{SiLU}(\mathrm{Norm}_1(x))
+                    \mathrm{act}(t \cdot W_t) + \mathrm{Conv}_1(
+                        \mathrm{act}(\mathrm{Norm}_1(x))
                     )
                 )
             )
         \big)
-        + \mathrm{Skip}(x).
+        + \mathrm{Skip}(x),
+
+    where :math:`\mathrm{act}` is ``config.act_fn`` (SiLU, the paper's Swish, by default).
 
     Examples
     --------
@@ -300,7 +242,19 @@ class _DDPMUNet(nn.Module):
 
         # Ho 2020 / diffusers DDPM use the [sin, cos] ordering (flip_sin_to_cos
         # = False); required for checkpoint parity.
-        self.time_mlp = nn.TimestepEmbedding(in_dim=base, out_dim=time_dim, flip_sin_to_cos=False)
+        self.time_mlp = timestep_mlp(base, time_dim, config.act_fn)
+        self._act_name = config.act_fn
+
+        def res_block(in_ch: int, out_ch: int) -> TimestepResBlock:
+            return TimestepResBlock(
+                in_ch,
+                out_ch,
+                time_dim,
+                act_fn=config.act_fn,
+                dropout=config.dropout,
+                groups=config.resnet_groups,
+                scale_shift=config.use_scale_shift_norm,
+            )
 
         self.conv_in = nn.Conv2d(config.in_channels, base, 3, padding=1)
 
@@ -311,7 +265,7 @@ class _DDPMUNet(nn.Module):
             h0 = int(config.sample_size)
         spatial = h0  # use H
 
-        self.down_res: nn.ModuleList[_ResBlock] = nn.ModuleList()
+        self.down_res: nn.ModuleList[TimestepResBlock] = nn.ModuleList()
         self.down_attn: nn.ModuleList[_AttentionBlock | nn.Identity] = nn.ModuleList()
         self.down_sample: nn.ModuleList[_Downsample | nn.Identity] = nn.ModuleList()
         skip_channels: list[int] = [base]  # initial conv output
@@ -319,16 +273,7 @@ class _DDPMUNet(nn.Module):
         for level, mult in enumerate(config.channel_mult):
             out_ch = base * mult
             for _ in range(config.num_res_blocks):
-                self.down_res.append(
-                    _ResBlock(
-                        ch,
-                        out_ch,
-                        time_dim,
-                        dropout=config.dropout,
-                        groups=config.resnet_groups,
-                        scale_shift=config.use_scale_shift_norm,
-                    )
-                )
+                self.down_res.append(res_block(ch, out_ch))
                 ch = out_ch
                 if spatial in config.attention_resolutions:
                     self.down_attn.append(
@@ -350,42 +295,19 @@ class _DDPMUNet(nn.Module):
         self._encoder_stages = L
 
         # ── Middle ──────────────────────────────────────────────────────────
-        self.mid_block1 = _ResBlock(
-            ch,
-            ch,
-            time_dim,
-            dropout=config.dropout,
-            groups=config.resnet_groups,
-            scale_shift=config.use_scale_shift_norm,
-        )
+        self.mid_block1 = res_block(ch, ch)
         self.mid_attn = _AttentionBlock(ch, num_heads=config.num_heads, groups=config.resnet_groups)
-        self.mid_block2 = _ResBlock(
-            ch,
-            ch,
-            time_dim,
-            dropout=config.dropout,
-            groups=config.resnet_groups,
-            scale_shift=config.use_scale_shift_norm,
-        )
+        self.mid_block2 = res_block(ch, ch)
 
         # ── Decoder ─────────────────────────────────────────────────────────
-        self.up_res: nn.ModuleList[_ResBlock] = nn.ModuleList()
+        self.up_res: nn.ModuleList[TimestepResBlock] = nn.ModuleList()
         self.up_attn: nn.ModuleList[_AttentionBlock | nn.Identity] = nn.ModuleList()
         self.up_sample: nn.ModuleList[_Upsample | nn.Identity] = nn.ModuleList()
         for level, mult in list(enumerate(config.channel_mult))[::-1]:
             out_ch = base * mult
             for _ in range(config.num_res_blocks + 1):
                 skip_ch = skip_channels.pop()
-                self.up_res.append(
-                    _ResBlock(
-                        ch + skip_ch,
-                        out_ch,
-                        time_dim,
-                        dropout=config.dropout,
-                        groups=config.resnet_groups,
-                        scale_shift=config.use_scale_shift_norm,
-                    )
-                )
+                self.up_res.append(res_block(ch + skip_ch, out_ch))
                 ch = out_ch
                 if spatial in config.attention_resolutions:
                     self.up_attn.append(
@@ -477,8 +399,7 @@ class _DDPMUNet(nn.Module):
                 # is the stage's upsample (skip for level 0).
                 h = self.up_sample[L - 1 - level](h)
 
-        h = self.norm_out(h)
-        h = F.silu(h)
+        h = generative_activation(self._act_name, self.norm_out(h))
         return self.conv_out(h)
 
 

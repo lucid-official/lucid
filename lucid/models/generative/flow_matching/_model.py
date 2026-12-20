@@ -37,7 +37,9 @@ from lucid.models._utils._generative import (
     odeint_endpoint,
     resolve_generation_device,
     start_noise,
+    timestep_mlp,
 )
+from lucid.models.generative._common._unet_blocks import TimestepResBlock
 from lucid.models.generative.flow_matching._config import FlowMatchingConfig
 
 # What ``lucid.diffeq`` calls a state: one tensor, or a tuple of them when
@@ -124,56 +126,6 @@ def _path_coefficients(
 # ─────────────────────────────────────────────────────────────────────────────
 # Velocity-field building blocks
 # ─────────────────────────────────────────────────────────────────────────────
-
-
-@final
-class _ResBlock(nn.Module):
-    """Residual block with continuous-time conditioning.
-
-    Two GroupNorm + activation + Conv 3x3 sub-layers with a per-channel
-    additive time embedding injected between them.
-    """
-
-    def __init__(
-        self,
-        in_channels: int,
-        out_channels: int,
-        time_emb_dim: int,
-        *,
-        act_fn: str,
-        dropout: float,
-        groups: int,
-    ) -> None:
-        super().__init__()
-        self._act_name = act_fn
-        self.norm1 = nn.GroupNorm(groups, in_channels, eps=1e-6)
-        self.conv1 = nn.Conv2d(in_channels, out_channels, 3, padding=1)
-        self.time_proj = nn.Linear(time_emb_dim, out_channels)
-        self.norm2 = nn.GroupNorm(groups, out_channels, eps=1e-6)
-        self.dropout = nn.Dropout(p=dropout)
-        self.conv2 = nn.Conv2d(out_channels, out_channels, 3, padding=1)
-        # The reference zero-initialises this projection so the block is
-        # exactly the identity at step 0 — the standard diffusion U-Net
-        # recipe, and what keeps a deep stack stable from the first step.
-        nn.init.zeros_(self.conv2.weight)
-        if self.conv2.bias is not None:
-            nn.init.zeros_(self.conv2.bias)
-
-        if in_channels != out_channels:
-            self.skip: nn.Conv2d | nn.Identity = nn.Conv2d(in_channels, out_channels, 1)
-        else:
-            self.skip = nn.Identity()
-
-    @override
-    def forward(self, x: Tensor, t_emb: Tensor) -> Tensor:
-        act = self._act_name
-        h = self.conv1(generative_activation(act, self.norm1(x)))
-        shift = self.time_proj(generative_activation(act, t_emb))
-        h = h + shift.unsqueeze(-1).unsqueeze(-1)
-        h = generative_activation(act, self.norm2(h))
-        h = self.dropout(h)
-        h = self.conv2(h)
-        return h + self.skip(x)
 
 
 @final
@@ -319,13 +271,13 @@ class _VelocityField(nn.Module):
         time_dim = base * 4
         self._act_name = config.act_fn
 
-        self.time_mlp = nn.TimestepEmbedding(in_dim=base, out_dim=time_dim, flip_sin_to_cos=False)
+        self.time_mlp = timestep_mlp(base, time_dim, config.act_fn)
         self.conv_in = nn.Conv2d(config.in_channels, base, 3, padding=1)
 
         size = config.sample_size
         spatial = size[0] if isinstance(size, tuple) else int(size)
 
-        self.down_res: nn.ModuleList[_ResBlock] = nn.ModuleList()
+        self.down_res: nn.ModuleList[TimestepResBlock] = nn.ModuleList()
         self.down_attn: nn.ModuleList[_AttentionBlock | nn.Identity] = nn.ModuleList()
         self.down_sample: nn.ModuleList[_Downsample | nn.Identity] = nn.ModuleList()
         skip_channels: list[int] = [base]
@@ -334,7 +286,7 @@ class _VelocityField(nn.Module):
             out_ch = base * mult
             for _ in range(config.num_res_blocks):
                 self.down_res.append(
-                    _ResBlock(
+                    TimestepResBlock(
                         ch,
                         out_ch,
                         time_dim,
@@ -359,7 +311,7 @@ class _VelocityField(nn.Module):
             else:
                 self.down_sample.append(nn.Identity())
 
-        self.mid_block1 = _ResBlock(
+        self.mid_block1 = TimestepResBlock(
             ch,
             ch,
             time_dim,
@@ -370,7 +322,7 @@ class _VelocityField(nn.Module):
         self.mid_attn = _AttentionBlock(
             ch, head_channels=config.num_head_channels, groups=config.resnet_groups
         )
-        self.mid_block2 = _ResBlock(
+        self.mid_block2 = TimestepResBlock(
             ch,
             ch,
             time_dim,
@@ -379,7 +331,7 @@ class _VelocityField(nn.Module):
             groups=config.resnet_groups,
         )
 
-        self.up_res: nn.ModuleList[_ResBlock] = nn.ModuleList()
+        self.up_res: nn.ModuleList[TimestepResBlock] = nn.ModuleList()
         self.up_attn: nn.ModuleList[_AttentionBlock | nn.Identity] = nn.ModuleList()
         self.up_sample: nn.ModuleList[_Upsample | nn.Identity] = nn.ModuleList()
         for level, mult in list(enumerate(config.channel_mult))[::-1]:
@@ -387,7 +339,7 @@ class _VelocityField(nn.Module):
             for _ in range(config.num_res_blocks + 1):
                 skip_ch = skip_channels.pop()
                 self.up_res.append(
-                    _ResBlock(
+                    TimestepResBlock(
                         ch + skip_ch,
                         out_ch,
                         time_dim,

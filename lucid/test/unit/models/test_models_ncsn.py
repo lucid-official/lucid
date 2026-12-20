@@ -260,7 +260,7 @@ class TestNCSNRefineNetBackbone:
         from lucid.models.generative.ncsn._model import NCSNModel
 
         lucid.manual_seed(0)
-        m = NCSNModel(self._config(backbone="refinenet"))
+        m = NCSNModel(self._config(backbone="refinenet", act_fn="elu"))
         m.eval()
         out = m(lucid.randn(2, 3, 32, 32), lucid.tensor([0, 3]).long())
         assert tuple(out.sample.shape) == (2, 3, 32, 32)
@@ -272,7 +272,8 @@ class TestNCSNRefineNetBackbone:
 
         default = {type(mod).__name__ for mod in NCSNModel(self._config()).modules()}
         refine = {
-            type(mod).__name__ for mod in NCSNModel(self._config(backbone="refinenet")).modules()
+            type(mod).__name__
+            for mod in NCSNModel(self._config(backbone="refinenet", act_fn="elu")).modules()
         }
         assert "GroupNorm" in default and "_CondInstanceNormPlusPlus" not in default
         assert "_CondInstanceNormPlusPlus" in refine and "GroupNorm" not in refine
@@ -282,7 +283,7 @@ class TestNCSNRefineNetBackbone:
         from lucid.models.generative.ncsn._model import NCSNModel
 
         lucid.manual_seed(0)
-        m = NCSNModel(self._config(backbone="refinenet"))
+        m = NCSNModel(self._config(backbone="refinenet", act_fn="elu"))
         m.train()
         m(lucid.randn(2, 3, 32, 32), lucid.tensor([0, 3]).long()).sample.sum().backward()
         gains = [n for n, _ in m.named_parameters() if "gamma" in n or "alpha" in n]
@@ -330,6 +331,7 @@ class TestNCSNRefineNetCascades:
             resnet_groups=8,
             num_noise_levels=4,
             backbone="refinenet",
+            act_fn="elu",
         )
         base.update(over)
         return base
@@ -403,6 +405,7 @@ class TestNCSNRefineNetCascades:
             num_res_blocks=1,
             attention_resolutions=(),
             backbone="refinenet",
+            act_fn="elu",
             num_noise_levels=4,
             langevin_steps=1,
         )

@@ -43,6 +43,7 @@ from lucid.models._utils._common import (
 )
 from lucid.models.generative._common._config import (
     GenerativeModelConfig,
+    SiLUActivation,
     check_patch_grid,
     check_sample_space_channels,
     patch_grid_side,
@@ -164,6 +165,11 @@ class DriftingConfig(GenerativeModelConfig):
         activations.  ``True`` for the released pixel models.
     frequency_embedding_size : int, default=256
         Width of the sinusoid the guidance scale is embedded through.
+    act_fn : {"silu", "swish"}, default="silu"
+        The activation of the adaLN modulation, of the guidance-scale MLP and of
+        the SwiGLU gate (SiLU by definition).  The architecture fixes it, so the
+        config refuses any other activation rather than build the same network
+        under another name.
     temperatures : tuple of float, default=(0.2, 0.05, 0.02)
         Kernel temperatures :math:`\tau` (the release's ``R_list``).  One
         normalised drift per temperature, summed.
@@ -228,6 +234,8 @@ class DriftingConfig(GenerativeModelConfig):
     """
 
     model_type: ClassVar[str] = "drifting"
+
+    act_fn: SiLUActivation = "silu"
 
     # ── generator (configs/gen/*.yaml :: model) ──────────────────────────────
     sample_size: int | tuple[int, int] = 32

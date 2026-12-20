@@ -12,11 +12,12 @@ units throughout, a codebook of ``K = 512`` entries of dimension
 """
 
 from dataclasses import dataclass
-from typing import ClassVar, Literal, get_args, override
+from typing import ClassVar, get_args, override
 
 from lucid.models._meta import model_family_meta
 from lucid.models._utils._common import check_choice, check_non_negative, check_positive
 from lucid.models.generative._common._config import (
+    GenerativeActivation,
     GenerativeModelConfig,
     ReconLoss,
     check_sample_space_channels,
@@ -108,8 +109,9 @@ class VQVAEConfig(GenerativeModelConfig):
     out_channels : int, default=3
         Reconstruction channels.  Must equal ``in_channels``: the
         reconstruction loss compares the decoder's output with the input.
-    act_fn : {"silu", "swish", "relu", "gelu"}, default="relu"
-        Trunk activation.  The paper uses ReLU throughout, which is why
+    act_fn : {"silu", "swish", "relu", "gelu", "elu"}, default="relu"
+        Trunk activation, any of the generative activations (the same set
+        :class:`VAEConfig` accepts).  The paper uses ReLU throughout, which is why
         this family overrides the generative-domain default of ``"silu"``.
     num_embeddings : int, default=512
         Codebook size :math:`K` — the number of discrete latent codes.
@@ -167,7 +169,7 @@ class VQVAEConfig(GenerativeModelConfig):
 
     model_type: ClassVar[str] = "vqvae"
 
-    act_fn: Literal["silu", "swish", "relu", "gelu"] = "relu"
+    act_fn: GenerativeActivation = "relu"
 
     num_embeddings: int = 512
     embedding_dim: int = 256

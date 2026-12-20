@@ -8,7 +8,8 @@ import math
 import random
 from collections.abc import Collection, Iterator, Mapping, Sequence, Sized
 from dataclasses import replace
-from typing import TYPE_CHECKING, TypeIs, cast
+from functools import cache
+from typing import TYPE_CHECKING, Literal, TypeIs, cast, get_args, get_origin, get_type_hints
 
 import lucid
 import lucid.nn as nn
@@ -634,6 +635,50 @@ def check_choice(owner: str, name: str, value: object, choices: Sequence[object]
     """
     if value not in choices:
         raise ValueError(f"{owner}: {name} must be one of {tuple(choices)}, got {value!r}")
+
+
+@cache
+def declared_choices(config_class: type, name: str) -> tuple[str, ...]:
+    """The strings the ``Literal`` annotation of ``config_class.name`` lists.
+
+    A family that accepts fewer values than its base declares redeclares the field with a
+    narrower ``Literal`` (``act_fn: SiLUActivation``), and the base class's one check reads
+    the set from the concrete class: the annotation a reader and a type checker see is then
+    the set the config enforces, and no family restates it in a ``check_choice`` of its own.
+
+    Parameters
+    ----------
+    config_class : type
+        The concrete config class, so a subclass's redeclaration wins over its base.
+    name : str
+        The field.
+
+    Returns
+    -------
+    tuple[str, ...]
+        The listed values, in declaration order.
+
+    Raises
+    ------
+    TypeError
+        If the field is not annotated with a ``Literal`` of strings — a plain ``str`` lists
+        nothing to check against, so that is a bug in the config, not a value to refuse.
+
+    Examples
+    --------
+    >>> from dataclasses import dataclass
+    >>> from typing import Literal
+    >>> @dataclass
+    ... class Cfg:
+    ...     mode: Literal["a", "b"] = "a"
+    >>> declared_choices(Cfg, "mode")
+    ('a', 'b')
+    """
+    hint = get_type_hints(config_class)[name]
+    values = get_args(hint)
+    if get_origin(hint) is not Literal or not all(isinstance(v, str) for v in values):
+        raise TypeError(f"{config_class.__name__}.{name} must be annotated with a Literal of str")
+    return tuple(str(v) for v in values)
 
 
 def check_each_choice(

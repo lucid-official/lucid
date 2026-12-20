@@ -20,6 +20,8 @@ from lucid.models._meta import model_family_meta
 from lucid.models._utils._common import check_choice
 from lucid.models.generative._common._config import (
     DiffusionModelConfig,
+    EpsilonPrediction,
+    SiLUActivation,
     check_noise_prediction_channels,
     check_transformer_backbone,
     patch_token_count,
@@ -145,6 +147,15 @@ class DiTConfig(DiffusionModelConfig):
         Kept explicit because it is what makes ``out_channels`` twice
         ``in_channels``, and a reader who changes one without the other
         gets a shape error rather than an explanation.
+    act_fn : {"silu", "swish"}, default="silu"
+        The adaLN modulation and the timestep MLP apply SiLU, as in the paper's
+        reference code; the block MLP is ViT's tanh GELU.  The architecture fixes
+        both, so the config refuses any other activation rather than build the
+        same network under another name.
+    prediction_type : {"epsilon"}, default="epsilon"
+        The loss regresses the noise and the sampler reads the network's output as
+        the noise, so ``"sample"`` and ``"v_prediction"`` would train and sample
+        the same network the wrong way.  Refused.
 
     Notes
     -----
@@ -169,6 +180,9 @@ class DiTConfig(DiffusionModelConfig):
     """
 
     model_type: ClassVar[str] = "dit"
+
+    act_fn: SiLUActivation = "silu"
+    prediction_type: EpsilonPrediction = "epsilon"
 
     sample_size: int | tuple[int, int] = 32
     in_channels: int = 4

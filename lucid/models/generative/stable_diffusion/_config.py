@@ -14,6 +14,8 @@ from lucid.models._utils._common import (
 from lucid.models.generative._common._config import (
     BetaSchedule,
     DiffusionModelConfig,
+    EpsilonPrediction,
+    SiLUActivation,
     check_sample_space_channels,
 )
 
@@ -148,6 +150,14 @@ class StableDiffusionConfig(DiffusionModelConfig):
         mush, which is why it is a named field rather than a constant.
     norm_num_groups : int, default=32
         Groups for every :class:`~lucid.nn.GroupNorm`.
+    act_fn : {"silu", "swish"}, default="silu"
+        The U-Net and the autoencoder apply SiLU, the activation the released
+        weights were trained with.  The config refuses any other activation rather
+        than build the same network under another name.
+    prediction_type : {"epsilon"}, default="epsilon"
+        The U-Net predicts the noise and the schedulers read its output as the
+        noise (the v1 checkpoints).  ``"sample"`` and ``"v_prediction"`` would
+        sample the same network wrongly, so they are refused.
 
     Notes
     -----
@@ -172,6 +182,9 @@ class StableDiffusionConfig(DiffusionModelConfig):
     """
 
     model_type: ClassVar[str] = "stable_diffusion"
+
+    act_fn: SiLUActivation = "silu"
+    prediction_type: EpsilonPrediction = "epsilon"
 
     sample_size: int = 512
     in_channels: int = 3

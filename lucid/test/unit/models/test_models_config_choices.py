@@ -33,6 +33,7 @@ import lucid.nn as nn
 from lucid.models._base import ModelConfig
 from lucid.models._registry import _REGISTRY
 from lucid.models._utils._generative import (
+    GENERATIVE_ACTIVATION_LAYERS,
     flow_prior_log_prob,
     flow_prior_sample,
     generative_activation,
@@ -46,7 +47,6 @@ from lucid.models.generative.dreamer import DreamerConfig, DreamerModel
 from lucid.models.generative.dreamer_v2 import DreamerV2Config, DreamerV2Model
 from lucid.models.generative.dreamer_v3 import DreamerV3Config, DreamerV3Model
 from lucid.models.generative.flow_matching._model import _path_coefficients
-from lucid.models.generative.genie._model import _ACTIVATIONS as _GENIE_ACTIVATIONS
 from lucid.models.generative.mean_flow import MeanFlowForImageGeneration
 from lucid.models.generative.ncsn import NCSNModel
 from lucid.models.generative.nice import NICEModel
@@ -114,6 +114,13 @@ def _is_text(hint: object) -> bool:
     return False
 
 
+# A mode value that is valid only next to another field's value: the family's other mode would
+# otherwise build a network that ignores it.  Every value of the field is tried with these set.
+_COMPANION: dict[tuple[str, str], dict[str, object]] = {
+    ("NCSNConfig", "backbone"): {"act_fn": "elu"}  # RefineNet applies ELU and nothing else
+}
+
+
 @dataclasses.dataclass(frozen=True)
 class _Site:
     """One string mode field of one config class."""
@@ -142,7 +149,7 @@ class _Site:
 
     def accepts(self, value: str) -> bool:
         try:
-            self.config_class(**{self.field: self.spread(value)})
+            self.config_class(**{**_COMPANION.get(self.key, {}), self.field: self.spread(value)})
         except ValueError:
             return False
         return True
@@ -255,7 +262,7 @@ _LISTED_SITES = [site for site in _SITES if site.listed is not None]
 @pytest.mark.parametrize("site", _CHOICE_SITES, ids=_site_ids(_CHOICE_SITES))
 def test_every_mode_field_refuses_an_unknown_value(site: _Site) -> None:
     with pytest.raises(ValueError, match=site.field):
-        site.config_class(**{site.field: site.spread(_BAD)})
+        site.config_class(**{**_COMPANION.get(site.key, {}), site.field: site.spread(_BAD)})
 
 
 @pytest.mark.parametrize("site", _LISTED_SITES, ids=_site_ids(_LISTED_SITES))
@@ -371,8 +378,25 @@ def _same_values(site: _Site, handled: set[str]) -> None:
 def _probe_generative_activation(site: _Site) -> None:
     x = lucid.tensor([-1.0, 0.5])
     handled = {v for v in _UNIVERSE if _ok(lambda v=v: generative_activation(v, x))}
+    assert set(GENERATIVE_ACTIVATION_LAYERS) == handled, "the layer table names the function's set"
+    if set(_accepted(site)) == _SILU_NAMES:
+        _probe_silu_only_activation(site)
+        return
     _same_values(site, handled)
-    assert set(_GENIE_ACTIVATIONS) == handled, "Genie's table must name the same activations"
+
+
+# SiLU under both its names: the architecture (adaLN modulation, SwiGLU, the released weights)
+# fixes it, so a family accepts these two and refuses the rest.  That every such family builds
+# SiLU, and no other activation, is walked over the whole zoo in ``test_models_act_fn``.
+_SILU_NAMES = {"silu", "swish"}
+
+
+def _probe_silu_only_activation(site: _Site) -> None:
+    x = lucid.tensor([-1.0, 0.5])
+    assert set(_accepted(site)) == _SILU_NAMES
+    assert generative_activation("silu", x).tolist() == generative_activation("swish", x).tolist()
+    assert GENERATIVE_ACTIVATION_LAYERS["silu"] is GENERATIVE_ACTIVATION_LAYERS["swish"]
+    assert GENERATIVE_ACTIVATION_LAYERS["silu"] is nn.SiLU
 
 
 def _probe_text_activation(site: _Site) -> None:
@@ -516,6 +540,7 @@ def _probe_backbone(site: _Site) -> None:
         "sample_size": 16,
         "base_channels": 16,
         "resnet_groups": 8,
+        "act_fn": "elu",  # RefineNet applies ELU only (LCD-1166)
     }
     seen = {
         value: type(
@@ -647,9 +672,13 @@ def _probe_objective(site: _Site) -> None:
 
 
 def _probe_prediction_type(site: _Site) -> None:
-    """Only DDPM reads it (its ε / x0 / v conversion); the shared base carries it for the rest."""
+    """DDPM reads all three (its ε / x0 / v conversion, and the scheduler); DiT and Stable
+    Diffusion train and sample the noise only, so they accept ``epsilon`` and nothing else."""
     from lucid.models.generative.ddpm import DDPMConfig, DDPMForImageGeneration
 
+    if site.config_class.__name__ in ("DiTConfig", "StableDiffusionConfig"):
+        assert _accepted(site) == ("epsilon",), site.id
+        return
     seen: dict[str, Hashable] = {}
     for value in _accepted(site):
         config = DDPMConfig(
@@ -665,6 +694,7 @@ def _probe_prediction_type(site: _Site) -> None:
             prediction_type=value,
         )
         model = DDPMForImageGeneration(config)
+        assert model.make_scheduler().prediction_type == value  # the scheduler takes it too
         lucid.manual_seed(7)
         pred, x_t = lucid.randn(2, 3, 8, 8), lucid.randn(2, 3, 8, 8)
         t = lucid.tensor([3, 11])
@@ -708,11 +738,6 @@ _NO_MODEL_SIDE: dict[tuple[str, str], str] = {
     ("MultimodalModelConfig", "act_fn"): "a base tier; CLIP narrows it and is probed",
     (
         "DiTConfig",
-        "prediction_type",
-    ): "DiT reads no prediction_type; the shared diffusion base carries it",
-    ("StableDiffusionConfig", "prediction_type"): "Stable Diffusion reads no prediction_type",
-    (
-        "DiTConfig",
         "beta_schedule",
     ): "DiT feeds the field to make_beta_schedule, probed on the base tier",
     (
@@ -743,7 +768,7 @@ def test_every_added_refusal_has_a_model_side_probe() -> None:
 
 
 def test_the_exemption_tables_name_real_sites() -> None:
-    for table in (_NO_MODEL_SIDE, _VALIDATED_BEFORE, _FREE_TEXT, _NARROWER):
+    for table in (_NO_MODEL_SIDE, _VALIDATED_BEFORE, _FREE_TEXT, _NARROWER, _COMPANION):
         for key in table:
             assert key in _BY_KEY, key
     assert not set(_VALIDATED_BEFORE) & set(_NO_MODEL_SIDE)

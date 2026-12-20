@@ -36,19 +36,10 @@ from lucid._tensor.tensor import Tensor
 from lucid.models._base import PretrainedModel
 from lucid.models._output import ModelOutput
 from lucid.models._tasks import WorldModelingModel
-from lucid.models._utils._generative import model_dtype
+from lucid.models._utils._generative import GENERATIVE_ACTIVATION_LAYERS, model_dtype
 from lucid.models.generative.genie._config import GenieConfig
 
 __all__ = ["GenieModel", "GenieForWorldModeling", "GenieOutput", "GenieRolloutOutput"]
-
-
-_ACTIVATIONS: dict[str, type[nn.Module]] = {
-    "gelu": nn.GELU,
-    "relu": nn.ReLU,
-    "silu": nn.SiLU,
-    "swish": nn.SiLU,
-    "elu": nn.ELU,
-}
 
 
 # ── patches ──────────────────────────────────────────────────────────────────
@@ -203,7 +194,7 @@ class _STTransformer(nn.Module):
         heads: int = getattr(config, f"{stack}_heads")
         head_dim = config.attention_head_dim(stack)
         hidden = max(1, int(round(dim * config.mlp_ratio)))
-        activation = _ACTIVATIONS[config.act_fn]
+        activation = GENERATIVE_ACTIVATION_LAYERS[config.act_fn]
         self.num_frames = config.num_frames
         self.spatial_position = nn.Parameter(lucid.zeros(1, 1, num_patches, dim))
         self.temporal_position = nn.Parameter(lucid.zeros(1, config.num_frames, 1, dim))

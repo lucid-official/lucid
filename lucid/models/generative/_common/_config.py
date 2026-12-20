@@ -25,12 +25,18 @@ from lucid.models._utils._common import (
     check_non_negative,
     check_positive,
     check_probability,
+    declared_choices,
 )
 
 # Activation alias accepted by every generative family.  Diffusion U-Nets
 # typically use SiLU (Swish); VAEs use either SiLU or ReLU; the world
 # models split — PlaNet specifies ReLU, Dreamer specifies ELU.
 GenerativeActivation = Literal["silu", "swish", "relu", "gelu", "elu"]
+
+# What a family accepts when its architecture fixes the activation to SiLU: the adaLN
+# modulation of a DiT-style transformer, the SwiGLU gate, the U-Net of released weights.
+# ``swish`` is the same function under its other name, so it names the same network.
+SiLUActivation = Literal["silu", "swish"]
 
 # How a world model's dense layers start.  ``"default"`` leaves each layer as
 # its constructor drew it; ``"fan_in_trunc_normal"`` is the released
@@ -42,6 +48,11 @@ BetaSchedule = Literal["linear", "cosine", "scaled_linear"]
 
 # What a diffusion network is trained to emit at each step.
 PredictionType = Literal["epsilon", "sample", "v_prediction"]
+
+# What a family accepts when its training loss and its sampler both read the network output
+# as the noise (DiT, Stable Diffusion): ``"sample"`` and ``"v_prediction"`` would build the
+# same network and sample it wrongly.
+EpsilonPrediction = Literal["epsilon"]
 
 # The likelihood a reconstructing model scores its output under: squared error on the
 # pixels, or Bernoulli cross-entropy on logits.
@@ -78,7 +89,8 @@ class GenerativeModelConfig(ModelConfig):
         out_channels: Output channels — usually equal to ``in_channels``;
             diffusion models that predict variance use ``2 * in_channels``.
         act_fn: Activation used inside the trunk.  Most modern image
-            generators default to ``"silu"``.
+            generators default to ``"silu"``.  A family whose architecture fixes
+            the activation narrows this to :data:`SiLUActivation`.
 
     Examples
     --------
@@ -98,7 +110,11 @@ class GenerativeModelConfig(ModelConfig):
     act_fn: GenerativeActivation = "silu"
 
     def __post_init__(self) -> None:
-        check_choice(type(self).__name__, "act_fn", self.act_fn, get_args(GenerativeActivation))
+        # The set is the annotation of the concrete class, so a family that narrows ``act_fn``
+        # (SiLUActivation) is held to what it declares without a check of its own.
+        check_choice(
+            type(self).__name__, "act_fn", self.act_fn, declared_choices(type(self), "act_fn")
+        )
         if isinstance(self.sample_size, tuple):
             # Annotated as a pair, but a dataclass does not enforce the arity.
             sides: tuple[int, ...] = self.sample_size
@@ -122,7 +138,7 @@ class GenerativeModelConfig(ModelConfig):
 
 @dataclass(frozen=True)
 class DiffusionModelConfig(GenerativeModelConfig):
-    """Shared base for *diffusion*-family generative models.
+    r"""Shared base for *diffusion*-family generative models.
 
     Args:
         num_train_timesteps: Number of forward-process steps ``T``.  DDPM
@@ -139,7 +155,11 @@ class DiffusionModelConfig(GenerativeModelConfig):
         prediction_type: What the network predicts at each step.  ``"epsilon"``
             (the noise, default) is the canonical Ho parameterisation;
             ``"sample"`` predicts ``x_0`` directly; ``"v_prediction"`` is the
-            Imagen / Progressive Distillation reparameterisation.
+            Imagen / Progressive Distillation reparameterisation
+            :math:`v = \sqrt{\bar\alpha_t}\,\epsilon - \sqrt{1-\bar\alpha_t}\,x_0`.
+            All three are DDPM's; a family whose loss and sampler are written
+            for the noise alone (DiT, Stable Diffusion) narrows this to
+            :data:`EpsilonPrediction`.
 
     Examples
     --------
@@ -164,7 +184,12 @@ class DiffusionModelConfig(GenerativeModelConfig):
         super().__post_init__()
         owner = type(self).__name__
         check_choice(owner, "beta_schedule", self.beta_schedule, get_args(BetaSchedule))
-        check_choice(owner, "prediction_type", self.prediction_type, get_args(PredictionType))
+        check_choice(
+            owner,
+            "prediction_type",
+            self.prediction_type,
+            declared_choices(type(self), "prediction_type"),
+        )
         check_positive(owner, num_train_timesteps=self.num_train_timesteps)
         if not 0.0 < self.beta_start < self.beta_end < 1.0:
             raise ValueError(
@@ -215,9 +240,11 @@ __all__ = [
     "NormalizingFlowConfig",
     "WorldModelConfig",
     "GenerativeActivation",
+    "SiLUActivation",
     "DenseInit",
     "BetaSchedule",
     "PredictionType",
+    "EpsilonPrediction",
     "ActionSpace",
     "ReconLoss",
     "FlowPrior",

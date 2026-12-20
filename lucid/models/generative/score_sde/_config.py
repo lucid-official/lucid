@@ -106,6 +106,10 @@ class ScoreSDEConfig(GenerativeModelConfig):
     num_heads, dropout, resnet_groups : ...
         As above; ``num_heads`` and ``resnet_groups`` must divide the widths
         they split, as in :class:`DDPMConfig`.
+    act_fn : {"silu", "swish", "relu", "gelu", "elu"}, default="silu"
+        The U-Net's activation: every residual block, the timestep MLP and the
+        output head.  NCSN++ makes it a config option too (``nonlinearity``,
+        Swish by default).
 
     Notes
     -----

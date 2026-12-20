@@ -131,7 +131,7 @@ def test_the_refinenet_backbone_reads_no_head_count() -> None:
         ValueError, match=r"NCSNConfig: stage_channels\[3\] \(32\) must be divisible"
     ):
         NCSNConfig(**kwargs)  # type: ignore[arg-type]
-    model = NCSNModel(NCSNConfig(**kwargs, backbone="refinenet"))  # type: ignore[arg-type]
+    model = NCSNModel(NCSNConfig(**kwargs, backbone="refinenet", act_fn="elu"))  # type: ignore[arg-type]
     assert not _attention_blocks(model)
     score = model(lucid.randn((1, 3, 16, 16)), lucid.tensor([0]).long()).sample
     assert tuple(score.shape) == (1, 3, 16, 16)

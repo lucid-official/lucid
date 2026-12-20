@@ -34,6 +34,10 @@ from lucid.models.generative._common._config import (
 # also how many widths ``channel_mult`` must name when ``backbone == "refinenet"``.
 _REFINENET_DILATIONS: Final[tuple[int, ...]] = (1, 1, 2, 4)
 
+# RefineNet applies ELU throughout (the backbone v1/v2 specify) and reads no ``act_fn``, so it is
+# the only activation a ``backbone="refinenet"`` config can honestly name.
+_REFINENET_ACTIVATIONS: Final[tuple[str, ...]] = ("elu",)
+
 
 # Which network scores a noisy sample.  ``"ddpm_unet"`` reuses the diffusion U-Net
 # (GroupNorm / SiLU / attention / sinusoidal t), which is what NCSN++ moved to and what
@@ -123,6 +127,10 @@ class NCSNConfig(GenerativeModelConfig):
             :class:`DDPMConfig` it must divide every width that attends.
             ``"refinenet"`` has no attention and does not read it.
         dropout: Dropout inside ResBlocks.
+        act_fn: Activation of the ``"ddpm_unet"`` backbone: its residual blocks, timestep
+            MLP and output head (inherited; default ``"silu"``).  ``"refinenet"`` applies
+            ELU throughout, so that backbone accepts ``"elu"`` only (the config refuses a
+            value the network would silently not use).
         resnet_groups: GroupNorm group count of the U-Net backbone, used as
             given; it must divide ``base_channels`` and every stage width, as
             in :class:`DDPMConfig`.
@@ -211,6 +219,9 @@ class NCSNConfig(GenerativeModelConfig):
             check_unet_group_widths(self)
             check_unet_attention_heads(self)
         elif self.backbone == "refinenet":
+            check_choice(
+                f"{owner}(backbone='refinenet')", "act_fn", self.act_fn, _REFINENET_ACTIVATIONS
+            )
             check_stage_lengths(
                 f"{owner}(backbone='refinenet')",
                 count=len(_REFINENET_DILATIONS),

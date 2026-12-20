@@ -24,6 +24,7 @@ from lucid.models._utils._common import (
 )
 from lucid.models.generative._common._config import (
     GenerativeModelConfig,
+    SiLUActivation,
     check_transformer_backbone,
     check_sample_space_channels,
     patch_token_count,
@@ -241,6 +242,10 @@ class TVMConfig(GenerativeModelConfig):
         which the paper follows (Appendix F.1), in place of the usual
         single factor 0.18215.  The defaults are the 256-pixel ones; the
         512-pixel latent has its own.
+    act_fn : {"silu", "swish"}, default="silu"
+        The adaLN modulation and the time embedders apply SiLU (the feed-forward is
+        SwiGLU).  The architecture fixes it, so the config refuses any other
+        activation rather than build the same network under another name.
 
     Notes
     -----
@@ -270,6 +275,8 @@ class TVMConfig(GenerativeModelConfig):
     """
 
     model_type: ClassVar[str] = "tvm"
+
+    act_fn: SiLUActivation = "silu"
 
     sample_size: int | tuple[int, int] = 32
     in_channels: int = 4

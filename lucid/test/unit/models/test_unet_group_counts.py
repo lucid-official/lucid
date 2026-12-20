@@ -25,7 +25,8 @@ from lucid.models import (
 )
 from lucid.models.generative._common import _config as _common_config
 from lucid.models.generative._common._config import _unet_group_widths
-from lucid.models.generative.ddpm._model import _AttentionBlock, _ResBlock
+from lucid.models.generative._common._unet_blocks import TimestepResBlock
+from lucid.models.generative.ddpm._model import _AttentionBlock
 
 # family -> (config class, model class, registered factory, factory with a generate())
 _FAMILIES = {
@@ -105,7 +106,7 @@ def test_the_refinenet_backbone_reads_no_group_count() -> None:
         ValueError, match=r"NCSNConfig: stage_channels\[0\] \(8\) must be divisible"
     ):
         NCSNConfig(**kwargs)  # type: ignore[arg-type]
-    model = NCSNModel(NCSNConfig(**kwargs, backbone="refinenet"))  # type: ignore[arg-type]
+    model = NCSNModel(NCSNConfig(**kwargs, backbone="refinenet", act_fn="elu"))  # type: ignore[arg-type]
     assert not _group_norms(model)
     score = model(lucid.randn((1, 3, 16, 16)), lucid.tensor([0]).long()).sample
     assert tuple(score.shape) == (1, 3, 16, 16)
@@ -147,12 +148,12 @@ def test_every_norm_uses_exactly_the_configured_count(
 def test_a_block_never_clamps_the_group_count() -> None:
     """A width narrower than ``groups`` used to be quietly normalised in ``width`` groups."""
     with pytest.raises(ValueError):
-        _ResBlock(4, 4, 8, groups=8)
+        TimestepResBlock(4, 4, 8, act_fn="silu", groups=8)
     with pytest.raises(ValueError):
         _AttentionBlock(4, groups=8)
     with pytest.raises(ValueError):
         # A skip-concat width the groups do not divide: 6 + 4 = 10 vs 4 groups.
-        _ResBlock(10, 4, 8, groups=4)
+        TimestepResBlock(10, 4, 8, act_fn="silu", groups=4)
 
 
 # ─────────────────────────────────────────────────────────────────────────────
