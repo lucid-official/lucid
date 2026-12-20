@@ -23,9 +23,9 @@ Three things are checked apart, so that a failure names its owner:
 * the **values** at every ``{inf, -inf, nan, 0, -0, 1, -2}^2`` element against the reference;
 * the **derivative**, at a zero base for the exponents 0 and 1 and at finite points for all eight.
 
-Metal's ``sqrt``, ``rsqrt``, ``reciprocal`` are MLX's, and differ from the reference at non-finite
-elements and at a zero base (LCD-1137); the exponents that are those operations (-2, -1, -0.5,
-0.5) carry a strict expected failure on Metal until that owner is fixed.  ``x ** 2`` and ``x ** 3`` are products, and agree.
+On Metal the exponents -2, -1, -0.5 and 0.5 are ``backend/gpu/ComplexDiv.h``'s reciprocal, rsqrt and
+sqrt (LCD-1137), so they agree with the reference at every element, as the products ``x ** 2`` and
+``x ** 3`` do.
 """
 
 from collections.abc import Callable
@@ -50,17 +50,9 @@ _SPECIAL_BASES = np.array([0j, -0.0 + 0j, _NAN + 0j, complex(_INF, _NAN), 2 - 1j
 
 #: The reference's eight exponents.
 _EXPONENTS = [0, 1, 2, 3, -2, 0.5, -0.5, -1]
-#: The exponents that are an MLX complex ``sqrt`` / ``rsqrt`` / ``reciprocal`` on Metal.
-_MLX_EXPONENTS = {-2, 0.5, -0.5, -1}
 
 _PLACEMENTS = device_dtype_params([lucid.complex64, lucid.complex128])
 _TOL = {"complex64": {"rtol": 2e-4, "atol": 2e-5}, "complex128": {"rtol": 1e-11, "atol": 1e-12}}
-
-_METAL_MLX = (
-    "LCD-1137: Metal complex reciprocal/rsqrt at a zero base, and sqrt / reciprocal / rsqrt at "
-    "non-finite operands, are MLX's: NaN where the reference answers an infinity; the exponent "
-    "is that operation, so the power inherits it"
-)
 
 
 def _ipow(x: Any, e: complex) -> Any:
@@ -118,18 +110,11 @@ def _value_params() -> list[Any]:
     for spelling in _SPELLINGS:
         for e in _EXPONENTS:
             for placement in _PLACEMENTS:
-                device, _ = placement.values
-                marks = (
-                    [pytest.mark.xfail(strict=True, raises=AssertionError, reason=_METAL_MLX)]
-                    if device == "metal" and e in _MLX_EXPONENTS
-                    else []
-                )
                 out.append(
                     pytest.param(
                         spelling,
                         e,
                         *placement.values,
-                        marks=marks,
                         id=f"{spelling}-{e}-{placement.id}",
                     )
                 )
@@ -414,12 +399,7 @@ def _real_base_params() -> list[Any]:
     out = []
     for e in [0j, 1 + 0j, 2 + 0j, 3 + 0j, -2 + 0j, -1 + 0j, 0.5 + 0j, -0.5 + 0j]:
         for device in devices_supporting(lucid.float32):
-            marks = (
-                [pytest.mark.xfail(strict=True, raises=AssertionError, reason=_METAL_MLX)]
-                if device == "metal" and e.real in _MLX_EXPONENTS
-                else []
-            )
-            out.append(pytest.param(e, device, marks=marks, id=f"{e}-{device}"))
+            out.append(pytest.param(e, device, id=f"{e}-{device}"))
     return out
 
 
