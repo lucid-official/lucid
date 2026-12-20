@@ -23,7 +23,8 @@ from lucid.models._utils._common import check_positive
 from lucid.models.generative._common._config import (
     GenerativeModelConfig,
     check_sample_space_channels,
-    check_unet_stages,
+    check_unet_group_widths,
+    check_unet_tiles,
     check_unet_trunk,
 )
 
@@ -104,7 +105,9 @@ class NCSNConfig(GenerativeModelConfig):
             self-attention.
         num_heads: Attention head count.
         dropout: Dropout inside ResBlocks.
-        resnet_groups: GroupNorm group count.
+        resnet_groups: GroupNorm group count of the U-Net backbone, used as
+            given; it must divide ``base_channels`` and every stage width, as
+            in :class:`DDPMConfig`.
         num_noise_levels: Number of σ levels ``L`` (paper L=10, NCSNv2 large
             L ≈ 200–500).
         sigma_max: Largest noise σ_1.  50.0 belongs to NCSNv2 (Technique 1)
@@ -186,4 +189,8 @@ class NCSNConfig(GenerativeModelConfig):
             raise ValueError(
                 f"require 0 < sigma_min < sigma_max, got min={self.sigma_min}, max={self.sigma_max}"
             )
-        check_unet_stages(self)
+        check_unet_tiles(self)
+        # Only the DDPM U-Net normalises with GroupNorm; the RefineNet cascades use
+        # InstanceNorm++, which reads no group count, so ``resnet_groups`` is not theirs to divide.
+        if self.backbone == "ddpm_unet":
+            check_unet_group_widths(self)

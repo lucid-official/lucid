@@ -565,6 +565,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `run_all --check` ignored the baseline's `notes`; it now prints them (and the per-suite commits) before the comparison, so a known-stale baseline is flagged before its regressions are read. `notes` entries may be `{"suites": [...], "text": "..."}`; a partial save of a suite resolves the notes that named only it (LCD-1159).
 
+- ddpm trunk refuses stems its group count bends (LCD-1157)
+
 ### Added
 
 - expose Tracer.is_constant for a value kept past the call

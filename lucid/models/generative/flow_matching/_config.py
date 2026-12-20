@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from typing import ClassVar, Literal, override
 
 from lucid.models._meta import model_family_meta
-from lucid.models._utils._common import check_divisible, check_dropout, check_positive
+from lucid.models._utils._common import check_dropout, check_positive
 from lucid.models.generative._common._config import (
     GenerativeModelConfig,
     check_ode_solver,
@@ -242,17 +242,7 @@ class FlowMatchingConfig(GenerativeModelConfig):
         super().__post_init__()
         check_positive(type(self).__name__, num_head_channels=self.num_head_channels)
         check_unet_trunk(self)
-        # Every GroupNorm input is a sum of stage widths and the stem width, so the groups must
-        # divide them all; the stem is a stage width only when ``channel_mult[0] == 1``, but the
-        # first block reads it and the last decoder block concatenates it either way.
         check_unet_group_widths(self)
-        check_divisible(
-            type(self).__name__,
-            "base_channels",
-            self.base_channels,
-            "resnet_groups",
-            self.resnet_groups,
-        )
         check_sample_space_channels(self.in_channels, self.out_channels, "the velocity field")
         owner = type(self).__name__
         # The target path ends at noise of std sigma_min: [0, 1), and 0 is the plain linear path.

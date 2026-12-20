@@ -197,6 +197,7 @@ __all__ = [
     "check_noise_prediction_channels",
     "check_unet_trunk",
     "check_unet_stages",
+    "check_unet_tiles",
     "check_sample_tiles",
     "check_unet_group_widths",
     "check_ode_solver",
@@ -699,35 +700,69 @@ def check_sample_tiles(config: _SampleConfig, by_name: str, by: int) -> None:
         check_divisible(owner, f"sample_size[{axis}]", side, by_name, by)
 
 
+def _unet_group_widths(config: _UNetTrunkConfig) -> list[tuple[str, int]]:
+    """The widths a GroupNorm input of the shared U-Net is built from, named by config field.
+
+    The network normalises the stem width, each stage width, and the sum of two of
+    them (a decoder block reads ``ch + skip``), so a group count divides every
+    GroupNorm input exactly when it divides these.  The stem is a stage width only
+    when ``channel_mult[0] == 1``, but the first block reads it and the last decoder
+    block concatenates it either way.
+    """
+    stages = [
+        (f"stage_channels[{i}]", config.base_channels * mult)
+        for i, mult in enumerate(config.channel_mult)
+    ]
+    return [*stages, ("base_channels", config.base_channels)]
+
+
 def check_unet_group_widths(config: _UNetTrunkConfig) -> None:
-    """Refuse a stage width that does not split into ``resnet_groups`` GroupNorm groups.
+    """Refuse a stem or stage width that does not split into ``resnet_groups`` GroupNorm groups.
+
+    The U-Net hands ``resnet_groups`` to every GroupNorm as given, so a count that
+    some width does not honour is refused here instead of being bent at build time.
 
     Parameters
     ----------
-    config : DDPMConfig or NCSNConfig or ScoreSDEConfig
+    config : DDPMConfig or NCSNConfig or ScoreSDEConfig or FlowMatchingConfig
         A config with ``base_channels``, ``channel_mult`` and ``resnet_groups``.
 
     Raises
     ------
     ValueError
-        If ``base_channels * mult`` is not a multiple of ``resnet_groups``.
+        If ``base_channels`` or ``base_channels * mult`` is not a multiple of
+        ``resnet_groups``.
     """
-    for i, mult in enumerate(config.channel_mult):
-        check_divisible(
-            type(config).__name__,
-            f"stage_channels[{i}]",
-            config.base_channels * mult,
-            "resnet_groups",
-            config.resnet_groups,
-        )
+    owner = type(config).__name__
+    for name, width in _unet_group_widths(config):
+        check_divisible(owner, name, width, "resnet_groups", config.resnet_groups)
+
+
+def check_unet_tiles(config: _UNetTrunkConfig) -> None:
+    """Refuse a sample the U-Net's down/up path cannot tile.
+
+    The last stage has no downsample, so the sample sides must be multiples
+    of ``2 ** (len(channel_mult) - 1)``.
+
+    Parameters
+    ----------
+    config : DDPMConfig or NCSNConfig or ScoreSDEConfig
+        A config with ``sample_hw`` and ``channel_mult``.
+
+    Raises
+    ------
+    ValueError
+        If a side is not a multiple of that stride.
+    """
+    check_sample_tiles(config, "2 ** (len(channel_mult) - 1)", 2 ** (len(config.channel_mult) - 1))
 
 
 def check_unet_stages(config: _UNetTrunkConfig) -> None:
-    """Refuse a sample or stage width the U-Net's down/up path cannot tile.
+    """Refuse a sample or width the DDPM U-Net's down/up path and norms cannot take.
 
-    The last stage has no downsample, so the sample sides must be multiples
-    of ``2 ** (len(channel_mult) - 1)``; every stage's width must split into
-    ``resnet_groups`` GroupNorm groups.
+    The sample must tile (:func:`check_unet_tiles`), and the stem and every
+    stage width must split into ``resnet_groups`` GroupNorm groups
+    (:func:`check_unet_group_widths`).
 
     Parameters
     ----------
@@ -738,9 +773,9 @@ def check_unet_stages(config: _UNetTrunkConfig) -> None:
     Raises
     ------
     ValueError
-        If a side or a stage width does not divide as above.
+        If a side, the stem or a stage width does not divide as above.
     """
-    check_sample_tiles(config, "2 ** (len(channel_mult) - 1)", 2 ** (len(config.channel_mult) - 1))
+    check_unet_tiles(config)
     check_unet_group_widths(config)
 
 

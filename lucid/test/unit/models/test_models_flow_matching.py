@@ -444,7 +444,7 @@ class TestGroupNormWidths:
     def test_the_config_refuses_exactly_the_configs_the_network_cannot_build(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """With both config checks off, GroupNorm itself is the oracle: refused <=> unbuildable."""
+        """With the config check off, GroupNorm itself is the oracle: refused <=> unbuildable."""
         grid = itertools.product(
             (8, 12, 16, 24),
             ((1,), (1, 2), (2, 1), (2, 2), (1, 2, 2)),
@@ -464,7 +464,6 @@ class TestGroupNormWidths:
             }
             with monkeypatch.context() as unchecked:
                 unchecked.setattr(_fm_config, "check_unet_group_widths", lambda config: None)
-                unchecked.setattr(_fm_config, "check_divisible", lambda *args: None)
                 cfg = _cfg(**kwargs)
             try:
                 _VelocityField(cfg)

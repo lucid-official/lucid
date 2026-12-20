@@ -116,7 +116,9 @@ class DDPMConfig(DiffusionModelConfig):
         dropout: Dropout inside ResBlocks.  Paper: 0.1 (CIFAR), 0.0
             (CelebA / LSUN).
         resnet_groups: ``GroupNorm`` group count inside ResBlocks (paper
-            default: 32).  Must divide every per-stage channel count.
+            default: 32).  Every norm uses it as given, so it must divide
+            ``base_channels`` and every stage width
+            ``base_channels * channel_mult[i]`` (a decoder norm reads their sums).
         learn_sigma: Improved-DDPM (Nichol 2021) — when ``True``, the
             network predicts the variance in addition to the mean.  Output
             channels become ``2 * in_channels`` — ``out_channels`` must say

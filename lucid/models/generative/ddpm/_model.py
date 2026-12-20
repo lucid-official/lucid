@@ -75,27 +75,19 @@ class _ResBlock(nn.Module):
         scale_shift: bool = False,
     ) -> None:
         super().__init__()
-        # GroupNorm requires channels % groups == 0; clamp ``groups`` down
-        # when the user-supplied count exceeds the available channels.
-        # ``min(groups, in_channels)`` is not necessarily a *divisor* of
-        # in_channels — and the decoder's ResBlock input is ch + skip_ch,
-        # a width the config never validates.  Walk down to the largest
-        # divisor instead so GroupNorm can always be built.
-        g_in = groups
-        if in_channels % g_in != 0:
-            g_in = next(
-                (g for g in range(min(groups, in_channels), 0, -1) if in_channels % g == 0), 1
-            )
-        g_out = min(groups, out_channels) if out_channels % groups != 0 else groups
-
+        # ``groups`` reaches GroupNorm as given: the config refuses a stem or
+        # stage width it does not divide (``check_unet_group_widths``, which
+        # also covers the decoder's ``ch + skip`` sums), and a block built by
+        # hand with a width it does not divide fails in GroupNorm itself.
+        #
         # eps=1e-6 is the canonical DDPM GroupNorm epsilon (Ho 2020 TF code +
         # diffusers ``norm_eps``); required for checkpoint parity.
-        self.norm1 = nn.GroupNorm(g_in, in_channels, eps=1e-6)
+        self.norm1 = nn.GroupNorm(groups, in_channels, eps=1e-6)
         self.conv1 = nn.Conv2d(in_channels, out_channels, 3, padding=1)
         self._scale_shift = scale_shift
         # FiLM needs two vectors per channel; additive needs one.
         self.time_proj = nn.Linear(time_emb_dim, out_channels * 2 if scale_shift else out_channels)
-        self.norm2 = nn.GroupNorm(g_out, out_channels, eps=1e-6)
+        self.norm2 = nn.GroupNorm(groups, out_channels, eps=1e-6)
         self.dropout = nn.Dropout(p=dropout)
         self.conv2 = nn.Conv2d(out_channels, out_channels, 3, padding=1)
         # The reference zero-initialises this projection so the block is
@@ -141,8 +133,7 @@ class _AttentionBlock(nn.Module):
         super().__init__()
         if channels % num_heads != 0:
             raise ValueError(f"channels ({channels}) must be divisible by num_heads ({num_heads})")
-        g = min(groups, channels) if channels % groups != 0 else groups
-        self.norm = nn.GroupNorm(g, channels, eps=1e-6)
+        self.norm = nn.GroupNorm(groups, channels, eps=1e-6)
         self.qkv = nn.Conv2d(channels, channels * 3, 1)
         self.proj = nn.Conv2d(channels, channels, 1)
         # The reference zero-initialises this projection so the block is
@@ -409,12 +400,7 @@ class _DDPMUNet(nn.Module):
                 self.up_sample.append(nn.Identity())
 
         # ── Out ─────────────────────────────────────────────────────────────
-        g_out = (
-            min(config.resnet_groups, ch)
-            if ch % config.resnet_groups != 0
-            else config.resnet_groups
-        )
-        self.norm_out = nn.GroupNorm(g_out, ch, eps=1e-6)
+        self.norm_out = nn.GroupNorm(config.resnet_groups, ch, eps=1e-6)
         self.conv_out = nn.Conv2d(ch, config.out_channels_effective, 3, padding=1)
         # The reference zero-initialises this projection so the block is
         # exactly the identity at step 0 — the standard diffusion U-Net
