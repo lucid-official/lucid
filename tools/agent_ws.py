@@ -895,12 +895,32 @@ def cmd_hook(args: argparse.Namespace) -> int:
         return 0
 
 
+def _ensure_memguard() -> None:
+    """Keep the MacBook memory watchdog (tools/memguard.py) running.
+
+    Every Bash call passes here, so the guard is up before any command an
+    agent starts can grow.  It is a no-op on other machines and when the guard
+    already runs; any failure is swallowed — the hook must never wedge.
+    """
+    try:
+        script = Path(__file__).resolve().parent / "memguard.py"
+        spec = importlib.util.spec_from_file_location("_lucid_memguard", script)
+        if spec is None or spec.loader is None:
+            return
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        module.ensure()
+    except Exception:  # noqa: BLE001 — fail open
+        return
+
+
 def hook(payload: dict[str, object]) -> int:
     tool = payload.get("tool_name")
     tool_input = payload.get("tool_input")
     if not isinstance(tool_input, dict):
         return 0
     if tool == "Bash":
+        _ensure_memguard()
         root = toplevel_of(Path(str(payload.get("cwd") or os.getcwd())))
         if root is not None and needs_bootstrap(root):
             bootstrap(root, main_root_of(list_worktrees(root)))
