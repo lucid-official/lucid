@@ -1,4 +1,4 @@
-"""BatchNorm training backward against its closed form (LCD-1140).
+"""BatchNorm training backward against its closed form (LCD-1140, LCD-1145).
 
 The CPU kernel reduces each channel over ``batch * spatial`` elements, and how it
 does so depends on how long a row of ``spatial`` elements is: short rows run a plain
@@ -45,6 +45,17 @@ _SHAPES = [
     pytest.param((2, 3, 2049), id="rows-of-2049"),
     pytest.param((2, 4, 5000), id="rows-of-5000"),
     pytest.param((16, 300, 70), id="many-channels"),
+    # LCD-1145.  A row of one element (BatchNorm1d's [N, C]) is swept 64 channels at a time:
+    # counts either side of the tile, then a batch long enough that the sweep is cut into
+    # blocks of samples.  Few channels over a long batch is the other cut: the kernel
+    # splits each channel's reduction over blocks of the batch so the cores have work.
+    pytest.param((5, 63), id="rows-of-1-c63"),
+    pytest.param((5, 65), id="rows-of-1-c65"),
+    pytest.param((70, 130), id="rows-of-1-c130"),
+    pytest.param((2100, 3), id="rows-of-1-three-blocks"),
+    pytest.param((2, 1, 300), id="one-channel"),
+    pytest.param((16, 3, 100, 100), id="three-channels-three-blocks"),
+    pytest.param((3, 2, 150, 150), id="two-channels-two-blocks"),
 ]
 
 # Which of (x, gamma, beta) want a gradient; the empty set has no backward to run.

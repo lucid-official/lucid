@@ -1227,9 +1227,15 @@ void batch_norm_eval_forward(const BatchNormEvalForwardOperands<T>& op,
 
 template <typename T>
 void batch_norm_eval_backward(const BatchNormEvalBackwardOperands<T>& op, const NormExtent& shape) {
-    if (shape.batch == 0 || shape.channels == 0 || shape.spatial == 0 ||
-        none_set(op.dx, op.dmean, op.dvar, op.dgamma, op.dbeta))
+    if (shape.channels == 0 || none_set(op.dx, op.dmean, op.dvar, op.dgamma, op.dbeta))
         return;
+    if (shape.batch == 0 || shape.spatial == 0) {
+        // No values to sum: each per-channel gradient is an empty sum, and ``dx`` has no elements.
+        for (T* out : {op.dmean, op.dvar, op.dgamma, op.dbeta})
+            if (out)
+                std::fill_n(out, shape.channels, T{0});
+        return;
+    }
     const CellGrid grid(shape);
     const PlaneWant want{any_set(op.dbeta, op.dmean), any_set(op.dgamma, op.dvar)};
     const auto scale = [&](std::size_t g, std::size_t k) {
