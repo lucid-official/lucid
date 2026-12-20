@@ -72,6 +72,10 @@
     },
     {
       "kind": "module",
+      "module": "lucid._ops._dim_adapters"
+    },
+    {
+      "kind": "module",
       "module": "lucid._ops._dims"
     },
     {
