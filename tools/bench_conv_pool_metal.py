@@ -10,7 +10,10 @@ Three sections, each timed on Metal against the reference framework on its own G
            matrix product over an im2col view where that wins.
 ``pool``   a pooling layer's forward and backward at the stem's size (3x3 window, stride 2,
            padding 1 over 64 channels of 112x112).  The max-pool backward scattered with
-           atomics; it now gathers.
+           atomics; it now gathers (LCD-1141).  The forward reduced a window tensor it
+           had to materialise, and built the index of each maximum from it as a chain of
+           selects; it is now one kernel per op (LCD-1161).  The forward is timed with the
+           graph's other pending arrays, the saved indices included, as a training step runs it.
 ``step``   a whole ResNet-18 training step -- forward, cross-entropy, backward, SGD -- at
            224x224, 10 classes.  Both sides run the same architecture.
 

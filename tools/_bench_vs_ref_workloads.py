@@ -52,6 +52,7 @@ class Shapes:
     plane: tuple[int, ...] = (4096, 4096)
     mean_3d: tuple[int, ...] = (64, 512, 768)
     argmax_3d: tuple[int, ...] = (64, 1024, 512)
+    pool_x: tuple[int, ...] = (16, 64, 112, 112)  # the ResNet stem's pooling input, batch 16
 
 
 FULL = Shapes()
@@ -307,6 +308,19 @@ def _micro_workloads() -> list[Workload]:
             f"softmax(-1) over attention scores {_dims(FULL.scores)}",
             lambda a: lambda x: a.F.softmax(x, dim=-1),
             lambda s: (s.scores,),
+        ),
+        *_micro(
+            "max_pool2d",
+            f"max_pool2d 3x3 stride 2 pad 1 over {_dims(FULL.pool_x)} (the ResNet stem pool)",
+            lambda a: lambda x: a.F.max_pool2d(x, 3, 2, 1),
+            lambda s: (s.pool_x,),
+        ),
+        *_micro(
+            "avg_pool2d",
+            f"avg_pool2d 3x3 stride 2 pad 1 over {_dims(FULL.pool_x)}",
+            lambda a: lambda x: a.F.avg_pool2d(x, 3, 2, 1),
+            lambda s: (s.pool_x,),
+            modes=("fwd",),
         ),
         _reduction("sum_all", "sum over every element of", lambda x: x.sum(), "plane"),
         _reduction("sum_dim0", "sum(dim=0), the strided axis, of", lambda x: x.sum(dim=0), "plane"),

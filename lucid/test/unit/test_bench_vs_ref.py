@@ -29,6 +29,7 @@ TOY = Shapes(
     plane=(16, 16),
     mean_3d=(4, 8, 6),
     argmax_3d=(4, 8, 6),
+    pool_x=(2, 3, 9, 9),
 )
 MICRO = [name for name, w in WORKLOADS.items() if w.kind == "micro"]
 
@@ -346,9 +347,9 @@ def test_the_registry_covers_the_scorecard_workloads() -> None:
     } <= names
     for family in ("conv2d", "batch_norm", "matmul2048", "matmul_skinny", "sdpa", "layer_norm"):
         assert any(n.startswith(family) for n in names), family
-    for backward in ("conv2d", "sdpa", "softmax", "layer_norm"):
+    for backward in ("conv2d", "sdpa", "softmax", "layer_norm", "max_pool2d"):
         assert {f"{backward}_fwd", f"{backward}_fwdbwd"} <= names
-    assert {"sum_all", "mean_last_3d", "argmax_strided"} <= names
+    assert {"sum_all", "mean_last_3d", "argmax_strided", "avg_pool2d_fwd"} <= names
 
 
 def test_every_workload_has_a_kind_a_summary_and_a_positive_budget() -> None:

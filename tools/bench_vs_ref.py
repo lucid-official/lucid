@@ -9,7 +9,8 @@ most 1.5x the reference) and a regression bench for Lucid's own speed.  Workload
   (``create_model``) and from the reference's vision package; the GPT is one source built on
   each side, so both run the same graph.
 * micro: conv2d, batch_norm, matmul (2048 and an FFN-shaped skinny one), scaled-dot-product
-  attention, layer_norm, softmax, sum/mean reductions, argmax on a strided axis.
+  attention, layer_norm, softmax, max/avg pool2d (the ResNet stem), sum/mean reductions, argmax
+  on a strided axis.
 
 Method.  Every (framework, device, workload) of every round is a fresh process, so no run
 inherits a warm allocator, a compiled kernel or a hot cache from another, and the reference
