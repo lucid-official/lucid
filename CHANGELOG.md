@@ -565,11 +565,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `run_all --check` ignored the baseline's `notes`; it now prints them (and the per-suite commits) before the comparison, so a known-stale baseline is flagged before its regressions are read. `notes` entries may be `{"suites": [...], "text": "..."}`; a partial save of a suite resolves the notes that named only it (LCD-1159).
 
-- ddpm trunk refuses stems its group count bends (LCD-1157)
-
-- diamond refuses group-norm widths at config time (LCD-1157)
-
-- mask decoders refuse non-32 norm widths early (LCD-1157)
+- The GroupNorm group-count rule is now checked when the config is built, not when the network is, and no model silently bends the group count any more (LCD-1157).
+  - DDPM, NCSN (`ddpm_unet` backbone) and ScoreSDE: `check_unet_group_widths` now also covers the stem (`base_channels`). The network's largest-divisor walk and the `min(groups, channels)` fallbacks are gone, so `resnet_groups` reaches every `GroupNorm` as given.
+  - NCSN with `backbone="refinenet"` no longer checks `resnet_groups` against the widths: RefineNet uses InstanceNorm++ and has no GroupNorm, so the check never described that network.
+  - DIAMOND: every width the denoiser, upsampler (when configured) and, with `with_agent=True`, the reward encoder and actor normalise is checked against its group count `max(1, width // 32)` in the config. A width the network cannot normalise is refused at config time instead of failing inside `GroupNorm` at build.
+  - MaskFormer and Mask2Former: the pixel decoder's `GroupNorm(32, ...)` count is one named constant shared by model and config (`PIXEL_DECODER_NORM_GROUPS`). `fpn_out_channels` (MaskFormer) and `d_model` (Mask2Former) are checked against it at config time.
+  - Flow Matching: the stem check moved into the shared owner; behaviour unchanged.
 
 ### Added
 
@@ -771,6 +772,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The zoo's accept-side config guard (`test_the_zoo_matrix_shrunken_config_is_not_refused`) replays the compile-matrix shrink over every registered default in every domain, not only vision (LCD-1113).
 
 ### Changed
+
+- **Behaviour change:** a DDPM-family config whose stem width `resnet_groups` does not divide used to build with a silently changed group count on the first norms; it is now refused at config time, for example `DDPMConfig(base_channels=8, channel_mult=(2, 2), resnet_groups=16)` raises `DDPMConfig: base_channels (8) must be divisible by resnet_groups (16)`. Every registered factory of the three families is unchanged (state_dict keys, shapes and dtypes, parameter counts and a seeded CPU forward hash are identical before and after) (LCD-1157).
 
 - `python -m lucid.benchmarks.run_all --suite <name> --save` now merges into `baseline/baseline.json`: it replaces that suite's `<name>/*` entries and keeps every other suite's entries and provenance. `--suite all --save` still writes a fresh file. The file gains a per-suite `suites` stamp (commit, date, machine); the top-level `commit` / `date` / `machine` stay as the most recent save's stamp. A partial save refuses (exit 2, file untouched) when the suite produced no results, produced keys outside `<name>/`, or the existing file is not a baseline (LCD-1159).
 
