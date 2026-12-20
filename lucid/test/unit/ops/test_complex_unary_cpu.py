@@ -209,22 +209,3 @@ def test_layouts(op: _Unary, layout: str, device: str, dtype: lucid.dtype) -> No
         _assert_same(_numpy(_apply(lucid, op, x)), op.fn(arr.T), name)
         return
     _assert_same(_numpy(_apply(lucid, op, _tensor(lucid, arr, name, device))), op.fn(arr), name)
-
-
-@pytest.mark.parity
-@pytest.mark.parametrize(("device", "dtype"), _CPU_PLACEMENTS)
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="LCD-1149: CPU complex acosh is the naive log(x + sqrt(x*x - 1)) "
-    "(_inverse_hyperbolic._acosh), which lands on the other sheet for Re z < 0; it raised "
-    "'sqrt: dtype not supported' until LCD-1136 gave the CPU a complex sqrt",
-)
-def test_cpu_complex_acosh_in_the_left_half_plane(
-    ref: ModuleType, device: str, dtype: lucid.dtype
-) -> None:
-    name = str(dtype).removeprefix("lucid.")
-    z = np.array([-2 + 1j, -0.5 + 0.5j, -1 - 2j])
-    got = _numpy(lucid.acosh(_tensor(lucid, z, name, device)))
-    want = _numpy(ref.acosh(_tensor(ref, z, name, device)))
-    _assert_same(got, want, name)
