@@ -17,10 +17,16 @@ A Python number divided by a complex tensor (``2.5 / a``) is, in the reference, 
 tensor by it is ``inf + nan j``.  ``Tensor.__rtruediv__`` takes the reference's route for a complex
 tensor, and ``CpuBackend::reciprocal`` runs the reference's ``1 / z``.
 
+Metal's complex divide, reciprocal, square root and reciprocal square root are one owner too
+(``backend/gpu/ComplexDiv.h``, LCD-1137).  MLX's own kernels evaluate the textbook quotient, which is
+NaN where the reference's scaled quotient is an infinity (a zero divisor, an infinite lane), and
+``sqrt`` forms ``(|z| + Re z) / 2``, which is NaN for ``-inf + y j``.  The CPU stream has no complex
+``sqrt`` or ``rsqrt`` (they are refused), so those cases run on Metal alone.
+
 Two differences are not CPU kernel arithmetic and stay strict expected failures:
 
-* MLX's complex divide and reciprocal (Metal) answer NaN where the reference's answer an infinity,
-  and its ``cumprod`` differs at 16 pairs.
+* MLX's complex ``cumprod`` (Metal) scans from an identity and answers NaN in both lanes for an
+  infinite lane in the first element (and beyond), where the reference's ``1 * x`` is ``inf + nan j``.
 * Accelerate's ``cblas_cgemm`` / ``cblas_zgemm`` takes a different path for a 1x1 product, and
   there it is not the plain formula at an infinite or NaN operand (544 of the 2401 pairs differ in
   which lane is NaN).  At ``(49, 1) @ (1, 49)`` it is the plain formula, and the reference's own
@@ -34,6 +40,7 @@ divisor the reference conjugates the divisor before dividing and Lucid conjugate
 the gradient machinery, not of the kernel.
 """
 
+import operator
 from collections.abc import Callable
 from dataclasses import dataclass
 from types import ModuleType
@@ -56,13 +63,10 @@ _PLACEMENTS = device_dtype_params([lucid.complex64, lucid.complex128])
 
 _TOL = {"complex64": {"rtol": 2e-4, "atol": 2e-5}, "complex128": {"rtol": 1e-11, "atol": 1e-12}}
 
-_METAL_DIV = (
-    "LCD-1091: MLX's complex divide answers NaN where the reference answers an infinity "
-    "(416 of the 2401 pairs); the CPU stream follows the reference"
-)
-_METAL_RECIPROCAL = (
-    "LCD-1091: MLX's complex reciprocal answers NaN where the reference answers an infinity "
-    "(980 of the 2401 pairs); the CPU stream follows the reference"
+_METAL_CUMPROD = (
+    "LCD-1137: MLX's complex cumprod answers NaN in both lanes at an infinite first element where "
+    "the reference's 1 * x is inf + nan j (16 distinct operands, 992 of the 4802 lanes); the CPU "
+    "stream follows the reference"
 )
 _CPU_GEMM = (
     "LCD-1091: Accelerate cblas_cgemm / cblas_zgemm takes a different path for a 1x1 product, "
@@ -110,23 +114,27 @@ class _Case:
     cpu_xfail: str | None = None
     #: Metal's scatter has no complex kernel (an engine refusal, not arithmetic).
     cpu_only: bool = False
+    #: The CPU stream refuses complex ``sqrt`` and ``rsqrt``.
+    metal_only: bool = False
 
 
 _CASES = [
     _Case("mul", lambda lib, a, b, dev: a * b),
-    _Case("div", lambda lib, a, b, dev: a / b, metal_xfail=_METAL_DIV),
+    _Case("div", lambda lib, a, b, dev: a / b),
     _Case("mul-real-scalar", lambda lib, a, b, dev: a * 2.5),
     _Case("div-by-real-scalar", lambda lib, a, b, dev: a / 2.5),
     # The reference reflects a Python number as ``a.reciprocal() * number``, not as a quotient: the
     # two differ at a divisor that is zero in both lanes (``__rtruediv__``).
-    _Case("real-scalar-div", lambda lib, a, b, dev: 2.5 / a, metal_xfail=_METAL_RECIPROCAL),
-    _Case("complex-scalar-div", lambda lib, a, b, dev: (1 + 2j) / a, metal_xfail=_METAL_RECIPROCAL),
+    _Case("real-scalar-div", lambda lib, a, b, dev: 2.5 / a),
+    _Case("complex-scalar-div", lambda lib, a, b, dev: (1 + 2j) / a),
+    _Case("reciprocal", lambda lib, a, b, dev: lib.reciprocal(a)),
+    _Case("sqrt", lambda lib, a, b, dev: lib.sqrt(a), metal_only=True),
+    _Case("rsqrt", lambda lib, a, b, dev: lib.rsqrt(a), metal_only=True),
     _Case("prod", lambda lib, a, b, dev: lib.prod(_pairs_stack(lib, a, b), dim=1)),
     _Case(
         "cumprod",
         lambda lib, a, b, dev: lib.cumprod(_pairs_stack(lib, a, b), dim=1),
-        metal_xfail="LCD-1091: MLX's complex cumprod differs from the reference at 16 of the "
-        "2401 pairs (an infinite lane beside a zero one)",
+        metal_xfail=_METAL_CUMPROD,
     ),
     _Case(
         "scatter-reduce-prod",
@@ -148,7 +156,7 @@ def _params(cases: list[_Case]) -> list[Any]:
     for case in cases:
         for placement in _PLACEMENTS:
             device, dtype = placement.values
-            if case.cpu_only and device == "metal":
+            if (case.cpu_only and device == "metal") or (case.metal_only and device == "cpu"):
                 continue
             reason = case.metal_xfail if device == "metal" else case.cpu_xfail
             marks = (
@@ -217,12 +225,11 @@ class _GradCase:
     fn: Callable[[Any, Any], Any]
     #: Divisors that are zero in both lanes are left out (see the module docstring).
     nonzero_divisor: bool = False
-    metal_xfail: str | None = None
 
 
 _GRAD_CASES = [
     _GradCase("mul", lambda a, b: a * b),
-    _GradCase("div", lambda a, b: a / b, nonzero_divisor=True, metal_xfail=_METAL_DIV),
+    _GradCase("div", lambda a, b: a / b, nonzero_divisor=True),
 ]
 
 
@@ -230,15 +237,7 @@ def _grad_params() -> list[Any]:
     out = []
     for case in _GRAD_CASES:
         for placement in _PLACEMENTS:
-            device, dtype = placement.values
-            marks = (
-                [pytest.mark.xfail(strict=True, raises=AssertionError, reason=case.metal_xfail)]
-                if device == "metal" and case.metal_xfail
-                else []
-            )
-            out.append(
-                pytest.param(case, device, dtype, marks=marks, id=f"{case.name}-{placement.id}")
-            )
+            out.append(pytest.param(case, *placement.values, id=f"{case.name}-{placement.id}"))
     return out
 
 
@@ -308,34 +307,127 @@ def test_infinity_times_nan_is_nan(device: str, dtype: lucid.dtype) -> None:
         assert lane != lane
 
 
+_BINARY_LAYOUT_OPS: dict[str, Callable[[Any, Any], Any]] = {
+    "mul": operator.mul,
+    "div": operator.truediv,
+}
+
+
 @pytest.mark.parity
+@pytest.mark.parametrize("op", list(_BINARY_LAYOUT_OPS))
 @pytest.mark.parametrize(
     "layout",
     ["broadcast", "transposed-view", "zero-d", "empty"],
 )
 @pytest.mark.parametrize(("device", "dtype"), _PLACEMENTS)
 def test_special_pairs_through_broadcast_strided_zero_d_and_empty_operands(
-    ref: ModuleType, layout: str, device: str, dtype: lucid.dtype
+    ref: ModuleType, op: str, layout: str, device: str, dtype: lucid.dtype
 ) -> None:
     name = str(dtype).removeprefix("lucid.")
+    fn = _BINARY_LAYOUT_OPS[op]
 
     def run(lib: ModuleType) -> list[np.ndarray]:
         col = _tensor(lib, _VALUES, name, device)
         grid = _tensor(lib, _RIGHT, name, device).reshape(_N, _N)
         if layout == "broadcast":
-            return [_numpy(col.reshape(_N, 1) * col.reshape(1, _N))]
+            return [_numpy(fn(col.reshape(_N, 1), col.reshape(1, _N)))]
         if layout == "transposed-view":
             left = _tensor(lib, _LEFT, name, device).reshape(_N, _N)
-            return [_numpy(left.transpose(0, 1) * grid)]
+            return [_numpy(fn(left.transpose(0, 1), grid))]
         if layout == "zero-d":
             one = _tensor(lib, _VALUES[:1], name, device).reshape(())
-            return [_numpy(one * col[3]), _numpy(col[7] * col[5])]
+            return [_numpy(fn(one, col[3])), _numpy(fn(col[7], col[5]))]
         empty = _tensor(lib, _VALUES[:0], name, device)
         return [
-            _numpy(empty * empty),
-            _numpy(empty.reshape(0, 1) * empty.reshape(1, 0)),
+            _numpy(fn(empty, empty)),
+            _numpy(fn(empty.reshape(0, 1), empty.reshape(1, 0))),
             _numpy(lib.prod(empty.reshape(0, 2), dim=1)),
         ]
 
     for g, w in zip(run(lucid), run(ref), strict=True):
         _assert_same(g, w, name)
+
+
+#: ``(name, function, Metal only)``: the CPU stream refuses complex ``sqrt`` and ``rsqrt``.
+_UNARY_OPS: list[tuple[str, Callable[[Any], Any], bool]] = [
+    ("reciprocal", lambda x: x.reciprocal(), False),
+    ("sqrt", lambda x: x.sqrt(), True),
+    ("rsqrt", lambda x: x.rsqrt(), True),
+]
+
+
+def _unary_params() -> list[Any]:
+    out = []
+    for name, fn, metal_only in _UNARY_OPS:
+        for placement in _PLACEMENTS:
+            device, dtype = placement.values
+            if metal_only and device == "cpu":
+                continue
+            out.append(pytest.param(fn, device, dtype, id=f"{name}-{placement.id}"))
+    return out
+
+
+@pytest.mark.parity
+@pytest.mark.parametrize("layout", ["transposed-view", "broadcast-view", "zero-d", "empty"])
+@pytest.mark.parametrize(("fn", "device", "dtype"), _unary_params())
+def test_unary_special_values_through_strided_zero_d_and_empty_operands(
+    ref: ModuleType, fn: Callable[[Any], Any], layout: str, device: str, dtype: lucid.dtype
+) -> None:
+    name = str(dtype).removeprefix("lucid.")
+
+    def run(lib: ModuleType) -> list[np.ndarray]:
+        x = _tensor(lib, _VALUES, name, device)
+        if layout == "transposed-view":
+            return [_numpy(fn(x.reshape(7, 7).transpose(0, 1)))]
+        if layout == "broadcast-view":
+            return [_numpy(fn(x[:7].reshape(1, 7).expand(3, 7)))]
+        if layout == "zero-d":
+            return [_numpy(fn(x[3].reshape(()))), _numpy(fn(x[17].reshape(())))]
+        return [_numpy(fn(x[:0])), _numpy(fn(x[:0].reshape(0, 3)))]
+
+    for g, w in zip(run(lucid), run(ref), strict=True):
+        _assert_same(g, w, name)
+
+
+_FINITE_OPS: list[tuple[str, Callable[[Any, Any], Any], bool]] = [
+    ("div", lambda a, b: a / b, False),
+    ("reciprocal", lambda a, b: a.reciprocal(), False),
+    ("sqrt", lambda a, b: a.sqrt(), True),
+    ("rsqrt", lambda a, b: a.rsqrt(), True),
+]
+_FINITE_REL_TOL = {"complex64": 2e-6, "complex128": 1e-13}
+
+
+def _finite_params() -> list[Any]:
+    out = []
+    for name, fn, metal_only in _FINITE_OPS:
+        for placement in _PLACEMENTS:
+            device, dtype = placement.values
+            if metal_only and device == "cpu":
+                continue
+            out.append(pytest.param(fn, device, dtype, id=f"{name}-{placement.id}"))
+    return out
+
+
+@pytest.mark.parity
+@pytest.mark.parametrize("spread", [0, 20], ids=["unit-scale", "wide-range"])
+@pytest.mark.parametrize(("fn", "device", "dtype"), _finite_params())
+def test_complex_quotient_and_roots_are_accurate_at_finite_operands(
+    ref: ModuleType, fn: Callable[[Any, Any], Any], spread: int, device: str, dtype: lucid.dtype
+) -> None:
+    """The reference rounds each of these to a few ulp.  On normal samples MLX's own ``sqrt`` is
+    1.4e-4 off (``(|z| - Re z) / 2`` cancels), and on samples scaled by 1e-20 .. 1e20 its quotient
+    and reciprocal are NaN or far off (``c^2 + d^2`` leaves float32), where the operands' ratio is
+    of order one."""
+    name = str(dtype).removeprefix("lucid.")
+    rng = np.random.default_rng(0)
+    scale = 10.0 ** rng.integers(-spread, spread + 1, size=4096)
+
+    def operand() -> np.ndarray:
+        return (rng.standard_normal(4096) + 1j * rng.standard_normal(4096)) * scale
+
+    left, right = operand(), operand()
+    got = _numpy(fn(_tensor(lucid, left, name, device), _tensor(lucid, right, name, device)))
+    want = _numpy(fn(_tensor(ref, left, name, device), _tensor(ref, right, name, device)))
+    assert np.isfinite(want).all()
+    np.testing.assert_array_less(np.abs(got - want), _FINITE_REL_TOL[name] * np.abs(want) + 1e-300)
