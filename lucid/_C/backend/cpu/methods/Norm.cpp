@@ -457,9 +457,12 @@ std::vector<Storage> CpuBackend::batch_norm_eval_forward(const Storage& x,
         auto in = [](const Storage& s) {
             return reinterpret_cast<const T*>(std::get<CpuStorage>(s).ptr.get());
         };
-        cpu::batch_norm_eval_forward_typed(
-            in(x), in(mean), in(var), in(gamma), in(beta), reinterpret_cast<T*>(out_cpu.ptr.get()),
-            reinterpret_cast<T*>(rstd_cpu.ptr.get()), B, C, spatial, eps);
+        cpu::batch_norm_eval_forward<T>({in(x), in(mean), in(var), in(gamma), in(beta),
+                                         reinterpret_cast<T*>(out_cpu.ptr.get()),
+                                         reinterpret_cast<T*>(rstd_cpu.ptr.get())},
+                                        {static_cast<std::size_t>(B), static_cast<std::size_t>(C),
+                                         static_cast<std::size_t>(spatial)},
+                                        eps);
     };
     if (dt == Dtype::F32)
         run(float{});
@@ -496,9 +499,10 @@ std::vector<Storage> CpuBackend::batch_norm_eval_backward(const Storage& x,
         auto in = [](const Storage& s) {
             return reinterpret_cast<const T*>(std::get<CpuStorage>(s).ptr.get());
         };
-        cpu::batch_norm_eval_backward_typed(in(x), in(mean), in(gamma), in(rstd), in(grad_out),
-                                            grads.data<T>(0), grads.data<T>(1), grads.data<T>(2),
-                                            grads.data<T>(3), grads.data<T>(4), B, C, spatial);
+        cpu::batch_norm_eval_backward<T>(
+            {in(x), in(mean), in(gamma), in(rstd), in(grad_out), grads.data<T>(0), grads.data<T>(1),
+             grads.data<T>(2), grads.data<T>(3), grads.data<T>(4)},
+            {static_cast<std::size_t>(B), channels, static_cast<std::size_t>(spatial)});
     };
     if (dt == Dtype::F32)
         run(float{});
@@ -694,47 +698,10 @@ void CpuBackend::batch_norm_forward_f32_fast(const float* x,
                                              int channels,
                                              int spatial,
                                              double eps) {
-    // Centred before anything is squared or scaled.  The variance used
-    // to be E[x²] − mean² and the output x·scale + (β − mean·scale):
-    // both subtract two large, nearly equal numbers once the mean
-    // outgrows the spread, and at a mean of 100× the spread the
-    // input gradient was off by 1e-3 while Metal's held 1e-5.
-    const std::size_t S = static_cast<std::size_t>(spatial);
-    const float inv_M = 1.0f / static_cast<float>(batch * spatial);
-    // Channels are independent and each keeps its own order of accumulation, so
-    // spreading them over cores changes the wall time and nothing else.  A chunk is
-    // worth a dispatch from about this many elements of work.
-    constexpr std::size_t kChunkElems = 16384;
-    const std::size_t grain = std::max<std::size_t>(1, kChunkElems / (batch * S));
-    cpu::parallel_for(
-        static_cast<std::size_t>(channels), grain, [&](std::size_t lo, std::size_t hi) {
-            for (std::size_t ci = lo; ci < hi; ++ci) {
-                const int c = static_cast<int>(ci);
-                float sum = 0.f;
-                for (int b = 0; b < batch; ++b)
-                    sum += cpu::vsum_f32(x + (static_cast<std::size_t>(b) * channels + c) * S, S);
-                const float mean = sum * inv_M;
-                mean_per_c[c] = mean;
-
-                // y holds x − mean until the scale is known.
-                float sumsq = 0.f;
-                for (int b = 0; b < batch; ++b) {
-                    const std::size_t at = (static_cast<std::size_t>(b) * channels + c) * S;
-                    cpu::vsadd_f32(x + at, -mean, y + at, S);
-                    sumsq += cpu::vdotpr_f32(y + at, y + at, S);
-                }
-                const float var = sumsq * inv_M;
-                const float rstd = 1.0f / std::sqrt(var + static_cast<float>(eps));
-                rstd_per_c[c] = rstd;
-
-                const float scale = gamma[c] * rstd;
-                for (int b = 0; b < batch; ++b) {
-                    float* yb = y + (static_cast<std::size_t>(b) * channels + c) * S;
-                    cpu::vsmul_f32(yb, scale, yb, S);
-                    cpu::vsadd_f32(yb, beta[c], yb, S);
-                }
-            }
-        });
+    // One kernel serves every dtype (cpu/Norm.cpp); this member keeps the
+    // declaration CpuBackend.h gives it.
+    batch_norm_forward_typed<float>(x, gamma, beta, y, mean_per_c, rstd_per_c, batch, channels,
+                                    spatial, eps);
 }
 
 template <typename T>
@@ -748,49 +715,10 @@ void CpuBackend::batch_norm_forward_typed(const T* x,
                                           int channels,
                                           int spatial,
                                           double eps) {
-    using Acc = NormAcc<T>;
-    const std::size_t M = static_cast<std::size_t>(batch) * spatial;
-    const Acc inv_M = Acc{1} / static_cast<Acc>(M);
-    // Channels are independent and each keeps its own order of accumulation, so
-    // spreading them over cores changes the wall time and nothing else.  A chunk is
-    // worth a dispatch from about this many elements of work.
-    constexpr std::size_t kChunkElems = 16384;
-    const std::size_t grain = std::max<std::size_t>(1, kChunkElems / M);
-    cpu::parallel_for(
-        static_cast<std::size_t>(channels), grain, [&](std::size_t lo, std::size_t hi) {
-            for (std::size_t ci = lo; ci < hi; ++ci) {
-                const int c = static_cast<int>(ci);
-                Acc mean_acc = Acc{};
-                for (int b = 0; b < batch; ++b) {
-                    const T* xb = x + (static_cast<std::size_t>(b) * channels + c) * spatial;
-                    for (int i = 0; i < spatial; ++i)
-                        mean_acc += static_cast<Acc>(xb[i]);
-                }
-                mean_acc *= inv_M;
-                const T mean = static_cast<T>(mean_acc);
-
-                Acc var_acc = Acc{};
-                for (int b = 0; b < batch; ++b) {
-                    const T* xb = x + (static_cast<std::size_t>(b) * channels + c) * spatial;
-                    for (int i = 0; i < spatial; ++i) {
-                        const Acc d = static_cast<Acc>(xb[i]) - mean_acc;
-                        var_acc += d * d;
-                    }
-                }
-                var_acc *= inv_M;
-                const T rstd = static_cast<T>(Acc{1} / std::sqrt(var_acc + static_cast<Acc>(eps)));
-                const T g = gamma[c];
-                const T be = beta[c];
-                for (int b = 0; b < batch; ++b) {
-                    const T* xb = x + (static_cast<std::size_t>(b) * channels + c) * spatial;
-                    T* yb = y + (static_cast<std::size_t>(b) * channels + c) * spatial;
-                    for (int i = 0; i < spatial; ++i)
-                        yb[i] = g * (xb[i] - mean) * rstd + be;
-                }
-                mean_per_c[c] = mean;
-                rstd_per_c[c] = rstd;
-            }
-        });
+    cpu::batch_norm_forward<T>({x, gamma, beta, y, mean_per_c, rstd_per_c},
+                               {static_cast<std::size_t>(batch), static_cast<std::size_t>(channels),
+                                static_cast<std::size_t>(spatial)},
+                               eps);
 }
 
 template <typename T>
@@ -825,45 +753,11 @@ void CpuBackend::group_norm_forward_typed(const T* x,
                                           int spatial,
                                           int groups,
                                           double eps) {
-    using Acc = NormAcc<T>;
-    const int Cg = channels / groups;
-    const std::size_t per_group = static_cast<std::size_t>(Cg) * spatial;
-    const Acc inv_pg = Acc{1} / static_cast<Acc>(per_group);
-    for (int b = 0; b < batch; ++b) {
-        for (int g = 0; g < groups; ++g) {
-            Acc mean_acc = Acc{};
-            for (int cc = 0; cc < Cg; ++cc) {
-                const int c = g * Cg + cc;
-                const T* xb = x + (static_cast<std::size_t>(b) * channels + c) * spatial;
-                for (int i = 0; i < spatial; ++i)
-                    mean_acc += static_cast<Acc>(xb[i]);
-            }
-            mean_acc *= inv_pg;
-            const T mean = static_cast<T>(mean_acc);
-            Acc var_acc = Acc{};
-            for (int cc = 0; cc < Cg; ++cc) {
-                const int c = g * Cg + cc;
-                const T* xb = x + (static_cast<std::size_t>(b) * channels + c) * spatial;
-                for (int i = 0; i < spatial; ++i) {
-                    const Acc d = static_cast<Acc>(xb[i]) - mean_acc;
-                    var_acc += d * d;
-                }
-            }
-            var_acc *= inv_pg;
-            const T rstd = static_cast<T>(Acc{1} / std::sqrt(var_acc + static_cast<Acc>(eps)));
-            for (int cc = 0; cc < Cg; ++cc) {
-                const int c = g * Cg + cc;
-                const T gc = gamma[c];
-                const T bc = beta[c];
-                const T* xb = x + (static_cast<std::size_t>(b) * channels + c) * spatial;
-                T* yb = y + (static_cast<std::size_t>(b) * channels + c) * spatial;
-                for (int i = 0; i < spatial; ++i)
-                    yb[i] = gc * (xb[i] - mean) * rstd + bc;
-            }
-            mean_bg[b * groups + g] = mean;
-            rstd_bg[b * groups + g] = rstd;
-        }
-    }
+    cpu::group_norm_forward<T>({x, gamma, beta, y, mean_bg, rstd_bg},
+                               {static_cast<std::size_t>(batch), static_cast<std::size_t>(channels),
+                                static_cast<std::size_t>(spatial),
+                                static_cast<std::size_t>(groups)},
+                               eps);
 }
 
 template <typename T>

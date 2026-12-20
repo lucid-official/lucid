@@ -2,19 +2,22 @@
 //
 // Implements the LayerNorm and RMSNorm forward and backward passes declared in
 // Norm.h, parallelised across rows via cpu::parallel_for and vectorised with
-// Apple Silicon NEON SIMD accumulators, and the BatchNorm training backward,
-// parallelised across channels and vectorised through vDSP.
+// Apple Silicon NEON SIMD accumulators, and the BatchNorm and GroupNorm forward and
+// backward (training and inference), parallelised across channels or groups and
+// vectorised through vDSP.
 
 #include "Norm.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <type_traits>
 #include <vector>
 
 #include <arm_neon.h>
 
 #include "../GradMask.h"
+#include "BatchNormEval.h"
 #include "NullSafeBytes.h"
 #include "Parallel.h"
 #include "Vdsp.h"
@@ -406,7 +409,7 @@ void rms_norm_backward(const T* x,
     });
 }
 
-// ── BatchNorm / GroupNorm training backward ──────────────────────────────
+// ── BatchNorm / GroupNorm ────────────────────────────────────────────────
 //
 // Both reduce, per channel and per (sample, group) respectively, the same two
 // sums over rows of ``spatial`` contiguous values (a "plane" of one sample's
@@ -419,7 +422,8 @@ void rms_norm_backward(const T* x,
 // the same for every element of the plane: ``a = gamma * r`` and ``b``, ``c``
 // from the sums of the whole normalisation set (BatchNorm: a channel over the
 // batch; GroupNorm: a sample's group).  So a set is two reductions and one
-// elementwise pass.
+// elementwise pass.  The forward is the same shape: ``sum(x)``, then
+// ``sum((x - mean)^2)``, then ``y = (x - mean) * scale + shift``.
 //
 // The reductions run through vDSP a block at a time, each block's float partial
 // sum is added to a double, and ``x - mean`` is formed before it is multiplied
@@ -430,7 +434,9 @@ void rms_norm_backward(const T* x,
 //
 // Work is split across normalisation sets that own disjoint outputs, and a set's
 // order of accumulation is fixed, so the result is bit-for-bit the same at any
-// core count.
+// core count.  BatchNorm's sets are its channels, which are too few to keep the
+// cores busy when a layer has three of them, and a ``[N, C]`` input has planes of
+// one value: ``CellGrid`` below cuts both cases down to cells of work.
 
 // Elements one vDSP call sees.  A block's scratch row stays in L1, and the float
 // partial sum a block adds to the double total has 2048 terms at most.
@@ -440,6 +446,11 @@ inline constexpr std::size_t kPlaneBlock = 2048;
 inline constexpr std::size_t kPlaneVdspMin = 64;
 // Smallest amount of work (elements) worth a chunk of its own.
 inline constexpr std::size_t kPlaneElemGrain = 16384;
+// Elements of one channel's (or tile's) data a cell sums before its partial result
+// is kept: the unit the batch is cut into.
+inline constexpr std::size_t kCellElems = 65536;
+// Channels one sweep of a ``[N, C]`` input carries at once (see ``column_*``).
+inline constexpr std::size_t kColumnTile = 64;
 
 template <typename T>
 struct PlaneVdsp;
@@ -476,7 +487,8 @@ struct PlaneVdsp<double> {
     }
 };
 
-// A plane's two reductions: ``g`` is sum(g), ``gx`` is sum(g * (x - mean)).
+// A plane's two reductions: ``g`` is sum(g), ``gx`` is sum(g * (x - mean)).  The
+// forward's one-sum passes keep theirs in ``g``.
 struct PlaneSums {
     double g = 0.0;
     double gx = 0.0;
@@ -534,6 +546,44 @@ void plane_sums(const T* __restrict x,
     }
 }
 
+// ``sum(d)`` and ``sum(d^2)`` of ``d = v - center`` over a plane, added to ``out.g`` and
+// ``out.gx``.  ``d`` is formed before it is squared.  With ``center`` the mean rounded to
+// ``T`` the second sum is the variance and the first is what is left of the mean
+// (``center`` is a float and the mean is not), which is how a mean far from zero keeps
+// both of them: the float block sums run over values the size of the spread, not of the
+// mean.  ``scratch`` holds ``kPlaneBlock`` values.
+template <typename T>
+void plane_moments(
+    const T* __restrict v, T center, std::size_t n, PlaneSums& out, T* __restrict scratch) {
+    if (n >= kPlaneVdspMin) {
+        using V = PlaneVdsp<T>;
+        for (std::size_t off = 0; off < n; off += kPlaneBlock) {
+            const std::size_t len = std::min(kPlaneBlock, n - off);
+            V::shift(v + off, -center, scratch, len);
+            out.g += static_cast<double>(V::sum(scratch, len));
+            out.gx += static_cast<double>(V::dot(scratch, scratch, len));
+        }
+        return;
+    }
+    constexpr std::size_t kLanes = 4;
+    double sum[kLanes] = {};
+    double sq[kLanes] = {};
+    std::size_t i = 0;
+    for (; i + kLanes <= n; i += kLanes)
+        for (std::size_t j = 0; j < kLanes; ++j) {
+            const double d = static_cast<double>(v[i + j] - center);
+            sum[j] += d;
+            sq[j] += d * d;
+        }
+    for (; i < n; ++i) {
+        const double d = static_cast<double>(v[i] - center);
+        sum[0] += d;
+        sq[0] += d * d;
+    }
+    out.g += (sum[0] + sum[1]) + (sum[2] + sum[3]);
+    out.gx += (sq[0] + sq[1]) + (sq[2] + sq[3]);
+}
+
 // ``dx = a * g + (b * (x - mean) + c)`` over one plane.
 template <typename T>
 void plane_dx(const T* __restrict x,
@@ -560,46 +610,409 @@ void plane_dx(const T* __restrict x,
         dx[i] = a * g[i] + (b * (x[i] - mean) + c);
 }
 
-// One channel of BatchNorm: its planes are one per sample.
+// ``y = (x - mean) * scale + shift`` over one plane.  One pass: it reads ``x`` and writes
+// ``y``, which is all the arithmetic it needs, so the compiler's vector loop is as fast as
+// any chain of vDSP calls over it.
 template <typename T>
-void bn_backward_channel(const NormBackwardOperands<T>& op,
-                         const NormBackwardExtent& shape,
-                         std::size_t c) {
-    T scratch[kPlaneBlock];
-    const T mean = at_or_zero(op.mean, c);
-    const double r = static_cast<double>(at_or_zero(op.rstd, c));
-    const PlaneWant want{any_set(op.dx, op.dbeta), any_set(op.dx, op.dgamma)};
+void plane_affine(const T* __restrict x, T* __restrict y, T mean, T scale, T shift, std::size_t n) {
+    for (std::size_t i = 0; i < n; ++i)
+        y[i] = (x[i] - mean) * scale + shift;
+}
 
-    PlaneSums sums;
-    for (std::size_t b = 0; b < shape.batch; ++b) {
-        const std::size_t at = shape.plane(b, c);
-        plane_sums(offset_or_null(op.x, at), op.g + at, mean, shape.spatial, want, sums, scratch);
-    }
-    if (op.dbeta)
-        op.dbeta[c] = static_cast<T>(sums.g);
-    if (op.dgamma)
-        op.dgamma[c] = static_cast<T>(r * sums.gx);
-    if (!op.dx)
-        return;
+// ``out = scale * g`` over one plane.
+template <typename T>
+void plane_scale(const T* __restrict g, T* __restrict out, T scale, std::size_t n) {
+    for (std::size_t i = 0; i < n; ++i)
+        out[i] = scale * g[i];
+}
 
-    const double inv_m = 1.0 / static_cast<double>(shape.batch * shape.spatial);
-    const double a = static_cast<double>(at_or_zero(op.gamma, c)) * r;
-    const T a_t = static_cast<T>(a);
-    const T b_t = static_cast<T>(-a * r * r * sums.gx * inv_m);
-    const T c_t = static_cast<T>(-a * sums.g * inv_m);
-    for (std::size_t b = 0; b < shape.batch; ++b) {
-        const std::size_t at = shape.plane(b, c);
-        plane_dx(op.x + at, op.g + at, op.dx + at, mean, a_t, b_t, c_t, shape.spatial, scratch);
+// ── spatial == 1 ─────────────────────────────────────────────────────────
+//
+// A ``[N, C]`` input has a plane of one value per (sample, channel): too short for
+// vDSP, and a channel is a column with stride ``C``, so walking it channel by channel
+// is a scalar loop that touches one value per cache line.  These sweep ``rows`` rows of
+// a tile of ``m`` adjacent channels instead — every load is contiguous, a channel's sum
+// is a double accumulator that stays in registers, and the compiler vectorises the
+// loop over the tile.  Every per-channel operand is the tile's slice (``mean + c0``).
+// A channel's accumulation order is its rows in order, whatever tile it falls in.
+
+template <typename T>
+void column_sums(const T* x,
+                 const T* g,
+                 std::size_t stride,
+                 std::size_t rows,
+                 std::size_t m,
+                 const T* mean,
+                 PlaneWant want,
+                 double* __restrict acc_g,
+                 double* __restrict acc_gx) {
+    for (std::size_t r = 0; r < rows; ++r) {
+        const T* __restrict grow = g + r * stride;
+        if (want.g)
+            for (std::size_t j = 0; j < m; ++j)
+                acc_g[j] += static_cast<double>(grow[j]);
+        if (want.gx) {
+            const T* __restrict xrow = x + r * stride;
+            for (std::size_t j = 0; j < m; ++j)
+                acc_gx[j] +=
+                    static_cast<double>(grow[j]) * (static_cast<double>(xrow[j]) - mean[j]);
+        }
     }
 }
 
-// One (sample, group) of GroupNorm: the planes of the group's channels.  ``dx`` is
+template <typename T>
+void column_moments(const T* x,
+                    std::size_t stride,
+                    std::size_t rows,
+                    std::size_t m,
+                    const T* mean,
+                    double* __restrict acc_d,
+                    double* __restrict acc_dd) {
+    for (std::size_t r = 0; r < rows; ++r) {
+        const T* __restrict xrow = x + r * stride;
+        for (std::size_t j = 0; j < m; ++j) {
+            const double d = static_cast<double>(xrow[j]) - static_cast<double>(mean[j]);
+            acc_d[j] += d;
+            acc_dd[j] += d * d;
+        }
+    }
+}
+
+template <typename T>
+void column_dx(const T* x,
+               const T* g,
+               T* dx,
+               std::size_t stride,
+               std::size_t rows,
+               std::size_t m,
+               const T* mean,
+               const T* a,
+               const T* b,
+               const T* c) {
+    for (std::size_t r = 0; r < rows; ++r) {
+        const T* __restrict xrow = x + r * stride;
+        const T* __restrict grow = g + r * stride;
+        T* __restrict drow = dx + r * stride;
+        for (std::size_t j = 0; j < m; ++j)
+            drow[j] = a[j] * grow[j] + (b[j] * (xrow[j] - mean[j]) + c[j]);
+    }
+}
+
+template <typename T>
+void column_affine(const T* x,
+                   T* y,
+                   std::size_t stride,
+                   std::size_t rows,
+                   std::size_t m,
+                   const T* mean,
+                   const T* gamma,
+                   const T* rstd,
+                   const T* beta) {
+    for (std::size_t r = 0; r < rows; ++r) {
+        const T* __restrict xrow = x + r * stride;
+        T* __restrict yrow = y + r * stride;
+        for (std::size_t j = 0; j < m; ++j)
+            yrow[j] = (xrow[j] - mean[j]) * (gamma[j] * rstd[j]) + beta[j];
+    }
+}
+
+template <typename T>
+void column_scale(const T* g,
+                  T* out,
+                  std::size_t stride,
+                  std::size_t rows,
+                  std::size_t m,
+                  const T* gamma,
+                  const T* rstd) {
+    for (std::size_t r = 0; r < rows; ++r) {
+        const T* __restrict grow = g + r * stride;
+        T* __restrict orow = out + r * stride;
+        for (std::size_t j = 0; j < m; ++j)
+            orow[j] = (gamma[j] * rstd[j]) * grow[j];
+    }
+}
+
+// ── cells ────────────────────────────────────────────────────────────────
+//
+// BatchNorm's sets are its channels, each over ``batch * spatial`` values.  A cell is one
+// *group* of channels (one channel, or a tile of ``kColumnTile`` when ``spatial == 1``)
+// over one *block* of the batch, and the cells of a group are the pieces its reductions
+// are summed from: each cell's partial sum accumulates its samples in order, and the
+// group's total adds its cells' partials in block order.  The cut — ``block_batches`` —
+// depends on the shape alone, so a channel's result is the same bit for bit whatever the
+// core count, however many channels it shares the layer with, and whichever of the two
+// schedules below ran.
+//
+// A layer with channels to spare (``fused``) hands each core whole groups: a group's
+// passes run one after another over data that stays in the cache.  One with too few
+// (three channels over a 224x224 batch) runs the cells of each pass in parallel, with a
+// barrier between passes.
+
+struct CellGrid {
+    NormExtent shape;
+    std::size_t width;  // channels per group
+    std::size_t groups;
+    std::size_t block_batches;  // samples per block
+    std::size_t blocks;         // blocks per group
+    bool fused;
+
+    explicit CellGrid(const NormExtent& e)
+        : shape(e),
+          width(e.spatial == 1 ? std::min(e.channels, kColumnTile) : 1),
+          groups((e.channels + width - 1) / width),
+          block_batches(std::min(
+              e.batch,
+              std::max<std::size_t>(1, kCellElems / (e.spatial == 1 ? kColumnTile : e.spatial)))),
+          blocks((e.batch + block_batches - 1) / block_batches),
+          fused(blocks == 1 || groups >= 4 * parallel_workers()) {}
+
+    std::size_t first(std::size_t group) const noexcept { return group * width; }
+    std::size_t count(std::size_t group) const noexcept {
+        return std::min(width, shape.channels - group * width);
+    }
+
+    // Where a cell sits: channels ``[c0, c0 + width)`` of samples ``[b0, b0 + rows)``.
+    // ``at`` is the offset of its first value when the layer is ``[N, C]`` (``spatial == 1``).
+    struct Cell {
+        std::size_t c0, width, b0, rows, at;
+    };
+    Cell cell(std::size_t group, std::size_t block) const noexcept {
+        const std::size_t b0 = block * block_batches;
+        const std::size_t b1 = std::min(shape.batch, b0 + block_batches);
+        return {first(group), count(group), b0, b1 - b0, b0 * shape.channels + first(group)};
+    }
+
+    // Runs ``passes`` in order and then ``apply(group, block)`` on every cell.  A pass is a
+    // ``Pass``: ``cell(group, block)`` leaves that cell's partial result where ``finish``
+    // reads it, and ``finish(group)`` folds the group's partials (in block order) into what
+    // the next pass and ``apply`` need.  ``apply`` may be ``nullptr``.
+    template <class Apply, class... Passes>
+    void run(const Apply& apply, const Passes&... passes) const {
+        if (fused) {
+            const std::size_t per_group = shape.batch * shape.spatial * width;
+            parallel_for(groups, std::max<std::size_t>(1, kPlaneElemGrain / per_group),
+                         [&](std::size_t lo, std::size_t hi) {
+                             for (std::size_t g = lo; g < hi; ++g) {
+                                 (run_group(g, passes), ...);
+                                 if constexpr (!std::is_null_pointer_v<Apply>)
+                                     for (std::size_t k = 0; k < blocks; ++k)
+                                         apply(g, k);
+                             }
+                         });
+            return;
+        }
+        (run_cells(passes), ...);
+        if constexpr (!std::is_null_pointer_v<Apply>)
+            for_each_cell(apply);
+    }
+
+private:
+    template <class P>
+    void run_group(std::size_t g, const P& pass) const {
+        for (std::size_t k = 0; k < blocks; ++k)
+            pass.cell(g, k);
+        pass.finish(g);
+    }
+
+    template <class P>
+    void run_cells(const P& pass) const {
+        for_each_cell(pass.cell);
+        for (std::size_t g = 0; g < groups; ++g)
+            pass.finish(g);
+    }
+
+    template <class Fn>
+    void for_each_cell(const Fn& fn) const {
+        parallel_for(groups * blocks, 1, [&](std::size_t lo, std::size_t hi) {
+            for (std::size_t i = lo; i < hi; ++i)
+                fn(i / blocks, i % blocks);
+        });
+    }
+};
+
+template <class Cell, class Finish>
+struct Pass {
+    Cell cell;
+    Finish finish;
+};
+template <class Cell, class Finish>
+Pass(Cell, Finish) -> Pass<Cell, Finish>;
+
+// A cell's ``sum(g)`` and ``sum(g * (x - mean))`` for each channel of its group, left in
+// ``sums[channel * blocks + block]``.  ``x`` and ``mean`` are read only when ``want.gx``.
+// The forward's ``sum(x)`` is this with ``g = x`` and ``want = {true, false}``.
+template <typename T>
+void channel_sums_cell(const CellGrid& grid,
+                       const T* x,
+                       const T* g,
+                       const T* mean,
+                       PlaneWant want,
+                       PlaneSums* sums,
+                       std::size_t group,
+                       std::size_t block) {
+    const NormExtent& e = grid.shape;
+    const CellGrid::Cell cell = grid.cell(group, block);
+    if (e.spatial == 1) {
+        double acc_g[kColumnTile] = {};
+        double acc_gx[kColumnTile] = {};
+        column_sums(offset_or_null(x, cell.at), g + cell.at, e.channels, cell.rows, cell.width,
+                    offset_or_null(mean, cell.c0), want, acc_g, acc_gx);
+        for (std::size_t j = 0; j < cell.width; ++j)
+            sums[(cell.c0 + j) * grid.blocks + block] = {acc_g[j], acc_gx[j]};
+        return;
+    }
+    T scratch[kPlaneBlock];
+    const T center = at_or_zero(mean, cell.c0);
+    PlaneSums partial;
+    for (std::size_t b = cell.b0; b < cell.b0 + cell.rows; ++b) {
+        const std::size_t at = e.plane(b, cell.c0);
+        plane_sums(offset_or_null(x, at), g + at, center, e.spatial, want, partial, scratch);
+    }
+    sums[cell.c0 * grid.blocks + block] = partial;
+}
+
+// A cell's ``sum(x - mean)`` and ``sum((x - mean)^2)`` for each channel of its group,
+// left in ``sums[channel * blocks + block]`` as ``g`` and ``gx``.
+template <typename T>
+void channel_moments_cell(const CellGrid& grid,
+                          const T* x,
+                          const T* mean,
+                          PlaneSums* sums,
+                          std::size_t group,
+                          std::size_t block) {
+    const NormExtent& e = grid.shape;
+    const CellGrid::Cell cell = grid.cell(group, block);
+    if (e.spatial == 1) {
+        double acc_d[kColumnTile] = {};
+        double acc_dd[kColumnTile] = {};
+        column_moments(x + cell.at, e.channels, cell.rows, cell.width, mean + cell.c0, acc_d,
+                       acc_dd);
+        for (std::size_t j = 0; j < cell.width; ++j)
+            sums[(cell.c0 + j) * grid.blocks + block] = {acc_d[j], acc_dd[j]};
+        return;
+    }
+    T scratch[kPlaneBlock];
+    PlaneSums partial;
+    for (std::size_t b = cell.b0; b < cell.b0 + cell.rows; ++b)
+        plane_moments(x + e.plane(b, cell.c0), mean[cell.c0], e.spatial, partial, scratch);
+    sums[cell.c0 * grid.blocks + block] = partial;
+}
+
+// The sums of channel ``c``'s cells added in block order.
+inline PlaneSums fold_sums(const std::vector<PlaneSums>& sums, std::size_t c, std::size_t blocks) {
+    PlaneSums total;
+    for (std::size_t k = 0; k < blocks; ++k) {
+        total.g += sums[c * blocks + k].g;
+        total.gx += sums[c * blocks + k].gx;
+    }
+    return total;
+}
+
+// ``y = (x - mean) * (gamma * rstd) + beta`` over a cell.
+template <typename T>
+void affine_cell(const CellGrid& grid,
+                 const T* x,
+                 T* y,
+                 const T* mean,
+                 const T* gamma,
+                 const T* rstd,
+                 const T* beta,
+                 std::size_t group,
+                 std::size_t block) {
+    const NormExtent& e = grid.shape;
+    const CellGrid::Cell cell = grid.cell(group, block);
+    if (e.spatial == 1) {
+        column_affine(x + cell.at, y + cell.at, e.channels, cell.rows, cell.width, mean + cell.c0,
+                      gamma + cell.c0, rstd + cell.c0, beta + cell.c0);
+        return;
+    }
+    const T scale = gamma[cell.c0] * rstd[cell.c0];
+    for (std::size_t b = cell.b0; b < cell.b0 + cell.rows; ++b) {
+        const std::size_t at = e.plane(b, cell.c0);
+        plane_affine(x + at, y + at, mean[cell.c0], scale, beta[cell.c0], e.spatial);
+    }
+}
+
+// ``out = (gamma * rstd) * g`` over a cell.
+template <typename T>
+void scale_cell(const CellGrid& grid,
+                const T* g,
+                T* out,
+                const T* gamma,
+                const T* rstd,
+                std::size_t group,
+                std::size_t block) {
+    const NormExtent& e = grid.shape;
+    const CellGrid::Cell cell = grid.cell(group, block);
+    if (e.spatial == 1) {
+        column_scale(g + cell.at, out + cell.at, e.channels, cell.rows, cell.width, gamma + cell.c0,
+                     rstd + cell.c0);
+        return;
+    }
+    const T scale = gamma[cell.c0] * rstd[cell.c0];
+    for (std::size_t b = cell.b0; b < cell.b0 + cell.rows; ++b) {
+        const std::size_t at = e.plane(b, cell.c0);
+        plane_scale(g + at, out + at, scale, e.spatial);
+    }
+}
+
+// The constants of ``dx = a * g + b * (x - mean) + c`` for one channel of BatchNorm, from the
+// channel's ``gamma``, ``rstd`` and total sums over ``1 / inv_m`` values.
+template <typename T>
+struct DxCoefficients {
+    T a, b, c;
+
+    DxCoefficients(double gamma, double r, const PlaneSums& total, double inv_m) {
+        const double scale = gamma * r;
+        a = static_cast<T>(scale);
+        b = static_cast<T>(-scale * r * r * total.gx * inv_m);
+        c = static_cast<T>(-scale * total.g * inv_m);
+    }
+};
+
+// BatchNorm's ``dx`` over a cell, from the channels' totals (``sums[channel * blocks]``).
+template <typename T>
+void dx_cell(const CellGrid& grid,
+             const NormBackwardOperands<T>& op,
+             const PlaneSums* sums,
+             std::size_t group,
+             std::size_t block) {
+    const NormExtent& e = grid.shape;
+    const CellGrid::Cell cell = grid.cell(group, block);
+    const double inv_m = 1.0 / static_cast<double>(e.batch * e.spatial);
+    const auto coefficients = [&](std::size_t c) {
+        return DxCoefficients<T>(static_cast<double>(at_or_zero(op.gamma, c)),
+                                 static_cast<double>(at_or_zero(op.rstd, c)), sums[c * grid.blocks],
+                                 inv_m);
+    };
+    if (e.spatial == 1) {
+        T a[kColumnTile], b[kColumnTile], c[kColumnTile];
+        for (std::size_t j = 0; j < cell.width; ++j) {
+            const DxCoefficients<T> k = coefficients(cell.c0 + j);
+            a[j] = k.a;
+            b[j] = k.b;
+            c[j] = k.c;
+        }
+        column_dx(op.x + cell.at, op.g + cell.at, op.dx + cell.at, e.channels, cell.rows,
+                  cell.width, op.mean + cell.c0, a, b, c);
+        return;
+    }
+    T scratch[kPlaneBlock];
+    const DxCoefficients<T> k = coefficients(cell.c0);
+    for (std::size_t b = cell.b0; b < cell.b0 + cell.rows; ++b) {
+        const std::size_t at = e.plane(b, cell.c0);
+        plane_dx(op.x + at, op.g + at, op.dx + at, op.mean[cell.c0], k.a, k.b, k.c, e.spatial,
+                 scratch);
+    }
+}
+
+// One (sample, group) of GroupNorm backward: the planes of the group's channels.  ``dx`` is
 // finished here; ``dgamma`` and ``dbeta`` sum over samples, so the plane sums are
 // left in ``g_rows`` / ``gx_rows`` (``batch * channels``, or null when not owed)
 // for the one reduction over the batch that follows.
 template <typename T>
 void gn_backward_unit(const NormBackwardOperands<T>& op,
-                      const NormBackwardExtent& shape,
+                      const NormExtent& shape,
                       std::size_t unit,
                       double* g_rows,
                       double* gx_rows) {
@@ -642,7 +1055,7 @@ void gn_backward_unit(const NormBackwardOperands<T>& op,
 // ``gn_backward_unit`` left, summed over the batch in a fixed order.
 template <typename T>
 void gn_reduce_over_batch(const NormBackwardOperands<T>& op,
-                          const NormBackwardExtent& shape,
+                          const NormExtent& shape,
                           const double* g_rows,
                           const double* gx_rows) {
     const std::size_t width = shape.channels / shape.groups;
@@ -663,23 +1076,198 @@ void gn_reduce_over_batch(const NormBackwardOperands<T>& op,
     }
 }
 
+// One (sample, group) of GroupNorm forward.  A group's channels are adjacent in memory, so
+// its statistics are over one contiguous run of ``(channels / groups) * spatial`` values,
+// whatever ``spatial`` is; ``gamma`` and ``beta`` differ per channel, so the output is
+// per plane.
+template <typename T>
+void gn_forward_unit(const NormForwardOperands<T>& op,
+                     const NormExtent& shape,
+                     std::size_t unit,
+                     double eps) {
+    T scratch[kPlaneBlock];
+    const std::size_t b = unit / shape.groups;
+    const std::size_t width = shape.channels / shape.groups;
+    const std::size_t first = (unit % shape.groups) * width;
+    const std::size_t n = width * shape.spatial;
+    const T* run = op.x + shape.plane(b, first);
+
+    const double inv_n = 1.0 / static_cast<double>(n);
+    PlaneSums sum;
+    plane_sums<T>(nullptr, run, T{}, n, {true, false}, sum, scratch);
+    const T rough = static_cast<T>(sum.g * inv_n);
+    PlaneSums moments;
+    plane_moments(run, rough, n, moments, scratch);
+    const double shift = moments.g * inv_n;
+    const T mean = static_cast<T>(static_cast<double>(rough) + shift);
+    const T rstd =
+        static_cast<T>(1.0 / std::sqrt(std::max(moments.gx * inv_n - shift * shift, 0.0) + eps));
+    op.mean[unit] = mean;
+    op.rstd[unit] = rstd;
+
+    for (std::size_t c = first; c < first + width; ++c) {
+        const std::size_t at = shape.plane(b, c);
+        plane_affine(op.x + at, op.y + at, mean, static_cast<T>(op.gamma[c] * rstd), op.beta[c],
+                     shape.spatial);
+    }
+}
+
 }  // namespace
 
 template <typename T>
-void batch_norm_backward(const NormBackwardOperands<T>& op, const NormBackwardExtent& shape) {
+void batch_norm_forward(const NormForwardOperands<T>& op, const NormExtent& shape, double eps) {
+    if (shape.batch == 0 || shape.channels == 0 || shape.spatial == 0)
+        return;
+    const CellGrid grid(shape);
+    const double inv_m = 1.0 / static_cast<double>(shape.batch * shape.spatial);
+    std::vector<PlaneSums> sums(shape.channels * grid.blocks);
+    PlaneSums* const partial = sums.data();
+
+    // The first pass leaves the mean in float block sums; the second centres on it, which
+    // gives the variance and the part of the mean the float sums missed (``mean`` is the
+    // first pass's, until the second's ``finish`` replaces it).
+    const auto each_channel = [&](std::size_t group, auto&& fn) {
+        for (std::size_t c = grid.first(group), end = c + grid.count(group); c < end; ++c)
+            fn(c, fold_sums(sums, c, grid.blocks));
+    };
+    const Pass mean_pass{[&](std::size_t g, std::size_t k) {
+                             channel_sums_cell<T>(grid, nullptr, op.x, nullptr, {true, false},
+                                                  partial, g, k);
+                         },
+                         [&](std::size_t g) {
+                             each_channel(g, [&](std::size_t c, const PlaneSums& total) {
+                                 op.mean[c] = static_cast<T>(total.g * inv_m);
+                             });
+                         }};
+    const Pass moments_pass{[&](std::size_t g, std::size_t k) {
+                                channel_moments_cell(grid, op.x, op.mean, partial, g, k);
+                            },
+                            [&](std::size_t g) {
+                                each_channel(g, [&](std::size_t c, const PlaneSums& total) {
+                                    const double shift = total.g * inv_m;
+                                    const double var =
+                                        std::max(total.gx * inv_m - shift * shift, 0.0);
+                                    op.mean[c] =
+                                        static_cast<T>(static_cast<double>(op.mean[c]) + shift);
+                                    op.rstd[c] = static_cast<T>(1.0 / std::sqrt(var + eps));
+                                });
+                            }};
+    grid.run(
+        [&](std::size_t g, std::size_t k) {
+            affine_cell(grid, op.x, op.y, op.mean, op.gamma, op.rstd, op.beta, g, k);
+        },
+        mean_pass, moments_pass);
+}
+
+template <typename T>
+void group_norm_forward(const NormForwardOperands<T>& op, const NormExtent& shape, double eps) {
+    if (shape.batch == 0 || shape.channels == 0 || shape.spatial == 0 || shape.groups == 0)
+        return;
+    const std::size_t per_unit =
+        std::max<std::size_t>(1, (shape.channels / shape.groups) * shape.spatial);
+    parallel_for(shape.batch * shape.groups, std::max<std::size_t>(1, kPlaneElemGrain / per_unit),
+                 [&](std::size_t lo, std::size_t hi) {
+                     for (std::size_t unit = lo; unit < hi; ++unit)
+                         gn_forward_unit(op, shape, unit, eps);
+                 });
+}
+
+template <typename T>
+void batch_norm_backward(const NormBackwardOperands<T>& op, const NormExtent& shape) {
     if (shape.batch == 0 || shape.channels == 0 || shape.spatial == 0 ||
         none_set(op.dx, op.dgamma, op.dbeta))
         return;
-    const std::size_t grain =
-        std::max<std::size_t>(1, kPlaneElemGrain / (shape.batch * shape.spatial));
-    parallel_for(shape.channels, grain, [&](std::size_t lo, std::size_t hi) {
+    const CellGrid grid(shape);
+    const PlaneWant want{any_set(op.dx, op.dbeta), any_set(op.dx, op.dgamma)};
+    std::vector<PlaneSums> sums(shape.channels * grid.blocks);
+    PlaneSums* const partial = sums.data();
+
+    // ``finish`` leaves a channel's total in its first slot, where ``dx_cell`` reads it.
+    const Pass sums_pass{
+        [&](std::size_t g, std::size_t k) {
+            channel_sums_cell(grid, op.x, op.g, op.mean, want, partial, g, k);
+        },
+        [&](std::size_t g) {
+            for (std::size_t c = grid.first(g), end = c + grid.count(g); c < end; ++c) {
+                const PlaneSums total = fold_sums(sums, c, grid.blocks);
+                sums[c * grid.blocks] = total;
+                if (op.dbeta)
+                    op.dbeta[c] = static_cast<T>(total.g);
+                if (op.dgamma)
+                    op.dgamma[c] =
+                        static_cast<T>(static_cast<double>(at_or_zero(op.rstd, c)) * total.gx);
+            }
+        }};
+    if (op.dx)
+        grid.run([&](std::size_t g, std::size_t k) { dx_cell(grid, op, partial, g, k); },
+                 sums_pass);
+    else
+        grid.run(nullptr, sums_pass);
+}
+
+template <typename T>
+void batch_norm_eval_forward(const BatchNormEvalForwardOperands<T>& op,
+                             const NormExtent& shape,
+                             double eps) {
+    if (shape.channels == 0)
+        return;
+    // A reciprocal square root per channel: a few thousand channels cost as much as the
+    // small layers this kernel is called on.
+    parallel_for(shape.channels, 2048, [&](std::size_t lo, std::size_t hi) {
         for (std::size_t c = lo; c < hi; ++c)
-            bn_backward_channel(op, shape, c);
+            op.rstd[c] = T{1} / static_cast<T>(std::sqrt(static_cast<double>(op.var[c]) + eps));
+    });
+    if (shape.batch == 0 || shape.spatial == 0)
+        return;
+    const CellGrid grid(shape);
+    grid.run([&](std::size_t g, std::size_t k) {
+        affine_cell(grid, op.x, op.y, op.mean, op.gamma, op.rstd, op.beta, g, k);
     });
 }
 
 template <typename T>
-void group_norm_backward(const NormBackwardOperands<T>& op, const NormBackwardExtent& shape) {
+void batch_norm_eval_backward(const BatchNormEvalBackwardOperands<T>& op, const NormExtent& shape) {
+    if (shape.batch == 0 || shape.channels == 0 || shape.spatial == 0 ||
+        none_set(op.dx, op.dmean, op.dvar, op.dgamma, op.dbeta))
+        return;
+    const CellGrid grid(shape);
+    const PlaneWant want{any_set(op.dbeta, op.dmean), any_set(op.dgamma, op.dvar)};
+    const auto scale = [&](std::size_t g, std::size_t k) {
+        scale_cell(grid, op.grad, op.dx, op.gamma, op.rstd, g, k);
+    };
+    if (!want.g && !want.gx) {
+        grid.run(scale);
+        return;
+    }
+    std::vector<PlaneSums> sums(shape.channels * grid.blocks);
+    PlaneSums* const partial = sums.data();
+    const Pass sums_pass{
+        [&](std::size_t g, std::size_t k) {
+            channel_sums_cell(grid, op.x, op.grad, op.mean, want, partial, g, k);
+        },
+        [&](std::size_t g) {
+            for (std::size_t c = grid.first(g), end = c + grid.count(g); c < end; ++c) {
+                const PlaneSums total = fold_sums(sums, c, grid.blocks);
+                const double r = static_cast<double>(op.rstd[c]);
+                const double scale_c = static_cast<double>(at_or_zero(op.gamma, c)) * r;
+                if (op.dgamma)
+                    op.dgamma[c] = static_cast<T>(r * total.gx);
+                if (op.dbeta)
+                    op.dbeta[c] = static_cast<T>(total.g);
+                if (op.dmean)
+                    op.dmean[c] = static_cast<T>(-scale_c * total.g);
+                if (op.dvar)
+                    op.dvar[c] = static_cast<T>(-0.5 * scale_c * r * r * total.gx);
+            }
+        }};
+    if (op.dx)
+        grid.run(scale, sums_pass);
+    else
+        grid.run(nullptr, sums_pass);
+}
+
+template <typename T>
+void group_norm_backward(const NormBackwardOperands<T>& op, const NormExtent& shape) {
     if (shape.batch == 0 || shape.channels == 0 || shape.spatial == 0 || shape.groups == 0 ||
         none_set(op.dx, op.dgamma, op.dbeta))
         return;
@@ -700,14 +1288,28 @@ void group_norm_backward(const NormBackwardOperands<T>& op, const NormBackwardEx
     gn_reduce_over_batch(op, shape, g_out, gx_out);
 }
 
-template void batch_norm_backward<float>(const NormBackwardOperands<float>&,
-                                         const NormBackwardExtent&);
-template void batch_norm_backward<double>(const NormBackwardOperands<double>&,
-                                          const NormBackwardExtent&);
-template void group_norm_backward<float>(const NormBackwardOperands<float>&,
-                                         const NormBackwardExtent&);
-template void group_norm_backward<double>(const NormBackwardOperands<double>&,
-                                          const NormBackwardExtent&);
+template void
+batch_norm_forward<float>(const NormForwardOperands<float>&, const NormExtent&, double);
+template void
+batch_norm_forward<double>(const NormForwardOperands<double>&, const NormExtent&, double);
+template void
+group_norm_forward<float>(const NormForwardOperands<float>&, const NormExtent&, double);
+template void
+group_norm_forward<double>(const NormForwardOperands<double>&, const NormExtent&, double);
+template void batch_norm_backward<float>(const NormBackwardOperands<float>&, const NormExtent&);
+template void batch_norm_backward<double>(const NormBackwardOperands<double>&, const NormExtent&);
+template void group_norm_backward<float>(const NormBackwardOperands<float>&, const NormExtent&);
+template void group_norm_backward<double>(const NormBackwardOperands<double>&, const NormExtent&);
+template void batch_norm_eval_forward<float>(const BatchNormEvalForwardOperands<float>&,
+                                             const NormExtent&,
+                                             double);
+template void batch_norm_eval_forward<double>(const BatchNormEvalForwardOperands<double>&,
+                                              const NormExtent&,
+                                              double);
+template void batch_norm_eval_backward<float>(const BatchNormEvalBackwardOperands<float>&,
+                                              const NormExtent&);
+template void batch_norm_eval_backward<double>(const BatchNormEvalBackwardOperands<double>&,
+                                               const NormExtent&);
 
 void layer_norm_forward_f32(const float* x,
                             const float* gamma,
