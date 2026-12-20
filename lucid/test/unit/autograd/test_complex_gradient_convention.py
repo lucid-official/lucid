@@ -71,40 +71,12 @@ _HOLOMORPHIC: dict[
 }
 
 
-#: The holomorphic unaries above that have a CPU complex kernel (LCD-1070): ``log``,
-#: which the gradient of ``pow`` needs, and the two power forms, which a complex
-#: base sends through the general ``pow`` with the number as a 0-d operand.  The
-#: rest are LCD-667.
-_CPU_UNARY = frozenset({"log", "z**3", "2**z"})
-
-
-def _cpu_marks(cpu_accepts: bool) -> list[pytest.MarkDecorator]:
-    if cpu_accepts:
-        return []
-    return [
-        pytest.mark.xfail(
-            strict=True,
-            raises=NotImplementedError,
-            reason="LCD-667: the CPU stream has no complex kernel for this op",
-        )
-    ]
-
-
-def _placements(cpu_accepts: bool) -> list[object]:
-    return [
-        pytest.param("cpu", id="cpu", marks=_cpu_marks(cpu_accepts)),
-        pytest.param("metal", id="metal", marks=_METAL),
-    ]
+_PLACEMENTS = [pytest.param("cpu", id="cpu"), pytest.param("metal", id="metal", marks=_METAL)]
 
 
 def _unary_cells() -> list[object]:
     return [
-        pytest.param(
-            name,
-            device,
-            id=f"{name}-{device}",
-            marks=_cpu_marks(name in _CPU_UNARY) if device == "cpu" else [_METAL],
-        )
+        pytest.param(name, device, id=f"{name}-{device}", marks=[] if device == "cpu" else [_METAL])
         for name in _HOLOMORPHIC
         for device in ("cpu", "metal")
     ]
@@ -127,7 +99,7 @@ def test_a_holomorphic_unary_conjugates_its_derivative(name: str, device: str) -
     np.testing.assert_allclose(z.grad.numpy(), want, rtol=1e-4, atol=1e-5)
 
 
-@pytest.mark.parametrize("device", _placements(cpu_accepts=True))
+@pytest.mark.parametrize("device", _PLACEMENTS)
 def test_pow_conjugates_both_partial_derivatives(device: str) -> None:
     a, b = _leaf(_Z, device), _leaf(_W, device)
     _norm_sq(a**b).backward()
@@ -140,7 +112,7 @@ def test_pow_conjugates_both_partial_derivatives(device: str) -> None:
     )
 
 
-@pytest.mark.parametrize("device", _placements(cpu_accepts=True))
+@pytest.mark.parametrize("device", _PLACEMENTS)
 def test_matmul_takes_the_conjugate_transpose(device: str) -> None:
     a, b = _leaf(_A, device), _leaf(_B, device)
     _norm_sq(a @ b).backward()
@@ -149,7 +121,7 @@ def test_matmul_takes_the_conjugate_transpose(device: str) -> None:
     np.testing.assert_allclose(b.grad.numpy(), 2 * _A.conj().T @ c, rtol=1e-4, atol=1e-5)
 
 
-@pytest.mark.parametrize("device", _placements(cpu_accepts=True))
+@pytest.mark.parametrize("device", _PLACEMENTS)
 def test_dot_conjugates_the_other_operand(device: str) -> None:
     a, b = _leaf(_Z, device), _leaf(_W, device)
     _norm_sq(a.dot(b)).backward()
@@ -158,7 +130,7 @@ def test_dot_conjugates_the_other_operand(device: str) -> None:
     np.testing.assert_allclose(b.grad.numpy(), 2 * w * _Z.conj(), rtol=1e-4, atol=1e-5)
 
 
-@pytest.mark.parametrize("device", _placements(cpu_accepts=True))
+@pytest.mark.parametrize("device", _PLACEMENTS)
 def test_outer_conjugates_the_other_operand(device: str) -> None:
     a, b = _leaf(_Z, device), _leaf(_W[:2], device)
     _norm_sq(a.outer(b)).backward()
@@ -188,7 +160,8 @@ _STOCHASTIC = re.compile(
 #: matching fails the sweep until it is removed.
 _KNOWN: dict[tuple[str, str], str] = {}
 
-#: Must be compared on Metal — a sweep that skipped them would pass vacuously.
+#: Must be compared on every device — a sweep that skipped them would pass vacuously.  The CPU
+#: stream compares every one but ``_CPU_GAPS``.
 _FIRST_ORDER_FLOOR = frozenset(
     {
         *(f"_ops.{n}" for n in ("exp", "log", "log1p", "sqrt", "rsqrt", "square", "reciprocal")),
@@ -204,6 +177,18 @@ _SECOND_ORDER_FLOOR = frozenset(
     f"_ops.{n}"
     for n in ("exp", "log", "sqrt", "sin", "tanh", "pow", "mul", "div", "matmul", "dot", "outer")
 ) | {"lucid.expm1", "lucid.sinc", "nn.functional.linear"}
+
+
+#: Floor entries the CPU stream does not answer for a complex input: ``linear`` has no complex
+#: kernel there ("linear: dtype not supported", found by LCD-1136).  Strict: an entry that starts
+#: being compared fails the sweep until it is removed.
+_CPU_GAPS = frozenset({"nn.functional.linear"})
+
+
+def _assert_floor(floor: frozenset[str], compared: set[str], device: str) -> None:
+    gaps = _CPU_GAPS if device == "cpu" else frozenset[str]()
+    assert floor - gaps <= compared, sorted(floor - gaps - compared)
+    assert not gaps & compared, f"compared now, remove from _CPU_GAPS: {sorted(gaps & compared)}"
 
 
 @dataclass(frozen=True)
@@ -427,8 +412,7 @@ def test_every_first_derivative_matches_the_reference(
 ) -> None:
     compared, problems = _sweep(ref, device, dtype, order=1)
     assert not problems, "\n".join(problems)
-    if device == "metal":
-        assert _FIRST_ORDER_FLOOR <= compared, sorted(_FIRST_ORDER_FLOOR - compared)
+    _assert_floor(_FIRST_ORDER_FLOOR, compared, device)
 
 
 @pytest.mark.parity
@@ -438,5 +422,4 @@ def test_every_second_derivative_matches_the_reference(
 ) -> None:
     compared, problems = _sweep(ref, device, dtype, order=2)
     assert not problems, "\n".join(problems)
-    if device == "metal":
-        assert _SECOND_ORDER_FLOOR <= compared, sorted(_SECOND_ORDER_FLOOR - compared)
+    _assert_floor(_SECOND_ORDER_FLOOR, compared, device)
