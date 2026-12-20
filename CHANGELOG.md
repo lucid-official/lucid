@@ -578,7 +578,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - the complex gradients of `div`, `mul`, `reciprocal`, `log`, `exp`, `sqrt` and `abs` use the reference's operation order (`g / conj(b)`, `-g * conj((a / b) / b)`, `g * conj(other)`, `-g * conj(y * y)`, `g / conj(x)`, `g * conj(y)`, `g / (conj(y) * 2)`, `g * sgn(z)`) instead of the real chain rule between two conjugations. The numbers are the same at ordinary operands; at a divisor that is zero in both lanes or `-0` (and at `log(0)`, `sqrt(-0)`, `reciprocal(0)`, an infinite `abs` input) the sign of an infinity, the NaN pair and the sign of a zero lane now equal the reference's, on both devices. (LCD-1139).
 
-- refuse unbuildable attention heads and cascades early
+- The attention head count of the generative U-Nets, and the RefineNet cascade count, are now checked when the config is built, not when the network is (LCD-1162).
+  - DDPM, NCSN (`ddpm_unet` backbone) and ScoreSDE: `num_heads` must divide every width that attends, which is `base_channels * channel_mult[i]` of each stage whose side is in `attention_resolutions`, and of the deepest stage (the middle block always attends). `DDPMConfig(sample_size=8, base_channels=16, channel_mult=(1,), attention_resolutions=(), resnet_groups=4, num_heads=3)` used to be accepted and then raise `channels (16) must be divisible by num_heads (3)` inside `DDPMModel`; it is refused by the config (`check_unet_attention_heads`). NCSN with `backbone="refinenet"` has no attention and still reads no `num_heads`.
+  - DIAMOND: every width a self-attention block reads (the denoiser's and the upsampler's middle blocks and attending stages, and the reward encoder's deepest stage) must be split into whole heads by `max(1, width // attention_head_dim)`. A width such as 66 passed GroupNorm and then failed with a reshape `ShapeMismatch` at the first forward (`create_model("diamond", sample_size=16, unet_channels=(66, 66), unet_layers=(1, 1), attn_depths=(0, 0), cond_dim=16)`); it is refused at config time. A width below `attention_head_dim` (one head) is still accepted.
+  - NCSN with `backbone="refinenet"`: `channel_mult` must name four widths, one per cascade the network builds; any other length used to fail only when `NCSNModel` was built and is now refused by `NCSNConfig`.
+  - Every config the checks refuse is one the network could not build or forward before; no config that built is refused, and the registered factories keep their `state_dict`, parameter count and forward output bit for bit.
 
 ### Added
 
