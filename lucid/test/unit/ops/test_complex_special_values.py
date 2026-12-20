@@ -388,10 +388,14 @@ def _unary_grad_params() -> list[Any]:
 
 
 def _agreeing(got: np.ndarray, want: np.ndarray, name: str) -> np.ndarray:
-    """The elements where ``got`` is ``want`` (NaN and the same infinity count) in both lanes."""
+    """The elements where ``got`` is ``want`` in both lanes: NaN and the same infinity count, and a
+    zero lane has the reference's sign (Metal's ``cos(0+0j)`` is ``1-0j``, where the reference's
+    is ``1+0j``, and the gradient built on it takes the other sign of zero)."""
     ok = np.ones(got.shape, dtype=bool)
     for lane in ("real", "imag"):
-        ok &= np.isclose(getattr(got, lane), getattr(want, lane), equal_nan=True, **_TOL[name])
+        g, w = getattr(got, lane), getattr(want, lane)
+        ok &= np.isclose(g, w, equal_nan=True, **_TOL[name])
+        ok &= ~((g == 0) & (w == 0) & (np.signbit(g) != np.signbit(w)))
     return ok
 
 
