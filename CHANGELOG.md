@@ -554,7 +554,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `tools/check_dead_config_fields` no longer reports `ClassVar` annotations (`bert.signed_token_ids`, `roformer.signed_token_ids`, `t5.token_id_fields`) as dead config fields (LCD-1151).
 
-- conjugate the complex scatter_prod gradient (LCD-1138)
+- The gradient of a complex `scatter_reduce(..., "prod")` is now conjugated (`z.grad = dL/dx + i dL/dy`, the same convention as every other op) on CPU and Metal; it used to return the real-dtype chain rule `g * others` instead of `g * conj(others)`. Real dtypes are unchanged. (LCD-1138)
 
 ### Added
 
@@ -685,7 +685,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `PretrainedModel.resize_token_embeddings(new_num_tokens, pad_to_multiple_of, mean_resizing, **token_ids)` takes the config's special-token id fields (`bos_token_id`, `eos_token_id`, `pad_token_id`; T5 also `decoder_start_token_id`) as keywords, validated together with the new size in one config replace on the model and the trunk inside it. A shrink below a configured id is still refused, with the model untouched, but the refusal now names every stranded id and the keyword that moves it, so a default GPT-2 (`bos = eos = 50256`) can be shrunk with `resize_token_embeddings(n, bos_token_id=..., eos_token_id=...)`. The three reference parameters are unchanged; the id keywords are an addition (the reference's config is mutable and range-checks no ids) (LCD-1151).
 
-- complex64 scatter_reduce prod kernel on Metal (LCD-1138)
+- Metal: `lucid.scatter_reduce(..., reduce="prod")` on a complex64 tensor no longer raises "GPU scatter does not yet support complex64". The product runs in a deterministic kernel that folds the updates in index order, so duplicate indices, `include_self` and inf/NaN products match the CPU result and the reference. The other complex scatter modes (`scatter`, `scatter_add`, `index_add`) already answered on Metal; `amax`/`amin` stay refused for complex on every device, as in the reference. (LCD-1138)
 
 ### Performance
 
