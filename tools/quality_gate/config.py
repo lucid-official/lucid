@@ -106,6 +106,16 @@ JSCPD_MIN_LINES = 8
 JSCPD_MIN_TOKENS = 50
 JSCPD_FORMATS = "python,cpp,objectivec,c-header,cpp-header"
 JSCPD_CROSS_FORMATS = "cpp,c-header,cpp-header,objectivec"
+# A clone that is mostly import header is not a copied rule (LCD-1144): adopting
+# a shared helper gives several files the same `from … import` block, and
+# jscpd's window also takes in the docstring tail before it and the decorator
+# head after it (the LCD-1129 / LCD-1132 pairs: 2-3 logic lines of 10-18).  So
+# a pair is ignored when, on both sides, its span has an import statement and
+# at most this many logic lines (tools/quality_gate/boilerplate.py).  On
+# 2026-12-20 it ignored 41 of 1854 pairs, each read by hand: import blocks,
+# `namespace {` openers, a decorator head, a docstring tail.  A span without an
+# import, or with 4+ logic lines, is a clone of logic and stays.
+JSCPD_BOILERPLATE_MAX_LOGIC_LINES = 3
 
 # ── mypy (full mode only — the slow one) ──────────────────────────────────
 # The documented type check (CLAUDE.md, tools/README.md), run verbatim: the
@@ -235,7 +245,8 @@ def contract() -> dict[str, dict[str, object]]:
             "jscpd": (
                 f"{JSCPD_VERSION} lines>={JSCPD_MIN_LINES} tokens>={JSCPD_MIN_TOKENS} "
                 f"formats={JSCPD_FORMATS} cross={JSCPD_CROSS_FORMATS}"
-            )
+            ),
+            "jscpd_boilerplate_max_logic_lines": JSCPD_BOILERPLATE_MAX_LOGIC_LINES,
         },
         "mypy": {"mypy_flags": " ".join(MYPY_FLAGS)},
         "engine": {"engine_test_only_bindings": ",".join(sorted(ENGINE_TEST_ONLY_BINDINGS))},

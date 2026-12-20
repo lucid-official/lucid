@@ -540,6 +540,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `tools/bench_conv_pool_metal.py` and the `lucid.benchmarks` `train` suite no longer time unevaluated Metal graphs. Per-op cells in the conv/pool sections read a flat ~0.05 ms because the timed call's result was dropped before `lucid.metal.synchronize()`, which only runs tensors still alive; `forward_backward` / `full_step` forced only the forward logits. Both now force every output through the shared `lucid.benchmarks._core.force`; the Metal `train` and `models` baseline numbers are re-recorded on the Studio (LCD-1148).
 
+- ignore import-header clones in the jscpd collector
+
 ### Added
 
 - expose Tracer.is_constant for a value kept past the call

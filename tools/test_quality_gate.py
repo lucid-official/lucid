@@ -21,7 +21,9 @@ from pathlib import Path
 import pytest
 
 from tools.quality_gate import config
+from tools.quality_gate.boilerplate import SpanReading, classify
 from tools.quality_gate.collectors.counters import count_python
+from tools.quality_gate.collectors.duplication import _Header, _Span
 from tools.quality_gate.core import Baseline, MergeRefused, merge_baselines
 from tools.quality_gate.unlaunder import strip_ignores, strip_transitional, unwrap_casts
 
@@ -646,6 +648,248 @@ def test_jscpd_measures_cpp_headers_and_cross_format_clones(tmp_path: Path) -> N
     out = gate(root, "--fast", "--collectors", "jscpd")
     assert out.returncode == 1, out.stdout + out.stderr
     assert "lucid/_C/a.h" in out.stdout and "lucid/_C/b.cpp" in out.stdout
+
+
+# ── jscpd: a clone that is mostly import header (LCD-1144) ───────────────
+
+# The LCD-1132 shape: the clone window opens on the closing quotes of the module
+# docstring, takes the import header and ends in the decorator that follows.
+HEADER_PY = '''\
+"""Rectified flow configuration.
+
+The Euler step follows exactly, so the payoff is measured in function
+evaluations: not fewer than a hundred, but one.
+"""
+
+from dataclasses import dataclass, field
+from typing import ClassVar, Literal, override
+
+from lucid.models._meta import model_family_meta
+from lucid.models._utils._common import check_non_negative, check_positive
+from lucid.models.generative._common._config import (
+    GenerativeModelConfig,
+    check_ode_solver,
+    check_sample_tiles,
+)
+
+
+@model_family_meta(
+    canonical_name="Rectified Flow",
+    citation="Liu et al.",
+)
+@dataclass(frozen=True)
+class RectifiedFlowConfig(GenerativeModelConfig):
+    steps: int = 1
+'''
+
+
+def _reading(path: str, text: str, first: int, last: int) -> SpanReading:
+    file = classify(path, text)
+    assert file is not None
+    return file.read(first, last)
+
+
+def _covers(tmp_path: Path, sources: dict[str, str], first: tuple[str, int, int]) -> bool:
+    """Whether the collector ignores the pair whose two spans are *first* and its twin.
+
+    Every source is written under ``lucid/``; the pair is *first* against the
+    same lines of the second file in *sources*.
+    """
+    for name, text in sources.items():
+        (tmp_path / "lucid" / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / "lucid" / name).write_text(text)
+    other = next(n for n in sources if n != first[0])
+    dup = {
+        "firstFile": _Span(name=first[0], start=first[1], end=first[2]),
+        "secondFile": _Span(name=other, start=first[1], end=first[2]),
+    }
+    return _Header(tmp_path).covers(dup)
+
+
+def _twins(text: str) -> dict[str, str]:
+    return {"a.py": text, "b.py": text}
+
+
+def test_a_pair_of_plain_import_lines_is_ignored(tmp_path: Path) -> None:
+    text = "\n".join(f"from lucid.pkg.m{i} import f{i}" for i in range(10)) + "\n"
+    assert _covers(tmp_path, _twins(text), ("a.py", 1, 10))
+
+
+def test_a_parenthesised_from_import_is_ignored_from_any_line_of_it(tmp_path: Path) -> None:
+    text = (
+        "import os\n"
+        "from lucid.models._utils._common import (\n"
+        "    check_dropout,\n"
+        "    check_non_negative,\n"
+        "    check_positive,\n"
+        "    check_stage_divisible,\n"
+        "    check_stage_lengths,\n"
+        ")\n"
+        "import sys\n"
+    )
+    assert _covers(tmp_path, _twins(text), ("a.py", 1, 9))
+    # jscpd's window may open on a continuation line and close inside the parentheses
+    assert _covers(tmp_path, _twins(text), ("a.py", 3, 7))
+
+
+def test_c_include_and_import_lines_are_ignored(tmp_path: Path) -> None:
+    text = (
+        "#pragma once\n"
+        "// the headers this unit needs\n"
+        "#include <cstdint>\n"
+        "#  include <memory>\n"
+        "/* a block\n"
+        "   comment */\n"
+        '#include "lucid/_C/core/Storage.h"\n'
+        "#import <Foundation/Foundation.h>\n"
+        "\n"
+        "#include <vector>\n"
+    )
+    assert _covers(tmp_path, {"_C/a.h": text, "_C/b.mm": text}, ("_C/a.h", 1, 10))
+
+
+def test_pragma_once_and_comments_alone_are_not_an_import_header(tmp_path: Path) -> None:
+    """No import statement in the span: a copied comment block is not what this rule is about."""
+    text = "#pragma once\n" + "".join(f"// line {i} of a copied note\n" for i in range(9))
+    assert not _covers(tmp_path, {"_C/a.h": text, "_C/b.h": text}, ("_C/a.h", 1, 10))
+
+
+def test_the_lcd_1132_shape_docstring_tail_imports_decorator_head_is_ignored(
+    tmp_path: Path,
+) -> None:
+    # lines 4-5: the end of the docstring; 7-16: imports; 19-20: the decorator head
+    assert _covers(tmp_path, _twins(HEADER_PY), ("a.py", 4, 20))
+    assert _reading("a.py", HEADER_PY, 4, 20).logic == 2
+    # the window reaching the end of the decorator holds 4 logic lines: no longer a header
+    assert not _covers(tmp_path, _twins(HEADER_PY), ("a.py", 4, 22))
+
+
+def test_the_lcd_1129_shape_one_line_docstring_imports_decorator_head_is_ignored(
+    tmp_path: Path,
+) -> None:
+    text = (
+        '"""CrossViT configuration dataclass (Chen et al., ICCV 2021)."""\n'
+        "\n"
+        "from dataclasses import dataclass\n"
+        "from typing import ClassVar\n"
+        "\n"
+        "from lucid.models._base import ModelConfig\n"
+        "from lucid.models._meta import model_family_meta\n"
+        "from lucid.models._utils._common import (\n"
+        "    check_dropout,\n"
+        "    check_positive,\n"
+        ")\n"
+        "\n"
+        "\n"
+        "@model_family_meta(\n"
+        '    canonical_name="CrossViT",\n'
+        "    citation=(\n"
+        '        "Chen, Chun-Fu",\n'
+        "    ),\n"
+        ")\n"
+        "class CrossViTConfig: ...\n"
+    )
+    # the docstring (1), the decorator and its first argument (2): 3 logic lines
+    assert _covers(tmp_path, _twins(text), ("a.py", 1, 15))
+
+
+def test_three_logic_lines_without_an_import_are_kept(tmp_path: Path) -> None:
+    text = "def f(x):\n    a = x + 1\n    b = a * 2\n    return b - a\n" + "\n" * 8
+    assert not _covers(tmp_path, _twins(text), ("a.py", 1, 12))
+
+
+def test_four_logic_lines_beside_imports_are_kept(tmp_path: Path) -> None:
+    text = (
+        "import os\n"
+        "from typing import ClassVar\n"
+        "\n"
+        "def f(x):\n"
+        "    a = x + 1\n"
+        "    b = a * 2\n"
+        "    return b - a\n"
+    )
+    reading = _reading("a.py", text, 1, 7)
+    assert (reading.logic, reading.imports) == (4, 2)
+    assert not _covers(tmp_path, _twins(text), ("a.py", 1, 7))
+    # the same shape with one logic line fewer is still header
+    assert _covers(tmp_path, _twins(text), ("a.py", 1, 6))
+
+
+def test_a_pair_is_kept_when_either_side_holds_the_logic(tmp_path: Path) -> None:
+    header = "".join(f"from lucid.pkg import n{i}\n" for i in range(9))
+    logic = "".join(f"x{i} = n{i}\n" for i in range(9))
+    assert not _covers(tmp_path, {"a.py": header, "b.py": logic}, ("a.py", 1, 9))
+
+
+def test_a_whole_docstring_beside_imports_is_logic_and_a_docstring_alone_is_kept(
+    tmp_path: Path,
+) -> None:
+    body = "".join(f"Line {i} of the module documentation.\n" for i in range(6))
+    text = f'"""Summary.\n\n{body}"""\n\nimport os\nimport sys\n'
+    assert not _covers(tmp_path, _twins(text), ("a.py", 1, 12))
+    # a span inside the docstring only: no import, so kept
+    assert not _covers(tmp_path, _twins(text), ("a.py", 3, 8))
+
+
+def test_a_decorator_span_is_not_an_import_header(tmp_path: Path) -> None:
+    text = (
+        "@register(\n" + "".join(f'    key_{i}="value_{i}",\n' for i in range(8)) + ")\nclass A: ...\n"
+    )
+    assert not _covers(tmp_path, _twins(text), ("a.py", 1, 10))
+
+
+def test_import_words_inside_a_string_are_logic() -> None:
+    text = 'SNIPPET = """\nimport os\nfrom a import b\nimport sys\nimport re\n"""\n'
+    reading = _reading("a.py", text, 2, 5)
+    assert (reading.logic, reading.imports) == (4, 0)
+
+
+def test_cpp_directives_inside_a_raw_string_or_after_code_are_logic() -> None:
+    text = (
+        'const char* kSrc = R"msl(\n'
+        "#include <metal_stdlib>\n"
+        "// not a comment here\n"
+        ')msl";\n'
+        'const char* kUrl = "//not-a-comment";\n'
+        "int x = 1; // a trailing comment\n"
+    )
+    reading = _reading("_C/a.cpp", text, 1, 6)
+    assert (reading.logic, reading.imports) == (6, 0)
+
+
+def test_a_file_that_does_not_parse_keeps_its_pair(tmp_path: Path) -> None:
+    assert classify("a.py", "def broken(:\n") is None
+    text = "import os\n" * 9
+    assert not _covers(tmp_path, {"a.py": text + "def broken(:\n", "b.py": text}, ("a.py", 1, 9))
+
+
+@pytest.mark.skipif(
+    shutil.which("npx") is None and not Path("/opt/homebrew/bin/npx").exists(),
+    reason="jscpd runs through npx",
+)
+def test_jscpd_does_not_count_a_shared_import_header_but_counts_shared_logic(
+    tmp_path: Path,
+) -> None:
+    """End to end through jscpd: an identical import block is not a clone pair; a block of logic is."""
+    root = tmp_path / "repo"
+    (root / "lucid").mkdir(parents=True)
+    (root / "tools").mkdir()
+    imports = "".join(f"from lucid.models.family_{i} import check_{i}, helper_{i}\n" for i in range(12))
+    (root / "lucid" / "a.py").write_text(imports + "\n\nDATA_A = 1\n")
+    (root / "lucid" / "b.py").write_text(imports + "\n\nDATA_B = 2\n")
+    git(root, "init", "-q", "-b", "main")
+    assert gate(root, "--rebaseline", "--reason", "t", "--collectors", "jscpd").returncode == 0
+    baseline = json.loads((root / "tools" / "quality_baseline.json").read_text())
+    assert "jscpd" not in baseline["counts"], baseline["counts"]
+    git(root, "add", "-A")
+    git(root, "commit", "-q", "-m", "base")
+    out = gate(root, "--fast", "--collectors", "jscpd")
+    assert out.returncode == 0, out.stdout + out.stderr
+    assert "1 import-header clone pair(s) ignored" in out.stderr
+    (root / "lucid" / "a.py").write_text(imports + "\n\n" + DUPLICATED)
+    (root / "lucid" / "b.py").write_text(imports + "\n\n" + DUPLICATED)
+    out = gate(root, "--fast", "--collectors", "jscpd")
+    assert out.returncode == 1 and "clone-pair" in out.stdout, out.stdout + out.stderr
 
 
 # ── unlaunder: the mypy-driven codemod ──────────────────────────────────────
