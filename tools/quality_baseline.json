@@ -1295,7 +1295,6 @@
     "lucid/_tensor/_dunders.py": 14,
     "lucid/_tensor/tensor.py": 14,
     "lucid/benchmarks/_core.py": 1,
-    "lucid/benchmarks/bench_train.py": 1,
     "lucid/compile/__init__.py": 2,
     "lucid/compile/_optim/compiler.py": 3,
     "lucid/coreml/__init__.py": 1,

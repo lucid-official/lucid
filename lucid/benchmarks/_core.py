@@ -67,6 +67,39 @@ class BenchResult:
         )
 
 
+# ── forcing lazy work ─────────────────────────────────────────────────────────
+
+
+def _tensors_in(output: object) -> list[Tensor]:
+    """Every tensor inside ``output``: a tensor, or a tuple, list or dict of them, nested."""
+    from lucid._tensor.tensor import Tensor
+
+    if isinstance(output, Tensor):
+        return [output]
+    if isinstance(output, tuple | list):
+        return [t for item in output for t in _tensors_in(item)]
+    if isinstance(output, dict):
+        return [t for item in output.values() for t in _tensors_in(item)]
+    return []
+
+
+def force(*outputs: object) -> None:
+    """Run the lazy Metal work that ``outputs`` hold, in one evaluation.
+
+    Every timer on Metal must call this on what the timed call produced, before it stops
+    the clock.  ``lucid.metal.synchronize()`` runs only the tensors that are still alive,
+    so a timed call whose result is dropped is never computed and reads as launch overhead
+    (LCD-1148: a ResNet convolution at 0.05 ms).  Anything that is not a Metal tensor -- a
+    float from ``.item()``, ``None``, a CPU tensor -- is already a value and is skipped, so
+    a CPU timer pays nothing for calling it.
+    """
+    import lucid
+
+    tensors = [t for output in outputs for t in _tensors_in(output) if t.is_metal]
+    if tensors:
+        lucid.eval(*tensors)
+
+
 # ── timer helpers ─────────────────────────────────────────────────────────────
 
 

@@ -18,7 +18,7 @@ import lucid
 import lucid.nn as nn
 import lucid.nn.functional as F
 import lucid.optim as optim
-from lucid.benchmarks._core import BenchResult, fmt_table, metal_available
+from lucid.benchmarks._core import BenchResult, fmt_table, force, metal_available
 
 
 class _MLP(nn.Module):
@@ -37,12 +37,27 @@ class _MLP(nn.Module):
         return self.fc4(x)
 
 
-def _sync(tensor: lucid.Tensor) -> None:
-    """Force GPU synchronisation for Metal tensors; no-op for CPU."""
-    if tensor.is_metal:
-        from lucid._C import engine as _C_engine
+def _run_step(model: _MLP, opt: optim.SGD, x: lucid.Tensor, y: lucid.Tensor, mode: str) -> None:
+    """One step of ``mode``, with everything it computed lazily forced before it returns.
 
-        _C_engine.eval_gpu(tensor._impl)
+    On Metal the forward, the backward and the optimizer update are separate lazy graphs,
+    and forcing the logits runs only the first (LCD-1148).  The loss is forced before the
+    backward and the gradients or updated parameters after it, the pattern ``lucid.eval``
+    documents, so each mode times the work it names.
+    """
+    out = model.forward(x)
+    if mode == "forward":
+        force(out)
+        return
+    loss = F.cross_entropy(out, y)
+    force(loss)
+    loss.backward()
+    if mode == "forward_backward":
+        force([p.grad for p in model.parameters()])
+        return
+    opt.step()
+    force(list(model.parameters()))
+    opt.zero_grad()
 
 
 def _bench_step(
@@ -57,26 +72,12 @@ def _bench_step(
 ) -> BenchResult:
     """mode: \"forward\" | \"forward_backward\" | \"full_step\"."""
     for _ in range(warmup):
-        out = model.forward(x)
-        if mode in ("forward_backward", "full_step"):
-            loss = F.cross_entropy(out, y)
-            loss.backward()
-        if mode == "full_step":
-            opt.step()
-            opt.zero_grad()
-        _sync(out)
+        _run_step(model, opt, x, y, mode)
 
     times: list[int] = []
     for _ in range(iters):
         t0 = time.perf_counter_ns()
-        out = model.forward(x)
-        if mode in ("forward_backward", "full_step"):
-            loss = F.cross_entropy(out, y)
-            loss.backward()
-        if mode == "full_step":
-            opt.step()
-            opt.zero_grad()
-        _sync(out)
+        _run_step(model, opt, x, y, mode)
         times.append(time.perf_counter_ns() - t0)
     return BenchResult(mode, times)
 

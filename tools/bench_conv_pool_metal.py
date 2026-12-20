@@ -14,9 +14,11 @@ Three sections, each timed on Metal against the reference framework on its own G
 ``step``   a whole ResNet-18 training step -- forward, cross-entropy, backward, SGD -- at
            224x224, 10 classes.  Both sides run the same architecture.
 
-Every timed call is bracketed by a device synchronisation (which also runs whatever Lucid's
-lazy graph still owes), and the two frameworks take turns repeat by repeat, so whatever
-else the machine is doing lands on both.  The best repeat of each is the figure to read:
+Every timed call's output is forced (``lucid.eval``) and then the device is synchronised.
+Synchronising alone is not enough: it runs only the Lucid tensors still alive, so a call
+whose result was dropped timed nothing but graph building and read 0.05 ms (LCD-1148).
+The two frameworks take turns repeat by repeat, so whatever else the machine is doing
+lands on both.  The best repeat of each is the figure to read:
 on a busy machine the minimum is the closest thing to the uncontended cost.  The median is
 printed beside it to show how noisy the run was; the load average at the start and the end
 says why.
@@ -53,6 +55,7 @@ import lucid.models as M
 import lucid.nn as nn
 import lucid.nn.functional as F
 import lucid.optim as optim
+from lucid.benchmarks._core import force
 from lucid.test._fixtures.ref_framework import REF_DISPLAY_NAME, ref_module
 
 SECTIONS = ("conv", "pool", "step")
@@ -108,7 +111,10 @@ POOLS = (
 
 
 class Side:
-    """What a timed case needs from a framework: tensors, three ops, a gradient, a sync."""
+    """What a timed case needs from a framework: tensors, three ops, a gradient, a sync.
+
+    ``sync`` is given what the timed call produced, because that is what must be forced.
+    """
 
     name = ""
 
@@ -124,7 +130,7 @@ class Side:
     def grad(self, y: Any, inputs: list[Any], seed: Any) -> Any:
         raise NotImplementedError
 
-    def sync(self) -> None:
+    def sync(self, *outputs: Any) -> None:
         raise NotImplementedError
 
     def train_step(self, batch: int) -> Callable[[], Any]:
@@ -147,7 +153,8 @@ class LucidSide(Side):
     def grad(self, y: Any, inputs: list[Any], seed: Any) -> Any:
         return lucid.autograd.grad(y, inputs, grad_outputs=seed, retain_graph=True)
 
-    def sync(self) -> None:
+    def sync(self, *outputs: Any) -> None:
+        force(*outputs)
         lucid.metal.synchronize()
 
     def train_step(self, batch: int) -> Callable[[], Any]:
@@ -197,7 +204,8 @@ class RefSide(Side):
     def grad(self, y: Any, inputs: list[Any], seed: Any) -> Any:
         return self.lib.autograd.grad(y, inputs, seed, retain_graph=True)
 
-    def sync(self) -> None:
+    def sync(self, *outputs: Any) -> None:
+        # The reference queues eagerly: waiting for the queue is waiting for the work.
         if self.device == "mps":
             self.lib.mps.synchronize()
 
@@ -271,6 +279,7 @@ def conv_calls(side: Side, layer: ConvLayer, batch: int) -> Calls:
     w = side.tensor(w_data.astype(np.float32) * 0.05, requires_grad=True)
     y = side.conv2d(x, w, layer.stride, layer.pad)
     seed = side.tensor(rng.standard_normal(tuple(y.shape)).astype(np.float32))
+    side.sync(x, w, y, seed)
     return {
         "forward": lambda: side.conv2d(x, w, layer.stride, layer.pad),
         "weight-grad": lambda: side.grad(y, [w], seed),
@@ -283,6 +292,7 @@ def pool_calls(side: Side, layer: PoolLayer, batch: int) -> Calls:
     x = side.tensor(rng.standard_normal(shape).astype(np.float32), requires_grad=True)
     y = side.pool(layer.kind, x, layer.kernel, layer.stride, layer.pad)
     seed = side.tensor(rng.standard_normal(tuple(y.shape)).astype(np.float32))
+    side.sync(x, y, seed)
     return {
         "forward": lambda: side.pool(layer.kind, x, layer.kernel, layer.stride, layer.pad),
         "backward": lambda: side.grad(y, [x], seed),
@@ -295,8 +305,7 @@ def pool_calls(side: Side, layer: PoolLayer, batch: int) -> Calls:
 def time_ms(side: Side, call: Callable[[], Any]) -> float:
     side.sync()
     start = time.perf_counter()
-    call()
-    side.sync()
+    side.sync(call())
     return (time.perf_counter() - start) * 1e3
 
 
