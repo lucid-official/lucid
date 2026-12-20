@@ -552,7 +552,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `lucid.finfo(...)` for `float16`, `bfloat16` and `float32` now returns the exact IEEE constants (`eps`, `max`, `min`, `tiny`, `smallest_normal`) instead of 8-digit decimal roundings, so the values equal the reference framework's field for field (for example `finfo(float16).tiny` is `6.103515625e-05`, not `6.1035e-05`; `finfo(float32).max` is `3.4028234663852886e+38`, not `3.4028235e+38`, which lay above the largest finite float32). `float64` is unchanged. (LCD-1156)
 
-- check_dead_config_fields skips ClassVar (LCD-1151)
+- `tools/check_dead_config_fields` no longer reports `ClassVar` annotations (`bert.signed_token_ids`, `roformer.signed_token_ids`, `t5.token_id_fields`) as dead config fields (LCD-1151).
 
 ### Added
 
@@ -681,7 +681,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The JEPA family (I-JEPA, V-JEPA), the four YOLO generations and the R-CNN family now share one validator each (`vision/_common/_jepa.py`, `_yolo.py`, `_rcnn.py`), DreamerV1/V2/V3 share `check_imagination_agent`, and the VAE, VQ-VAE and U-Net stride/GroupNorm rules go through `check_sample_tiles` / `check_unet_group_widths`. The inline `%` checks of V-JEPA, V-JEPA2, I-JEPA, V-JEPA2-AC, CLIP, Genie, Stable Diffusion, DreamerV3, VAE, VQ-VAE, RealNVP, NICE, Drifting and RoFormer now go through `check_divisible`; only the messages change.
 
-- resize_token_embeddings moves special-token ids (LCD-1151)
+- `PretrainedModel.resize_token_embeddings(new_num_tokens, pad_to_multiple_of, mean_resizing, **token_ids)` takes the config's special-token id fields (`bos_token_id`, `eos_token_id`, `pad_token_id`; T5 also `decoder_start_token_id`) as keywords, validated together with the new size in one config replace on the model and the trunk inside it. A shrink below a configured id is still refused, with the model untouched, but the refusal now names every stranded id and the keyword that moves it, so a default GPT-2 (`bos = eos = 50256`) can be shrunk with `resize_token_embeddings(n, bos_token_id=..., eos_token_id=...)`. The three reference parameters are unchanged; the id keywords are an addition (the reference's config is mutable and range-checks no ids) (LCD-1151).
 
 ### Performance
 
@@ -752,6 +752,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The zoo's accept-side config guard (`test_the_zoo_matrix_shrunken_config_is_not_refused`) replays the compile-matrix shrink over every registered default in every domain, not only vision (LCD-1113).
 
 ### Changed
+
+- `check_token_ids` raises `TokenIdRangeError` (a `ValueError`) naming every id it refuses, instead of only the first (LCD-1151).
 
 - **Behaviour change:** the Python-float values of `eps` / `max` / `min` / `tiny` / `smallest_normal` for those three dtypes change in the 3rd-9th significant digit (at most 2.6e-6 relative). Code that compared them to the old rounded literals, or printed them, sees the new exact numbers. Every value still rounds to the same number in its own dtype, so tensor arithmetic that used them is unchanged. `randint`/`random_` bounds checks for floating dtypes now use the exact largest finite value (the `from=... is out of bounds ... least value is ...` message quotes it) (LCD-1156).
 
