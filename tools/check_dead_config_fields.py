@@ -60,6 +60,13 @@ reader would otherwise have to hold in their head. ``--list`` prints
 the rule that credited each field so the verdict can be audited rather
 than trusted.
 
+A ``ClassVar`` is not a field. ``model_type`` (the registry key) and the
+text configs' ``token_id_fields`` / ``signed_token_ids`` (class-level
+tables the shared validator reads off the class) are declared on the
+config as annotated names, but ``dataclasses.fields`` does not count them
+and nothing builds a model from them, so a "never read by the model" test
+cannot apply. They are skipped, not allowed one by one.
+
 Everything left over is in ``_ALLOWED`` with a reason. There is no
 untriaged baseline: a field that is neither read nor answered for
 fails the gate.
@@ -88,7 +95,6 @@ MODELS_ROOT = REPO_ROOT / "lucid" / "models"
 #: reason.  Keep every entry answerable: an unexplained one is how a
 #: real dead field hides.
 _ALLOWED: dict[tuple[str, str], str] = {
-    ("*", "model_type"): ("ClassVar the registry reads, not a family-local parameter"),
     ("vjepa", "sampling_rate"): (
         "records the released clip's frame stride; the model is handed an " "already-sampled clip"
     ),
@@ -125,13 +131,21 @@ _ALLOWED: dict[tuple[str, str], str] = {
 _VALIDATORS = ("__post_init__",)
 
 
+def _is_class_var(annotation: ast.expr) -> bool:
+    """``ClassVar`` / ``ClassVar[T]`` / ``typing.ClassVar[T]`` (any module alias)."""
+    base = annotation.value if isinstance(annotation, ast.Subscript) else annotation
+    if isinstance(base, ast.Name):
+        return base.id == "ClassVar"
+    return isinstance(base, ast.Attribute) and base.attr == "ClassVar"
+
+
 def _declared_fields(config_path: Path) -> list[str]:
-    """Public annotated names on every class in a family's ``_config.py``."""
+    """Public dataclass fields on every class in a family's ``_config.py``: annotated, not ``ClassVar``."""
     tree = ast.parse(config_path.read_text())
     names: list[str] = []
     for cls in (n for n in ast.walk(tree) if isinstance(n, ast.ClassDef)):
         for node in cls.body:
-            if not isinstance(node, ast.AnnAssign):
+            if not isinstance(node, ast.AnnAssign) or _is_class_var(node.annotation):
                 continue
             if isinstance(node.target, ast.Name) and not node.target.id.startswith("_"):
                 names.append(node.target.id)

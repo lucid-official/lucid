@@ -552,6 +552,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `lucid.finfo(...)` for `float16`, `bfloat16` and `float32` now returns the exact IEEE constants (`eps`, `max`, `min`, `tiny`, `smallest_normal`) instead of 8-digit decimal roundings, so the values equal the reference framework's field for field (for example `finfo(float16).tiny` is `6.103515625e-05`, not `6.1035e-05`; `finfo(float32).max` is `3.4028234663852886e+38`, not `3.4028235e+38`, which lay above the largest finite float32). `float64` is unchanged. (LCD-1156)
 
+- check_dead_config_fields skips ClassVar (LCD-1151)
+
 ### Added
 
 - expose Tracer.is_constant for a value kept past the call
