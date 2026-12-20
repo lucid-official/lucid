@@ -390,6 +390,26 @@ def check_finite(owner: str, **fields: _MaybeNumbers) -> None:
                 raise ValueError(f"{owner}: {where} must be finite, got {entry}")
 
 
+class TokenIdRangeError(ValueError):
+    """A special-token id outside the vocabulary it indexes.
+
+    A :class:`ValueError`, so a caller that only wants the refusal is unchanged; one
+    that can act on it (``resize_token_embeddings`` tells the caller which ids to
+    move) reads :attr:`fields`.
+
+    Parameters
+    ----------
+    message : str
+        What :func:`check_token_ids` refused.
+    fields : tuple[str, ...]
+        The config names of every id that is out of range.
+    """
+
+    def __init__(self, message: str, fields: tuple[str, ...]) -> None:
+        super().__init__(message)
+        self.fields = fields
+
+
 def check_token_ids(
     owner: str, vocab_size: int, *, from_end: Collection[str] = (), **ids: int | None
 ) -> None:
@@ -422,8 +442,9 @@ def check_token_ids(
 
     Raises
     ------
-    ValueError
-        On the first id outside its range.
+    TokenIdRangeError
+        A :class:`ValueError` naming every id outside its range, so one fix can
+        move them all.
 
     Examples
     --------
@@ -432,16 +453,19 @@ def check_token_ids(
     >>> check_token_ids("Cfg", 100, eos_token_id=100)
     Traceback (most recent call last):
         ...
-    ValueError: Cfg: eos_token_id must be a token id in [0, 100), got 100
+    lucid.models._utils._common.TokenIdRangeError: Cfg: eos_token_id must be a token id in [0, 100), got 100
+    >>> check_token_ids("Cfg", 10, bos_token_id=10, eos_token_id=12)
+    Traceback (most recent call last):
+        ...
+    lucid.models._utils._common.TokenIdRangeError: Cfg: bos_token_id must be a token id in [0, 10), got 10; eos_token_id must be a token id in [0, 10), got 12
     """
+    refused: dict[str, str] = {}
     for name, value in ids.items():
-        if value is None:
-            continue
         low = -vocab_size if name in from_end else 0
-        if not low <= value < vocab_size:
-            raise ValueError(
-                f"{owner}: {name} must be a token id in [{low}, {vocab_size}), got {value}"
-            )
+        if value is not None and not low <= value < vocab_size:
+            refused[name] = f"{name} must be a token id in [{low}, {vocab_size}), got {value}"
+    if refused:
+        raise TokenIdRangeError(f"{owner}: " + "; ".join(refused.values()), tuple(refused))
 
 
 def check_divisible(owner: str, name: str, value: int, by_name: str, by: int) -> None:

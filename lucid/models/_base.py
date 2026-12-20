@@ -4,6 +4,7 @@ import json
 import os
 import warnings
 from abc import ABC
+from collections.abc import Mapping
 from dataclasses import asdict, fields, is_dataclass
 from pathlib import Path
 from typing import ClassVar, Final, Self, override
@@ -17,6 +18,7 @@ from lucid.models._embeddings import (
     resized_projection,
     resized_vocab_size,
 )
+from lucid.models._utils._common import TokenIdRangeError
 from lucid.models._utils._text import init_text_module_weights
 
 #: Keys ``config.json`` holds beside the config's own fields: ``model_type`` names the family,
@@ -800,7 +802,16 @@ class PretrainedModel(nn.Module):
             )
         # Built first: a config that refuses the size leaves the model as it was.
         plan = self._planned_configs(**owner._input_vocab_fields(value.num_embeddings))
-        owner._install_input_embeddings(value)
+        self._swap_input_embeddings(owner, value, plan)
+
+    def _swap_input_embeddings(
+        self,
+        owner: PretrainedModel,
+        table: nn.Embedding,
+        plan: list[tuple[PretrainedModel, ModelConfig]],
+    ) -> None:
+        r"""Put ``table`` in as ``owner``'s token table, re-tie the head to it, and apply ``plan``'s configs."""
+        owner._install_input_embeddings(table)
         if getattr(self.config, "tie_word_embeddings", False):
             self._tie_word_embeddings()
         self._install_configs(plan)
@@ -810,6 +821,7 @@ class PretrainedModel(nn.Module):
         new_num_tokens: int | None = None,
         pad_to_multiple_of: int | None = None,
         mean_resizing: bool = True,
+        **token_ids: int | None,
     ) -> nn.Embedding:
         r"""Grow or shrink the token table, keeping the rows it has.
 
@@ -824,8 +836,12 @@ class PretrainedModel(nn.Module):
             Draw each new row, and each new entry of a head's own bias, from a normal
             fitted to the old ones: their mean, with the covariance scaled by ``1e-9``
             (just the mean when it is not positive definite), as the reference does.
-            ``False`` uses the family's own initialiser.  Draws follow
-            ``lucid.manual_seed``.
+            ``False`` uses the family's own initialiser.  Draws follow ``lucid.manual_seed``.
+        **token_ids : int or None
+            New special-token ids by config field name (``bos_token_id``,
+            ``eos_token_id``, ``pad_token_id``; T5 also ``decoder_start_token_id``);
+            ``None`` says there is no such token.  Validated with the new size.  Not in
+            the reference's signature: its config is mutable and checks no ids.
 
         Returns
         -------
@@ -837,10 +853,13 @@ class PretrainedModel(nn.Module):
         NotImplementedError
             When the model has no token table.
         TypeError
-            When ``new_num_tokens`` is not an ``int`` or ``None``.
+            When ``new_num_tokens`` is not an ``int`` or ``None``, or a keyword is not
+            one of the config's special-token id fields.
         ValueError
             When ``new_num_tokens`` is below 1, ``pad_to_multiple_of`` is not a
-            positive integer, or the config refuses the size.  Nothing is changed.
+            positive integer, or the config refuses the size or an id the size leaves
+            without a row (a ``TokenIdRangeError`` naming each such id and its keyword).
+            Nothing is changed.
 
         Notes
         -----
@@ -853,14 +872,14 @@ class PretrainedModel(nn.Module):
         * An untied head that scores the same vocabulary is resized the same way, its
           new rows and bias entries drawn as the table's are.
         * ``config.vocab_size`` is replaced, on this model and on the trunk inside it,
-          so ``save_pretrained`` then ``from_pretrained`` round-trips.
+          so ``save_pretrained`` then ``from_pretrained`` round-trips, and so are any
+          ``token_ids``, in the same step (alone, when the size is unchanged).
 
         A model whose source and target vocabularies are separate tables (a translation
         model built with ``share_embeddings=False``) resizes the source table only.
 
         Examples
         --------
-        >>> import lucid
         >>> from lucid.models import create_model
         >>> lm = create_model("gpt_lm", vocab_size=60, hidden_size=8,
         ...                   num_attention_heads=1, num_hidden_layers=1,
@@ -873,7 +892,32 @@ class PretrainedModel(nn.Module):
         True
         >>> lm.resize_token_embeddings(pad_to_multiple_of=64).weight.shape
         (128, 8)
+
+        GPT-2's ``bos_token_id`` and ``eos_token_id`` are 50256, its last row, so a shrink is
+        refused until the call says where they move:
+
+        >>> gpt2 = create_model("gpt2_small", hidden_size=8, num_attention_heads=1,
+        ...     num_hidden_layers=1, intermediate_size=16, max_position_embeddings=4)
+        >>> gpt2.resize_token_embeddings(1000)  # doctest: +ELLIPSIS
+        Traceback (most recent call last):
+            ...
+        lucid.models._utils._common.TokenIdRangeError: GPT2Config: bos_token_id must be ...
+        >>> gpt2.resize_token_embeddings(1000, bos_token_id=999, eos_token_id=999).weight.shape
+        (1000, 8)
         """
+        owner, old = self._resizable_table()
+        size = resized_vocab_size(old.num_embeddings, new_num_tokens, pad_to_multiple_of)
+        if size == old.num_embeddings and not token_ids:
+            return old
+        # Every config is built before a table is: a refusal allocates and draws nothing.
+        plan = self._resize_plan(owner, size, token_ids)
+        if size == old.num_embeddings:
+            self._install_configs(plan)
+            return old
+        return self._install_resized(owner, old, size, plan, mean_resizing)
+
+    def _resizable_table(self) -> tuple[PretrainedModel, nn.Embedding]:
+        r"""The model that owns the token table and the table, when it is one that can be resized."""
         owner = self._embedding_owner()
         if owner is None:
             raise NotImplementedError(
@@ -885,11 +929,21 @@ class PretrainedModel(nn.Module):
                 f"{type(owner).__name__}'s input embeddings are "
                 f"{type(old).__name__}, not nn.Embedding, and cannot be resized"
             )
-        size = resized_vocab_size(old.num_embeddings, new_num_tokens, pad_to_multiple_of)
-        if size == old.num_embeddings:
-            return old
+        return owner, old
+
+    def _install_resized(
+        self,
+        owner: PretrainedModel,
+        old: nn.Embedding,
+        size: int,
+        plan: list[tuple[PretrainedModel, ModelConfig]],
+        mean_resizing: bool,
+    ) -> nn.Embedding:
+        r"""Swap in a ``size``-row table, and the untied head resized with it, then ``plan``'s configs.
+
+        Both replacements are built before either is installed.
+        """
         head = self._untied_output_head()
-        # Both replacements are built before either is installed.
         init = owner._init_token_table
         table = resized_embedding(old, size, init, mean_resizing=mean_resizing)
         new_head = (
@@ -897,10 +951,45 @@ class PretrainedModel(nn.Module):
             if head is None
             else resized_projection(head, size, init, mean_resizing=mean_resizing)
         )
-        self.set_input_embeddings(table)
+        self._swap_input_embeddings(owner, table, plan)
         if new_head is not None:
             self._install_output_head(new_head, mean_resizing=mean_resizing)
         return table
+
+    def _refuse_unknown_token_ids(self, token_ids: Mapping[str, int | None]) -> None:
+        r"""Refuse a keyword that is not one of the config's special-token id fields."""
+        known = tuple(getattr(self.config, "token_id_fields", ()))
+        for name in token_ids:
+            if name not in known:
+                raise TypeError(
+                    f"resize_token_embeddings() got an unexpected keyword argument {name!r}; "
+                    f"{type(self.config).__name__} has special-token ids "
+                    f"({', '.join(known) or 'none'})"
+                )
+
+    def _resize_plan(
+        self, owner: PretrainedModel, size: int, token_ids: Mapping[str, int | None]
+    ) -> list[tuple[PretrainedModel, ModelConfig]]:
+        r"""The configs of a resize to ``size`` rows that sets ``token_ids``, validated together.
+
+        A refusal over an id the new vocabulary has no row for names the keywords that
+        move them: the ids are the caller's to choose, so the way forward is theirs to
+        take, never made here.
+        """
+        self._refuse_unknown_token_ids(token_ids)
+        try:
+            return self._planned_configs(**owner._input_vocab_fields(size), **token_ids)
+        except TokenIdRangeError as err:
+            unset = [name for name in err.fields if name not in token_ids]
+            if not unset:
+                raise
+            moves = ", ".join(f"{name}=<id>" for name in unset)
+            raise TokenIdRangeError(
+                f"{err}.  The model is unchanged.  To resize anyway, say which rows "
+                f"those tokens move to: resize_token_embeddings(..., {moves}) "
+                f"(None where the model has no such token)",
+                err.fields,
+            ) from err
 
     def _untied_output_head(self) -> nn.Linear | None:
         r"""The output head, when it is a table of its own that scores the input vocabulary."""

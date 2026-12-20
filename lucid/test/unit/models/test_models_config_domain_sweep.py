@@ -38,6 +38,7 @@ import pytest
 import lucid.models  # noqa: F401  (imports every family, so every config subclass exists)
 from lucid.models._base import ModelConfig
 from lucid.models._utils._common import (
+    TokenIdRangeError,
     check_divisible,
     check_dropout,
     check_finite,
@@ -496,6 +497,19 @@ def test_check_token_ids_holds_ids_to_the_vocabulary() -> None:
             ValueError, match=rf"Cfg: eos_token_id must be a token id in \[0, 100\), got {bad}"
         ):
             check_token_ids("Cfg", 100, eos_token_id=bad)
+
+
+def test_check_token_ids_names_every_id_it_refuses() -> None:
+    """One message and one ``fields`` tuple cover every stranded id, so one fix can move them all
+    (``resize_token_embeddings`` builds its hint from ``fields``)."""
+    with pytest.raises(TokenIdRangeError) as raised:
+        check_token_ids("Cfg", 10, pad_token_id=0, bos_token_id=10, eos_token_id=12, extra=None)
+    assert isinstance(raised.value, ValueError)
+    assert raised.value.fields == ("bos_token_id", "eos_token_id")
+    assert str(raised.value) == (
+        "Cfg: bos_token_id must be a token id in [0, 10), got 10; "
+        "eos_token_id must be a token id in [0, 10), got 12"
+    )
 
 
 def test_check_token_ids_lets_a_padding_row_count_from_the_end() -> None:

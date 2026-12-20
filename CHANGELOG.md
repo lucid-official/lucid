@@ -679,6 +679,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The JEPA family (I-JEPA, V-JEPA), the four YOLO generations and the R-CNN family now share one validator each (`vision/_common/_jepa.py`, `_yolo.py`, `_rcnn.py`), DreamerV1/V2/V3 share `check_imagination_agent`, and the VAE, VQ-VAE and U-Net stride/GroupNorm rules go through `check_sample_tiles` / `check_unet_group_widths`. The inline `%` checks of V-JEPA, V-JEPA2, I-JEPA, V-JEPA2-AC, CLIP, Genie, Stable Diffusion, DreamerV3, VAE, VQ-VAE, RealNVP, NICE, Drifting and RoFormer now go through `check_divisible`; only the messages change.
 
+- resize_token_embeddings moves special-token ids (LCD-1151)
+
 ### Performance
 
 - Drop the redundant Python `contiguous` call in `Tensor.copy_` so non-contiguous views pack straight into dense destinations (64 MiB `x.copy_(y.t())` peak rise drops from 64.16 MB to 0.11 MB on Mac Studio, and broadcast `x.copy_(y)` from 128.16 MB to 64.14 MB), while hardening overlapping CPU strided copies, `memmove` self-copies, Metal `SharedStorage` isolation, `write_into_shared` packing, and `assign_from` leaf tracking, and correcting six stale GPU-private engine comments (LCD-1016).
