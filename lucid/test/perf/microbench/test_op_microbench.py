@@ -301,44 +301,35 @@ class TestMetalConvPoolBackwardMicrobench:
 
         step()  # the first call compiles the kernels; the timed ones should not
         bench(step)
-        if hasattr(bench, "last_elapsed"):
-            assert_no_regression(name, bench.last_elapsed, _THRESHOLDS)
 
     def test_conv2d_weight_grad_stem_16x3x224x224(self, bench, device_gpu_only: str) -> None:
-        self._weight_grad(
-            bench,
-            device_gpu_only,
-            "conv2d_weight_grad_stem_16x3x224x224_metal",
-            (16, 3, 224, 224),
-            (64, 3, 7, 7),
-            2,
-            3,
-        )
+        device = device_gpu_only
+        self._weight_grad(bench, device, (16, 3, 224, 224), (64, 3, 7, 7), 2, 3)
+        if hasattr(bench, "last_elapsed"):
+            assert_no_regression(
+                f"conv2d_weight_grad_stem_16x3x224x224_{device}", bench.last_elapsed, _THRESHOLDS
+            )
 
     def test_conv2d_weight_grad_3x3_16x64x56x56(self, bench, device_gpu_only: str) -> None:
-        self._weight_grad(
-            bench,
-            device_gpu_only,
-            "conv2d_weight_grad_3x3_16x64x56x56_metal",
-            (16, 64, 56, 56),
-            (64, 64, 3, 3),
-            1,
-            1,
-        )
+        device = device_gpu_only
+        self._weight_grad(bench, device, (16, 64, 56, 56), (64, 64, 3, 3), 1, 1)
+        if hasattr(bench, "last_elapsed"):
+            assert_no_regression(
+                f"conv2d_weight_grad_3x3_16x64x56x56_{device}", bench.last_elapsed, _THRESHOLDS
+            )
 
     def test_conv2d_weight_grad_1x1s2_16x64x56x56(self, bench, device_gpu_only: str) -> None:
-        self._weight_grad(
-            bench,
-            device_gpu_only,
-            "conv2d_weight_grad_1x1s2_16x64x56x56_metal",
-            (16, 64, 56, 56),
-            (128, 64, 1, 1),
-            2,
-            0,
-        )
+        device = device_gpu_only
+        self._weight_grad(bench, device, (16, 64, 56, 56), (128, 64, 1, 1), 2, 0)
+        if hasattr(bench, "last_elapsed"):
+            assert_no_regression(
+                f"conv2d_weight_grad_1x1s2_16x64x56x56_{device}", bench.last_elapsed, _THRESHOLDS
+            )
 
     def test_max_pool2d_backward_16x64x112x112(self, bench, device_gpu_only: str) -> None:
         from lucid.nn.functional import max_pool2d
+
+        device = device_gpu_only
 
         rng = np.random.default_rng(0)
         x = lucid.tensor(
@@ -360,5 +351,5 @@ class TestMetalConvPoolBackwardMicrobench:
         bench(step)
         if hasattr(bench, "last_elapsed"):
             assert_no_regression(
-                "max_pool2d_backward_16x64x112x112_metal", bench.last_elapsed, _THRESHOLDS
+                f"max_pool2d_backward_16x64x112x112_{device}", bench.last_elapsed, _THRESHOLDS
             )
