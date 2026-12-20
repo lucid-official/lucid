@@ -7,8 +7,18 @@
     "python": "3.14.2"
   },
   "notes": [
-    "STALE (LCD-1154): the Metal train/*/metal/forward_backward_*, train/*/metal/full_step_* and models/*/metal/step_* entries were recorded before LCD-1148/LCD-1154 made the timers force the backward and the optimizer update, so they under-measure; --check against them reports false regressions.",
-    "Re-record on the Mac Studio (not the MacBook): python -m lucid.benchmarks.run_all --save. A --suite subset would drop the other suites, because --save replaces the whole file. A save writes a fresh payload, which also drops this note."
+    {
+      "suites": [
+        "train"
+      ],
+      "text": "STALE (LCD-1154): the Metal train/*/metal/forward_backward_* and train/*/metal/full_step_* entries were recorded before LCD-1148/LCD-1154 made the timers force the backward and the optimizer update, so they under-measure; --check against them reports false regressions. Re-record on the Mac Studio (not the MacBook): python -m lucid.benchmarks.run_all --suite train --save"
+    },
+    {
+      "suites": [
+        "models"
+      ],
+      "text": "STALE (LCD-1154): the Metal models/*/metal/step_* entries were recorded before LCD-1148/LCD-1154 made the timers force the backward and the optimizer update, so they under-measure; --check against them reports false regressions. Re-record on the Mac Studio (not the MacBook): python -m lucid.benchmarks.run_all --suite models --save"
+    }
   ],
   "results": {
     "ops/relu_10M/cpu_mean_us": 1061.0969,

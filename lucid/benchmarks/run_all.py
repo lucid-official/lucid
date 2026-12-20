@@ -8,25 +8,73 @@ Usage:
     # Run a single benchmark suite (ops, transfer, train, models):
     python -m lucid.benchmarks.run_all --suite models
 
-    # Save current results as the new baseline:
+    # Save current results as the new baseline.  ``--suite all`` (the default) replaces the
+    # whole file; a single suite is merged in and the other suites' entries are kept:
     python -m lucid.benchmarks.run_all --save
+    python -m lucid.benchmarks.run_all --suite train --save
 
     # Compare current results against saved baseline (fail if > threshold%):
     python -m lucid.benchmarks.run_all --check [--threshold 15]
+
+Baseline file (``baseline/baseline.json``)::
+
+    {
+      "commit": "<sha>", "date": "<iso>", "machine": {...},    # the latest save, of any suite
+      "suites": {"<suite>": {"commit": ..., "date": ..., "machine": ...}, ...},
+      "notes": [...],                                          # optional
+      "results": {"<suite>/<case>/<metric>": <number>, ...}
+    }
+
+* A result key starts with the name of the suite that produced it (``ops/``, ``transfer/``,
+  ``train/``, ``models/``); that prefix is how a partial save knows which entries it owns.
+* ``suites`` is the provenance of each suite's entries.  The top-level ``commit`` / ``date`` /
+  ``machine`` stay as the stamp of the most recent save so older readers keep working; they
+  describe only the suites that save re-recorded, not the whole file.  A file written before
+  ``suites`` existed is read as "every suite present was recorded at the top-level stamp".
+* ``--suite all --save`` writes a fresh file: every suite re-recorded, ``notes`` dropped.
+  ``--suite X --save`` drops the old ``X/*`` entries (a renamed case must not linger), adds the
+  new ones, stamps ``suites["X"]`` and leaves every other suite untouched.  It refuses when the
+  run produced nothing for ``X`` (for example ``transfer`` without Metal) instead of erasing it.
+* ``notes`` explain a baseline that cannot be trusted yet.  Each is a string, which applies to
+  the whole file and survives a partial save, or ``{"suites": [...], "text": "..."}``, which
+  names the suites it is about: a partial save of ``X`` removes ``X`` from that list and drops
+  the note once the list is empty.  ``--check`` prints every note before the comparison.
 """
 
 import argparse
 import json
 import os
+import platform
 import subprocess
 import sys
 import time
+from collections.abc import Mapping
+from typing import Protocol
 
 from lucid.benchmarks import bench_models, bench_ops, bench_train, bench_transfer
 
 _BASELINE_DIR = os.path.join(os.path.dirname(__file__), "baseline")
 _BASELINE_PATH = os.path.join(_BASELINE_DIR, "baseline.json")
 _DEFAULT_THRESHOLD = 15.0  # percent
+
+
+class BaselineError(ValueError):
+    """The baseline file is unusable, or a run cannot be merged into it; nothing was written."""
+
+
+class _Suite(Protocol):
+    """A benchmark module: ``run`` returns every result key under ``"<suite name>/"``."""
+
+    def run(self, verbose: bool = True) -> dict[str, object]: ...
+
+
+#: Suite name -> module.  The name is also the key prefix a suite owns in the baseline.
+_SUITES: dict[str, _Suite] = {
+    "ops": bench_ops,
+    "transfer": bench_transfer,
+    "train": bench_train,
+    "models": bench_models,
+}
 
 
 def _git_sha() -> str:
@@ -46,20 +94,14 @@ def _now_iso() -> str:
 def run_all(verbose: bool = True, suite: str = "all") -> dict[str, object]:
     """Run selected benchmark suites and return a flat results dict."""
     results: dict[str, object] = {}
-    if suite in ("all", "ops"):
-        results.update(bench_ops.run(verbose=verbose))
-    if suite in ("all", "transfer"):
-        results.update(bench_transfer.run(verbose=verbose))
-    if suite in ("all", "train"):
-        results.update(bench_train.run(verbose=verbose))
-    if suite in ("all", "models"):
-        results.update(bench_models.run(verbose=verbose))
+    for name, module in _SUITES.items():
+        if suite in ("all", name):
+            results.update(module.run(verbose=verbose))
     return results
 
 
-def _payload(results: dict[str, object]) -> dict[str, object]:
-    import platform
-
+def _stamp() -> dict[str, object]:
+    """Who recorded a run: commit, time and machine."""
     return {
         "commit": _git_sha(),
         "date": _now_iso(),
@@ -68,24 +110,166 @@ def _payload(results: dict[str, object]) -> dict[str, object]:
             "processor": platform.processor(),
             "python": platform.python_version(),
         },
-        "results": results,
     }
+
+
+def _write_json(payload: Mapping[str, object], path: str) -> None:
+    """Write ``payload`` so a failed write leaves the file at ``path`` as it was."""
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    tmp = f"{path}.tmp"
+    try:
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(payload, f, indent=2)
+        os.replace(tmp, path)
+    finally:
+        if os.path.exists(tmp):
+            os.remove(tmp)
 
 
 def save_json(results: dict[str, object], path: str) -> None:
     """Write this run on its own — the nightly job keeps one per night."""
-    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
-    with open(path, "w", encoding="utf-8") as f:
-        json.dump(_payload(results), f, indent=2)
+    _write_json({**_stamp(), "results": results}, path)
     print(f"\n   Results written → {path}")
 
 
-def save_baseline(results: dict[str, object]) -> None:
-    payload = _payload(results)
-    os.makedirs(os.path.dirname(_BASELINE_PATH), exist_ok=True)
-    with open(_BASELINE_PATH, "w", encoding="utf-8") as f:
-        json.dump(payload, f, indent=2)
-    print(f"\n✅ Baseline saved → {_BASELINE_PATH}  (commit {payload['commit']})")
+# ── baseline file ─────────────────────────────────────────────────────────────
+
+
+def _suite_of(key: str) -> str | None:
+    """The suite that owns a result key (its leading path segment), or None."""
+    head, sep, _ = key.partition("/")
+    return head if sep and head in _SUITES else None
+
+
+def _suites_in(results: Mapping[str, object]) -> list[str]:
+    present = {_suite_of(key) for key in results}
+    return [name for name in _SUITES if name in present]
+
+
+def _results_of(payload: Mapping[str, object]) -> dict[str, object]:
+    results = payload.get("results")
+    if not isinstance(results, dict):
+        raise BaselineError("not a baseline file (no top-level 'results' object)")
+    return results
+
+
+def _load_baseline(path: str) -> dict[str, object] | None:
+    """The parsed baseline file, None if there is none; BaselineError if it is not one."""
+    if not os.path.exists(path):
+        return None
+    with open(path, encoding="utf-8") as f:
+        payload = json.load(f)
+    if not isinstance(payload, dict):
+        raise BaselineError(f"{path}: not a baseline file (the top level is not an object)")
+    _results_of(payload)
+    return payload
+
+
+def _suite_stamps(baseline: Mapping[str, object]) -> dict[str, object]:
+    """Each suite's stamp.  A file from before ``suites`` existed was recorded in one go."""
+    suites = baseline.get("suites")
+    if isinstance(suites, dict):
+        return dict(suites)
+    stamp = {k: baseline[k] for k in ("commit", "date", "machine") if k in baseline}
+    return {name: dict(stamp) for name in _suites_in(_results_of(baseline))}
+
+
+def _describe_stamps(stamps: Mapping[str, object]) -> list[str]:
+    return [
+        f"{name}@{stamp.get('commit', 'unknown') if isinstance(stamp, dict) else 'unknown'}"
+        for name, stamp in stamps.items()
+    ]
+
+
+def _note_suites(note: object) -> list[str] | None:
+    """The suites a note is about; None for a note about the file as a whole."""
+    suites = note.get("suites") if isinstance(note, dict) else None
+    if isinstance(suites, list) and all(isinstance(s, str) for s in suites):
+        return suites
+    return None
+
+
+def _notes_of(baseline: Mapping[str, object]) -> list[object]:
+    notes = baseline.get("notes")
+    if notes is None:
+        return []
+    return notes if isinstance(notes, list) else [notes]
+
+
+def prune_notes(notes: list[object], suite: str) -> list[object]:
+    """The notes that still hold once ``suite`` has been re-recorded.
+
+    A note that named only ``suite`` is resolved and goes; one that named more keeps the others;
+    a note that names no suite is about the whole file and stays.
+    """
+    kept: list[object] = []
+    for note in notes:
+        suites = _note_suites(note)
+        if not isinstance(note, dict) or suites is None or suite not in suites:
+            kept.append(note)
+            continue
+        left = [s for s in suites if s != suite]
+        if left:
+            kept.append({**note, "suites": left})
+    return kept
+
+
+def _format_note(note: object) -> str:
+    suites = _note_suites(note)
+    if isinstance(note, dict) and suites is not None:
+        return f"[{', '.join(suites)}] {note.get('text', '')}"
+    return str(note)
+
+
+def build_baseline(
+    results: Mapping[str, object],
+    suite: str,
+    existing: Mapping[str, object] | None,
+    stamp: Mapping[str, object],
+) -> dict[str, object]:
+    """The baseline file after saving ``results`` of ``suite`` over ``existing``.
+
+    ``suite == "all"`` is a fresh file.  A single suite replaces its own entries and keeps the
+    rest of ``existing``; BaselineError (and nothing to write) if the run cannot be merged.
+    """
+    if suite == "all":
+        stamps = {name: dict(stamp) for name in _suites_in(results)}
+        return {**stamp, "suites": stamps, "results": dict(results)}
+    if suite not in _SUITES:
+        raise BaselineError(f"unknown suite {suite!r}; expected one of {sorted(_SUITES)}")
+    if not results:
+        raise BaselineError(f"suite {suite!r} produced no results; the baseline is left as it was")
+    stray = sorted(key for key in results if _suite_of(key) != suite)
+    if stray:
+        raise BaselineError(f"suite {suite!r} produced keys outside '{suite}/': {stray[:3]}")
+
+    old_results = _results_of(existing) if existing is not None else {}
+    old_stamps = _suite_stamps(existing) if existing is not None else {}
+    merged: dict[str, object] = {**stamp, "suites": {**old_stamps, suite: dict(stamp)}}
+    notes = prune_notes(_notes_of(existing) if existing is not None else [], suite)
+    if notes:
+        merged["notes"] = notes
+    kept = {k: v for k, v in old_results.items() if _suite_of(k) != suite}
+    merged["results"] = {**kept, **results}
+    return merged
+
+
+def save_baseline(results: dict[str, object], suite: str = "all") -> None:
+    """Record ``results`` (the output of ``run_all(suite=suite)``) as the baseline."""
+    existing = _load_baseline(_BASELINE_PATH) if suite != "all" else None
+    payload = build_baseline(results, suite, existing, _stamp())
+    _write_json(payload, _BASELINE_PATH)
+    commit = payload["commit"]
+    if suite == "all":
+        print(f"\n✅ Baseline saved → {_BASELINE_PATH}  (commit {commit})")
+        return
+    kept = [name for name in _suites_in(_results_of(payload)) if name != suite]
+    print(
+        f"\n✅ Baseline updated → {_BASELINE_PATH}  (suite '{suite}' re-recorded at commit "
+        f"{commit}; kept: {', '.join(kept) if kept else 'none'})"
+    )
+    for note in _notes_of(payload):
+        print(f"   note still open: {_format_note(note)}")
 
 
 def _is_latency_key(key: str) -> bool:
@@ -169,14 +353,17 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--suite",
-        choices=("all", "ops", "transfer", "train", "models"),
+        choices=("all", *_SUITES),
         default="all",
         help="Benchmark suite to run (default: all)",
     )
     parser.add_argument(
         "--save",
         action="store_true",
-        help="Save results as the new baseline (baseline/baseline.json)",
+        help=(
+            "Save results as the baseline (baseline/baseline.json): --suite all replaces the "
+            "file, a single suite is merged into it and keeps the other suites' entries"
+        ),
     )
     parser.add_argument(
         "--check",
@@ -204,16 +391,20 @@ def _build_parser() -> argparse.ArgumentParser:
 
 
 def _run_check(results: dict[str, object], threshold: float) -> None:
-    if not os.path.exists(_BASELINE_PATH):
+    payload = _load_baseline(_BASELINE_PATH)
+    if payload is None:
         print(f"\n⚠️  Baseline not found: {_BASELINE_PATH}")
         print("   Run with --save first to establish a baseline.")
         sys.exit(2)
-    with open(_BASELINE_PATH, encoding="utf-8") as f:
-        payload = json.load(f)
-    baseline_results = payload.get("results", {})
-    baseline_commit = payload.get("commit", "unknown")
-    print(f"\n   Baseline commit: {baseline_commit}")
-    regressions = print_comparison(results, baseline_results, threshold)
+    print(f"\n   Baseline commit: {payload.get('commit', 'unknown')}")
+    if "suites" in payload:
+        print("   Recorded per suite: " + ", ".join(_describe_stamps(_suite_stamps(payload))))
+    notes = _notes_of(payload)
+    if notes:
+        print("\n   Baseline notes (read these before trusting a regression):")
+        for note in notes:
+            print(f"   - {_format_note(note)}")
+    regressions = print_comparison(results, _results_of(payload), threshold)
     if regressions:
         print(f"\n💥 {len(regressions)} regression(s) detected.")
         sys.exit(1)
@@ -231,12 +422,16 @@ def main() -> None:
     results = run_all(verbose=verbose, suite=args.suite)
     if args.json:
         save_json(results, args.json)
-    if args.save:
-        save_baseline(results)
-        return
-    if args.check:
-        _run_check(results, args.threshold)
-        return
+    try:
+        if args.save:
+            save_baseline(results, args.suite)
+            return
+        if args.check:
+            _run_check(results, args.threshold)
+            return
+    except (BaselineError, json.JSONDecodeError) as exc:  # say so; the file is untouched
+        print(f"\n⚠️  {exc}")
+        sys.exit(2)
 
     print(f"\n── Summary ({len(results)} metrics) ──────────────────────────────────")
     for key in sorted(results):

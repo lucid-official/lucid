@@ -563,6 +563,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `1 ** z` of a complex tensor is ones for every `z`, an infinite or NaN element included, and a real tensor raised to a complex number (`x ** (2 + 0j)`) is computed in a complex dtype with the same table (LCD-1090).
 - `lucid.float_power(x, number)` keeps the number a scalar, so its power takes the scalar-exponent rules; float64 `float_power(x, 2)` is exactly `x * x` as the reference's (LCD-1090).
 
+- partial run_all --save merges, --check shows notes
+
 ### Added
 
 - expose Tracer.is_constant for a value kept past the call
