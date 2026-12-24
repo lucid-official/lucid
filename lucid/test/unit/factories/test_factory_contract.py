@@ -222,17 +222,24 @@ def test_full_like_fills_in_the_requested_dtype(device: str) -> None:
     assert lucid.full_like(src, 7).dtype is lucid.int32
 
 
+@pytest.mark.parametrize("dtype", [lucid.float32, lucid.int64], ids=["f32", "i64"])
+def test_a_complex_value_has_no_place_in_a_real_tensor(dtype: lucid.dtype) -> None:
+    """``full`` refuses it as the reference's fill does, ``tensor`` as its ingest does."""
+    with pytest.raises(RuntimeError, match="without overflow"):
+        lucid.full((2,), 2 + 3j, dtype=dtype)
+    with pytest.raises(TypeError):
+        lucid.tensor([2 + 3j], dtype=dtype)
+
+
 @pytest.mark.parametrize(
     ("value", "dtype", "error"),
     [
-        (2 + 3j, lucid.float32, TypeError),
-        (2 + 3j, lucid.int64, TypeError),
         (300, lucid.int8, OverflowError),
         (2**63, lucid.int64, OverflowError),
         (float("nan"), lucid.int32, ValueError),
         (float("inf"), lucid.int64, ValueError),
     ],
-    ids=["complex-f32", "complex-i64", "300-i8", "2^63-i64", "nan-i32", "inf-i64"],
+    ids=["300-i8", "2^63-i64", "nan-i32", "inf-i64"],
 )
 def test_fill_refuses_a_value_the_dtype_cannot_hold(
     value: complex, dtype: lucid.dtype, error: type[Exception]

@@ -26,6 +26,8 @@ from lucid import _promotion
 from lucid._C import engine as _C_engine
 from lucid._dispatch import _default_dtype_enum_cached, _impl_with_grad, _scalar_impl
 from lucid._dtype import _ENGINE_TO_DTYPE
+from lucid._scalar_cast import cast_scalar
+from lucid._types import Scalar
 
 _D = _C_engine.Dtype
 
@@ -280,6 +282,8 @@ def _fill(
     value = _promotion.as_number(value)
     if dtype in _FLOATING and isinstance(value, (bool, int, float)):
         return _C_engine.full(shape, float(value), dtype, device)
+    if isinstance(value, complex):
+        value = cast_scalar(dtype, value)
     v = _coerce(value, dtype)
     if (
         not shape
@@ -289,3 +293,18 @@ def _fill(
         scalar = _scalar_impl(v, dtype, device)
         return scalar if not shape else _C_engine.contiguous(_C_engine.broadcast_to(scalar, shape))
     return _C_engine.full(shape, float(v), dtype, device)
+
+
+def _fill_scalar(
+    shape: list[int], value: Scalar, dtype: _C_engine.Dtype, device: _C_engine.Device
+) -> _C_engine.TensorImpl:
+    r"""The fill of an op that takes a number for every element it writes.
+
+    A real number goes to the engine's ``full`` as it is; a complex one, which that does
+    not take, is read by value (:func:`_fill`).
+    """
+    if not isinstance(value, (int, float)):
+        value = _promotion.as_number(value)
+    if isinstance(value, complex):
+        return _fill(shape, value, dtype, device)
+    return _C_engine.full(shape, value, dtype, device)

@@ -12,6 +12,8 @@ import lucid
 from lucid._tensor.tensor import Tensor as _Tensor
 from lucid._tensor.tensor import Tensor  # public alias for NamedTuple field annotations
 from lucid._types import DeviceLike, DTypeLike
+from lucid._factories._build import _fill_scalar
+from lucid._scalar_cast import refuse_complex_argument
 from lucid._C import engine as _C_engine
 
 # Integer-dtype → struct format-code map, used by _int_tensor_to_list to
@@ -558,7 +560,7 @@ def pad_packed_sequence(
     T = longest if total_length is None else total_length
     B = batch_sizes_list[0]
 
-    out_impl = _C_engine.full(
+    out_impl = _fill_scalar(
         [T, B] + list(data.shape[1:]), padding_value, data._impl.dtype, data._impl.device
     )
     out_t = _Tensor.__new_from_impl__(out_impl)
@@ -655,6 +657,8 @@ def pad_sequence(
     >>> batch.shape                              # (B, T_max, F)
     (3, 5, 3)
     """
+    if not isinstance(padding_value, (int, float)):
+        refuse_complex_argument(padding_value, "pad_sequence", "padding_value", 3)
     if padding_side not in ("right", "left"):
         raise ValueError(f"padding_side must be 'right' or 'left', got {padding_side!r}")
     _check_sequences(sequences)

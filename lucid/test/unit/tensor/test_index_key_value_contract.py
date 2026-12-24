@@ -218,7 +218,7 @@ def test_python_scalars_keep_their_kind(device: str) -> None:
     assert i[1].item() == 2**60 + 1
     i[2] = -2.7
     assert i[2].item() == -2
-    with pytest.raises(TypeError):
+    with pytest.raises(RuntimeError, match="type float without overflow"):
         lucid.zeros(3, device=device)[0] = 1j
     with pytest.raises(OverflowError):
         lucid.zeros(3, dtype=lucid.int32, device=device)[0] = 2**40

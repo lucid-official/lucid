@@ -48,7 +48,7 @@ from lucid._dispatch import _cannot_cast_inplace, _unwrap, _wrap
 from lucid._ops._autocast import _autocast_entry
 from lucid._ops._dims import _dim_size, _wrap_dim
 from lucid._scalar_args import _as_int
-from lucid._scalar_cast import cast_scalar, scale_factors
+from lucid._scalar_cast import cast_scalar, refuse_complex_fill, scale_factors
 import lucid._C.engine as _C_engine
 from lucid._tensor._indexing import (
     _INDEX_DTYPES,
@@ -501,6 +501,7 @@ def index_fill(input: Tensor, dim: int, index: Tensor, value: Tensor | float) ->
     >>> lucid.index_fill(lucid.zeros(2, 3), 1, lucid.tensor([0, 2]), 1.0)
     tensor([[1., 0., 1.], [1., 0., 1.]])
     """
+    refuse_complex_fill(input._impl.dtype, value, "index_fill_")
     shape = list(input.shape)
     if not shape:
         shape = [1]

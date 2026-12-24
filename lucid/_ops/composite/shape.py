@@ -1369,7 +1369,7 @@ def constant_pad_nd(input: Tensor, pad: Sequence[int], value: Scalar = 0) -> Ten
     """Pad the trailing dimensions of ``input`` with constant ``value`` according to ``pad`` pairs."""
     import lucid.nn.functional as F
 
-    return F.pad(input, list(pad), mode="constant", value=float(value))
+    return F.pad(input, list(pad), mode="constant", value=value)
 
 
 def unravel_index(indices: Tensor, shape: int | Sequence[int]) -> tuple[Tensor, ...]:

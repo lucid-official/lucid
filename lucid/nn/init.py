@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, ParamSpec, TypeVar
 import lucid as _lucid
 from lucid import _promotion
 from lucid._C import engine as _C_engine
+from lucid._factories._build import _fill_scalar
 from lucid._ops._bool_refusal import refuse as _refuse
 from lucid._scalar_args import _as_float, _as_int
 
@@ -252,7 +253,7 @@ def constant_(tensor: Tensor, val: float) -> Tensor:
     True
     """
     return _fill_from_impl(
-        tensor, _C_engine.full(list(tensor.shape), val, tensor._impl.dtype, tensor._impl.device)
+        tensor, _fill_scalar(list(tensor.shape), val, tensor._impl.dtype, tensor._impl.device)
     )
 
 

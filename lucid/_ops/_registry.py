@@ -18,6 +18,7 @@ from lucid._C import engine as _C_engine
 from lucid._ops import _adapters as A  # accessor for every signature-normaliser
 from lucid._ops import _dim_adapters as DA  # the adapters that only read a dim
 from lucid._ops._aliases import ALIASES, OpAlias, narrowed
+from lucid._ops._masked import _masked_fill_adapter, _masked_select_adapter
 from lucid._ops._reduce import _logical_not_adapter, _make_logical_adapter
 from lucid._ops._division import _make_div_adapter, _make_round_adapter
 from lucid._ops._products import _dot_adapter, _inner_adapter, _outer_adapter
@@ -399,7 +400,7 @@ _REGISTRY: list[OpEntry] = [
     # match reference behaviour, so they need adapters rather than direct
     # engine bindings.
     OpEntry("where",       A._where_adapter, 0, free_fn_name="where"),
-    OpEntry("masked_fill", A._masked_fill_adapter, 1,
+    OpEntry("masked_fill", _masked_fill_adapter, 1,
             method_name="masked_fill", free_fn_name="masked_fill",
             extra_kwargs=["value"]),
 
@@ -574,7 +575,7 @@ _REGISTRY: list[OpEntry] = [
 
     # masked_select: engine kernel returns a flat 1-D tensor of selected
     # elements.  Both inputs are tensors so n_tensor_args=2.
-    OpEntry("masked_select", A._masked_select_adapter, 2,
+    OpEntry("masked_select", _masked_select_adapter, 2,
             method_name="masked_select", free_fn_name="masked_select"),
 
     # isclose: composite op with rtol/atol/equal_nan keyword arguments.

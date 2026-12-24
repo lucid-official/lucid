@@ -52,6 +52,7 @@ from lucid._C import engine as _C_engine
 from lucid._dispatch import _wrap
 from lucid._dtype import _ENGINE_TO_DTYPE
 from lucid._factories._build import _fill
+from lucid._scalar_cast import ScalarRead, cast_scalar
 from lucid._factories.converters import _to_impl
 
 if TYPE_CHECKING:
@@ -948,6 +949,8 @@ def _normalize_value(
     if impl is None:
         value = _promotion.as_number(value)
         if isinstance(value, _promotion.NUMBER):
+            if isinstance(value, complex):
+                value = cast_scalar(dst.dtype, value, read=ScalarRead.ASSIGN)
             return _fill(shape, value, dst.dtype, dst.device)
         impl = _to_impl(value, device=dst.device)
     if impl.device != dst.device:

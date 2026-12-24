@@ -18,6 +18,7 @@ from lucid._ops._bool_refusal import (
     refuse_mixed as _refuse_mixed,
 )
 from lucid._ops._dims import _dim_size, _wrap_dim
+from lucid._scalar_cast import ScalarRead, cast_scalar, double_scalar, kernel_scalar
 from lucid._types import GeluApproximate
 from lucid.nn.functional._distance import (
     cosine_similarity as cosine_similarity,
@@ -146,6 +147,8 @@ def leaky_relu(input: Tensor, negative_slope: float = 0.01, inplace: bool = Fals
     """
     if inplace:
         return _in_place(input, "leaky_relu_", lambda t: leaky_relu(t, negative_slope))
+    if isinstance(negative_slope, complex):
+        negative_slope = kernel_scalar(input._impl.dtype, negative_slope, "leaky_relu")
     return _wrap(_C_engine.leaky_relu(_unwrap(input), negative_slope))
 
 
@@ -195,6 +198,8 @@ def elu(input: Tensor, alpha: float = 1.0, inplace: bool = False) -> Tensor:
     >>> elu(x)
     tensor([-0.8647, -0.6321, 0., 1.])
     """
+    if isinstance(alpha, complex):
+        alpha = kernel_scalar(input._impl.dtype, alpha, "elu")
     return (
         _in_place(input, "elu_", lambda t: elu(t, alpha))
         if inplace
@@ -632,6 +637,10 @@ def softplus(input: Tensor, beta: float = 1.0, threshold: float = 20.0) -> Tenso
     >>> softplus(x)
     tensor([0.1269, 0.6931, 2.127])
     """
+    if isinstance(beta, complex):
+        beta = kernel_scalar(input._impl.dtype, beta, "softplus")
+    if isinstance(threshold, complex):
+        threshold = kernel_scalar(input._impl.dtype, threshold, "softplus")
     if beta == 1.0 and threshold >= 50.0:
         # Hot-path: the bare engine kernel is already correct here.
         return _wrap(_C_engine.softplus(_unwrap(input)))
@@ -844,6 +853,8 @@ def celu(input: Tensor, alpha: float = 1.0, inplace: bool = False) -> Tensor:
     >>> celu(x, alpha=1.0)
     tensor([-0.8647, -0.6321, 0., 1.])
     """
+    if isinstance(alpha, complex):
+        alpha = double_scalar(alpha)
     if alpha == 0.0:
         raise _C_engine.InvalidArgument("ZeroDivisionError: alpha cannot be 0 for CELU")
     _refuse("celu", input)
@@ -1054,7 +1065,7 @@ def threshold(input: Tensor, threshold: float, value: float, inplace: bool = Fal
     )
 
 
-def _threshold(x: Tensor, threshold: float, value: float) -> Tensor:
+def _threshold(x: Tensor, threshold: complex, value: complex) -> Tensor:
     # ``x <= t ? v : x``, not ``x > t ? x : v``.  The two are the same
     # function everywhere except at NaN, where *both* comparisons are
     # false — so the first keeps the NaN and the second replaces it with
@@ -1063,8 +1074,12 @@ def _threshold(x: Tensor, threshold: float, value: float) -> Tensor:
     # show for it.  The reference is the first.  (The public function's
     # ``threshold`` argument shadows its own name, hence this helper.)
     _refuse_bool("threshold", x)
+    if isinstance(threshold, complex):
+        threshold = cast_scalar(x._impl.dtype, threshold, read=ScalarRead.OP_MATH)
+    if isinstance(value, complex):
+        value = cast_scalar(x._impl.dtype, value)
     replaced = x <= threshold
-    replacement = _l.full_like(x, float(value))
+    replacement = _l.full_like(x, value)
     return _keep_in_graph(_l.where(replaced, replacement, x), x)
 
 

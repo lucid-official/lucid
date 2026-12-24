@@ -31,9 +31,14 @@ from lucid._engine_scope import refuse_trace
 from lucid._tensor._copy import _tensor_deepcopy
 from lucid._tensor._indexing import _adopt_inplace
 from lucid._tensor_args import guard_methods, require_tensor, slot_name
-from lucid._ops._adapters import _clip_adapter, _clip_dtype, _clip_scalar_bounds
+from lucid._ops._adapters import (
+    _clip_adapter,
+    _clip_dtype,
+    _clip_scalar_bounds,
+    _refuse_complex_bound,
+)
 from lucid._ops._registry import _REGISTRY, OpEntry, _bind_leading
-from lucid._scalar_cast import scale_factors
+from lucid._scalar_cast import clamp_bounds, scale_factors
 
 if TYPE_CHECKING:
     from lucid._tensor.tensor import Tensor
@@ -141,24 +146,22 @@ def _fixed_arity_method(e: OpEntry, tensor_cls: type) -> object:
 
 def _masked_fill_(self: Tensor, mask: Tensor, value: float | Tensor) -> Tensor:
     """Fill elements of ``self`` where ``mask`` is ``True`` with ``value``, in place."""
-    from lucid._ops.composite._shared import _is_tensor
+    import lucid
     from lucid._ops.composite.indexing import _write_inplace
 
-    if _is_tensor(value):
+    if isinstance(value, lucid.Tensor):
         if value.ndim != 0:
             raise RuntimeError("masked_fill_ only supports a 0-dimensional value tensor")
         if value.requires_grad:
-            import lucid
-
             return _write_inplace(
                 self,
                 "masked_fill_",
                 lambda base: lucid.where(mask, value.to(base.dtype), base),
                 value,
             )
-        scalar = float(value.item())
+        scalar = value.item()
     else:
-        scalar = float(value)
+        scalar = value
     return _write_inplace(self, "masked_fill_", lambda base: base.masked_fill(mask, scalar))
 
 
@@ -735,6 +738,11 @@ def _clamp_inplace(
     in-place write and names itself in its errors.
     """
     impl = self._impl
+    if name in ("clamp_min_", "clamp_max_"):
+        _refuse_complex_bound(max if min is None else min)
+    elif not _promotion.is_integral(impl.dtype):
+        # An integer or bool tensor is refused below: the bound promotes it to complex.
+        min, max = clamp_bounds(impl.dtype, min, max)
     dt = _clip_dtype(impl, min, max)
     if dt != impl.dtype:
         if not _promotion.can_cast(dt, impl.dtype):

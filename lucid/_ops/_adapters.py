@@ -27,7 +27,8 @@ from lucid._dispatch import (
     _unwrap_or_scalar,
 )
 from lucid._dtype import _ENGINE_TO_DTYPE
-from lucid._ops._bool_refusal import BOOL_CODE, bool_refusal, is_bool, refuse_unless_bool
+from lucid._factories._build import _fill_scalar
+from lucid._ops._bool_refusal import BOOL_CODE, bool_refusal, is_bool
 from lucid._ops._bool_refusal import refuse, refuse_unlike
 from lucid._ops._dims import (
     _dim_size,
@@ -38,7 +39,7 @@ from lucid._ops._dims import (
     _wrap_dims,
 )
 from lucid._ops._reduce import _ValuesIndices, _logical_not_adapter
-from lucid._scalar_cast import ScalarRead, check_alpha, check_pow_scalar, scale_factor
+from lucid._scalar_cast import ScalarRead, check_alpha, check_pow_scalar, clamp_bounds, scale_factor
 from lucid._scalar_args import _as_int
 from lucid._tensor_args import require_tensor, require_tensors
 from lucid._types import Scalar, TensorOrScalar
@@ -338,7 +339,7 @@ def _scatter_adapter(
     axis = _as_int("scatter", "dim", dim)
     src = _promotion.as_number(src)
     if isinstance(src, _promotion.NUMBER):
-        src_impl = _C_engine.full(list(idx_impl.shape), src, x_impl.dtype, x_impl.device)
+        src_impl = _fill_scalar(list(idx_impl.shape), src, x_impl.dtype, x_impl.device)
     else:
         src_impl = _unwrap(src)
         if src_impl.dtype != x_impl.dtype:
@@ -353,52 +354,6 @@ def _scatter_adapter(
     if kernel is None:
         raise ValueError(f"scatter: reduce must be 'add' or 'multiply', got {reduce!r}")
     return kernel(x_impl, idx_impl, src_impl, axis)
-
-
-def _broadcast_with_mask(op: str, a_impl: _Impl, mask: _Impl) -> tuple[_Impl, _Impl]:
-    """``a_impl`` and ``mask`` broadcast to their common shape, as the reference's are.
-
-    The engine's masked kernels walk the two buffers side by side, so each
-    operand has to arrive at the shape the other one sees.
-    """
-    a_shape = list(a_impl.shape)
-    m_shape = list(mask.shape)
-    rank = max(len(a_shape), len(m_shape))
-    a_full = [1] * (rank - len(a_shape)) + a_shape
-    m_full = [1] * (rank - len(m_shape)) + m_shape
-    shape: list[int] = []
-    for i, (x, y) in enumerate(zip(a_full, m_full, strict=True)):
-        if x != y and 1 not in (x, y):
-            raise ValueError(
-                f"{op}: input shape {tuple(a_shape)} and mask shape "
-                f"{tuple(m_shape)} do not broadcast (dimension {i}: {x} vs {y})"
-            )
-        shape.append(0 if 0 in (x, y) else max(x, y))
-    if a_shape != shape:
-        a_impl = _C_engine.broadcast_to(a_impl, shape)
-    if m_shape != shape:
-        mask = _C_engine.broadcast_to(mask, shape)
-    return a_impl, mask
-
-
-def _masked_select_adapter(a_impl: _Impl, mask: _Impl) -> _Impl:
-    """masked_select(a, mask) — ``a``'s elements where ``mask`` holds, as 1-D.
-
-    Both operands broadcast to their common shape first, as the reference
-    framework's do.  The engine kernel did not: given a mask of a different
-    shape it walked the two buffers side by side, so a row mask returned
-    the first row's picks only and a broadcast input read past its end.
-    The kernel also records no graph, so an input that tracks gradients
-    goes through boolean indexing instead, which scatters the gradient
-    back to the selected positions.
-    """
-    refuse_unless_bool("masked_select", mask, "mask")
-    a_impl, mask = _broadcast_with_mask("masked_select", a_impl, mask)
-    if a_impl.requires_grad and _C_engine.grad_enabled():
-        from lucid._dispatch import _wrap
-
-        return _unwrap(_wrap(a_impl)[_wrap(mask)])
-    return _C_engine.masked_select(_C_engine.contiguous(a_impl), _C_engine.contiguous(mask))
 
 
 def _sort_adapter(
@@ -1130,6 +1085,7 @@ def _clip_adapter(
     propagate NaN across floating-point operands) to match the reference
     framework's ``clamp(Tensor, min=Tensor, max=Tensor)`` overload.
     """
+    min, max = clamp_bounds(x_impl.dtype, min, max)
     tgt = _clip_dtype(x_impl, min, max)
     if tgt != x_impl.dtype:
         x_impl = _C_engine.astype(x_impl, tgt)
@@ -1155,10 +1111,17 @@ def _clip_adapter(
     return _clip_both_impls(x_impl, lo_impl, hi_impl, is_float)
 
 
+def _refuse_complex_bound(bound: object) -> None:
+    """``clamp_min`` and ``clamp_max`` take no complex bound, on any dtype."""
+    if isinstance(_promotion.as_number(bound), complex):
+        raise NotImplementedError("clamp is not supported for complex types")
+
+
 def _clamp_min_adapter(x_impl: _Impl, min: TensorOrScalar) -> _Impl:
     """clamp_min(x, min) — raise elements below ``min`` to ``min``."""
     if min is None:
         raise TypeError("clamp_min(): argument 'min' must not be None")
+    _refuse_complex_bound(min)
     return _clip_adapter(x_impl, min, None)
 
 
@@ -1166,6 +1129,7 @@ def _clamp_max_adapter(x_impl: _Impl, max: TensorOrScalar) -> _Impl:
     """clamp_max(x, max) — lower elements above ``max`` to ``max``."""
     if max is None:
         raise TypeError("clamp_max(): argument 'max' must not be None")
+    _refuse_complex_bound(max)
     return _clip_adapter(x_impl, None, max)
 
 
@@ -1222,34 +1186,6 @@ def _nonzero_adapter(a_impl: _Impl, *, as_tuple: bool = False) -> _Impl | tuple[
     if not a_impl.shape:
         a_impl = _C_engine.reshape(a_impl, [1])
     return tuple(_C_engine.unbind(_C_engine.nonzero(a_impl), 1))
-
-
-def _masked_fill_adapter(x_impl: _Impl, mask: Tensor, value: float) -> _Impl:
-    """masked_fill(x, mask, value) — auto-cast mask to bool.
-
-    ``x`` and the mask broadcast to their common shape, as the reference's
-    do: the engine kernel reads them side by side, so a ``[2, 1, 1, 4]``,
-    ``[4]`` or 0-d mask against a ``[2, 3, 4, 4]`` input raised
-    ``ShapeMismatch`` instead.
-
-    An integer or bool tensor has no infinity and no NaN, and the engine's
-    cast wrote whatever the conversion gave: ``-inf`` became ``INT64_MIN``
-    with nothing to say so, which then reads as a huge negative number
-    rather than a mask.  The reference refuses such a value, and so does
-    this; a finite one is cast to the tensor's dtype as before.
-    """
-    m = _unwrap(mask)
-    if m.dtype != _C_engine.Bool:
-        m = _C_engine.astype(m, _C_engine.Bool)
-    x_impl, m = _broadcast_with_mask("masked_fill", x_impl, m)
-    fill = float(value)
-    if not math.isfinite(fill) and _promotion.is_integral(x_impl.dtype):
-        dtype = _ENGINE_TO_DTYPE.get(x_impl.dtype, x_impl.dtype)
-        raise RuntimeError(
-            f"masked_fill: {fill} cannot be written into a {dtype} tensor, "
-            "which has no infinity or NaN — cast it to a floating dtype first"
-        )
-    return _C_engine.masked_fill(x_impl, m, fill)
 
 
 # ── Stats / search / combinatorial ───────────────────────────────────────────

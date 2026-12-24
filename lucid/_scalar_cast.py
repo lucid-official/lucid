@@ -1,4 +1,4 @@
-"""A Python scalar read as the element type of the tensor it scales (LCD-1076, LCD-1078).
+"""A Python scalar read as the element type of a tensor (LCD-1076, LCD-1078, LCD-1080).
 
 ``alpha`` and ``beta`` of the ``add`` family and the scaled products, ``value`` of
 ``addcmul`` / ``addcdiv``, the ``weight`` of ``lerp`` and the exponent of an in-place
@@ -23,6 +23,17 @@ finite number past the largest value of a floating type is refused (infinity and
 not).  A bool tensor reads any scalar as ``value != 0`` and refuses none.
 
 Which type a *half* tensor's scalar is read as depends on the op (:class:`ScalarRead`).
+
+A *complex* number that is written into a tensor or handed to a kernel as a number (a fill
+value, a slope, a threshold, a bound) follows one of three rules of the reference, and each
+is owned here too:
+
+* by value -- :func:`cast_scalar`, or :func:`kernel_scalar` where the op goes on to refuse
+  the dtype itself: ``0j`` is 0 and ``1j`` has no value in a real type;
+* by type -- :func:`refuse_complex_fill` (``index_fill``) and :func:`refuse_complex_argument`
+  (``pad``, ``pad_sequence``): even ``0j`` is refused;
+* by the op -- :func:`clamp_bounds`: a real floating tensor reads the bound by value, any
+  other refuses complex bounds altogether.
 
 Both start from a Python number, and a scale factor does not always arrive as one.  The
 reference takes a 0-d tensor for a ``Scalar`` argument and reads it as the number it holds
@@ -66,6 +77,8 @@ class ScalarRead(enum.Enum):
 
     STORAGE = enum.auto()
     OP_MATH = enum.auto()
+    #: Item assignment, which reads a half tensor's scalar as ``double``.
+    ASSIGN = enum.auto()
 
 
 class _Element(abc.ABC):
@@ -216,7 +229,8 @@ def _elements() -> dict[int, _Element]:
 _STORAGE = _elements()
 #: A half tensor's scalar is a ``float`` where an op accumulates in float32.
 _OP_MATH = {**_STORAGE, _D.F16.value: _STORAGE[_D.F32.value], _D.BF16.value: _STORAGE[_D.F32.value]}
-_READERS = {ScalarRead.STORAGE: _STORAGE, ScalarRead.OP_MATH: _OP_MATH}
+_ASSIGN = {**_STORAGE, _D.F16.value: _STORAGE[_D.F64.value], _D.BF16.value: _STORAGE[_D.F64.value]}
+_READERS = {ScalarRead.STORAGE: _STORAGE, ScalarRead.OP_MATH: _OP_MATH, ScalarRead.ASSIGN: _ASSIGN}
 _INT64 = _STORAGE[_D.I64.value]
 
 
@@ -412,6 +426,164 @@ def cast_scalar(
     if by_type and (isinstance(factor, bool) or _promotion.is_integral(dtype)):
         return factor
     return _element(dtype, read).read(factor)
+
+
+def kernel_scalar(
+    dtype: _C_engine.Dtype, value: complex, op: str, *, read: ScalarRead = ScalarRead.OP_MATH
+) -> Scalar:
+    """The real number a floating-point kernel's scalar argument ``value`` stands for.
+
+    For the ops whose kernel exists for real floating dtypes only (the slope of
+    ``leaky_relu``, ``alpha`` of ``elu``, the shrink and softplus thresholds).  A floating
+    tensor reads the complex number by value.  A bool or integer one is left for the op to
+    refuse, as it refuses a real argument, so what it is handed here is the real part.  A
+    complex one is refused here: with the imaginary part gone nothing downstream would
+    tell that the argument had one.
+
+    Parameters
+    ----------
+    dtype : Dtype
+        The dtype of the op's tensor.
+    value : complex
+        The argument.
+    op : str
+        The op's name, for the refusal.
+    read : ScalarRead, optional
+        What a half ``dtype`` reads it as.
+
+    Returns
+    -------
+    float
+        The argument as the kernel reads it.
+
+    Raises
+    ------
+    RuntimeError
+        ``value`` has an imaginary part and ``dtype`` is a real floating type.
+    NotImplementedError
+        ``dtype`` is complex.
+    """
+    if _promotion.is_complex(dtype):
+        raise NotImplementedError(f"{op}: dtype not supported")
+    if _promotion.is_integral(dtype):
+        return value.real
+    return _element(dtype, read).real_part(value)
+
+
+def double_scalar(value: complex) -> float:
+    """The complex ``value`` read by value as a ``double``, whatever the tensor's dtype.
+
+    What the reference does for a bound of ``clamp``, ``alpha`` of ``celu`` and ``lambd`` of
+    ``softshrink``.
+
+    Parameters
+    ----------
+    value : complex
+        The argument.
+
+    Returns
+    -------
+    float
+        Its real part.
+
+    Raises
+    ------
+    RuntimeError
+        ``value`` has an imaginary part.
+    """
+    return float(_STORAGE[_D.F64.value].real_part(value))
+
+
+def refuse_complex_fill(dtype: _C_engine.Dtype, value: object, op: str) -> None:
+    """Refuse a complex fill ``value`` for a real tensor by its type, as ``index_fill`` does.
+
+    Parameters
+    ----------
+    dtype : Dtype
+        The dtype of the tensor being filled.
+    value : object
+        The fill value: a number, or a tensor.
+    op : str
+        The name the refusal uses (the reference's is the in-place kernel's).
+
+    Raises
+    ------
+    RuntimeError
+        ``value`` is complex (a number, or a tensor of a complex dtype) and ``dtype`` is not.
+    """
+    value = _promotion.as_number(value)
+    impl = _promotion.try_unwrap(value)
+    is_complex = isinstance(value, complex) if impl is None else _promotion.is_complex(impl.dtype)
+    if is_complex and not _promotion.is_complex(dtype):
+        raise RuntimeError(
+            f"{op}(): Converting complex Scalar to non-complex type is not supported"
+        )
+
+
+def refuse_complex_argument(value: object, op: str, name: str, position: int) -> None:
+    """Refuse a complex number for an argument the reference declares ``float``.
+
+    Its argument parser does this before the op looks at anything, so neither the dtype nor a
+    zero imaginary part matters.
+
+    Parameters
+    ----------
+    value : object
+        The argument as passed.
+    op : str
+        The op's name.
+    name : str
+        The argument's name.
+    position : int
+        The argument's 1-based position in the reference's signature.
+
+    Raises
+    ------
+    TypeError
+        ``value`` is a complex number.
+    """
+    if isinstance(_promotion.as_number(value), complex):
+        raise TypeError(
+            f"{op}(): argument '{name}' (position {position}) must be float, not complex"
+        )
+
+
+def clamp_bounds[B](dtype: _C_engine.Dtype, low: B, high: B) -> tuple[B | Scalar, B | Scalar]:
+    """``clamp``'s bounds with every complex number read, or refused.
+
+    A real floating tensor reads a complex bound as a ``double``.  A bool, integer or complex
+    tensor has no ``clamp`` with a complex bound.  Bounds that are not complex are returned
+    as they are.
+
+    Parameters
+    ----------
+    dtype : Dtype
+        The dtype of the tensor being clamped.
+    low, high : object
+        The bounds: numbers, tensors or ``None``.
+
+    Returns
+    -------
+    tuple
+        ``(low, high)`` without complex numbers.
+
+    Raises
+    ------
+    NotImplementedError
+        A bound is complex and ``dtype`` is not a real floating type.
+    RuntimeError
+        A bound has an imaginary part.
+    """
+    numbers = (_promotion.as_number(low), _promotion.as_number(high))
+    if not any(isinstance(n, complex) for n in numbers):
+        return low, high
+    if _promotion.is_integral(dtype) or _promotion.is_complex(dtype):
+        raise NotImplementedError("clamp is not supported for complex types")
+    read_low, read_high = (
+        double_scalar(n) if isinstance(n, complex) else bound
+        for n, bound in zip(numbers, (low, high), strict=True)
+    )
+    return read_low, read_high
 
 
 def check_pow_scalar(dtype: _C_engine.Dtype, exponent: object) -> None:

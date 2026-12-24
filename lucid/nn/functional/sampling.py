@@ -16,6 +16,7 @@ from lucid._ops._bool_refusal import (
     refuse_integral as _refuse_integral,
 )
 from lucid._ops._reduce import _require_floating
+from lucid._scalar_cast import refuse_complex_argument
 from lucid._scalar_args import _as_int
 from lucid.nn.functional._inplace import _keep_in_graph
 from lucid.nn.functional._grid_sampling import (
@@ -861,6 +862,8 @@ def pad(
         raise _C_engine.NotImplementedError(
             f"pad: unrecognised padding mode {mode!r}; expected one of {sorted(_PAD_MODES)}"
         )
+    if value is not None and not isinstance(value, (int, float)):
+        refuse_complex_argument(value, "pad", "value", 4)
     pad_pairs = _flat_to_per_dim_pairs(pad, input.ndim)
     if mode != "constant":
         if value is not None and value != 0:

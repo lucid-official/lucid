@@ -6,6 +6,7 @@ Re-exported by :mod:`lucid.nn.functional.activations`.
 from lucid._C import engine as _C_engine
 from lucid._dispatch import _float_operand, _unwrap, _wrap
 from lucid._ops._bool_refusal import refuse, refuse_bool
+from lucid._scalar_cast import ScalarRead, double_scalar, kernel_scalar
 from lucid._tensor.tensor import Tensor
 from lucid.nn.functional._inplace import _dead_zone_zero, _keep_in_graph
 
@@ -51,6 +52,8 @@ def hardshrink(input: Tensor, lambd: float = 0.5) -> Tensor:
     >>> hardshrink(x, lambd=0.5)
     tensor([-1., 0., 0., 0., 1.])
     """
+    if isinstance(lambd, complex):
+        lambd = kernel_scalar(input._impl.dtype, lambd, "hardshrink", read=ScalarRead.STORAGE)
     refuse("hardshrink", input)
     outside = _unwrap((input > lambd) | (input < -lambd))
     return _keep_in_graph(
@@ -143,6 +146,8 @@ def softshrink(input: Tensor, lambd: float = 0.5) -> Tensor:
     >>> softshrink(x, lambd=0.5)
     tensor([-0.5, 0., 0., 0., 0.5])
     """
+    if isinstance(lambd, complex):
+        lambd = double_scalar(lambd)
     if lambd < 0.0:
         raise _C_engine.InvalidArgument(
             f"softshrink: lambd must be no less than 0.0, but got {lambd}"
