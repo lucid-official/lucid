@@ -773,6 +773,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Performance
 
+- CPU `F.normalize` over one `dim` and Global Response Normalization run their forward and backward in parallel and vectorised. On an M4 Max, `F.normalize` of a 64x256x28x28 input over its channels takes 0.79 ms instead of 15.4 (backward 2.7 instead of 17.9), and GRN of 32x64x56x56 takes 0.33 ms instead of 3.3 (backward 1.3 instead of 7.1). Results do not depend on the core count. They differ from before by rounding: float32 GRN gradients are closer to the exact value, and `F.normalize` with a non-integer order such as 1.3 is within 2.8 ulp, up from 1.5 (LCD-1153).
+
 - Drop the redundant Python `contiguous` call in `Tensor.copy_` so non-contiguous views pack straight into dense destinations (64 MiB `x.copy_(y.t())` peak rise drops from 64.16 MB to 0.11 MB on Mac Studio, and broadcast `x.copy_(y)` from 128.16 MB to 64.14 MB), while hardening overlapping CPU strided copies, `memmove` self-copies, Metal `SharedStorage` isolation, `write_into_shared` packing, and `assign_from` leaf tracking, and correcting six stale GPU-private engine comments (LCD-1016).
 - pool the MAE sets without rank-6 views
 - group_norm works at rank 2, not (N, G, C/G, H, W)
@@ -831,9 +833,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Metal `max_pool1d/2d/3d` and `avg_pool1d/2d/3d` forward is one kernel per op instead of a materialised `as_strided` window tensor reduced by MLX (and, for max, a nine-slice `where` chain over it to find each winner's index). The ResNet-18 stem max pool forward (`[16, 64, 112, 112]`, 3x3 stride 2 pad 1) was 11.0 ms on the Mac Studio against the reference's 0.34 ms, and the 2x2 tiling pool 2.8 ms against 0.35; they are now 0.52 ms and 0.44 ms (at the reference), the stem avg pool 0.88 → 0.38 ms, and a ResNet-18 batch-16 training step 50.1 → 39.0 ms (1.58× → 1.25× the reference, Mac Studio M4 Max, load 3.5) (LCD-1161). Values are bit-identical (a maximum is one of the inputs), ties still go to the first maximum in row-major window order, a NaN still beats every number and the first NaN wins, padding is skipped, and `ceil_mode`, `count_include_pad` and half-precision accumulation (float32 window sums) are unchanged. Empty tensors, windows of more than 256 elements and dtypes other than float16/bfloat16/float32 (max also int8..int64) keep the previous formulation.
 
-- parallel lp_normalize and GRN kernels (LCD-1153)
-
 ### Tooling
+
+- The phase gate's `core:rest` job spends much less time in two test files. Tests that collect garbage in loops freeze the heap that predates their module, and each rules-audit control mutation runs only the test it names. The job's limit is 80 minutes, up from 60 (LCD-1178).
 
 - `tools/bench_vs_ref.py`: a Lucid-versus-reference benchmark for the performance gates (`python -m tools.bench_vs_ref`). It times four model workloads (ResNet-18 train step, GPT-2-small-shape train step, ViT-B/16 inference, a small GPT) and the conv2d, batch_norm, matmul, scaled-dot-product attention, layer_norm, softmax, reduction and strided-argmax micro workloads on `cpu` and `metal`, each framework in a fresh process, three rounds alternating who goes first, reporting the median of the round medians with the machine load. The table is sorted by ratio with cells over 1.5x flagged; `--json` saves a run and `--compare BASELINE` exits non-zero when a cell got more than `--threshold` worse (judged by ratio, so the reference's own drift cancels). Without the reference installed it prints Lucid's times alone and exits 0 (LCD-1143).
 - Guards for the trace-node unwind: Python tests for the three `quantized_matmul` refusals and two real nested-scope refusals (`einsum`, one erasing the refused node from the middle of the vector), a source scan that pins every raw `on_op_enter` caller, and gtest cases for `PendingNode` / `OpScopeFull` (refusal, nested, mid-vector erase, mint during another exception's unwind). Adds `compile::TracerInstall` (RAII install/restore) for callers that need a tracer without a bare `set_current_tracer` (LCD-1125).
