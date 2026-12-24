@@ -631,10 +631,10 @@ def arange(
 
     Notes
     -----
-    Float rounding can move the count by $\pm 1$ (use `linspace` for an exact
-    one) and a float element's last bit.  An integer dtype truncates the
-    arguments first.  An ``int64`` result of integer arguments is exact at any
-    magnitude.
+    A float element is ``start + i * step`` rounded once; the reference's
+    vector loop can differ in the last bit.  Float rounding can move the count
+    by $\pm 1$ (`linspace` has an exact one).  An integer dtype truncates the
+    arguments first; ``int64`` is exact at any magnitude.
 
     Examples
     --------
@@ -643,18 +643,12 @@ def arange(
     >>> x.tolist(), x.dtype
     ([0, 1, 2, 3, 4], lucid.int64)
 
-    One float argument makes the result floating point:
-
     >>> y = lucid.arange(1.0, 2.0, 0.25)
     >>> y.tolist(), y.dtype
     ([1.0, 1.25, 1.5, 1.75], lucid.float32)
 
-    Descending sequence:
-
     >>> lucid.arange(5, 0, -1).tolist()
     [5, 4, 3, 2, 1]
-
-    Integers past $2^{53}$ stay exact:
 
     >>> lucid.arange(2**53 + 1, 2**53 + 3).tolist()
     [9007199254740993, 9007199254740994]
@@ -665,7 +659,12 @@ def arange(
     stop = _arange_number(end)
     stride = _arange_number(step)
     _dt, _dev, _rg = normalize_factory_kwargs(dtype, device, requires_grad)
-    _refuse_arange_range(first, stop, stride)
+    # Nothing refuses int64 integers that count up to ``end``.
+    plain = type(first) is type(stop) is type(stride) is int and (
+        0 < stride <= _INT64_MAX and _INT64_MIN <= first <= stop <= _INT64_MAX
+    )
+    if not plain:
+        _refuse_arange_range(first, stop, stride)
     impl: _C_engine.TensorImpl | None = None
     if isinstance(first, int) and isinstance(stop, int) and isinstance(stride, int):
         if dtype is None:
@@ -674,7 +673,8 @@ def arange(
         if _dt == _C_engine.I64 and stride != 0 and widest > _EXACT_IN_DOUBLE:
             impl = _exact_int64_arange(first, stop, stride, _dev)
     if impl is None:
-        _refuse_arange_values(_dt, first, stop, stride)
+        if not plain:
+            _refuse_arange_values(_dt, first, stop, stride)
         impl = _C_engine.arange(first, stop, stride, _dt, _dev)
     return _wrap(_leaf(impl, _rg))
 

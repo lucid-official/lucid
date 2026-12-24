@@ -1,27 +1,48 @@
-"""``arange`` gives the reference's elements, lengths and refusals (LCD-1175).
+"""``arange``'s elements, lengths and refusals (LCD-1175).
 
-Every element was ``start + i * step`` in double precision, so a float
-sequence could be a last bit off and an integer one with a fractional argument
-had other values and another length.  The rule now has one owner,
-``core/Arange.h``.  Integer ``logspace`` converted a power past its dtype with
-undefined behaviour; it saturates as the reference does.
-
-The reference cuts a sequence longer than 32768 elements between its threads,
-which changes last bits, so the sweep compares against its single-threaded
-answer.
+A float element is ``start + i * step`` rounded once in double and once to the
+dtype.  The reference's vector loop steps on from the first element of each
+SIMD vector, so its last bits differ and depend on the vector width and the
+thread count; floats are compared with the exact value, and with the reference
+within the error that loop can make.  Integers, lengths and refusals are the
+reference's.  The rule has one owner, ``core/Arange.h``.  Integer ``logspace``
+converted a power past its dtype with undefined behaviour; it saturates as the
+reference does.
 """
 
 import math
 import random
 from collections.abc import Callable, Iterator
+from fractions import Fraction
 from types import ModuleType
 
 import pytest
 
 import lucid
+import lucid.nn as nn
 
 _FLOATS = ["float16", "bfloat16", "float32", "float64"]
 _INTS = ["int8", "int16", "int32", "int64"]
+# Significand bits and smallest normal exponent.
+_FORMAT = {
+    "float16": (11, -14),
+    "bfloat16": (8, -126),
+    "float32": (24, -126),
+    "float64": (53, -1022),
+}
+
+
+def _rounded(value: float, dtype: str) -> float:
+    """``value`` to the nearest number of ``dtype``, ties to even."""
+    bits, lowest = _FORMAT[dtype]
+    if value == 0.0 or bits == 53:
+        return value
+    quantum = 2.0 ** (max(math.frexp(value)[1] - 1, lowest) - bits + 1)
+    return round(value / quantum) * quantum
+
+
+def _exact_element(start: float, step: float, index: int, dtype: str) -> float:
+    return _rounded(float(Fraction(start) + index * Fraction(step)), dtype)
 
 
 def _skip_metal_wide(dtype: str, device: str) -> None:
@@ -56,11 +77,14 @@ def test_integer_sequences_truncate_their_arguments(
 @pytest.mark.parametrize(
     ("args", "dtype", "index", "want"),
     [
-        ((-3.5, 10.0, 0.7), "float32", 3, -1.4000000953674316),
+        ((-3.5, 10.0, 0.7), "float32", 3, -1.399999976158142),
         ((0.0, 1.0, 0.3), "float16", 1, 0.300048828125),
+        # Just above a tie: through float32 to nearest it would round down.
+        ((1.0 + 2.0**-8 + 2.0**-40, 2.0, 1.0), "bfloat16", 0, 1.0 + 2.0**-7),
+        ((1.0 + 2.0**-11 + 2.0**-40, 2.0, 1.0), "float16", 0, 1.0 + 2.0**-10),
     ],
 )
-def test_elements_are_stepped_in_the_sequences_precision(
+def test_a_float_element_is_rounded_once(
     args: tuple[float, float, float], dtype: str, index: int, want: float, device: str
 ) -> None:
     assert _arange(*args, dtype, device)[index] == want
@@ -98,6 +122,33 @@ def test_refusals(
 )
 def test_an_integer_logspace_past_its_dtype_saturates(dtype: str, want: list[int]) -> None:
     assert lucid.logspace(0, 10, 3, dtype=getattr(lucid, dtype)).tolist() == want
+
+
+class _Sequence(nn.Module):
+    def __init__(self, args: tuple[float, float, float], dtype: str) -> None:
+        super().__init__()
+        self._args, self._dtype = args, getattr(lucid, dtype)
+
+    def forward(self, x: lucid.Tensor) -> lucid.Tensor:
+        return x + lucid.arange(*self._args, dtype=self._dtype, device=x.device.type)
+
+
+@pytest.mark.parametrize("dtype", ["float16", "bfloat16", "float32", *_INTS])
+def test_a_compiled_sequence_is_the_eager_one(dtype: str, device_gpu_only: str) -> None:
+    args = (-3.5, 40.0, 0.7) if dtype in _FLOATS else (0.0, 200.0, 3.0)
+    module = _Sequence(args, dtype)
+    count = lucid.arange(*args, dtype=getattr(lucid, dtype)).shape[0]
+    x = lucid.zeros(count, dtype=getattr(lucid, dtype), device=device_gpu_only)
+    compiled = lucid.compile(module)
+    out = compiled(x)
+    assert not compiled.cache_info()["eager_only"]
+    assert out.tolist() == module(x).tolist()
+
+
+@pytest.mark.parametrize("dtype", ["float16", "bfloat16", "float32", *_INTS])
+def test_both_devices_hold_the_same_sequence(dtype: str, device_gpu_only: str) -> None:
+    args = (-3.5, 40.0, 0.7) if dtype in _FLOATS else (0.0, 200.0, 3.0)
+    assert _arange(*args, dtype, device_gpu_only) == _arange(*args, dtype, "cpu")
 
 
 # ── parity ──────────────────────────────────────────────────────────────────
@@ -140,15 +191,49 @@ def one_thread(ref: ModuleType) -> Iterator[None]:
 
 
 @pytest.mark.parity
-@pytest.mark.parametrize("dtype", _FLOATS + _INTS)
-def test_arange_matches_the_reference_bit_for_bit(
+@pytest.mark.parametrize("dtype", _INTS)
+def test_integer_arange_matches_the_reference(
     ref: ModuleType, one_thread: None, device: str, dtype: str
 ) -> None:
-    _skip_metal_wide(dtype, device)
     for start, end, step in _sequences(dtype):
         want = _outcome(lambda: ref.arange(start, end, step, dtype=getattr(ref, dtype)).tolist())
         got = _outcome(lambda: _arange(start, end, step, dtype, device))
         assert got == want, (start, end, step)
+
+
+def _reference_slack(start: float, step: float, index: int, value: float, dtype: str) -> float:
+    """How far the reference's element may be from the correctly rounded one.
+
+    Its vector loop computes ``base + k * step`` in the dtype, ``k < 16`` (two
+    SIMD vectors): the base, the sum and this element round by ``u * |value|``
+    each, the step and the product by ``k * u * |step|`` each.  Among the
+    subnormals a rounding is off by half the smallest one instead.  A half
+    dtype reads ``start`` and ``step`` in float32 as well.
+    """
+    bits, lowest = _FORMAT[dtype]
+    unit = 2.0**-bits
+    slack = unit * (3 * abs(value) + 31 * abs(step)) + 9 * 2.0 ** (lowest - bits + 1)
+    if bits < 24:
+        slack += 2.0**-23 * (abs(start) + index * abs(step))
+    return slack
+
+
+@pytest.mark.parity
+@pytest.mark.parametrize("dtype", _FLOATS)
+def test_float_arange_is_exact_and_near_the_reference(
+    ref: ModuleType, one_thread: None, device: str, dtype: str
+) -> None:
+    _skip_metal_wide(dtype, device)
+    for start, end, step in _sequences(dtype):
+        want = ref.arange(start, end, step, dtype=getattr(ref, dtype)).tolist()
+        got = _arange(start, end, step, dtype, device)
+        assert len(got) == len(want), (start, end, step)
+        # Every element of a short sequence, a spread of a long one.
+        for i in range(0, len(got), max(1, len(got) // 512) | 1):
+            assert got[i] == _exact_element(start, step, i, dtype), (start, end, step, i)
+        for i, (mine, theirs) in enumerate(zip(got, want)):
+            slack = _reference_slack(start, step, i, mine, dtype)
+            assert abs(mine - theirs) <= slack, (start, end, step, i)
 
 
 @pytest.mark.parity
@@ -171,7 +256,10 @@ def test_arange_refuses_where_the_reference_refuses(ref: ModuleType, dtype: str)
     for args in cases:
         want = _outcome(lambda: ref.arange(*args, dtype=getattr(ref, dtype)).tolist())
         got = _outcome(lambda: lucid.arange(*args, dtype=getattr(lucid, dtype)).tolist())
-        assert got == want, args
+        if dtype in _FLOATS and isinstance(want, list):
+            assert isinstance(got, list) and len(got) == len(want), args
+        else:
+            assert got == want, args
 
 
 @pytest.mark.parity
