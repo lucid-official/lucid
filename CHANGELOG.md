@@ -620,9 +620,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `histogramdd`, `histogram`, `histogram2d` and `histc` place a sample that lies on a bin edge as the reference does. Uniform edges are rounded once each, the lower half counted up from the low end and the upper half down from the high end; `histc` computes `(v - min) * bins / (max - min)` in the input's dtype. `histogramdd([[0.1, 0.2], [0.4, 0.8], [0.9, 0.5]], bins=[2, 2])` counted 0.5 in the lower bin. `histogram` also counts exactly past 2**24 samples in one bin, where it stopped at 16777216. Checking the edges costs `histogram2d` about 2x at a million samples (2.8 to 5.3 ms on an M4 Max CPU) (LCD-1133)
 
-- round linspace points as the reference does
+- `linspace` rounds every point as the reference does: the lower half counts up from `start`, the upper half down from `end`. `linspace(0, 1, 11, dtype=float64)[6]` is `0.6`, not `0.6000000000000001`. `float16`, `bfloat16` and complex results round after every operation, an integer dtype truncates both ends before the step is taken, and a compiled `linspace` gives the same bits as eager. `logspace` takes its exponents from the same rule. A million points take 0.31 ms instead of 0.14 ms on an M4 Max CPU (LCD-1172)
 
-- refuse sequence ends as the reference does
+
 
 ### Added
 
@@ -831,6 +831,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The zoo's accept-side config guard (`test_the_zoo_matrix_shrunken_config_is_not_refused`) replays the compile-matrix shrink over every registered default in every domain, not only vision (LCD-1113).
 
 ### Changed
+
+- **Behaviour change:** `linspace` and `logspace` raise `RuntimeError` for an end their dtype cannot hold: a finite number past its range, or inf / NaN for an integer dtype. They returned wrapped or meaningless values, e.g. `linspace(0, 200, 3, dtype=int8)` gave `[0, 100, -56]`. Over an infinite span the last point is NaN instead of `end` (LCD-1172)
 
 - **Behaviour change:** a complex Python scalar handed to an op that stores or compares it follows the reference, on CPU and Metal (LCD-1080).
   - Stored into a tensor (`full`, `full_like`, `new_full`, `masked_fill`, `fill_`, `nn.init.constant_`, `scatter` with a number, `pad_packed_sequence(padding_value=)`, item assignment, and the in-place forms): `0j` is stored as zero, and a value with an imaginary part raises `RuntimeError` on a real tensor (it was a `TypeError`). A complex tensor now takes one in `fill_`, `scatter` and `pad_packed_sequence` too.
