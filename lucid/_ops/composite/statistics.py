@@ -1220,8 +1220,10 @@ def histogram(
     n_bins = int(edges.numel()) - 1
     inside = (values >= edges[0]) & (values <= edges[-1])
     if weight is None:
-        # Counted in int64: adding 1.0 in float32 stops at 2**24.
-        mass = lucid.ones(values.shape, dtype=lucid.int64, device=device)
+        # Counted in integers, as adding 1.0 in float32 stops at 2**24; int64
+        # scatters at half the speed on Metal, so only where a bin could need it.
+        count_dtype = lucid.int32 if values.numel() < 2**31 else lucid.int64
+        mass = lucid.ones(values.shape, dtype=count_dtype, device=device)
     elif weight.numel() != values.numel():
         raise ValueError(
             f"histogram: weight must have as many elements as input "

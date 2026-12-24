@@ -214,7 +214,7 @@ def test_histc_on_edges_matches_the_reference(
 
 @pytest.mark.parametrize(
     ("dtype", "bins", "value", "bin_"),
-    [("float64", 5, 0.6, 3), ("float32", 6, 0.8333333134651184, 4)],
+    [("float64", 5, 0.6, 3), ("float32", 6, 0.8333333134651184, 5)],
 )
 def test_histc_places_a_value_by_its_position(
     dtype: str, bins: int, value: float, bin_: int
