@@ -99,10 +99,7 @@ def test_broadcast_and_empty_operands(device: str) -> None:
     low, high = _bounds("int64")
     a = lucid.tensor([[high], [low]], dtype=lucid.int64, device=device)
     b = lucid.tensor([low, high], dtype=lucid.int64, device=device)
-    assert lucid.isclose(a, b, rtol=0.0, atol=1.0).tolist() == [
-        [False, True],
-        [True, False],
-    ]
+    assert lucid.isclose(a, b, rtol=0.0, atol=1.0).tolist() == [[False, True], [True, False]]
     empty = lucid.zeros((0, 3), dtype=lucid.int64, device=device)
     assert lucid.isclose(empty, empty).shape == (0, 3)
 
