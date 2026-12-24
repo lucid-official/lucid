@@ -150,9 +150,21 @@ def test_complex_sigmoid_stays_finite_far_from_zero(device: str, dtype: str) -> 
     y = lucid.sigmoid(x)
     lucid.real(y * lucid.conj(y)).sum().backward()
     np.testing.assert_allclose(y.detach().numpy(), want, rtol=2e-6, atol=1e-7)
-    np.testing.assert_allclose(
-        x.grad.numpy(), 2 * want * np.conj(want * (1 - want)), rtol=2e-6, atol=1e-7
-    )
+    # The true gradient is below 1e-38 at every point; a NaN fails the comparison.
+    assert np.abs(x.grad.numpy()).max() < 1e-30
+
+
+@pytest.mark.parametrize(("device", "dtype"), _COMPLEX)
+def test_complex_silu_is_x_times_sigmoid(ref: ModuleType, device: str, dtype: str) -> None:
+    """The reference has the value and no complex gradient, so the derivative judges that."""
+    x = _lucid(_X, device, dtype).requires_grad_(True)
+    y = lucid.nn.functional.silu(x)
+    lucid.real(y * lucid.conj(y)).sum().backward()
+    want = ref.nn.functional.silu(_ref(ref, _X, dtype)).numpy()
+    np.testing.assert_allclose(y.detach().numpy(), want, rtol=2e-5, atol=2e-6)
+    s = 1 / (1 + np.exp(-_X))
+    slope = s * (1 + _X * (1 - s))
+    np.testing.assert_allclose(x.grad.numpy(), 2 * _X * s * np.conj(slope), rtol=2e-5, atol=2e-6)
 
 
 @pytest.mark.parametrize("bias", [True, False], ids=["bias", "no_bias"])

@@ -44,7 +44,7 @@ namespace lucid {
 // number"; the rest have no bool kernel (``NotImplementedError``) and no
 // integer one either, so they cast to a floating dtype.  Each also refuses a
 // complex operand, as the reference does (``refusing_complex``); sigmoid
-// answers it.
+// and silu answer it.
 const OpSchema ReluBackward::schema_v1 = OpSchema{"relu", 1, AmpPolicy::KeepInput, true}
                                              .refusing_bool(DtypeRefusal::Guard, CastHint::Number)
                                              .refusing_complex();
@@ -242,7 +242,11 @@ TensorImplPtr SiluBackward::grad_formula_impl(const TensorImplPtr& g,
     return mul_op(g, mul_op(s, inner));
 }
 
+// A complex operand is ``x * sigmoid(x)`` from the two complex kernels, on both
+// devices and with their gradients: the fused silu kernels are real only.
 TensorImplPtr silu_op(const TensorImplPtr& a) {
+    if (a && is_complex(a->dtype()))
+        return mul_op(a, sigmoid_op(a));
     return SiluBackward::forward(a);
 }
 LUCID_REGISTER_OP(SiluBackward)

@@ -468,7 +468,7 @@ def test_a_refused_dtype_is_refused_with_the_declared_class(
 def test_the_kernel_refusal_is_not_a_dtype_error_and_the_reverse(
     name: str, dtype: _C_engine.Dtype, device: str
 ) -> None:
-    kind, _, _ = _ALL[name]
+    kind, _ = _rule_of(name, dtype)
     error = _refusal(name, dtype, device)
     other = _CLASS[_GUARD if kind == _KERNEL else _KERNEL]
     assert not isinstance(error, other), (name, type(error))
@@ -476,8 +476,8 @@ def test_the_kernel_refusal_is_not_a_dtype_error_and_the_reverse(
 
 @pytest.mark.parametrize(
     ("name", "dtype"),
-    [(n, dt) for n, dt in _CELLS if _ALL[n][0] == _GUARD],
-    ids=[f"{n}-{_NAME[dt]}" for n, dt in _CELLS if _ALL[n][0] == _GUARD],
+    [(n, dt) for n, dt in _CELLS if _rule_of(n, dt)[0] == _GUARD],
+    ids=[f"{n}-{_NAME[dt]}" for n, dt in _CELLS if _rule_of(n, dt)[0] == _GUARD],
 )
 def test_a_guard_says_what_it_expected(name: str, dtype: _C_engine.Dtype, device: str) -> None:
     # ``DtypeMismatch("a floating dtype", "int32", ...)``: a bool is told "a non-bool dtype"
@@ -507,12 +507,13 @@ def test_the_refusal_does_not_depend_on_the_shape(
     # The check is the first thing the constructor does: it never looks at the data, so a
     # 0-d tensor (softmax's scalar path) and an empty one are refused like any other.  An integer
     # is refused where the op refuses one (abs and relu answer integers).
-    kind, _, dtypes = _ALL[name]
-    for dtype in sorted(dtypes, key=int):
+    for dtype in sorted(_ALL[name][2], key=int):
+        if device == "metal" and dtype == _D.C128:
+            continue  # no such tensor there
         impl = lucid.ones(*shape, dtype=_LUCID[dtype], device=device)._impl
         with pytest.raises(RuntimeError) as caught:
             _ANY_SHAPE[name](impl)
-        assert type(caught.value) is _CLASS[kind], (name, dtype)
+        assert type(caught.value) is _CLASS[_rule_of(name, dtype)[0]], (name, dtype)
 
 
 def test_a_transposed_bool_is_refused(device: str) -> None:
