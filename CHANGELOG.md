@@ -644,6 +644,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - refuse a complex operand a lowering is not proven for
 
+- match the complex allow-list to what eager now refuses
+
 ### Added
 
 - `quantile` and `nanquantile` differentiate a `q` tensor that requires grad. Only `"linear"` depends on it; the other rules leave `q.grad` as `None` (LCD-1176).

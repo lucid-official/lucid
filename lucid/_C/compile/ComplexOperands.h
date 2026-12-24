@@ -4,7 +4,7 @@
 //
 // MPSGraph's verifier does not decline a complex tensor an op has no kernel
 // for — it aborts the process (``mps.cumulative_sum``, ``mps_sort``,
-// ``softmax``, ``tile``, every pooling and normalisation op), which no caller
+// ``tile``, every pooling and normalisation op), which no caller
 // can catch — and several kernels it does run answer with other values than
 // eager (``clamp``, ``tanh``, a division by a tiny denominator).  So an op is
 // lowered with a complex operand or result only when it is declared here, and
@@ -60,14 +60,10 @@ inline std::string complex_refusal(const BuilderContext& ctx, const OpNode& node
         "mul",
         "neg",
         "square",
-        "round",
         "sin",
         "cos",
         "sinh",
         "cosh",
-        "elu",
-        "selu",
-        "leaky_relu",
         "isnan",
         "isinf",
         "isfinite",

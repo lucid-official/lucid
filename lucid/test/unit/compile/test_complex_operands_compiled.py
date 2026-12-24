@@ -1,6 +1,6 @@
 """A compiled call given a complex operand answers as eager does (LCD-1181).
 
-MPSGraph aborted the process on ``cumsum``, ``sort``, ``softmax`` and others
+MPSGraph aborted the process on ``cumsum``, ``sort``, ``topk`` and others
 with a complex tensor, and answered ``clamp`` or a large ``tanh`` with other
 values.  ``lucid/_C/compile/ComplexOperands.h`` now declares which lowerings
 take one; every other trace runs eagerly.  The cases live in
@@ -85,6 +85,6 @@ def test_mpsgraph_autodiff_does_not_stand_in(device_gpu_only: str) -> None:
     assert _run(jobs, LUCID_MANUAL_VJP="0") == {}
 
 
-@pytest.mark.xfail(strict=True, reason="FOUND by LCD-1181: traced complex atan2 raises")
+@pytest.mark.xfail(strict=True, reason="LCD-1182: traced complex atan2 raises")
 def test_traced_complex_atan2_answers(device_gpu_only: str) -> None:
     assert _run(list(probes.KNOWN_RAISES)) == {}
