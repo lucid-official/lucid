@@ -1042,6 +1042,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Behaviour change:** Swin's patch-embedding stem zero-pads right and bottom when height or width is not a multiple of `patch_size`, matching the `transformers` reference instead of silently dropping border pixels; inputs already on the patch grid are bit-identical (LCD-1115).
 - JEPA and CLIP configs use the shared range checks
 - The backward of `linalg.eig` and `eigvals` forms its complex products with one `matmul` each instead of four real products. The whole backward is 6–22% faster on the CPU (n = 2: 332 → 258 µs, n = 64: 1833 → 1725 µs) and 5–12% on Metal (LCD-1079).
+- drop the _adapter_reading split (LCD-968)
 
 ---
 

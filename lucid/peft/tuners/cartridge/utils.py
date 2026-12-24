@@ -19,8 +19,7 @@ import lucid
 from lucid._tensor.tensor import Tensor
 from lucid.peft._config import PeftConfig, PeftType, PromptLearningConfig, _output_directory
 from lucid.peft._load_weights import load_peft_weights
-from lucid.peft._adapter_reading import _WEIGHTS_NAME
-from lucid.peft._peft_model import PeftModel
+from lucid.peft._peft_model import _WEIGHTS_NAME, PeftModel
 from lucid.peft._refusals import refuse_value
 from lucid.peft.tuners._prompt._tuner import _PROMPT_KEY, _PromptLearningTuner
 from lucid.peft.tuners.cartridge._config import CartridgeConfig

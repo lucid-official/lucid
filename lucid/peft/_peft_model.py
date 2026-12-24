@@ -7,14 +7,13 @@ from abc import ABC, abstractmethod
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from contextlib import AbstractContextManager, nullcontext
 from types import TracebackType
-from typing import ClassVar, Literal, Self, override
+from typing import ClassVar, Final, Literal, Self, override
 
 import lucid
 import lucid.nn as nn
 from lucid.nn._incompatible_keys import _IncompatibleKeys
 from lucid._tensor.tensor import Tensor
 from lucid.peft._adapter_file import _AdapterFile
-from lucid.peft._adapter_reading import _WEIGHTS_NAME, _adapter_weights, _read_adapter
 from lucid.peft._config import (
     PeftConfig,
     TaskType,
@@ -42,7 +41,10 @@ from lucid.peft.tuners._host import _AdapterHost, _tuner_for
 from lucid.peft.tuners._prompt._tuner import _PromptLearningTuner
 from lucid.peft.tuners._support import _own_generate
 from lucid.utils.cache import Cache
-from lucid.serialization import save_safetensors
+from lucid.serialization import load_safetensors, save_safetensors
+
+_WEIGHTS_NAME: Final = "adapter_model.safetensors"
+_PICKLE_WEIGHTS_NAME: Final = "adapter_model.bin"
 
 
 class _AdaptedModel(_ForwardsAttributes, ABC):
@@ -121,6 +123,22 @@ class _DisabledAdapter(AbstractContextManager[None]):
         model._disable_depth -= 1
         if model._disable_depth == 0:
             model.base_model.enable_adapter_layers()
+
+
+def _adapter_weights(directory: str, device: str | None = None) -> dict[str, Tensor]:
+    path = os.path.join(directory, _WEIGHTS_NAME)
+    if not os.path.isfile(path):
+        if os.path.isfile(os.path.join(directory, _PICKLE_WEIGHTS_NAME)):
+            raise NotImplementedError(
+                f"{directory!r} holds {_PICKLE_WEIGHTS_NAME}, a pickle; lucid.peft reads "
+                f"{_WEIGHTS_NAME} only — re-save the adapter with safe_serialization=True"
+            )
+        raise FileNotFoundError(f"no {_WEIGHTS_NAME} in {directory!r}")
+    loaded = load_safetensors(path)
+    weights = {key: value for key, value in loaded.items() if isinstance(value, Tensor)}
+    if device is not None:
+        weights = {key: value.to(device) for key, value in weights.items()}
+    return weights
 
 
 def _remapped(
@@ -859,9 +877,8 @@ class PeftModel(_AdaptedModel):
         adapter_names = _names_or_none(kwargs.pop("adapter_names", None))
         task_ids = _tensor_or_none(kwargs.pop("task_ids", None))
         # A method whose generation differs from the model's (Poly, X-LoRA) has its own.
-        tuner = self.base_model
-        owner = tuner if hasattr(type(tuner), "generate") else self.get_base_model()
-        generate = _own_generate(owner)
+        tuner, base = self.base_model, self.get_base_model()
+        generate = _own_generate(tuner if hasattr(type(tuner), "generate") else base)
         beams = kwargs.get("num_beams")
         routed = self._routed(adapter_names, beams if isinstance(beams, int) and beams > 1 else 1)
         with routed, self._tasked(task_ids):
@@ -1132,7 +1149,8 @@ class PeftModel(_AdaptedModel):
                 f"selected_adapters to choose one of {list(files)}"
             )
         ((name, trained),) = files.items()
-        initial = _read_adapter(initial_directory)
+        directory = _adapter_directory(initial_directory)
+        initial = _AdapterFile(PeftConfig.from_pretrained(directory), _adapter_weights(directory))
         return {name: _tuner_for(trained.config)._converted_to_plain(trained, initial)}
 
     @classmethod
