@@ -425,9 +425,6 @@ _GENERATE = "not ported: PeftModel.generate routes the batch; the tuner has none
 _HERE = "LCD-968"
 
 _OWED_MEMBERS: dict[str, Owed] = {
-    "AdaLoraModel.resize_state_dict_by_rank_pattern": Owed(
-        _HERE, "not ported: cuts saved tensors to a pruned rank pattern while loading"
-    ),
     "BaseTuner.active_adapters": Owed(_HERE, _SHADOW, ("ShadowModel",)),
     "BaseTuner.disable_adapter_layers": Owed(_HERE, _SHADOW, ("ShadowModel",)),
     "BaseTuner.enable_adapter_layers": Owed(_HERE, _SHADOW, ("ShadowModel",)),

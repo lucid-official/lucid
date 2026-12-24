@@ -12,7 +12,16 @@ import pytest
 import lucid
 import lucid.nn as nn
 import lucid.nn.functional as F
-from lucid.peft import CartridgeConfig, CartridgeEncoder, CPTConfig
+from lucid.peft import (
+    AdaLoraConfig,
+    CartridgeConfig,
+    CartridgeEncoder,
+    CPTConfig,
+    PeftModel,
+    get_peft_model,
+    get_peft_model_state_dict,
+    set_peft_model_state_dict,
+)
 from lucid.peft.tuners.cpt import CPTEmbedding
 
 
@@ -116,3 +125,55 @@ class TestCartridgeEmbedding:
         assert bool(lucid.allclose(lucid.randn(3), first))
         with pytest.raises(AttributeError, match="load_prompt_embeddings"):
             encoder.embedding = nn.Embedding(2, 8)
+
+
+class TestAdaLoraResizeStateDict:
+    @staticmethod
+    def _peft() -> PeftModel:
+        lucid.manual_seed(0)
+        config = AdaLoraConfig(
+            init_r=4, target_r=2, total_step=10, target_modules=["0"], init_lora_weights=False
+        )
+        return get_peft_model(nn.Sequential(nn.Linear(8, 8)), config)
+
+    def test_a_cut_state_dict_loads_into_pruned_layers(self, device: str) -> None:
+        source, target = self._peft().to(device).eval(), self._peft().to(device).eval()
+        pattern = {"0.lora_E": [True, False, True, False]}
+        state = get_peft_model_state_dict(source)
+        before = {k: tuple(v.shape) for k, v in state.items()}
+        tuner = target.base_model
+        tuner.resize_modules_by_rank_pattern(pattern, "default")
+        cut = tuner.resize_state_dict_by_rank_pattern(pattern, state, "default")
+        assert {k: tuple(v.shape) for k, v in state.items()} == before  # not changed
+        set_peft_model_state_dict(target, cut)
+        # The oracle: the source with the same triplets zeroed.
+        layer = source.base_model.model[0]
+        with lucid.no_grad():
+            keep = lucid.tensor([1.0, 0.0, 1.0, 0.0], device=device).reshape(-1, 1)
+            layer.lora_E["default"].copy_(layer.lora_E["default"] * keep)
+        x = lucid.randn(3, 8, device=device)
+        # The scale of what is kept does not change with the rank.
+        assert bool(lucid.allclose(target(x), source(x), atol=1e-5))
+        again = tuner.resize_state_dict_by_rank_pattern(pattern, cut, "default")
+        assert {k: tuple(v.shape) for k, v in again.items()} == {
+            k: tuple(v.shape) for k, v in cut.items()
+        }
+
+    def test_the_models_own_keys_are_cut_too(self) -> None:
+        peft = self._peft()
+        cut = peft.base_model.resize_state_dict_by_rank_pattern(
+            {"0.lora_E": [False, True, True, True]}, peft.state_dict(), "default"
+        )
+        assert tuple(cut["base_model.model.0.lora_B.default"].shape) == (8, 3)
+
+    def test_a_pattern_that_does_not_fit_is_refused(self) -> None:
+        peft = self._peft()
+        state = get_peft_model_state_dict(peft)
+        with pytest.raises(ValueError, match="not in the state dict"):
+            peft.base_model.resize_state_dict_by_rank_pattern(
+                {"1.lora_E": [True]}, state, "default"
+            )
+        with pytest.raises(ValueError, match="holds 4 triplets"):
+            peft.base_model.resize_state_dict_by_rank_pattern(
+                {"0.lora_E": [True, False]}, state, "default"
+            )

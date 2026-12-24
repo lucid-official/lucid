@@ -55,6 +55,31 @@ def _kept_indices(pattern: list[bool]) -> list[int]:
     return [i for i, kept in enumerate(pattern) if kept]
 
 
+def _cut_triplets(state: dict[str, Tensor], keys: tuple[str, str, str], flags: list[bool]) -> None:
+    """Drop, in ``state``, the triplets ``flags`` marks pruned from the ``lora_E``, ``lora_A`` and ``lora_B`` named by ``keys``.
+
+    Tensors already at the kept rank are left as they are.
+
+    Raises
+    ------
+    ValueError
+        ``flags`` is neither as long as the rank nor does it keep as many as the tensors hold.
+    """
+    singular = keys[0]
+    kept = _kept_indices(flags)
+    rank = int(state[singular].shape[0])
+    if len(kept) == rank:
+        return
+    if len(flags) != rank:
+        raise ValueError(
+            f"the rank pattern of {singular} has {len(flags)} flags but the layer "
+            f"holds {rank} triplets"
+        )
+    index = lucid.tensor(kept, dtype=lucid.int64, device=state[singular].device)
+    for key, axis in zip(keys, (0, 0, 1), strict=True):
+        state[key] = state[key].index_select(axis, index)
+
+
 class AdaLoraModel(_FileFormat, _BaseTuner, peft_type=PeftType.ADALORA, mixed=True):
     r"""A model with AdaLoRA layers put into it, the rank allocation and the tools to take them out.
 
@@ -341,6 +366,72 @@ class AdaLoraModel(_FileFormat, _BaseTuner, peft_type=PeftType.ADALORA, mixed=Tr
             layer.prune(adapter_name, kept)
         self._allocator = None  # its budgets were measured on the layers as they were
 
+    def resize_state_dict_by_rank_pattern(
+        self,
+        rank_pattern: Mapping[str, list[bool]],
+        state_dict: Mapping[str, Tensor],
+        adapter_name: str,
+    ) -> dict[str, Tensor]:
+        """``state_dict`` with the triplets a rank pattern marks as pruned cut out of its tensors.
+
+        For a state dict saved before the layers were pruned, so that it loads into layers
+        :meth:`resize_modules_by_rank_pattern` has resized.  Tensors already at the pruned rank
+        are kept as they are.  The argument is not changed.
+
+        Parameters
+        ----------
+        rank_pattern : dict of str to list of bool
+            ``"<module>.lora_E"`` to one flag per initial triplet, as the config stores it.
+        state_dict : dict of str to Tensor
+            Keys ``"<module>.lora_E"`` (and ``lora_A``, ``lora_B``), alone or under
+            ``"base_model.model."``, with or without the ``".<adapter_name>"`` suffix: the file
+            keys of :func:`~lucid.peft.get_peft_model_state_dict` and the model's own.
+        adapter_name : str
+            The adapter whose suffix a key may carry.
+
+        Returns
+        -------
+        dict of str to Tensor
+            A new state dict.
+
+        Raises
+        ------
+        ValueError
+            A pattern entry names no AdaLoRA tensors of the state dict, or its length is neither
+            their rank nor the number of triplets kept.
+
+        Examples
+        --------
+        >>> import lucid
+        >>> import lucid.nn as nn
+        >>> from lucid.peft import AdaLoraConfig, get_peft_model, get_peft_model_state_dict
+        >>> peft = get_peft_model(nn.Sequential(nn.Linear(8, 8)), AdaLoraConfig(
+        ...     init_r=4, target_r=2, total_step=10, target_modules=["0"]))
+        >>> state = get_peft_model_state_dict(peft)
+        >>> cut = peft.base_model.resize_state_dict_by_rank_pattern(
+        ...     {"0.lora_E": [True, False, True, False]}, state, "default")
+        >>> cut["base_model.model.0.lora_A"].shape
+        (2, 8)
+        """
+        pattern = _check_rank_pattern("rank_pattern", dict(rank_pattern)) or {}
+        resized = dict(state_dict)
+        for entry, flags in pattern.items():
+            path = entry.removesuffix(f".{adapter_name}").removesuffix(f".{_E}")
+            found = [
+                (e, a, b)
+                for prefix in ("", "base_model.model.")
+                for suffix in ("", f".{adapter_name}")
+                for e, a, b in [tuple(f"{prefix}{path}.{t}{suffix}" for t in (_E, _A, _B))]
+                if e in resized and a in resized and b in resized
+            ]
+            if not found:
+                raise ValueError(
+                    f"the rank pattern names {entry!r}, whose tensors are not in the state dict"
+                )
+            for keys in found:
+                _cut_triplets(resized, keys, flags)
+        return resized
+
     # ── the adapter file ──────────────────────────────────────────────────
 
     @override
@@ -359,21 +450,11 @@ class AdaLoraModel(_FileFormat, _BaseTuner, peft_type=PeftType.ADALORA, mixed=Tr
                 or context.adapter not in layer._specs
             ):
                 continue
-            kept = _kept_indices(flags)
-            rank = layer._specs[context.adapter].r
-            if len(kept) == rank:
-                continue
-            if len(flags) != rank:
-                raise ValueError(
-                    f"the rank pattern of {path}.{_E} has {len(flags)} flags but the layer "
-                    f"holds {rank} triplets"
-                )
-            index = lucid.tensor(
-                kept, dtype=lucid.int64, device=state[context.key(path, _E)].device
+            _cut_triplets(
+                written,
+                (context.key(path, _E), context.key(path, _A), context.key(path, _B)),
+                flags,
             )
-            for table, axis in ((_E, 0), (_A, 0), (_B, 1)):
-                key = context.key(path, table)
-                written[key] = written[key].index_select(axis, index)
         return written
 
     @override
