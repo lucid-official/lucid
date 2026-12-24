@@ -34,14 +34,16 @@ std::vector<Storage> GpuBackend::max_pool_nd_forward(const Storage& x,
     const int N = opts.N;
     const int B = static_cast<int>(x_shape[0]);
     const int C = static_cast<int>(x_shape[1]);
-    int S[3], O[3], K[3], stride[3], Sp[3], right_extra[3]{};
+    int S[3], O[3], K[3], span[3], stride[3], Sp[3], right_extra[3]{};
     int K_total = 1;
     for (int i = 0; i < N; ++i) {
         S[i] = static_cast<int>(x_shape[2 + i]);
         O[i] = static_cast<int>(out_shape[2 + i]);
         K[i] = opts.K[i];
         stride[i] = opts.stride[i];
-        const int extra = gpu_ceil_overhang(S[i], K[i], stride[i], opts.pad[i], O[i]);
+        // The input a window reaches across: its taps and the gaps a dilation leaves.
+        span[i] = opts.dilation[i] * (K[i] - 1) + 1;
+        const int extra = gpu_ceil_overhang(S[i], span[i], stride[i], opts.pad[i], O[i]);
         Sp[i] = S[i] + 2 * opts.pad[i] + extra;
         right_extra[i] = extra;
         K_total *= K[i];
@@ -50,7 +52,7 @@ std::vector<Storage> GpuBackend::max_pool_nd_forward(const Storage& x,
     // calls the kernel declines (an empty tensor, a dtype it does not take, more than 2^32
     // elements).
     if (auto fast = gpu::max_pool_forward(
-            *gx.arr, gpu::make_pool_geometry(B, C, S, O, K, stride, opts.pad, N))) {
+            *gx.arr, gpu::make_pool_geometry(B, C, S, O, K, stride, opts.pad, N, opts.dilation))) {
         return {Storage{gpu::wrap_mlx_array(std::move((*fast)[0]), dt)},
                 Storage{gpu::wrap_mlx_array(std::move((*fast)[1]), Dtype::I32)}};
     }
@@ -61,12 +63,13 @@ std::vector<Storage> GpuBackend::max_pool_nd_forward(const Storage& x,
     for (int i = 0; i < N; ++i)
         pad_widths.emplace_back(opts.pad[i], opts.pad[i] + right_extra[i]);
     auto x_pad = ::mlx::core::pad(*gx.arr, pad_widths, neg_inf);
-    auto wins = gpu_build_window_view(x_pad, B, C, Sp, O, K, stride, N);
+    const auto window_view = gpu_build_window_view(x_pad, B, C, Sp, O, span, stride, N);
+    auto wins = gpu::dilated_taps(window_view, opts.dilation, N);
     std::vector<int> kernel_axes;
     for (int i = 0; i < N; ++i)
         kernel_axes.push_back(2 + N + i);
-    auto y = wins.size() == 0 ? empty_extreme(wins, kernel_axes, false, wins.dtype())
-                              : ::mlx::core::max(wins, kernel_axes, false);
+    auto top = wins.size() == 0 ? empty_extreme(wins, kernel_axes, false, wins.dtype())
+                                : ::mlx::core::max(wins, kernel_axes, false);
     ::mlx::core::Shape flat_win;
     flat_win.push_back(B);
     flat_win.push_back(C);
@@ -75,8 +78,20 @@ std::vector<Storage> GpuBackend::max_pool_nd_forward(const Storage& x,
     flat_win.push_back(K_total);
     auto wins_flat = ::mlx::core::reshape(wins, flat_win);
     const int amax_axis = 2 + N;
-    auto win_in_bounds =
-        build_pool_window_bounds_mask(opts, S, O, K, stride, right_extra, N, K_total, amax_axis);
+    std::optional<::mlx::core::array> win_in_bounds;
+    if (!opts.dilated()) {
+        win_in_bounds = build_pool_window_bounds_mask(opts, S, O, K, stride, right_extra, N,
+                                                      K_total, amax_axis);
+    } else {
+        // Which taps land on the input: the same view of a plane of ``true`` padded ``false``.
+        const auto inside = gpu::padded_inside_plane(S, pad_widths, N);
+        const auto view = gpu::dilated_taps(
+            gpu_build_window_view(inside, 1, 1, Sp, O, span, stride, N), opts.dilation, N);
+        ::mlx::core::Shape mask_shape{1, 1};
+        mask_shape.insert(mask_shape.end(), O, O + N);
+        mask_shape.push_back(K_total);
+        win_in_bounds = ::mlx::core::reshape(view, mask_shape);
+    }
     ::mlx::core::array argmax = ::mlx::core::array(0);
     if (K_total <= 16) {
         ::mlx::core::Shape am_shape;
@@ -86,21 +101,26 @@ std::vector<Storage> GpuBackend::max_pool_nd_forward(const Storage& x,
             am_shape.push_back(O[i]);
         argmax =
             pool_window_argmax_small(wins_flat, win_in_bounds, am_shape, N, K_total, amax_axis);
-    } else if (win_in_bounds && wins_flat.size() > 0) {
-        auto y_exp = ::mlx::core::expand_dims(y, amax_axis);
-        auto is_max = ::mlx::core::logical_or(::mlx::core::equal(wins_flat, y_exp),
-                                              ::mlx::core::isnan(wins_flat));
-        auto is_winner = ::mlx::core::logical_and(*win_in_bounds, is_max);
+    } else if (wins_flat.size() > 0) {
+        auto is_winner = ::mlx::core::logical_or(
+            ::mlx::core::equal(wins_flat, ::mlx::core::expand_dims(top, amax_axis)),
+            ::mlx::core::isnan(wins_flat));
+        if (win_in_bounds)
+            is_winner = ::mlx::core::logical_and(*win_in_bounds, is_winner);
         argmax = ::mlx::core::astype(
             ::mlx::core::argmax(::mlx::core::astype(is_winner, ::mlx::core::int32), amax_axis,
                                 false),
             ::mlx::core::int32);
     } else {
-        argmax = wins_flat.size() == 0
-                     ? empty_extreme(wins_flat, {amax_axis}, false, ::mlx::core::int32)
-                     : ::mlx::core::astype(::mlx::core::argmax(wins_flat, amax_axis, false),
-                                           ::mlx::core::int32);
+        argmax = empty_extreme(wins_flat, {amax_axis}, false, ::mlx::core::int32);
     }
+    // The value is read at the winner: a maximum answers either zero of a -0.0 / +0.0 tie.
+    auto y = wins_flat.size() == 0
+                 ? top
+                 : ::mlx::core::squeeze(
+                       ::mlx::core::take_along_axis(
+                           wins_flat, ::mlx::core::expand_dims(argmax, amax_axis), amax_axis),
+                       amax_axis);
     return {Storage{gpu::wrap_mlx_array(std::move(y), dt)},
             Storage{gpu::wrap_mlx_array(std::move(argmax), Dtype::I32)}};
 }
@@ -126,7 +146,7 @@ Storage GpuBackend::max_pool_nd_backward(const Storage& grad_out,
     // input, so dx is onehot(argmax) * grad interleaved back, with no scatter
     // and no gather.  Measured 72x faster than the old scatter (730 -> 10 ms
     // @64ch@224) with exact parity.  Every other pool takes the gather below.
-    bool nonoverlap_2d = (N == 2);
+    bool nonoverlap_2d = (N == 2) && !opts.dilated();
     for (int i = 0; i < N && nonoverlap_2d; ++i)
         // The interleave-reshape reconstruction assumes the windows tile
         // the input exactly.  A ceil-mode overhang breaks that (O*K > S),
@@ -181,7 +201,8 @@ Storage GpuBackend::max_pool_nd_backward(const Storage& grad_out,
     // gradient of every window covering an input element (see
     // PoolBackward.h), not scatter it with atomics.
     auto dx = gpu::max_pool_backward_gather(
-        *gG.arr, *gA.arr, gpu::make_pool_geometry(B, C, S, O, opts.K, opts.stride, opts.pad, N),
+        *gG.arr, *gA.arr,
+        gpu::make_pool_geometry(B, C, S, O, opts.K, opts.stride, opts.pad, N, opts.dilation),
         gpu::to_mlx_dtype(dt));
     return Storage{gpu::wrap_mlx_array(std::move(dx), dt)};
 }
@@ -192,6 +213,7 @@ Storage GpuBackend::avg_pool_nd_forward(const Storage& x,
                                         const PoolOpts& opts,
                                         Dtype dt) {
     const auto& gx = std::get<GpuStorage>(x);
+    opts.require_undilated("avg_pool_nd_forward");
     const int N = opts.N;
     const int B = static_cast<int>(x_shape[0]);
     const int C = static_cast<int>(x_shape[1]);
@@ -241,6 +263,7 @@ Storage GpuBackend::avg_pool_nd_backward(const Storage& grad_out,
                                          const PoolOpts& opts,
                                          Dtype dt) {
     const auto& gG = std::get<GpuStorage>(grad_out);
+    opts.require_undilated("avg_pool_nd_backward");
     const int N = opts.N;
     const int B = static_cast<int>(x_shape[0]);
     const int C = static_cast<int>(x_shape[1]);

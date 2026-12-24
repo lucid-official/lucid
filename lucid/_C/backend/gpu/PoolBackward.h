@@ -59,6 +59,7 @@ struct PoolGeometry {
     std::array<int, 3> kernel{1, 1, 1};
     std::array<int, 3> stride{1, 1, 1};
     std::array<int, 3> pad{0, 0, 0};
+    std::array<int, 3> dilation{1, 1, 1};  // Max pooling only.
 };
 
 inline PoolGeometry make_pool_geometry(int batch,
@@ -68,7 +69,8 @@ inline PoolGeometry make_pool_geometry(int batch,
                                        const int* kernel,
                                        const int* stride,
                                        const int* pad,
-                                       int n) {
+                                       int n,
+                                       const int* dilation = nullptr) {
     PoolGeometry geo;
     geo.planes = static_cast<std::int64_t>(batch) * channels;
     geo.in_shape = {batch, channels};
@@ -79,13 +81,15 @@ inline PoolGeometry make_pool_geometry(int batch,
         geo.kernel[d] = kernel[i];
         geo.stride[d] = stride[i];
         geo.pad[d] = pad[i];
+        if (dilation != nullptr)
+            geo.dilation[d] = dilation[i];
         geo.in_shape.push_back(in[i]);
     }
     return geo;
 }
 
 // The template constants of a pooling kernel: the dtype ``T`` and the window geometry ``K*``,
-// ``ST*`` and ``PD*`` (kernel, stride, padding per dimension).  A kernel that takes them
+// ``ST*``, ``PD*`` and ``DL*`` (kernel, stride, padding, dilation per dimension).  A kernel that takes them
 // compiles once per geometry, which unrolls its window loops.
 inline std::vector<std::pair<std::string, ::mlx::core::fast::TemplateArg>>
 pool_window_constants(::mlx::core::Dtype dtype, const PoolGeometry& geo) {
@@ -97,6 +101,7 @@ pool_window_constants(::mlx::core::Dtype dtype, const PoolGeometry& geo) {
     add("K", geo.kernel);
     add("ST", geo.stride);
     add("PD", geo.pad);
+    add("DL", geo.dilation);
     return constants;
 }
 
@@ -145,26 +150,56 @@ inline constexpr const char* kWindows = R"(
     dx[(z * uint(S1) + i1) * uint(S2) + i2] = T(acc);
 )";
 
+// With a dilation the windows covering ``p`` are those with ``p - k * DL`` a whole number of
+// strides for some tap ``k``.  Taps ascend, so windows descend, as in ``kWindows``.
+inline constexpr const char* kDilatedWindows = R"(
+    #pragma unroll
+    for (int k0 = 0; k0 < K0; ++k0) {
+        const int d0 = p0 - k0 * DL0;
+        const int o0 = d0 / ST0;
+        if (d0 < 0 || d0 % ST0 != 0 || o0 >= O0) continue;
+        #pragma unroll
+        for (int k1 = 0; k1 < K1; ++k1) {
+            const int d1 = p1 - k1 * DL1;
+            const int o1 = d1 / ST1;
+            if (d1 < 0 || d1 % ST1 != 0 || o1 >= O1) continue;
+            const uint row = gbase + uint(o0 * O1 + o1) * uint(O2);
+            #pragma unroll
+            for (int k2 = 0; k2 < K2; ++k2) {
+                const int d2 = p2 - k2 * DL2;
+                const int o2 = d2 / ST2;
+                if (d2 < 0 || d2 % ST2 != 0 || o2 >= O2) continue;
+                %BODY%
+            }
+        }
+    }
+    dx[(z * uint(S1) + i1) * uint(S2) + i2] = T(acc);
+)";
+
 inline constexpr const char* kMaxBody =
     "if (am[row + o2] == (k0 * K1 + k1) * K2 + k2) acc += float(g[row + o2]);";
 inline constexpr const char* kAvgBody = "acc += float(g[row + o2]);";
 
-inline ::mlx::core::fast::CustomKernelFunction make_kernel(bool with_argmax) {
-    std::string windows = kWindows;
+inline ::mlx::core::fast::CustomKernelFunction make_kernel(bool with_argmax, bool dilated = false) {
+    std::string windows = dilated ? kDilatedWindows : kWindows;
     windows.replace(windows.find("%BODY%"), 6, with_argmax ? kMaxBody : kAvgBody);
     std::vector<std::string> inputs{"g"};
     if (with_argmax)
         inputs.emplace_back("am");
     inputs.emplace_back("geo");
     return ::mlx::core::fast::metal_kernel(
-        with_argmax ? "lucid_max_pool_backward" : "lucid_avg_pool_backward", inputs, {"dx"},
-        std::string(kPreamble) + windows, "", /*ensure_row_contiguous=*/true,
+        dilated ? "lucid_max_pool_backward_dilated"
+                : (with_argmax ? "lucid_max_pool_backward" : "lucid_avg_pool_backward"),
+        inputs, {"dx"}, std::string(kPreamble) + windows, "", /*ensure_row_contiguous=*/true,
         /*atomic_outputs=*/false, ::mlx::core::CompileOptions{});
 }
 
-inline const ::mlx::core::fast::CustomKernelFunction& kernel(bool with_argmax) {
+inline const ::mlx::core::fast::CustomKernelFunction& kernel(bool with_argmax, bool dilated) {
     static const auto max_kernel = make_kernel(true);
     static const auto avg_kernel = make_kernel(false);
+    static const auto max_dilated_kernel = make_kernel(true, true);
+    if (dilated)
+        return max_dilated_kernel;  // Only a max pool is ever dilated.
     return with_argmax ? max_kernel : avg_kernel;
 }
 
@@ -193,9 +228,10 @@ inline ::mlx::core::array run(bool with_argmax,
 
     const int tx = std::min(geo.in[2], 32);
     const int ty = std::min(geo.in[1], 256 / tx);
-    return kernel(with_argmax)(inputs, {geo.in_shape}, {dtype},
-                               {geo.in[2], geo.in[1], static_cast<int>(rows)}, {tx, ty, 1},
-                               pool_window_constants(dtype, geo), std::nullopt, false, {})[0];
+    const bool dilated = geo.dilation != std::array<int, 3>{1, 1, 1};
+    return kernel(with_argmax, dilated)(
+        inputs, {geo.in_shape}, {dtype}, {geo.in[2], geo.in[1], static_cast<int>(rows)},
+        {tx, ty, 1}, pool_window_constants(dtype, geo), std::nullopt, false, {})[0];
 }
 
 }  // namespace pool_bwd_detail

@@ -2,8 +2,8 @@
 //
 // N-dimensional MaxPool and AvgPool implementations.
 //
-// Output size formula (same as conv, no dilation):
-//   O[i] = (S[i] + 2*pad[i] - K[i]) / stride[i] + 1
+// Output size formula (same as conv):
+//   O[i] = (S[i] + 2*pad[i] - dilation[i]*(K[i]-1) - 1) / stride[i] + 1
 //
 // MaxPool forward: IBackend::max_pool_nd_forward returns [out, argmax].
 //   Backward: IBackend::max_pool_nd_backward scatters grad_out via argmax.
@@ -94,7 +94,7 @@ inline int div_floor(int a, int b) {
     return q;
 }
 
-// Pooling output-size formula (no dilation).
+// Pooling output-size formula; ``K`` is the input a window reaches across, its dilated span.
 //
 // ``ceil_mode`` replaces the floor with a ceiling, which yields one extra
 // output element whenever the last window overhangs the padded input.  The
@@ -124,6 +124,56 @@ void validate_input(const TensorImplPtr& x,
     require_each_at_least(pad, 0, op + ": padding");
 }
 
+// The winner of each output window as a flat index into the input plane's spatial extent
+// (int32, -1 for a window that holds no input element), from the argmax a max pool saved:
+// flat already on the CPU, and on the GPU the index among the window's own taps.
+template <int N>
+TensorImplPtr flat_winners(const Storage& saved,
+                           const Shape& in_shape,
+                           const Shape& out_shape,
+                           const int (&K)[N],
+                           const int (&stride)[N],
+                           const int (&pad)[N],
+                           const int (&dilation)[N],
+                           Device device) {
+    // The index stays I32: scatter_add's backend reads it as int32_t and never sees a dtype,
+    // so widening it here would be read back at half width.
+    auto idx = std::make_shared<TensorImpl>(saved, out_shape, Dtype::I32, device, false);
+    if (device != Device::GPU)
+        return idx;
+    int K_suffix[N + 1];
+    K_suffix[N] = 1;
+    for (int i = N - 1; i >= 0; --i)
+        K_suffix[i] = K_suffix[i + 1] * K[i];
+    const auto make_i32 = [&](std::int64_t v) {
+        return full_op(Shape{1}, static_cast<double>(v), Dtype::I32, device);
+    };
+    const auto zero_i32 = make_i32(0);
+    TensorImplPtr flat_idx = nullptr;
+    TensorImplPtr valid_mask = nullptr;
+    for (int i = 0; i < N; ++i) {
+        auto ki = remainder_op(floordiv_op(idx, make_i32(K_suffix[i + 1])), make_i32(K[i]));
+        std::vector<std::int64_t> rs(N + 2, 1);
+        rs[2 + i] = out_shape[2 + i];
+        auto o_r = reshape_op(
+            arange_op(0.0, static_cast<double>(out_shape[2 + i]), 1.0, Dtype::I32, device), rs);
+        auto coord =
+            sub_op(add_op(mul_op(o_r, make_i32(stride[i])), mul_op(ki, make_i32(dilation[i]))),
+                   make_i32(pad[i]));
+        const auto s_i = make_i32(in_shape[2 + i]);
+        auto in_bounds = mul_op(astype_op(greater_equal_op(coord, zero_i32), Dtype::I32),
+                                astype_op(less_op(coord, s_i), Dtype::I32));
+        if (i == 0) {
+            flat_idx = coord;
+            valid_mask = in_bounds;
+        } else {
+            flat_idx = add_op(mul_op(flat_idx, s_i), coord);
+            valid_mask = mul_op(valid_mask, in_bounds);
+        }
+    }
+    return add_op(mul_op(flat_idx, valid_mask), sub_op(valid_mask, make_i32(1)));
+}
+
 }  // namespace
 
 template <int N>
@@ -131,8 +181,15 @@ TensorImplPtr MaxPoolNdBackward<N>::forward(const TensorImplPtr& x,
                                             const int (&K)[N],
                                             const int (&stride_in)[N],
                                             const int (&pad)[N],
-                                            bool ceil_mode) {
+                                            bool ceil_mode,
+                                            const int* dilation_in,
+                                            Storage* winners) {
     validate_input<N>(x, MaxPoolNdBackward<N>::schema_v1.name, K, stride_in, pad);
+    int dilation[N];
+    for (int i = 0; i < N; ++i)
+        dilation[i] = dilation_in == nullptr ? 1 : dilation_in[i];
+    require_each_at_least(dilation, 1,
+                          std::string(MaxPoolNdBackward<N>::schema_v1.name) + ": dilation");
     SchemaGuard sg{MaxPoolNdBackward<N>::schema_v1, x->dtype(), x->device()};
     const Dtype eff_dt = sg.effective_dtype();
     const TensorImplPtr x_eff = astype_op(x, eff_dt);
@@ -147,7 +204,11 @@ TensorImplPtr MaxPoolNdBackward<N>::forward(const TensorImplPtr& x,
     int O_total = 1, S_total = 1;
     for (int i = 0; i < N; ++i) {
         S[i] = static_cast<int>(x_eff->shape()[2 + i]);
-        O[i] = compute_out(S[i], K[i], stride[i], pad[i], ceil_mode);
+        // Held in 64 bits: a span past the padded input pools to nothing, whatever its size.
+        const std::int64_t span = static_cast<std::int64_t>(dilation[i]) * (K[i] - 1) + 1;
+        O[i] = span > std::int64_t{S[i]} + 2 * std::int64_t{pad[i]}
+                   ? 0
+                   : compute_out(S[i], static_cast<int>(span), stride[i], pad[i], ceil_mode);
         if (O[i] <= 0)
             throw ShapeMismatch(x_eff->shape(), Shape{}, "max_pool: output non-positive");
         O_total *= O[i];
@@ -182,6 +243,7 @@ TensorImplPtr MaxPoolNdBackward<N>::forward(const TensorImplPtr& x,
         opts.K[i] = K[i];
         opts.stride[i] = stride[i];
         opts.pad[i] = pad[i];
+        opts.dilation[i] = dilation[i];
     }
     auto& be = backend::Dispatcher::for_device(x_eff->device());
     // max_pool_nd_forward returns [output, argmax].
@@ -199,12 +261,15 @@ TensorImplPtr MaxPoolNdBackward<N>::forward(const TensorImplPtr& x,
     // wire_autograd is always invoked so the 3.5 compile-path trace
     // hook fires regardless of GradMode (autograd is gated inside).
     auto bwd = std::make_shared<MaxPoolNdBackward<N>>();
+    if (winners != nullptr)
+        *winners = saved_argmax;
     bwd->saved_argmax_ = std::move(saved_argmax);
     bwd->ceil_mode_ = ceil_mode;
     for (int i = 0; i < N; ++i) {
         bwd->K_[i] = K[i];
         bwd->stride_[i] = stride[i];
         bwd->pad_[i] = pad[i];
+        bwd->dilation_[i] = dilation[i];
     }
     kernel::NaryKernel<MaxPoolNdBackward<N>, 1>::wire_autograd(std::move(bwd), {x_eff}, out, false);
     return out;
@@ -219,6 +284,7 @@ std::vector<Storage> MaxPoolNdBackward<N>::apply(Storage grad_out) {
         opts.K[i] = this->K_[i];
         opts.stride[i] = this->stride_[i];
         opts.pad[i] = this->pad_[i];
+        opts.dilation[i] = this->dilation_[i];
     }
     auto& be = backend::Dispatcher::for_device(this->device_);
     // Scatter grad to input positions using saved argmax indices.
@@ -337,51 +403,8 @@ std::vector<TensorImplPtr> MaxPoolNdBackward<N>::apply_for_graph(const TensorImp
 
     const std::vector<std::int64_t> flat_out{planes, out_plane};
 
-    // The index stays I32: scatter_add's backend reads it as int32_t and
-    // never sees a dtype, so widening it here would be read back at half
-    // width — the gradient lands on the wrong elements and nothing raises.
-    auto idx = std::make_shared<TensorImpl>(this->saved_argmax_, this->out_shape_, Dtype::I32,
-                                            this->device_, false);
-    if (this->device_ == Device::GPU) {
-        // On the GPU backend, saved_argmax_ stores the within-window index
-        // k in [0, K_0 * ... * K_{N-1}) rather than the flat in-plane index.
-        // Convert k and the output window coordinate into the flat in-plane
-        // coordinate in [0, in_plane), marking out-of-bounds padded winners
-        // with -1 so the mask below drops them identically to the CPU path.
-        int K_suffix[4];
-        K_suffix[N] = 1;
-        for (int i = N - 1; i >= 0; --i)
-            K_suffix[i] = K_suffix[i + 1] * this->K_[i];
-        auto make_i32 = [&](std::int64_t v) {
-            return full_op(Shape{1}, static_cast<double>(v), Dtype::I32, this->device_);
-        };
-        auto zero_i32 = make_i32(0);
-        auto one_i32 = make_i32(1);
-        TensorImplPtr flat_idx = nullptr;
-        TensorImplPtr valid_mask = nullptr;
-        for (int i = 0; i < N; ++i) {
-            auto ki =
-                remainder_op(floordiv_op(idx, make_i32(K_suffix[i + 1])), make_i32(this->K_[i]));
-            std::vector<std::int64_t> rs(N + 2, 1);
-            rs[2 + i] = this->out_shape_[2 + i];
-            auto o_r = reshape_op(arange_op(0.0, static_cast<double>(this->out_shape_[2 + i]), 1.0,
-                                            Dtype::I32, this->device_),
-                                  rs);
-            auto coord = sub_op(add_op(mul_op(o_r, make_i32(this->stride_[i])), ki),
-                                make_i32(this->pad_[i]));
-            auto s_i = make_i32(xs[2 + i]);
-            auto in_bounds = mul_op(astype_op(greater_equal_op(coord, zero_i32), Dtype::I32),
-                                    astype_op(less_op(coord, s_i), Dtype::I32));
-            if (i == 0) {
-                flat_idx = coord;
-                valid_mask = in_bounds;
-            } else {
-                flat_idx = add_op(mul_op(flat_idx, s_i), coord);
-                valid_mask = mul_op(valid_mask, in_bounds);
-            }
-        }
-        idx = add_op(mul_op(flat_idx, valid_mask), sub_op(valid_mask, one_i32));
-    }
+    auto idx = flat_winners<N>(this->saved_argmax_, xs, this->out_shape_, this->K_, this->stride_,
+                               this->pad_, this->dilation_, this->device_);
     idx = reshape_op(idx, flat_out);
     auto g = reshape_op(grad_out, flat_out);
 
@@ -482,6 +505,56 @@ TensorImplPtr max_pool3d_op(const TensorImplPtr& x,
     int p[3]{pd, ph, pw};
     return MaxPool3dBackward::forward(x, K, s, p, ceil_mode);
 }
+namespace {
+
+template <int N>
+std::vector<TensorImplPtr> max_pool_with_indices(const TensorImplPtr& x,
+                                                 const std::vector<int>& kernel,
+                                                 const std::vector<int>& stride,
+                                                 const std::vector<int>& padding,
+                                                 const std::vector<int>& dilation,
+                                                 bool ceil_mode) {
+    int K[N], s[N], p[N], d[N];
+    for (int i = 0; i < N; ++i) {
+        K[i] = kernel[i];
+        s[i] = stride[i] == 0 ? kernel[i] : stride[i];
+        p[i] = padding[i];
+        d[i] = dilation[i];
+    }
+    Storage winners;
+    auto out = MaxPoolNdBackward<N>::forward(x, K, s, p, ceil_mode, d, &winners);
+    const Shape out_shape = out->shape();
+    auto idx = flat_winners<N>(winners, x->shape(), out_shape, K, s, p, d, out->device());
+    return {std::move(out), astype_op(idx, Dtype::I64)};
+}
+
+}  // namespace
+
+std::vector<TensorImplPtr> max_pool_with_indices_op(const TensorImplPtr& x,
+                                                    const std::vector<int>& kernel,
+                                                    const std::vector<int>& stride,
+                                                    const std::vector<int>& padding,
+                                                    const std::vector<int>& dilation,
+                                                    bool ceil_mode) {
+    if (compile::current_tracer() != nullptr)
+        ErrorBuilder("max_pool_with_indices")
+            .not_implemented("a traced program: the trace has no op for the indices");
+    const std::size_t n = kernel.size();
+    if (stride.size() != n || padding.size() != n || dilation.size() != n)
+        ErrorBuilder("max_pool_with_indices")
+            .invalid_argument("kernel, stride, padding and dilation must have one length");
+    switch (n) {
+    case 1:
+        return max_pool_with_indices<1>(x, kernel, stride, padding, dilation, ceil_mode);
+    case 2:
+        return max_pool_with_indices<2>(x, kernel, stride, padding, dilation, ceil_mode);
+    case 3:
+        return max_pool_with_indices<3>(x, kernel, stride, padding, dilation, ceil_mode);
+    default:
+        ErrorBuilder("max_pool_with_indices").invalid_argument("expected 1, 2 or 3 dimensions");
+    }
+}
+
 TensorImplPtr avg_pool1d_op(
     const TensorImplPtr& x, int KL, int sl, int pl, bool ceil_mode, bool count_include_pad) {
     int K[1]{KL};

@@ -38,6 +38,9 @@ _GEOMETRIES = [
     pytest.param((1, 2, 7, 6), 2, 2, 1, 2, True, id="2d-k2-s2-p1-d2-ceil"),
     pytest.param((1, 1, 6, 7, 6), 2, 2, 1, 2, False, id="3d-k2-s2-p1-d2"),
     pytest.param((1, 2, 5, 6, 5), 3, 2, 1, 1, True, id="3d-k3-s2-p1-ceil"),
+    # Over 256 taps: Metal leaves these windows to MLX's reduction.
+    pytest.param((1, 1, 35, 36), 17, 1, 0, 2, False, id="2d-k17-d2-over-the-kernel-limit"),
+    pytest.param((1, 1, 34, 34), 17, 2, 8, 2, True, id="2d-k17-d2-over-the-limit-padded"),
 ]
 
 _KINDS = ["random", "ties", "signed_zeros", "nan", "neg_inf"]
@@ -313,3 +316,49 @@ def test_drop_block_spreads_its_seed_over_the_block(block: int, device: str) -> 
     want = (1.0 - _dilated_seed_mask(seed, block)) * np.float32(1.0 / (1.0 - p))
     np.testing.assert_allclose(run(block, p), want, rtol=1e-7, atol=0)
     assert seed.any(), "the draw must drop something, or nothing was checked"
+
+
+def test_a_window_that_holds_no_element(device: str) -> None:
+    # Nine inputs, padding 1, taps ten apart: both taps of the one window miss.
+    x = lucid.arange(9.0, device=device).reshape(1, 1, 9).requires_grad_(True)
+    y, idx = F.max_pool1d(x, 2, 1, 1, 10, return_indices=True)
+    assert y.tolist() == [[[float("-inf")]]]
+    assert idx.tolist() == [[[-1]]]
+    y.sum().backward()
+    assert x.grad is not None
+    assert x.grad.tolist() == [[[0.0] * 9]]
+
+
+def test_a_window_that_holds_no_element_when_compiled(device_gpu_only: str) -> None:
+    x = lucid.arange(9.0, device=device_gpu_only).reshape(1, 1, 9)
+    with lucid.no_grad():
+        y, idx = lucid.compile(
+            _Indices(lambda t: F.max_pool1d(t, 2, 1, 1, 10, return_indices=True))
+        )(x)
+    assert y.tolist() == [[[float("-inf")]]]
+    assert idx.tolist() == [[[-1]]]
+
+
+def test_int64_values_keep_every_bit() -> None:
+    top = 2**62
+    x = lucid.tensor([[[top, top + 1, top + 2, top + 3, top + 4]]], dtype=lucid.int64)
+    y, idx = F.max_pool1d(x, 2, 1, dilation=2, return_indices=True)
+    assert y.tolist() == [[[top + 2, top + 3, top + 4]]]
+    assert idx.tolist() == [[[2, 3, 4]]]
+
+
+@pytest.mark.parametrize("n", [1, 2, 3])
+def test_an_empty_batch_pools_to_nothing(n: int, device: str) -> None:
+    x = lucid.zeros((0, 2) + (5,) * n, device=device)
+    y, idx = _MAX[n](x, 2, 1, dilation=2, return_indices=True)
+    assert tuple(y.shape) == tuple(idx.shape) == (0, 2) + (3,) * n
+
+
+def test_the_engine_refuses_the_call_it_cannot_trace(device_gpu_only: str) -> None:
+    from lucid._C import engine as _C_engine
+    from lucid._dispatch import _unwrap
+    from lucid.compile import _tracing
+
+    x = lucid.ones(1, 1, 8, device=device_gpu_only)
+    with _tracing(), pytest.raises(NotImplementedError, match="traced"):
+        _C_engine.nn.max_pool_with_indices(_unwrap(x), [2], [1], [0], [2], False)

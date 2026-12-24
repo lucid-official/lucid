@@ -94,6 +94,18 @@ conv_bias_or_zero(const TensorImplPtr& W, py::object bias_obj, int cout_axis, in
                                         false);
 }
 
+namespace {
+
+// The one pooling binding whose window is a list per axis and that returns two tensors.
+void register_max_pool_with_indices(py::module_& m) {
+    m.def("max_pool_with_indices", &max_pool_with_indices_op, py::arg("x"), py::arg("kernel"),
+          py::arg("stride"), py::arg("padding"), py::arg("dilation"), py::arg("ceil_mode") = false,
+          "Max pooling over len(kernel) (1, 2 or 3) spatial axes with a dilation. Returns "
+          "(values, int64 indices flat into each plane's spatial extent).");
+}
+
+}  // namespace
+
 // Registers all nn ops on the sub-module `m` (engine.nn).
 void register_nn(py::module_& m) {
     // linear delegates directly; its C++ signature already matches pybind11
@@ -311,8 +323,7 @@ void register_nn(py::module_& m) {
     m.def("adaptive_avg_pool3d", &adaptive_avg_pool3d_op, py::arg("x"), py::arg("output_d"),
           py::arg("output_h"), py::arg("output_w"), "3D adaptive average pooling (uniform case).");
 
-    // Fixed-kernel pooling: stride=0 is a sentinel that the C++ op interprets
-    // as stride == kernel_size (non-overlapping, stride-equals-kernel pooling).
+    // Fixed-kernel pooling: stride=0 means stride == kernel_size (non-overlapping windows).
     m.def("max_pool1d", &max_pool1d_op, py::arg("x"), py::arg("kernel_l"), py::arg("stride_l") = 0,
           py::arg("pad_l") = 0, py::arg("ceil_mode") = false,
           "1D max pooling. stride=0 means stride==kernel.");
@@ -324,6 +335,7 @@ void register_nn(py::module_& m) {
           py::arg("kernel_w"), py::arg("stride_d") = 0, py::arg("stride_h") = 0,
           py::arg("stride_w") = 0, py::arg("pad_d") = 0, py::arg("pad_h") = 0, py::arg("pad_w") = 0,
           py::arg("ceil_mode") = false, "3D max pooling. stride=0 means stride==kernel.");
+    register_max_pool_with_indices(m);
 
     m.def("avg_pool1d", &avg_pool1d_op, py::arg("x"), py::arg("kernel_l"), py::arg("stride_l") = 0,
           py::arg("pad_l") = 0, py::arg("ceil_mode") = false, py::arg("count_include_pad") = true,

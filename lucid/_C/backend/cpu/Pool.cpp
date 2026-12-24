@@ -414,21 +414,29 @@ void for_each_pool_row(std::size_t planes, const PoolExtents& e, F&& fn) {
     });
 }
 
-// The input positions ``[lo, hi)`` that window ``o`` of one axis reads.
+// The input positions a window of one axis reads: ``lo``, then every ``step``-th, below ``hi``.
 struct Span {
     int lo;
     int hi;
+    int step;
 };
 
 inline Span window_span(const PoolExtents& e, int axis, int o) {
     const int start = o * e.stride[axis] - e.pad[axis];
-    return {std::max(start, 0), std::min(start + e.kernel[axis], e.in[axis])};
+    const int step = e.dilation[axis];
+    const int first = start < 0 ? start + (-start + step - 1) / step * step : start;
+    return {first, std::min(start + step * (e.kernel[axis] - 1) + 1, e.in[axis]), step};
 }
 
 }  // namespace
 
-PoolExtents pool_extents(
-    int n, const int* in, const int* out, const int* kernel, const int* stride, const int* pad) {
+PoolExtents pool_extents(int n,
+                         const int* in,
+                         const int* out,
+                         const int* kernel,
+                         const int* stride,
+                         const int* pad,
+                         const int* dilation) {
     PoolExtents e;
     for (int i = 0; i < n; ++i) {
         const int d = 3 - n + i;
@@ -437,6 +445,8 @@ PoolExtents pool_extents(
         e.kernel[d] = kernel[i];
         e.stride[d] = stride[i];
         e.pad[d] = pad[i];
+        if (dilation != nullptr)
+            e.dilation[d] = dilation[i];
     }
     return e;
 }
@@ -457,12 +467,14 @@ void max_pool_forward(
             const Span s1 = window_span(e, 1, o1);
             for (int o2 = 0; o2 < e.out[2]; ++o2) {
                 const Span s2 = window_span(e, 2, o2);
-                T best = -std::numeric_limits<T>::infinity();
+                // What a window with no input element holds.
+                T best = std::numeric_limits<T>::has_infinity ? -std::numeric_limits<T>::infinity()
+                                                              : std::numeric_limits<T>::lowest();
                 int best_idx = -1;
-                for (int i0 = s0.lo; i0 < s0.hi; ++i0)
-                    for (int i1 = s1.lo; i1 < s1.hi; ++i1) {
+                for (int i0 = s0.lo; i0 < s0.hi; i0 += s0.step)
+                    for (int i1 = s1.lo; i1 < s1.hi; i1 += s1.step) {
                         const int line = (i0 * e.in[1] + i1) * e.in[2];
-                        for (int i2 = s2.lo; i2 < s2.hi; ++i2)
+                        for (int i2 = s2.lo; i2 < s2.hi; i2 += s2.step)
                             update_max_pool_best(xb[line + i2], line + i2, best, best_idx);
                     }
                 const std::size_t at = base + static_cast<std::size_t>(o1) * e.out[2] + o2;
@@ -491,10 +503,10 @@ void avg_pool_forward(
             for (int o2 = 0; o2 < e.out[2]; ++o2) {
                 const Span s2 = window_span(e, 2, o2);
                 T sum = T{};
-                for (int i0 = s0.lo; i0 < s0.hi; ++i0)
-                    for (int i1 = s1.lo; i1 < s1.hi; ++i1) {
+                for (int i0 = s0.lo; i0 < s0.hi; i0 += s0.step)
+                    for (int i1 = s1.lo; i1 < s1.hi; i1 += s1.step) {
                         const int line = (i0 * e.in[1] + i1) * e.in[2];
-                        for (int i2 = s2.lo; i2 < s2.hi; ++i2)
+                        for (int i2 = s2.lo; i2 < s2.hi; i2 += s2.step)
                             sum += xb[line + i2];
                     }
                 const int denom = span_of(0, o0) * span_of(1, o1) * span_of(2, o2);
@@ -509,6 +521,8 @@ template void
 max_pool_forward<float>(const float*, float*, std::int32_t*, std::size_t, const PoolExtents&);
 template void
 max_pool_forward<double>(const double*, double*, std::int32_t*, std::size_t, const PoolExtents&);
+template void max_pool_forward<std::int64_t>(
+    const std::int64_t*, std::int64_t*, std::int32_t*, std::size_t, const PoolExtents&);
 template void avg_pool_forward<float>(const float*, float*, std::size_t, const PoolExtents&, bool);
 template void
 avg_pool_forward<double>(const double*, double*, std::size_t, const PoolExtents&, bool);

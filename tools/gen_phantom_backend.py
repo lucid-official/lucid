@@ -231,6 +231,11 @@ def _signature(method: Method, body: str) -> str:
     return f"{method.ret} {method.name}({params}){quals} override"
 
 
+# Kernels that take ``PoolOpts`` but have no dilated form: the phantom refuses a
+# dilation as the real backends do.
+UNDILATED_ONLY = frozenset({"avg_pool_nd_forward", "avg_pool_nd_backward"})
+
+
 def _body(method: Method) -> str:
     if method.name == "device":
         return "return device_;"
@@ -346,6 +351,8 @@ def render(methods: list[Method]) -> str:
     out = [PROLOGUE]
     for method in methods:
         body = _body(method)
+        if method.name in UNDILATED_ONLY:
+            body = f'opts.require_undilated("{method.name}");\n{body}'
         lines = "\n".join(f"        {line}" for line in body.split("\n"))
         out.append(f"    {_signature(method, body)} {{\n{lines}\n    }}\n")
     out.append(EPILOGUE)

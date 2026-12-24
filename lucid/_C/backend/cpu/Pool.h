@@ -32,17 +32,23 @@ struct PoolExtents {
     int kernel[3]{1, 1, 1};
     int stride[3]{1, 1, 1};
     int pad[3]{0, 0, 0};
+    int dilation[3]{1, 1, 1};  // Max pooling only; the averages read plain windows.
 };
 
 // The extents of an ``n``-D pool (``n`` <= 3) from its per-axis arrays.
-PoolExtents pool_extents(
-    int n, const int* in, const int* out, const int* kernel, const int* stride, const int* pad);
+PoolExtents pool_extents(int n,
+                         const int* in,
+                         const int* out,
+                         const int* kernel,
+                         const int* stride,
+                         const int* pad,
+                         const int* dilation = nullptr);
 
 // Max pooling of ``planes`` contiguous input planes.  ``y`` takes each window's value and
 // ``argmax`` the flat position of its winner within the plane (-1 for a window of padding
 // only): the first maximum in row-major order, a NaN beating every number and the first NaN
-// staying.  The planes' rows run in parallel, each writing only its own.  ``T`` is ``float``
-// or ``double``.
+// staying.  The planes' rows run in parallel, each writing only its own.  ``T`` is
+// ``float``, ``double`` or ``std::int64_t``.
 template <class T>
 void max_pool_forward(
     const T* x, T* y, std::int32_t* argmax, std::size_t planes, const PoolExtents& e);

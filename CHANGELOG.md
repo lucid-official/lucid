@@ -844,6 +844,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - pool forwards as two parallel kernels (LCD-1164)
 
+- dilated and indexed max pool in the engine kernel (LCD-1164)
+
 ### Tooling
 
 - The phase gate's `core:rest` job spends much less time in two test files. Tests that collect garbage in loops freeze the heap that predates their module, and each rules-audit control mutation runs only the test it names. The job's limit is 80 minutes, up from 60 (LCD-1178).

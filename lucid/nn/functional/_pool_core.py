@@ -3,8 +3,9 @@ The bodies every ``nn.functional`` pool and pooling module runs.
 
 ``pooling.py`` holds the public signatures and their documentation; the
 work lives here once: the engine call per rank, the unbatched round trip,
-the argmax a caller asks for with ``return_indices``, and the fallback for
-adaptive windows the engine cannot express.  The arguments arrive already
+the argmax a caller asks for with ``return_indices``, the ops a traced
+program pools with, and the fallback for adaptive windows the engine cannot
+express.  The arguments arrive already
 read by :mod:`lucid.nn.functional._spatial_args`.
 """
 
@@ -168,8 +169,11 @@ def _window_argmax_indices(
             | (_lucid.isnan(windows) if _lucid.is_floating_point(windows) else False)
         )
         local = _lucid.argmax(is_winner.to(_lucid.int32), dim=-1)
+        # A dilation can step a window clean over a small input: it has no element.
+        holds = in_bounds.any(dim=-1) if any(d != 1 for d in dilation) else None
     else:
         local = _lucid.argmax(windows, dim=-1)
+        holds = None
     index = None
     for d in range(n):
         offset = _digit(local, math.prod(kernel[d + 1 :]), kernel[d]) * dilation[d]
@@ -179,7 +183,7 @@ def _window_argmax_indices(
         coord = offset + (origin * stride[d] - padding[d]).reshape(*shape)
         index = coord if index is None else index * spatial[d] + coord
     assert index is not None
-    return index
+    return index if holds is None else _lucid.where(holds, index, _lucid.full_like(index, -1))
 
 
 def _adaptive_ranges(n_in: int, n_out: int) -> list[tuple[int, int]]:
@@ -252,16 +256,68 @@ def _adaptive_pool_python(x: Tensor, output_size: tuple[int, ...], reduce: str) 
     return _lucid.stack(values, dim=-1).reshape(*x.shape[:lead], *output_size)
 
 
-def _reads_windows(xb: Tensor, g: _PoolGeometry, return_indices: bool) -> bool:
-    """Whether ``_max_pool`` gathers the windows itself instead of calling the engine kernel.
+def _pooled_shape(xb: Tensor, g: _PoolGeometry, ceil_mode: bool, ndim: int) -> tuple[int, ...]:
+    """The pooled spatial extent, refusing a wrong rank or a window wider than the input.
 
-    The engine kernel pools undilated windows, and its 1-D form has no integer instantiation:
-    the reference refuses the plain 1-D pool at an integer width yet answers the form that
-    reports its indices, which it pools through the 2-D kernel.
+    ``ndim`` is the caller's rank, for the message.
     """
-    return any(d != 1 for d in g.dilation) or (
-        return_indices and engine_declines_integer(f"max_pool{len(g.kernel)}d", xb)
+    n = len(g.kernel)
+    if xb.ndim != n + 2:
+        raise _C_engine.InvalidArgument(
+            f"max_pool{n}d: expected {n + 1}D or {n + 2}D input, got {ndim}D"
+        )
+    spatial = tuple(int(v) for v in xb.shape[2:])
+    out_spatial = tuple(
+        _pooled_extent(size, *axis, ceil_mode)
+        for size, axis in zip(spatial, zip(*g, strict=True), strict=True)
     )
+    if min(out_spatial) < 1:
+        raise _C_engine.InvalidArgument(
+            f"max_pool{n}d: an input of {spatial} is too small for "
+            f"kernel_size={g.kernel} with dilation={g.dilation}"
+        )
+    return out_spatial
+
+
+def _kernel_pool(
+    xb: Tensor, g: _PoolGeometry, ceil_mode: bool, lifted: bool
+) -> tuple[Tensor, Tensor]:
+    """``(values, indices)`` from the engine kernel, which pools every dilation.
+
+    ``lifted`` runs a 1-D pool through the 2-D kernel: the reference answers
+    the indices form of an integer 1-D pool that way, and the engine's 1-D one
+    has no integer instantiation.
+    """
+    if lifted:
+        g = _PoolGeometry(*((fill, *axis) for fill, axis in zip((1, 1, 0, 1), g, strict=True)))
+        xb = xb.unsqueeze(2)
+    out, index = _C_engine.nn.max_pool_with_indices(
+        _unwrap(xb), list(g.kernel), list(g.stride), list(g.padding), list(g.dilation), ceil_mode
+    )
+    values, indices = _wrap(out), _wrap(index)
+    return (values.squeeze(2), indices.squeeze(2)) if lifted else (values, indices)
+
+
+def _traced_pool(
+    xb: Tensor, g: _PoolGeometry, out_spatial: tuple[int, ...], ceil_mode: bool
+) -> tuple[Tensor, Tensor]:
+    """:func:`_kernel_pool` in ops a trace can record, window by window.
+
+    A compiled or exported program has no op for a dilated pool or for its
+    indices, so it gathers :func:`_pool_windows` and reduces them; the values,
+    indices and gradients are the kernel's.
+    """
+    windows = _pool_windows(xb, g, out_spatial)
+    index = _window_argmax_indices(xb, g, out_spatial, windows)
+    if not (any(p > 0 for p in g.padding) or ceil_mode):
+        return windows.max(dim=-1).values.to(xb.dtype), index
+    # A dilated window can hold no input element: its index is -1 and its value -inf.
+    misses = any(d != 1 for d in g.dilation)
+    at = index.clamp(min=0) if misses else index
+    out = xb.flatten(2).gather(-1, at.flatten(2)).reshape_as(index)
+    if misses and _lucid.is_floating_point(out):
+        out = _lucid.where(index >= 0, out, _lucid.full_like(out, float("-inf")))
+    return out, index
 
 
 @overload
@@ -281,44 +337,29 @@ def _max_pool(
 ) -> Tensor | tuple[Tensor, Tensor]:
     """The one body of ``max_pool{1,2,3}d`` and their modules.
 
-    The engine kernel pools undilated windows.  A dilated window is
-    gathered from :func:`_pool_windows` and reduced here; the indices come
-    from the same windows either way (:func:`_reads_windows` says when).
+    One engine kernel answers plain and dilated windows and their indices.
+    While a program is traced, a dilated or integer-lifted pool is built from
+    window ops instead (:func:`_traced_pool`), and so are the indices.
     """
     n = len(g.kernel)
     xb, unbatched = _add_batch_axis(x, n)
-    if _reads_windows(xb, g, return_indices):
-        if xb.ndim != n + 2:
-            raise _C_engine.InvalidArgument(
-                f"max_pool{n}d: expected {n + 1}D or {n + 2}D input, got {x.ndim}D"
-            )
-        spatial = tuple(int(v) for v in xb.shape[2:])
-        out_spatial = tuple(
-            _pooled_extent(size, *axis, ceil_mode)
-            for size, axis in zip(spatial, zip(*g, strict=True), strict=True)
-        )
-        if min(out_spatial) < 1:
-            raise _C_engine.InvalidArgument(
-                f"max_pool{n}d: an input of {spatial} is too small for "
-                f"kernel_size={g.kernel} with dilation={g.dilation}"
-            )
-        windows = _pool_windows(xb, g, out_spatial)
-        if any(p > 0 for p in g.padding) or ceil_mode:
-            index = _window_argmax_indices(xb, g, out_spatial, windows)
-            out = xb.flatten(2).gather(-1, index.flatten(2)).reshape_as(index)
-            if not return_indices:
-                return _drop_batch_axis(out, unbatched)
-            return _drop_batch_axis(out, unbatched), _drop_batch_axis(index, unbatched)
-        out = windows.max(dim=-1).values.to(x.dtype)
+    dilated = any(d != 1 for d in g.dilation)
+    # The reference refuses a plain integer 1-D pool yet answers its indices form.
+    lifted = return_indices and engine_declines_integer(f"max_pool{n}d", xb)
+    out_spatial = _pooled_shape(xb, g, ceil_mode, x.ndim) if dilated or lifted else None
+    traced = _C_engine.compile.current_tracer() is not None
+    if not traced and (dilated or return_indices):
+        out, index = _kernel_pool(xb, g, ceil_mode, lifted)
+    elif out_spatial is not None:
+        out, index = _traced_pool(xb, g, out_spatial, ceil_mode)
     else:
         out = _wrap(_MAX_POOL[n](_unwrap(xb), *g.kernel, *g.stride, *g.padding, ceil_mode))
         if not return_indices:
             return _drop_batch_axis(out, unbatched)
-        out_spatial = tuple(int(v) for v in out.shape[-n:])
-        windows = _pool_windows(xb, g, out_spatial)
+        shape = tuple(int(v) for v in out.shape[-n:])
+        index = _window_argmax_indices(xb, g, shape, _pool_windows(xb, g, shape))
     if not return_indices:
         return _drop_batch_axis(out, unbatched)
-    index = _window_argmax_indices(xb, g, out_spatial, windows)
     return _drop_batch_axis(out, unbatched), _drop_batch_axis(index, unbatched)
 
 

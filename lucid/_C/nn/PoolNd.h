@@ -12,6 +12,9 @@
 // \right\rfloor.
 // $$
 //
+// A max pool may spread the taps of its window by a dilation $d_i$, and then
+// $O_i = \lfloor (S_i + 2 p_i - d_i (K_i - 1) - 1) / s_i \rfloor + 1$.
+//
 // ``MaxPoolNdBackward`` saves the argmax indices produced by the forward
 // pass so that the backward pass can scatter ``grad_out`` only to the
 // winning element of each window (a sparse routing).  ``AvgPoolNdBackward``
@@ -71,6 +74,7 @@ public:
     int stride_[N];           // Stride per axis (already resolved from 0 in forward).
     int pad_[N];              // Zero-padding per axis.
     bool ceil_mode_ = false;  // Ceiling output sizing.
+    int dilation_[N];         // Spacing between window taps (1 for a plain window).
     // Winner index per output element, plane-local into the unpadded
     // input; -1 where the window covered only padding.  Verified against
     // cpu::max_pool2d_backward_typed, which writes dxb[idx] += gb[o] with
@@ -95,6 +99,12 @@ public:
     //     (non-overlapping windows).
     // pad : array<int, N>
     //     Per-axis zero-padding amount.
+    // ceil_mode : bool
+    //     Ceiling output sizing.
+    // dilation : const int*
+    //     ``N`` per-axis tap spacings, or ``nullptr`` for 1.
+    // winners : Storage*
+    //     When not ``nullptr``, receives the saved winner indices.
     //
     // Returns
     // -------
@@ -111,7 +121,9 @@ public:
                                  const int (&K)[N],
                                  const int (&stride)[N],
                                  const int (&pad)[N],
-                                 bool ceil_mode = false);
+                                 bool ceil_mode = false,
+                                 const int* dilation = nullptr,
+                                 Storage* winners = nullptr);
 
     // Backward — scatter ``grad_out`` into the input positions recorded
     // in ``saved_argmax_``.  Elements that did not win any window
@@ -309,6 +321,25 @@ LUCID_API TensorImplPtr max_pool3d_op(const TensorImplPtr& x,
                                       int pad_h = 0,
                                       int pad_w = 0,
                                       bool ceil_mode = false);
+
+// Max pooling that also reports where each maximum sat.
+//
+// ``N`` is the length of ``kernel``: 1, 2 or 3 spatial dimensions.  The indices are int64,
+// flat into the input's unpadded spatial extent (per ``(B, C)`` plane), the first maximum in
+// row-major window order winning a tie and a NaN beating every number; a window that holds
+// no input element reports -1.  A program being traced cannot take this call (the trace has
+// no op for the indices or the dilation), so it is refused there.
+//
+// Returns
+// -------
+// vector<TensorImplPtr>
+//     ``{values, indices}``, both ``(B, C, O_0, ..., O_{N-1})``.
+LUCID_API std::vector<TensorImplPtr> max_pool_with_indices_op(const TensorImplPtr& x,
+                                                              const std::vector<int>& kernel,
+                                                              const std::vector<int>& stride,
+                                                              const std::vector<int>& padding,
+                                                              const std::vector<int>& dilation,
+                                                              bool ceil_mode = false);
 
 // One-dimensional average pooling over a batch of sequences.
 //

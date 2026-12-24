@@ -36,6 +36,9 @@
 //     kernel's order can differ from MLX's reduction by an ulp; the rounding of
 //     the quotient is the same.
 //
+// A dilated window reads every ``DL``-th element (max pooling only; the average reads plain
+// windows), and the argmax stays the flat index among the window's taps.
+//
 // Every geometry is run as three spatial dimensions, the missing leading ones of
 // extent 1 (``PoolGeometry``), so one kernel source serves all ranks.  The
 // kernel, stride and padding are template constants while the window is small
@@ -81,8 +84,9 @@ inline constexpr std::int64_t kConstantWindowLimit = 36;
 // A window of more than this many elements is left to MLX's reduction.
 inline constexpr std::int64_t kWindowLimit = 256;
 
-// ``geo`` layout: input extents, output extents, kernel, stride, padding, divisor flag.
-inline constexpr std::size_t kGeoSize = 16;
+// ``geo`` layout: input extents, output extents, kernel, stride, padding, divisor flag,
+// dilation.
+inline constexpr std::size_t kGeoSize = 19;
 
 // One thread per output element; ``thread_position_in_grid`` is (last spatial index, the one
 // before it, plane * O0 + first spatial index).
@@ -106,6 +110,7 @@ inline constexpr const char* kRuntimeConstants = R"(
     const int ST0 = geo[9], ST1 = geo[10], ST2 = geo[11];
     const int PD0 = geo[12], PD1 = geo[13], PD2 = geo[14];
     const bool CIP = geo[15] != 0;
+    const int DL0 = geo[16], DL1 = geo[17], DL2 = geo[18];
 )";
 
 // The first maximum wins; a NaN displaces any number and is never displaced.  ``Limits<T>::min``
@@ -115,14 +120,14 @@ inline constexpr const char* kMaxBody = R"(
     T best = Limits<T>::min;
     int best_k = -1;
     for (int k0 = 0; k0 < K0; ++k0) {
-        const int i0 = o0 * ST0 - PD0 + k0;
+        const int i0 = o0 * ST0 - PD0 + k0 * DL0;
         if (i0 < 0 || i0 >= S0) continue;
         for (int k1 = 0; k1 < K1; ++k1) {
-            const int i1 = int(o1) * ST1 - PD1 + k1;
+            const int i1 = int(o1) * ST1 - PD1 + k1 * DL1;
             if (i1 < 0 || i1 >= S1) continue;
             const uint row = xbase + (uint(i0) * uint(S1) + uint(i1)) * uint(S2);
             for (int k2 = 0; k2 < K2; ++k2) {
-                const int i2 = int(o2) * ST2 - PD2 + k2;
+                const int i2 = int(o2) * ST2 - PD2 + k2 * DL2;
                 if (i2 < 0 || i2 >= S2) continue;
                 const T v = x[row + uint(i2)];
                 if (best_k < 0 || v > best || (v != v && best == best)) {
@@ -243,10 +248,11 @@ run(Kind kind, const mx::array& x, const PoolGeometry& geo, bool count_include_p
     const bool constant_window = window <= kConstantWindowLimit;
 
     std::vector<int> extents{
-        geo.in[0],     geo.in[1],     geo.in[2],     geo.out[0],
-        geo.out[1],    geo.out[2],    geo.kernel[0], geo.kernel[1],
-        geo.kernel[2], geo.stride[0], geo.stride[1], geo.stride[2],
-        geo.pad[0],    geo.pad[1],    geo.pad[2],    count_include_pad ? 1 : 0};
+        geo.in[0],       geo.in[1],       geo.in[2],      geo.out[0],
+        geo.out[1],      geo.out[2],      geo.kernel[0],  geo.kernel[1],
+        geo.kernel[2],   geo.stride[0],   geo.stride[1],  geo.stride[2],
+        geo.pad[0],      geo.pad[1],      geo.pad[2],     count_include_pad ? 1 : 0,
+        geo.dilation[0], geo.dilation[1], geo.dilation[2]};
     const mx::array geo_array(extents.data(), mx::Shape{static_cast<int>(kGeoSize)}, mx::int32);
 
     auto constants =
@@ -328,6 +334,24 @@ inline ::mlx::core::array square_window_max(const ::mlx::core::array& x, int k) 
         {0, 0}, {0, 0}, {pad, k - 1 - pad}, {pad, k - 1 - pad}};
     auto padded = mx::pad(x, widths, mx::array(0.0f, x.dtype()));
     return sliding_max_detail::running_max(sliding_max_detail::running_max(padded, 2, k), 3, k);
+}
+
+// The taps of a dilated window: a view of its ``dilation*(K-1)+1`` span, shaped
+// ``[B, C, O..., span...]``, keeping every ``dilation``-th element of each window axis.
+inline ::mlx::core::array dilated_taps(const ::mlx::core::array& view, const int* dilation, int N) {
+    ::mlx::core::Shape lo(view.ndim(), 0), step(view.ndim(), 1);
+    for (int i = 0; i < N; ++i)
+        step[2 + N + i] = dilation[i];
+    return ::mlx::core::slice(view, lo, view.shape(), step);
+}
+
+// A ``[1, 1, spatial...]`` plane that is ``true`` on the input and ``false`` on its padding.
+inline ::mlx::core::array
+padded_inside_plane(const int* spatial, const std::vector<std::pair<int, int>>& pad_widths, int N) {
+    ::mlx::core::Shape plane{1, 1};
+    plane.insert(plane.end(), spatial, spatial + N);
+    const auto inside = ::mlx::core::full(plane, true, ::mlx::core::bool_);
+    return ::mlx::core::contiguous(::mlx::core::pad(inside, pad_widths, ::mlx::core::array(false)));
 }
 
 }  // namespace lucid::gpu

@@ -1735,6 +1735,15 @@ public:
     //     Symmetric (both-sides) padding per spatial dimension.
     // N : int
     //     Number of spatial dimensions actually used.
+    // dilation : int[3]
+    //     Spacing between the taps of a window per spatial dimension.  Only max pooling
+    //     takes a dilation other than 1; every other user of these options refuses one.
+    //
+    // Notes
+    // -----
+    // The pooled extent the caller bakes into ``out_shape`` is, per dimension,
+    // ``floor((S + 2 * pad - dilation * (K - 1) - 1) / stride) + 1`` (a ceiling under
+    // ``ceil_mode``, dropping a window that would start in the right padding).
     struct PoolOpts {
         int K[3];       // kernel size per spatial dimension
         int stride[3];  // stride per spatial dimension
@@ -1749,6 +1758,21 @@ public:
         // divisor.  The ceil-mode overhang never counts either way, because
         // the window end is clamped to ``S + pad``.
         bool count_include_pad = true;
+        // Max pooling only; 1 is a plain window.
+        int dilation[3] = {1, 1, 1};
+
+        // Whether any dimension in use spreads its taps.
+        bool dilated() const {
+            for (int i = 0; i < N; ++i)
+                if (dilation[i] != 1)
+                    return true;
+            return false;
+        }
+        // For a user of the options that has no dilated form: refuse, never ignore.
+        void require_undilated(const char* op) const {
+            if (dilated())
+                ErrorBuilder(op).not_implemented("dilation other than 1");
+        }
     };
 
     // N-D max pooling forward.  Returns [output, argmax]; argmax stores the

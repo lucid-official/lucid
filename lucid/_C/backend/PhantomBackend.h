@@ -873,11 +873,13 @@ public:
         return phantom(dt);
     }
     Storage avg_pool_nd_forward(
-        const Storage&, const Shape&, const Shape&, const PoolOpts&, Dtype dt) override {
+        const Storage&, const Shape&, const Shape&, const PoolOpts& opts, Dtype dt) override {
+        opts.require_undilated("avg_pool_nd_forward");
         return phantom(dt);
     }
     Storage avg_pool_nd_backward(
-        const Storage&, const Shape&, const Shape&, const PoolOpts&, Dtype dt) override {
+        const Storage&, const Shape&, const Shape&, const PoolOpts& opts, Dtype dt) override {
+        opts.require_undilated("avg_pool_nd_backward");
         return phantom(dt);
     }
     std::vector<Storage> batch_norm_eval_forward(const Storage&,

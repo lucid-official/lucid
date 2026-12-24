@@ -62,20 +62,21 @@ std::vector<Storage> CpuBackend::max_pool_nd_forward(const Storage& x,
     // Pooling is a *selection*, so every dtype the caller can name has
     // a right answer even though Accelerate only has float kernels for
     // it.  Half widens to float32 (exact — every half is a float32);
-    // an integer widens to double, which is exact for bool, int8,
-    // int16 and int32 outright and for int64 up to 2^53.  The argmax
+    // bool, int8, int16 and int32 widen to double (exact); int64 keeps
+    // its width, which a double would round past 2^53.  The argmax
     // is an index either way and travels through untouched, which is
     // why the narrowing helpers key off each storage's own dtype.
     if (detail::is_half_like(dt))
         return detail::back_to_f16(
             max_pool_nd_forward(detail::as_f32(x), x_shape, out_shape, opts, Dtype::F32), dt);
-    if (detail::is_int_like(dt))
+    if (detail::is_int_like(dt) && dt != Dtype::I64)
         return detail::f64_back_to_int(
             max_pool_nd_forward(detail::as_f64(x), x_shape, out_shape, opts, Dtype::F64), dt);
     const auto& xc = std::get<CpuStorage>(x);
     auto y_cpu = alloc_cpu(static_cast<std::size_t>(B) * C * O_total, dt);
     auto am_cpu = alloc_cpu(static_cast<std::size_t>(B) * C * O_total, Dtype::I32);
-    const cpu::PoolExtents extents = cpu::pool_extents(N, S, O, opts.K, opts.stride, opts.pad);
+    const cpu::PoolExtents extents =
+        cpu::pool_extents(N, S, O, opts.K, opts.stride, opts.pad, opts.dilation);
     auto dispatch = [&](auto tag) {
         using T = decltype(tag);
         cpu::max_pool_forward(reinterpret_cast<const T*>(xc.ptr.get()),
@@ -87,6 +88,8 @@ std::vector<Storage> CpuBackend::max_pool_nd_forward(const Storage& x,
         dispatch(float{});
     else if (dt == Dtype::F64)
         dispatch(double{});
+    else if (dt == Dtype::I64)
+        dispatch(std::int64_t{});
     else
         ErrorBuilder("max_pool_nd_forward").not_implemented("dtype");
     return {Storage{std::move(y_cpu)}, Storage{std::move(am_cpu)}};
@@ -157,6 +160,7 @@ Storage CpuBackend::avg_pool_nd_forward(const Storage& x,
                                         const Shape& out_shape,
                                         const PoolOpts& opts,
                                         Dtype dt) {
+    opts.require_undilated("avg_pool_nd_forward");
     const int N = opts.N;
     const int B = static_cast<int>(x_shape[0]);
     const int C = static_cast<int>(x_shape[1]);
@@ -200,6 +204,7 @@ Storage CpuBackend::avg_pool_nd_backward(const Storage& grad_out,
                                          const Shape& out_shape,
                                          const PoolOpts& opts,
                                          Dtype dt) {
+    opts.require_undilated("avg_pool_nd_backward");
     const int N = opts.N;
     const int B = static_cast<int>(x_shape[0]);
     const int C = static_cast<int>(x_shape[1]);
