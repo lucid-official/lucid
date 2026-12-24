@@ -84,6 +84,10 @@
     },
     {
       "kind": "module",
+      "module": "lucid._ops._masked"
+    },
+    {
+      "kind": "module",
       "module": "lucid._ops._products"
     },
     {
@@ -97,6 +101,10 @@
     {
       "kind": "module",
       "module": "lucid._ops._search"
+    },
+    {
+      "kind": "module",
+      "module": "lucid._ops.composite._binning"
     },
     {
       "kind": "module",
@@ -1626,6 +1634,10 @@
     },
     {
       "kind": "module",
+      "module": "lucid.models.generative._common._config"
+    },
+    {
+      "kind": "module",
       "module": "lucid.models.generative.flow_matching._model"
     },
     {
@@ -1648,6 +1660,12 @@
     }
   ],
   "lucid.diffeq._implicit.ImplicitSolveError": [
+    {
+      "kind": "module",
+      "module": "lucid.diffeq"
+    }
+  ],
+  "lucid.diffeq._solvers.canonical_method": [
     {
       "kind": "module",
       "module": "lucid.diffeq"
