@@ -618,9 +618,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - classify every benchmark metric; gate decode timings
 
-- histogram bin edges rounded as the reference rounds them
+- `histogramdd`, `histogram`, `histogram2d` and `histc` place a sample that lies on a bin edge as the reference does. Uniform edges are rounded once each, the lower half counted up from the low end and the upper half down from the high end; `histc` computes `(v - min) * bins / (max - min)` in the input's dtype. `histogramdd([[0.1, 0.2], [0.4, 0.8], [0.9, 0.5]], bins=[2, 2])` counted 0.5 in the lower bin. `histogram` also counts exactly past 2**24 samples in one bin, where it stopped at 16777216. Checking the edges costs `histogram2d` about 2x at a million samples (2.8 to 5.3 ms on an M4 Max CPU) (LCD-1133)
 
-- bin histograms by one edge rule and keep counts exact
+
 
 ### Added
 
@@ -815,7 +815,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Metal `max_pool1d/2d/3d` and `avg_pool1d/2d/3d` forward is one kernel per op instead of a materialised `as_strided` window tensor reduced by MLX (and, for max, a nine-slice `where` chain over it to find each winner's index). The ResNet-18 stem max pool forward (`[16, 64, 112, 112]`, 3x3 stride 2 pad 1) was 11.0 ms on the Mac Studio against the reference's 0.34 ms, and the 2x2 tiling pool 2.8 ms against 0.35; they are now 0.52 ms and 0.44 ms (at the reference), the stem avg pool 0.88 → 0.38 ms, and a ResNet-18 batch-16 training step 50.1 → 39.0 ms (1.58× → 1.25× the reference, Mac Studio M4 Max, load 3.5) (LCD-1161). Values are bit-identical (a maximum is one of the inputs), ties still go to the first maximum in row-major window order, a NaN still beats every number and the first NaN wins, padding is skipped, and `ceil_mode`, `count_include_pad` and half-precision accumulation (float32 window sums) are unchanged. Empty tensors, windows of more than 256 elements and dtypes other than float16/bfloat16/float32 (max also int8..int64) keep the previous formulation.
 
-- count an unweighted histogram in int32
 
 ### Tooling
 
@@ -828,6 +827,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The zoo's accept-side config guard (`test_the_zoo_matrix_shrunken_config_is_not_refused`) replays the compile-matrix shrink over every registered default in every domain, not only vision (LCD-1113).
 
 ### Changed
+
+- **Behaviour change:** `histogramdd` and `histogram2d` widen a zero-width range to `(v - 0.5, v + 0.5)` (it was `(v, v + 1)`, and an explicit `lo == hi` was refused), and `density=True` divides by the counted total instead of the number of samples. They accept an empty input, raise `ValueError` for a non-finite or reversed range, and no longer count a NaN sample in the first bin. `histogram2d` edges can differ from before by one unit in the last place (LCD-1133)
 
 - **Behaviour change:** `FlowMatchingConfig`, `NeuralODEConfig` and `RectifiedFlowConfig` refuse an unknown `solver` when they are made. Sampling with `steps=N` runs the solver asked for, so a config that names one of the methods above now samples with it; an adaptive solver other than the default `"dopri5"` raises `ValueError` and lists the fixed-step methods. `"dopri5"` with `steps=N` still means Euler (LCD-1168).
 
