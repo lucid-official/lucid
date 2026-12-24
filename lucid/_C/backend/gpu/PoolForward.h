@@ -293,4 +293,41 @@ avg_pool_forward(const ::mlx::core::array& x, const PoolGeometry& geo, bool coun
         pool_fwd_detail::run(pool_fwd_detail::Kind::Avg, x, geo, count_include_pad)[0]);
 }
 
+// Spread every positive value of a plane over a ``K x K`` square (LCD-1164): DropBlock's
+// seed becomes its block mask.  Each output is the maximum of the window
+// ``[y - K/2, y - K/2 + K)`` by the same in ``x``, everything outside the plane read as 0.
+// A square window is separable, and a running maximum of width ``K`` doubles its way there
+// (widths 1, 2, 4, ... then one overlapping step to ``K``), so an axis costs ``log2(K) + 1``
+// element-wise maxima of two slices where the direct form was ``K * K`` of them.
+
+namespace sliding_max_detail {
+
+// ``a`` of extent ``n + k - 1`` on ``axis`` to the maxima of its ``n`` windows of width ``k``.
+inline ::mlx::core::array running_max(::mlx::core::array a, int axis, int k) {
+    namespace mx = ::mlx::core;
+    // The maximum of each element and the one ``shift`` further on.
+    const auto widen = [axis](const mx::array& x, int shift) {
+        mx::Shape lo(x.shape().size(), 0), hi = x.shape(), from = lo, to = hi;
+        hi[axis] -= shift;
+        from[axis] = shift;
+        return mx::maximum(mx::slice(x, lo, hi), mx::slice(x, from, to));
+    };
+    int width = 1;
+    for (; 2 * width <= k; width *= 2)
+        a = widen(a, width);
+    return width < k ? widen(a, k - width) : a;
+}
+
+}  // namespace sliding_max_detail
+
+// ``x`` ``(B, C, H, W)``; the result has the same shape.
+inline ::mlx::core::array square_window_max(const ::mlx::core::array& x, int k) {
+    namespace mx = ::mlx::core;
+    const int pad = k / 2;
+    const std::vector<std::pair<int, int>> widths{
+        {0, 0}, {0, 0}, {pad, k - 1 - pad}, {pad, k - 1 - pad}};
+    auto padded = mx::pad(x, widths, mx::array(0.0f, x.dtype()));
+    return sliding_max_detail::running_max(sliding_max_detail::running_max(padded, 2, k), 3, k);
+}
+
 }  // namespace lucid::gpu

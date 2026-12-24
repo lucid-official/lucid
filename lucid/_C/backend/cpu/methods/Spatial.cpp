@@ -22,73 +22,25 @@ Storage CpuBackend::drop_block_mask(const Storage& seed,
     const std::size_t H = static_cast<std::size_t>(x_shape[2]);
     const std::size_t W = static_cast<std::size_t>(x_shape[3]);
     const std::size_t total = B * C * H * W;
-    const std::int64_t bsz = block_size;
-    const std::int64_t pad_h = bsz / 2;
+    const std::size_t bsz = static_cast<std::size_t>(block_size);
 
     const auto& s_cpu = std::get<CpuStorage>(seed);
     CpuStorage block_mask = alloc_cpu(total, dt);
 
-    if (dt == Dtype::F32) {
-        const float* sp = reinterpret_cast<const float*>(s_cpu.ptr.get());
-        float* mp = reinterpret_cast<float*>(block_mask.ptr.get());
-        for (std::size_t b = 0; b < B; ++b)
-            for (std::size_t c = 0; c < C; ++c) {
-                const float* s = sp + (b * C + c) * H * W;
-                float* m = mp + (b * C + c) * H * W;
-                for (std::size_t y = 0; y < H; ++y)
-                    for (std::size_t x = 0; x < W; ++x) {
-                        float mx = 0.f;
-                        for (std::int64_t dy = 0; dy < bsz; ++dy) {
-                            const std::int64_t yy = static_cast<std::int64_t>(y) + dy - pad_h;
-                            if (yy < 0 || yy >= static_cast<std::int64_t>(H))
-                                continue;
-                            for (std::int64_t dx = 0; dx < bsz; ++dx) {
-                                const std::int64_t xx = static_cast<std::int64_t>(x) + dx - pad_h;
-                                if (xx < 0 || xx >= static_cast<std::int64_t>(W))
-                                    continue;
-                                const float v = s[yy * W + xx];
-                                if (v > mx)
-                                    mx = v;
-                            }
-                        }
-                        m[y * W + x] = mx;
-                    }
-            }
-        const float fs = static_cast<float>(1.0 / (1.0 - drop_prob));
+    const auto keep = [&](auto tag) {
+        using T = decltype(tag);
+        T* mp = reinterpret_cast<T*>(block_mask.ptr.get());
+        cpu::square_window_max(reinterpret_cast<const T*>(s_cpu.ptr.get()), mp, B * C, H, W, bsz);
+        const T scale = static_cast<T>(1.0 / (1.0 - drop_prob));
         for (std::size_t i = 0; i < total; ++i)
-            mp[i] = (1.f - mp[i]) * fs;
-    } else if (dt == Dtype::F64) {
-        const double* sp = reinterpret_cast<const double*>(s_cpu.ptr.get());
-        double* mp = reinterpret_cast<double*>(block_mask.ptr.get());
-        for (std::size_t b = 0; b < B; ++b)
-            for (std::size_t c = 0; c < C; ++c) {
-                const double* s = sp + (b * C + c) * H * W;
-                double* m = mp + (b * C + c) * H * W;
-                for (std::size_t y = 0; y < H; ++y)
-                    for (std::size_t x = 0; x < W; ++x) {
-                        double mx = 0.0;
-                        for (std::int64_t dy = 0; dy < bsz; ++dy) {
-                            const std::int64_t yy = static_cast<std::int64_t>(y) + dy - pad_h;
-                            if (yy < 0 || yy >= static_cast<std::int64_t>(H))
-                                continue;
-                            for (std::int64_t dx = 0; dx < bsz; ++dx) {
-                                const std::int64_t xx = static_cast<std::int64_t>(x) + dx - pad_h;
-                                if (xx < 0 || xx >= static_cast<std::int64_t>(W))
-                                    continue;
-                                const double v = s[yy * W + xx];
-                                if (v > mx)
-                                    mx = v;
-                            }
-                        }
-                        m[y * W + x] = mx;
-                    }
-            }
-        const double scale = 1.0 / (1.0 - drop_prob);
-        for (std::size_t i = 0; i < total; ++i)
-            mp[i] = (1.0 - mp[i]) * scale;
-    } else {
+            mp[i] = (T{1} - mp[i]) * scale;
+    };
+    if (dt == Dtype::F32)
+        keep(float{});
+    else if (dt == Dtype::F64)
+        keep(double{});
+    else
         ErrorBuilder("cpu_backend::drop_block_mask").not_implemented("dtype not supported");
-    }
     return Storage{std::move(block_mask)};
 }
 

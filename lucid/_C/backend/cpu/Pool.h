@@ -759,4 +759,11 @@ LUCID_INTERNAL void avg_pool3d_backward_f64(const double* g,
                                             int pw,
                                             bool count_include_pad);
 
+// ``planes`` planes of ``h x w``: the maximum of each ``k x k`` window around every element,
+// everything outside the plane read as 0.  DropBlock spreads its seed with it.  ``T`` is
+// ``float`` or ``double``.
+template <class T>
+void square_window_max(
+    const T* src, T* dst, std::size_t planes, std::size_t h, std::size_t w, std::size_t k);
+
 }  // namespace lucid::backend::cpu

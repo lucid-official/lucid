@@ -18,6 +18,12 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <type_traits>
+#include <vector>
+
+#include <Accelerate/Accelerate.h>
+
+#include "Parallel.h"
 
 namespace lucid::backend::cpu {
 
@@ -858,5 +864,61 @@ void avg_pool2d_backward_f64(const double* g,
     avg_pool2d_backward_typed<double>(g, dx, B, C, H, W, KH, KW, OH, OW, sh, sw, ph, pw,
                                       count_include_pad);
 }
+
+namespace {
+
+namespace sliding_max_detail {
+
+inline void
+vswmax(const float* a, vDSP_Stride ia, float* c, vDSP_Stride ic, vDSP_Length n, vDSP_Length k) {
+    vDSP_vswmax(a, ia, c, ic, n, k);
+}
+inline void
+vswmax(const double* a, vDSP_Stride ia, double* c, vDSP_Stride ic, vDSP_Length n, vDSP_Length k) {
+    vDSP_vswmaxD(a, ia, c, ic, n, k);
+}
+
+// Elements a plane's two passes read before the plane is worth another core.
+inline constexpr std::size_t kGrainElements = 16384;
+
+}  // namespace sliding_max_detail
+
+// ``planes`` planes of ``h x w`` from ``src`` into ``dst`` (both contiguous).
+}  // namespace
+
+template <class T>
+void square_window_max(
+    const T* src, T* dst, std::size_t planes, std::size_t h, std::size_t w, std::size_t k) {
+    static_assert(std::is_same_v<T, float> || std::is_same_v<T, double>);
+    const std::size_t numel = h * w;
+    if (planes == 0 || numel == 0)
+        return;
+    // The window reads ``k / 2`` elements before the plane and ``k - 1 - k / 2`` after it.
+    const std::size_t pad = k / 2;
+    const std::size_t ph = h + k - 1;
+    const std::size_t pw = w + k - 1;
+    const std::size_t scratch = ph * pw + ph * w;
+    const std::size_t grain = std::max<std::size_t>(1, sliding_max_detail::kGrainElements / numel);
+    std::vector<T> buffers(parallel_chunk_count(planes, grain) * scratch);
+    parallel_for(planes, grain, [&](std::size_t chunk, std::size_t begin, std::size_t end) {
+        T* padded = buffers.data() + chunk * scratch;
+        T* rows = padded + ph * pw;
+        for (std::size_t p = begin; p < end; ++p) {
+            std::fill(padded, padded + ph * pw, T{0});
+            for (std::size_t y = 0; y < h; ++y)
+                std::copy_n(src + p * numel + y * w, w, padded + (y + pad) * pw + pad);
+            for (std::size_t y = 0; y < ph; ++y)
+                sliding_max_detail::vswmax(padded + y * pw, 1, rows + y * w, 1, w, k);
+            for (std::size_t x = 0; x < w; ++x)
+                sliding_max_detail::vswmax(rows + x, static_cast<vDSP_Stride>(w),
+                                           dst + p * numel + x, static_cast<vDSP_Stride>(w), h, k);
+        }
+    });
+}
+
+template void
+square_window_max<float>(const float*, float*, std::size_t, std::size_t, std::size_t, std::size_t);
+template void square_window_max<double>(
+    const double*, double*, std::size_t, std::size_t, std::size_t, std::size_t);
 
 }  // namespace lucid::backend::cpu

@@ -12,24 +12,13 @@ Storage GpuBackend::drop_block_mask(const Storage& seed,
                                     Dtype dt) {
     const auto& sg = std::get<GpuStorage>(seed);
     const auto mlx_dt = gpu::to_mlx_dtype(dt);
-    const int K = static_cast<int>(block_size);
-    const int pad_sz = K / 2;
     const int B = static_cast<int>(x_shape[0]);
     const int C = static_cast<int>(x_shape[1]);
     const int H = static_cast<int>(x_shape[2]);
     const int W = static_cast<int>(x_shape[3]);
-    auto seed_4d = ::mlx::core::reshape(*sg.arr, ::mlx::core::Shape{B, C, H, W});
-    auto seed_pad = ::mlx::core::pad(
-        seed_4d,
-        std::vector<std::pair<int, int>>{{0, 0}, {0, 0}, {pad_sz, pad_sz}, {pad_sz, pad_sz}},
-        ::mlx::core::array(0.0f, mlx_dt));
-    ::mlx::core::array dilated = ::mlx::core::zeros({B, C, H, W}, mlx_dt);
-    for (int dy = 0; dy < K; ++dy) {
-        for (int dx = 0; dx < K; ++dx) {
-            auto s = ::mlx::core::slice(seed_pad, {0, 0, dy, dx}, {B, C, dy + H, dx + W});
-            dilated = (dy == 0 && dx == 0) ? s : ::mlx::core::maximum(dilated, s);
-        }
-    }
+    auto dilated =
+        gpu::square_window_max(::mlx::core::reshape(*sg.arr, ::mlx::core::Shape{B, C, H, W}),
+                               static_cast<int>(block_size));
     auto scale_v = ::mlx::core::array(static_cast<float>(1.0 / (1.0 - drop_prob)), mlx_dt);
     auto keep = ::mlx::core::multiply(
         scale_v, ::mlx::core::subtract(::mlx::core::array(1.0f, mlx_dt), dilated));
