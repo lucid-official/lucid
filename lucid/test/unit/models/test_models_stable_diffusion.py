@@ -435,9 +435,9 @@ class TestTheAssembledModel:
         scaled = model.encode_image(images, sample=False)
         raw = model.vae.encode(images).mode()
         ratio = float((scaled / raw).abs().mean().item())
-        assert ratio == pytest.approx(0.18215, rel=1e-4), (
-            f"the latent scale is {ratio}, not the released 0.18215"
-        )
+        assert ratio == pytest.approx(
+            0.18215, rel=1e-4
+        ), f"the latent scale is {ratio}, not the released 0.18215"
 
     def test_generation_returns_an_image(self) -> None:
         lucid.manual_seed(0)

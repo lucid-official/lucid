@@ -21,14 +21,8 @@ _MODES = [("bilinear", 4), ("nearest", 4), ("bicubic", 4), ("bilinear", 5), ("ne
 def _operands(rank: int, device: str) -> tuple[lucid.Tensor, lucid.Tensor]:
     """A real image and grid of ``rank`` dimensions."""
     if rank == 4:
-        return (
-            lucid.randn(1, 2, 3, 3, device=device),
-            lucid.zeros(1, 2, 2, 2, device=device),
-        )
-    return (
-        lucid.randn(1, 1, 2, 3, 3, device=device),
-        lucid.zeros(1, 2, 2, 2, 3, device=device),
-    )
+        return (lucid.randn(1, 2, 3, 3, device=device), lucid.zeros(1, 2, 2, 2, device=device))
+    return (lucid.randn(1, 1, 2, 3, 3, device=device), lucid.zeros(1, 2, 2, 2, 3, device=device))
 
 
 def _complex(t: lucid.Tensor) -> lucid.Tensor:

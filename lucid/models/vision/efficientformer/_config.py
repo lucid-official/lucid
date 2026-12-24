@@ -198,8 +198,5 @@ class EfficientFormerConfig(ModelConfig):
             mlp_ratios=self.mlp_ratios,
         )
         check_non_negative(
-            owner,
-            depths=self.depths,
-            num_vit=self.num_vit,
-            layer_scale_init=self.layer_scale_init,
+            owner, depths=self.depths, num_vit=self.num_vit, layer_scale_init=self.layer_scale_init
         )

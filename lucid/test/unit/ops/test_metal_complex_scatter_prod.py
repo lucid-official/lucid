@@ -267,7 +267,8 @@ def test_every_special_pair_through_one_update_matches_the_reference(
     ref: ModuleType, device: str, include_self: bool
 ) -> None:
     """``base * update`` at every ordered pair: an infinity times a zero is NaN in both lanes, and
-    ``include_self=False`` starts from ``1 + 0j``, which turns an infinite lane NaN as in the reference."""
+    ``include_self=False`` starts from ``1 + 0j``, which turns an infinite lane NaN as in the reference.
+    """
     position = np.arange(len(_LEFT))
 
     def run(lib: ModuleType) -> np.ndarray:

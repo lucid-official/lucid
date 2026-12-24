@@ -201,7 +201,7 @@ _ZERO_OK |= dict.fromkeys(_TOKEN_SITES, "a token id")
 
 #: ``(config, field)`` where a negative value is legitimate.
 _NEGATIVE_OK: dict[tuple[str, str], str] = {
-    ("FCNConfig", "ignore_index"): "a class index (and -100 is the usual 'ignore')",
+    ("FCNConfig", "ignore_index"): "a class index (and -100 is the usual 'ignore')"
 }
 _NEGATIVE_OK |= dict.fromkeys(
     _PAD_FROM_END, "a padding_idx, which counts from the end of the table"
@@ -668,8 +668,7 @@ _FLOAT_DOMAINS: dict[str, _Domain] = {
     "slow_target_fraction": (PROB, "the share of the slow target mixed in"),
     "actor_grad_mix": (PROB, "the share of the dynamics gradient"),
     **dict.fromkeys(
-        ("ratio_t_equals_s", "ratio_r_not_t", "no_cfg_frac"),
-        (PROB, "a sampling fraction"),
+        ("ratio_t_equals_s", "ratio_r_not_t", "no_cfg_frac"), (PROB, "a sampling fraction")
     ),
     "code_reset_threshold": (PROB, "a fraction of a code's fair share of the batch"),
     "data_constraint": (PROB, "the width of the logit squash, as a share of [0, 1]"),
@@ -683,14 +682,7 @@ _FLOAT_DOMAINS: dict[str, _Domain] = {
     "focal_prior_prob": (OPEN_PROB, "the class-head prior; the bias is -log((1 - p) / p)"),
     # --- a scale, a ratio, a tolerance, a temperature: > 0 -----------------------------------
     **dict.fromkeys(
-        (
-            "layer_norm_eps",
-            "bn_eps",
-            "langevin_eps",
-            "adaptive_weight_eps",
-            "atol",
-            "rtol",
-        ),
+        ("layer_norm_eps", "bn_eps", "langevin_eps", "adaptive_weight_eps", "atol", "rtol"),
         (POS, "an epsilon or a tolerance"),
     ),
     **dict.fromkeys(
@@ -828,7 +820,7 @@ _FLOAT_OVERRIDES: dict[tuple[str, str], _Domain] = {
 
 #: A tuple field that defaults to ``None``: the exemplar to put the bad entry into.
 _FLOAT_EXEMPLARS: dict[tuple[str, str], tuple[float, ...]] = {
-    ("TVMConfig", "guidance_range"): (1.0, 2.0),
+    ("TVMConfig", "guidance_range"): (1.0, 2.0)
 }
 
 

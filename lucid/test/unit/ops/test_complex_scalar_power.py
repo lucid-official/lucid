@@ -112,10 +112,7 @@ def _value_params() -> list[Any]:
             for placement in _PLACEMENTS:
                 out.append(
                     pytest.param(
-                        spelling,
-                        e,
-                        *placement.values,
-                        id=f"{spelling}-{e}-{placement.id}",
+                        spelling, e, *placement.values, id=f"{spelling}-{e}-{placement.id}"
                     )
                 )
     return out
@@ -210,7 +207,8 @@ def test_zero_exponent_has_derivative_zero_and_one_has_derivative_one(
 ) -> None:
     """``x ** 0`` is 1 at a NaN and an infinity with derivative 0 at every base, and ``x ** 1`` has
     derivative 1 at every base, a zero one included, where the general power's was NaN (the
-    ``0 ** 0`` inside ``1 * x ** 0``).  The result is in the graph either way, as the reference's."""
+    ``0 ** 0`` inside ``1 * x ** 0``).  The result is in the graph either way, as the reference's.
+    """
     x = _tensor(lucid, _SPECIAL_BASES, _name(dtype), device).requires_grad_(True)
     y = _SPELLINGS[spelling](lucid, x * 1 if spelling in _IN_PLACE else x, e)
     assert y.requires_grad

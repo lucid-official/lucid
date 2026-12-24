@@ -68,10 +68,7 @@ def test_a_bool_is_refused_in_either_form(device: str) -> None:
 def test_every_spelling_of_the_indices_form_answers(device: str) -> None:
     x = lucid.tensor(_VALUES, dtype=lucid.int32, device=device)
     want = F.max_pool1d(x, 2, return_indices=True)
-    for out, idx in (
-        F.max_pool1d_with_indices(x, 2),
-        nn.MaxPool1d(2, return_indices=True)(x),
-    ):
+    for out, idx in (F.max_pool1d_with_indices(x, 2), nn.MaxPool1d(2, return_indices=True)(x)):
         assert out.tolist() == want[0].tolist()
         assert idx.tolist() == want[1].tolist()
 

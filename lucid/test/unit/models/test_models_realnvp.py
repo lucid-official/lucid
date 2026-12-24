@@ -314,9 +314,9 @@ class TestRealNVPTraining:
 
         final = model(batch(32))
         assert final.loss is not None and first is not None
-        assert float(final.loss.item()) < first, (
-            f"bits/dim did not improve: {first} → {float(final.loss.item())}"
-        )
+        assert (
+            float(final.loss.item()) < first
+        ), f"bits/dim did not improve: {first} → {float(final.loss.item())}"
 
 
 # ─────────────────────────────────────────────────────────────────────────────

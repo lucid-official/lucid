@@ -226,11 +226,7 @@ _GENERATIVE: Final[list[ZooRow]] = [
     _row(
         "nice_mnist",
         dict(
-            in_channels=1,
-            input_dim=64,
-            num_coupling_layers=2,
-            num_hidden_layers=2,
-            hidden_dim=16,
+            in_channels=1, input_dim=64, num_coupling_layers=2, num_hidden_layers=2, hidden_dim=16
         ),
         _call(_randn(2, 64)),
     ),

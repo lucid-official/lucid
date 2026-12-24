@@ -174,9 +174,9 @@ class TestEmbeddingsAreNormalised:
         images = lucid.randn((3, 3, 32, 32))
         raw = model.visual(images)
         norms = (raw**2).sum(dim=-1) ** 0.5
-        assert float((norms - 1.0).abs().max().item()) > 1e-3, (
-            "the image tower already emits unit rows, so normalising it proves nothing"
-        )
+        assert (
+            float((norms - 1.0).abs().max().item()) > 1e-3
+        ), "the image tower already emits unit rows, so normalising it proves nothing"
 
 
 class TestTheLossIsSymmetric:
