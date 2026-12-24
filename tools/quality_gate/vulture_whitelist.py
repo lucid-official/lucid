@@ -73,7 +73,6 @@ _.UPNDOWN  # DIAMOND_Weights member in lucid/models/generative/diamond/_weights.
 _.IMAGENET1K_512  # DiT_XL_2_Weights member in lucid/models/generative/dit/_weights.py
 
 # ── Public Tensor methods (probed via inspect in lucid/test/audit) ────────
-_.clamp_max_  # Tensor.clamp_max_ in lucid/_tensor/tensor.py
 _.share_memory_  # Tensor.share_memory_ in lucid/_tensor/tensor.py
 
 # ── Public Module / RNN / pruning / autograd / compile / metal / profiler API ─

@@ -30,7 +30,7 @@
   "vulture_ignore_decorators": "@_emitter,@register_kl,@register_model,@register_weights,@_register_preset,@_register",
   "vulture_ignore_names": "__*__",
   "vulture_min_confidence": 60,
-  "vulture_whitelist_ast_sha256": "9ed06c4d22772809"
+  "vulture_whitelist_ast_sha256": "de113919c9385995"
  },
  "rebaselines": [
   {
@@ -176,6 +176,11 @@
   {
    "date": "2026-12-20",
    "reason": "LCD-1155: drop 15 stale vulture whitelist entries; counts unchanged, contract hash only",
+   "by": "chanlee"
+  },
+  {
+   "date": "2026-12-25",
+   "reason": "LCD-1080: clamp_max_ is now read by _clamp_inplace, so its whitelist line hides nothing",
    "by": "chanlee"
   }
  ],
