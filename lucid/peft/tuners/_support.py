@@ -1,10 +1,11 @@
 """Pieces the layer and tuner families share: spec views, additive weight updates, ``fan_in_fan_out``."""
 
+import dataclasses
 import warnings
 from abc import abstractmethod
 from collections.abc import Callable, Mapping, MutableMapping
 from types import MappingProxyType
-from typing import ClassVar, Protocol, Self, overload, override
+from typing import ClassVar, Final, Protocol, Self, overload, override
 
 import lucid.nn as nn
 from lucid._tensor.tensor import Tensor
@@ -15,6 +16,8 @@ from lucid.peft.tuners._layer import _BaseTunerLayer, _check_adapter_name
 from lucid.peft.tuners._plan import _NO_PARAMETERS, _Target
 from lucid.peft.tuners._tuner import _BaseTuner
 
+_LOSS: Final = "loss"
+
 
 def _own_generate(model: nn.Module) -> Callable[..., object]:
     """``model.generate``, or ``AttributeError`` naming the model's type."""
@@ -23,6 +26,14 @@ def _own_generate(model: nn.Module) -> Callable[..., object]:
         raise AttributeError(f"{type(model).__name__} has no generate() to call")
     found: Callable[..., object] = generate
     return found
+
+
+def _with_loss(outputs: object, loss: Tensor) -> object:
+    """``outputs`` carrying ``loss`` in place of the one it had: a copy for a dataclass, the object itself otherwise."""
+    if dataclasses.is_dataclass(outputs) and not isinstance(outputs, type):
+        return dataclasses.replace(outputs, **{_LOSS: loss})
+    setattr(outputs, _LOSS, loss)
+    return outputs
 
 
 class _Specced(Protocol):

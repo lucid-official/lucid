@@ -383,6 +383,15 @@ class TestTuner:
                 out = call(ids, max_new_tokens=3, do_sample=False, **asked)
                 assert out.tolist() == expected.tolist()
 
+    def test_generating_leaves_what_trains_as_it_was(self, tmp_path: Path) -> None:
+        # The reference freezes the experts again after generate; nothing here thaws them.
+        peft = _xlora(tmp_path)
+        before = {n: p.requires_grad for n, p in peft.named_parameters()}
+        peft.eval().generate(_ids(), max_new_tokens=2)
+        with peft.disable_adapter():
+            peft.generate(_ids(), max_new_tokens=2)
+        assert {n: p.requires_grad for n, p in peft.named_parameters()} == before
+
     def test_the_bare_model_still_refuses_a_cache(self, tmp_path: Path) -> None:
         peft = _xlora(tmp_path).eval()
         with pytest.raises(ValueError, match="use_cache=False"):

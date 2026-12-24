@@ -4,8 +4,8 @@ The reference library is not installed here, so the expected values are computed
 against another path of this library, never against a recorded reference run.
 """
 
+import dataclasses
 import math
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -21,6 +21,7 @@ from lucid.peft import (
     LoraConfig,
     PeftModel,
     PolyConfig,
+    PromptTuningConfig,
     get_peft_model,
     get_peft_model_state_dict,
     set_peft_model_state_dict,
@@ -42,24 +43,31 @@ def _cpt(device: str, inference_mode: bool = False) -> CPTEmbedding:
 
 
 class TestCPTEmbedding:
-    def test_epsilon_is_the_radius_of_each_token_type(self, device: str) -> None:
+    #: sqrt(d / 2048) is one at d = 2048, so the radii are the config's epsilons.
+    def test_epsilon_is_one_radius_per_token(self, device: str) -> None:
         radii = _cpt(device).get_epsilon()
         assert radii.device.type == device
-        assert radii.reshape(-1).tolist()[:2] == pytest.approx([0.25, 0.5])
+        assert tuple(radii.shape) == (3,)
+        assert radii.tolist()[:2] == pytest.approx([0.25, 0.5])
         assert 0.0 < float(radii[2].item()) <= 1.1e-10  # an output token's delta may not move
 
-    def test_projection_scales_a_row_outside_its_ball_and_no_other(self, device: str) -> None:
+    def test_projection_is_the_rows_pulled_inside_their_balls(self, device: str) -> None:
         prompt = _cpt(device).to(device)
         assert prompt.delta_embedding is not None
         with lucid.no_grad():
             delta = lucid.zeros_like(prompt.delta_embedding.weight)
-            delta[0, 0] = 1.0  # outside 0.25
+            delta[0, 0], delta[0, 1] = 3.0, 4.0  # norm 5, radius 0.25
             delta[1, 0] = 0.1  # inside 0.5
             prompt.delta_embedding.weight.copy_(delta)
-        factors = prompt.get_projection().reshape(-1).tolist()
-        assert factors[:2] == pytest.approx([0.25, 1.0])
-        prompt.project()
-        assert prompt.delta_embedding.weight[:2, 0].tolist() == pytest.approx([0.25, 0.1])
+        projected = prompt.get_projection()
+        assert tuple(projected.shape) == (3, 2048)
+        # 3 * 0.25 / 5 and 4 * 0.25 / 5; the row inside and the zero row are unchanged.
+        assert projected[0, :2].tolist() == pytest.approx([0.15, 0.2])
+        assert projected[1, 0].item() == pytest.approx(0.1)
+        assert projected[2].abs().max().item() == 0.0
+        assert prompt.delta_embedding.weight[0, 0].item() == pytest.approx(3.0)  # not written
+        prompt(lucid.arange(3, device=device).long())  # the forward writes it
+        assert prompt.delta_embedding.weight[0, :2].tolist() == pytest.approx([0.15, 0.2])
 
     def test_updated_tokens_follow_the_config_types(self, device: str) -> None:
         prompt = _cpt(device).to(device)
@@ -72,7 +80,7 @@ class TestCPTEmbedding:
         with pytest.raises(RuntimeError, match="no delta_embedding"):
             _cpt("cpu", inference_mode=True).get_projection()
 
-    def test_loss_is_the_decayed_mean_over_labelled_positions(self, device: str) -> None:
+    def test_loss_is_the_decayed_mean_set_on_the_output(self, device: str) -> None:
         logits = lucid.randn(1, 5, 6, device=device)
         labels = lucid.tensor([[-100, 2, 3, -100, 4]], dtype=lucid.int64, device=device)
         types = lucid.tensor([[1, 4, 4, 2, 8]], dtype=lucid.int64, device=device)
@@ -83,8 +91,23 @@ class TestCPTEmbedding:
         nll = [-float(logp[0, t, int(labels[0, t + 1].item())].item()) for t in (0, 1, 3)]
         # The two positions of the first output segment are one segment before the last.
         expected = (0.5 * nll[0] + 0.5 * nll[1] + nll[2]) / 3
-        got = CPTEmbedding.calculate_loss(SimpleNamespace(logits=logits), labels, types, config)
-        assert math.isclose(got.item(), expected, rel_tol=1e-5)
+        output = SimpleNamespace(logits=logits)
+        got = CPTEmbedding.calculate_loss(output, labels, types, config)
+        assert got is output
+        assert math.isclose(output.loss.item(), expected, rel_tol=1e-5)
+
+    def test_a_frozen_output_comes_back_as_a_copy_with_the_loss(self) -> None:
+        @dataclasses.dataclass(frozen=True)
+        class Output:
+            logits: lucid.Tensor
+            loss: lucid.Tensor | None = None
+
+        given = Output(lucid.zeros(1, 3, 4))
+        labels = lucid.tensor([[-100, 2, 3]], dtype=lucid.int64)
+        types = lucid.tensor([[1, 4, 4]], dtype=lucid.int64)
+        got = CPTEmbedding.calculate_loss(given, labels, types, CPTConfig(task_type="CAUSAL_LM"))
+        assert given.loss is None and isinstance(got, Output)
+        assert got.loss is not None and got.loss.item() == pytest.approx(math.log(4.0))
 
     def test_loss_refuses_what_does_not_fit(self) -> None:
         config = CPTConfig(task_type="CAUSAL_LM")
@@ -103,17 +126,21 @@ class TestCartridgeEmbedding:
         )
         encoder = CartridgeEncoder(config).to(device)
         assert encoder.embedding.weight is encoder.trainable_embedding
-        ids = encoder.indices()
-        assert bool(lucid.allclose(encoder.embedding(ids)[0], encoder.trainable_embedding))
 
-    def test_with_frozen_tokens_it_is_the_joined_cache(self, device: str) -> None:
+    def test_with_frozen_tokens_it_is_the_live_joined_cache(self, device: str) -> None:
         config = CartridgeConfig(
             num_virtual_tokens=4, num_frozen_tokens=2, num_layers=1, token_dim=4
         )
         encoder = CartridgeEncoder(config).to(device)
-        table = encoder.embedding
-        assert bool(lucid.allclose(table.weight, encoder.weight))
-        assert not table.weight.requires_grad
+        view = encoder.embedding
+        assert bool(lucid.allclose(view.weight, encoder.weight))
+        view.weight.sum().backward()
+        grad = encoder.trainable_embedding.grad
+        assert grad is not None and grad.tolist() == [[1.0] * 8] * 2
+        assert encoder.frozen_embedding is not None and encoder.frozen_embedding.grad is None
+        with lucid.no_grad():
+            encoder.trainable_embedding.fill_(2.0)
+        assert view.weight[2].tolist() == [2.0] * 8  # read again, not a snapshot
         assert [n for n, _ in encoder.named_parameters()] == [
             "frozen_embedding",
             "trainable_embedding",
@@ -162,12 +189,19 @@ class TestAdaLoraResizeStateDict:
             k: tuple(v.shape) for k, v in cut.items()
         }
 
-    def test_the_models_own_keys_are_cut_too(self) -> None:
-        peft = self._peft()
-        cut = peft.base_model.resize_state_dict_by_rank_pattern(
-            {"0.lora_E": [False, True, True, True]}, peft.state_dict(), "default"
+    @pytest.mark.parametrize("entry", ["0.lora_E", "0.lora_E.default"])
+    def test_the_reference_key_form_is_accepted(self, entry: str) -> None:
+        state = {
+            f"base_model.model.0.lora_{table}.default": lucid.arange(n).reshape(*shape)
+            for table, n, shape in (("E", 4, (4, 1)), ("A", 8, (4, 2)), ("B", 8, (2, 4)))
+        }
+        cut = self._peft().base_model.resize_state_dict_by_rank_pattern(
+            {entry: [False, True, False, True]}, state, "default"
         )
-        assert tuple(cut["base_model.model.0.lora_B.default"].shape) == (8, 3)
+        # Rows 1 and 3 of lora_E and lora_A, columns 1 and 3 of lora_B.
+        assert cut["base_model.model.0.lora_E.default"].tolist() == [[1], [3]]
+        assert cut["base_model.model.0.lora_A.default"].tolist() == [[2, 3], [6, 7]]
+        assert cut["base_model.model.0.lora_B.default"].tolist() == [[1, 3], [5, 7]]
 
     def test_a_pattern_that_does_not_fit_is_refused(self) -> None:
         peft = self._peft()
@@ -189,44 +223,66 @@ class TestSubtractMutatedInit:
         return nn.Sequential(nn.Linear(8, 8))
 
     @pytest.mark.parametrize("start", ["pissa", "olora"])
-    def test_the_result_adds_to_the_pristine_base(self, tmp_path: Path, start: str) -> None:
+    def test_the_result_adds_to_the_pristine_base(self, device: str, start: str) -> None:
         config = LoraConfig(r=2, target_modules=["0"], init_lora_weights=start)
-        peft = get_peft_model(self._net(), config)
-        peft.save_pretrained(tmp_path)
+        peft = get_peft_model(self._net().to(device), config)
         layer = peft.base_model.model[0]
+        initial = {k: v.detach().clone() for k, v in get_peft_model_state_dict(peft).items()}
+        peft.add_adapter("initial", LoraConfig(r=2, target_modules=["0"]))
         with lucid.no_grad():
+            layer.lora_A["initial"].weight.copy_(initial["base_model.model.0.lora_A.weight"])
+            layer.lora_B["initial"].weight.copy_(initial["base_model.model.0.lora_B.weight"])
             layer.lora_B["default"].weight.add_(0.1)  # "training"
+        peft.set_adapter("default")
         state = get_peft_model_state_dict(peft)
         kept = {k: v.clone() for k, v in state.items()}
-        plain = peft.base_model.subtract_mutated_init(
-            state, "default", {"path_initial_model_for_weight_conversion": tmp_path}
-        )
+        plain = peft.base_model.subtract_mutated_init(state, "initial")
         a = plain["base_model.model.0.lora_A.weight"]
         b = plain["base_model.model.0.lora_B.weight"]
-        assert tuple(a.shape) == (4, 8)
+        # [A ; A0] and [B, -B0].
+        a0, b0 = initial.values()
+        assert bool(lucid.allclose(a, lucid.cat([state["base_model.model.0.lora_A.weight"], a0])))
+        assert bool(
+            lucid.allclose(b, lucid.cat([state["base_model.model.0.lora_B.weight"], -b0], dim=1))
+        )
         # lora_alpha doubles with r, so the scaling stays lora_alpha / r.
-        weight = self._net()[0].weight + (config.lora_alpha / config.r) * (b @ a)
-        x = lucid.randn(3, 8)
+        weight = self._net().to(device)[0].weight + (config.lora_alpha / config.r) * (b @ a)
+        x = lucid.randn(3, 8, device=device)
         expected = peft.eval()(x)
         assert bool(lucid.allclose(F.linear(x, weight, layer.base_layer.bias), expected, atol=1e-4))
         assert all(bool(lucid.allclose(state[k], v)) for k, v in kept.items())
-        assert peft.peft_config["default"].r == 2  # the live config is not rewritten
+        assert peft.peft_config["default"].r == 2
 
-    def test_a_base_rewriting_start_needs_the_directory(self) -> None:
-        config = LoraConfig(r=2, target_modules=["0"], init_lora_weights="pissa")
+    def test_the_initial_factors_can_come_from_a_state_dict(self) -> None:
+        config = LoraConfig(r=2, target_modules=["0"])
         peft = get_peft_model(self._net(), config)
+        peft.add_adapter("initial", config)
         state = get_peft_model_state_dict(peft)
-        with pytest.raises(ValueError, match="path_initial_model_for_weight_conversion"):
-            peft.base_model.subtract_mutated_init(state, "default")
-        with pytest.raises(ValueError, match="not found"):
-            peft.base_model.subtract_mutated_init(state, "other")
+        given = {k: lucid.full_like(v, 2.0) for k, v in peft.base_model.state_dict().items()}
+        plain = peft.base_model.subtract_mutated_init(state, "initial", {"state_dict": given})
+        assert plain["base_model.model.0.lora_A.weight"][2:].tolist() == [[2.0] * 8] * 2
+        assert plain["base_model.model.0.lora_B.weight"][:, 2:].tolist() == [[-2.0] * 2] * 8
 
-    def test_an_adalora_adapter_has_nothing_to_subtract(self) -> None:
+    def test_it_refuses_what_does_not_pair(self) -> None:
+        config = LoraConfig(r=2, target_modules=["0"])
+        peft = get_peft_model(self._net(), config)
+        peft.add_adapter("wider", LoraConfig(r=4, target_modules=["0"]))
+        state = get_peft_model_state_dict(peft)
+        with pytest.raises(ValueError, match="shape"):
+            peft.base_model.subtract_mutated_init(state, "wider")
+        with pytest.raises(ValueError, match="no adapter"):
+            peft.base_model.subtract_mutated_init(state, "other")
+        with pytest.raises(TypeError, match="state_dict"):
+            peft.base_model.subtract_mutated_init(state, "default", {"state_dict": 3})
+
+    def test_adalora_factors_are_joined_the_same_way(self) -> None:
         config = AdaLoraConfig(init_r=4, target_r=2, total_step=10, target_modules=["0"])
         peft = get_peft_model(self._net(), config)
         state = get_peft_model_state_dict(peft)
         plain = peft.base_model.subtract_mutated_init(state, "default")
-        assert plain is not state and plain.keys() == state.keys()
+        a = plain["base_model.model.0.lora_A"]
+        assert sorted(plain) == ["base_model.model.0.lora_A", "base_model.model.0.lora_B"]
+        assert tuple(a.shape) == (8, 8) and bool(lucid.allclose(a[:4], a[4:]))
 
 
 def _lm() -> nn.Module:
@@ -288,18 +344,45 @@ class TestPrepareInputsForGeneration:
         with pytest.raises(NotImplementedError, match="generate\\(\\) prepares its own"):
             peft.prepare_inputs_for_generation(lucid.zeros(1, 2).long())
 
-    def test_a_models_own_method_is_called(self) -> None:
+    @staticmethod
+    def _wrapped(config: object, task_type: str) -> PeftModel:
         class Net(nn.Module):
             def __init__(self) -> None:
                 super().__init__()
                 self.body = nn.Linear(4, 4)
 
-            def prepare_inputs_for_generation(self, ids: int, extra: int = 0) -> int:
-                return ids + extra
+            def prepare_inputs_for_generation(self, ids: int) -> dict[str, object]:
+                return {"input_ids": ids, "cache_position": 7}
 
-        peft = get_peft_model(
-            Net(), LoraConfig(r=2, target_modules=["body"], task_type="CAUSAL_LM")
+        return get_peft_model(Net(), config(task_type))  # type: ignore[operator]
+
+    @pytest.mark.parametrize(
+        ("task_type", "expected"),
+        [("CAUSAL_LM", {"input_ids": 2}), ("SEQ_2_SEQ_LM", {"input_ids": 2, "cache_position": 7})],
+    )
+    def test_a_models_own_method_is_called(
+        self, task_type: str, expected: dict[str, object]
+    ) -> None:
+        peft = self._wrapped(
+            lambda t: LoraConfig(r=2, target_modules=["body"], task_type=t), task_type
         )
-        assert peft.prepare_inputs_for_generation(2, extra=3) == 5
-        with pytest.raises(NotImplementedError, match="task_ids"):
-            peft.prepare_inputs_for_generation(2, task_ids=lucid.zeros(1).long())
+        assert peft.prepare_inputs_for_generation(2) == expected
+        # task_ids mean nothing to LoRA.
+        assert peft.prepare_inputs_for_generation(2, task_ids=lucid.zeros(1).long()) == expected
+
+    @pytest.mark.parametrize("task_type", ["CAUSAL_LM", "SEQ_2_SEQ_LM"])
+    def test_poly_adds_the_task_ids(self, task_type: str) -> None:
+        peft = self._wrapped(
+            lambda t: PolyConfig(r=2, n_tasks=2, target_modules=["body"], task_type=t), task_type
+        )
+        tasks = lucid.tensor([1], dtype=lucid.int64)
+        made = peft.prepare_inputs_for_generation(2, task_ids=tasks)
+        assert made["task_ids"] is tasks and made["input_ids"] == 2
+
+    def test_a_prompt_adapter_is_refused(self) -> None:
+        peft = get_peft_model(
+            _lm(), PromptTuningConfig(num_virtual_tokens=2, task_type="CAUSAL_LM")
+        )
+        peft.get_base_model().prepare_inputs_for_generation = lambda ids: {"input_ids": ids}
+        with pytest.raises(NotImplementedError, match="twice"):
+            peft.prepare_inputs_for_generation(2)

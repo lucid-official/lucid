@@ -19,6 +19,21 @@ from lucid.peft.tuners.cartridge._config import CartridgeConfig
 _FROZEN_KEY = "frozen_embedding"
 
 
+class _CacheTable(nn.Module):
+    """What ``CartridgeEncoder.embedding`` answers with: a ``weight`` that is the encoder's."""
+
+    def __init__(self, encoder: CartridgeEncoder) -> None:
+        super().__init__()
+        # Kept outside the module tree: the encoder is not this view's child.
+        self.__dict__["_encoder"] = encoder
+
+    @property
+    def weight(self) -> Tensor:
+        """The whole cache of the encoder."""
+        encoder: CartridgeEncoder = self.__dict__["_encoder"]
+        return encoder.weight
+
+
 class CartridgeEncoder(_PromptEncoder):
     r"""A cache of keys and values that is trained, as a matrix of rows (one per virtual token) of every layer's key and value.
 
@@ -120,13 +135,13 @@ class CartridgeEncoder(_PromptEncoder):
         ids = lucid.arange(self.num_embeddings, device=self.trainable_embedding.device.type)
         return ids.long().reshape(1, self.num_embeddings)
 
-    def _as_table(self) -> nn.Embedding:
-        """The cache as a token table: ``embedding.weight`` is the whole cache, ``embedding(ids)`` its rows.
+    def _as_table(self) -> _CacheTable:
+        """The cache as a token table, for code that reads a prompt's rows as ``embedding.weight``.
 
-        The reference reads a prompt's rows as ``embedding.weight``, so a cache answers there
-        too.  With no frozen token the table's weight is ``trainable_embedding`` itself.  With
-        frozen tokens it is a frozen copy of the two parameters joined, built on each access: a
-        write through it is lost, so fill the cache with :meth:`load_prompt_embeddings`.
+        ``embedding.weight`` is :attr:`weight` itself, read live: the trainable parameter when
+        no token is frozen, otherwise the two parameters joined at each read, so a gradient
+        reaches the trained rows.  A write into a joined copy is lost; fill the cache with
+        :meth:`load_prompt_embeddings`.
 
         Examples
         --------
@@ -137,13 +152,9 @@ class CartridgeEncoder(_PromptEncoder):
         >>> encoder.embedding.weight is encoder.trainable_embedding
         True
         """
-        cache = self.weight
-        table = nn.Embedding.from_pretrained(cache.detach())
-        if self.frozen_embedding is None:
-            table.weight = self.trainable_embedding
-        return table
+        return _CacheTable(self)
 
-    def _refuse_table(self, table: nn.Embedding) -> None:
+    def _refuse_table(self, table: nn.Module) -> None:
         """Refused, by ``__setattr__``: the cache is the two parameters."""
         self.__setattr__("embedding", table)
 

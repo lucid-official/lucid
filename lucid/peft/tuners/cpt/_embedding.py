@@ -9,6 +9,7 @@ import lucid.nn.functional as F
 from lucid._tensor.tensor import Tensor
 from lucid.nn.parameter import Parameter
 from lucid.peft._config import PromptLearningConfig
+from lucid.peft.tuners._support import _with_loss
 from lucid.peft.tuners._prompt._encoder import _Injection, _PromptEncoder
 from lucid.peft.tuners.cpt._config import CPTConfig
 from lucid.peft.tuners.cpt._loss import _cpt_loss
@@ -135,7 +136,7 @@ class CPTEmbedding(_PromptEncoder):
         Returns
         -------
         Tensor
-            ``(num_virtual_tokens, 1)``, on the prompt's device.
+            ``(num_virtual_tokens,)``, on the prompt's device.
 
         Examples
         --------
@@ -144,8 +145,8 @@ class CPTEmbedding(_PromptEncoder):
         >>> from lucid.peft.tuners.cpt import CPTEmbedding
         >>> config = CPTConfig(cpt_token_ids=[1, 2], cpt_tokens_type_mask=[2, 4], token_dim=2048,
         ...                    opt_projection_epsilon=0.5, task_type="CAUSAL_LM")
-        >>> CPTEmbedding(config, nn.Embedding(5, 2048)).get_epsilon()[0].tolist()
-        [0.5]
+        >>> CPTEmbedding(config, nn.Embedding(5, 2048)).get_epsilon()[0].item()
+        0.5
         """
         config = self.config
         assert config.token_dim is not None and config.cpt_tokens_type_mask is not None
@@ -159,18 +160,20 @@ class CPTEmbedding(_PromptEncoder):
             else:
                 radii.append(_MIN_EPSILON)
         device = self.embedding.weight.device.type
-        return lucid.tensor(radii, dtype=lucid.float32, device=device).reshape(-1, 1)
+        return lucid.tensor(radii, dtype=lucid.float32, device=device)
 
     def get_projection(self) -> Tensor:
-        r"""The factor that pulls each delta row back inside its ball.
+        r"""The delta rows pulled back inside their balls (the parameter is not written).
 
-        :math:`\epsilon_t / \max(\lVert\delta_t\rVert, \epsilon_t)`: one for a row already
-        inside, less than one for a row outside.  Computed without gradient.
+        Each row :math:`\delta_t` times :math:`\epsilon_t / \max(\lVert\delta_t\rVert, \epsilon_t)`:
+        a row inside its ball, a zero row included, is returned unchanged, one outside is
+        rescaled to the radius.  :meth:`project`, which the forward calls, writes the result into
+        ``delta_embedding``.  Computed without gradient.
 
         Returns
         -------
         Tensor
-            ``(num_virtual_tokens, 1)``.
+            ``(num_virtual_tokens, token_dim)``.
 
         Raises
         ------
@@ -183,21 +186,22 @@ class CPTEmbedding(_PromptEncoder):
         >>> from lucid.peft import CPTConfig
         >>> from lucid.peft.tuners.cpt import CPTEmbedding
         >>> config = CPTConfig(cpt_token_ids=[1], token_dim=8, task_type="CAUSAL_LM")
-        >>> CPTEmbedding(config, nn.Embedding(5, 8)).get_projection().tolist()
-        [[1.0]]
+        >>> CPTEmbedding(config, nn.Embedding(5, 8)).get_projection().shape
+        (1, 8)
         """
         delta = self.delta_embedding
         if delta is None:
             raise RuntimeError("an inference CPT prompt has no delta_embedding to project")
         with lucid.no_grad():
             weight = delta.weight
+            radius = self.epsilon.reshape(-1, 1)
             norm = (weight * weight).sum(dim=1, keepdim=True).sqrt()
-            return self.epsilon / lucid.maximum(norm, self.epsilon)
+            return weight * (radius / lucid.maximum(norm, radius))
 
     @staticmethod
     def calculate_loss(
         base_model_output: object, labels: Tensor, cpt_type_mask: Tensor, config: CPTConfig
-    ) -> Tensor:
+    ) -> object:
         r"""CPT's loss: next-token cross-entropy over the labelled positions, optionally decayed.
 
         ``labels`` and ``cpt_type_mask`` cover the whole call, the prompt's positions first; a
@@ -219,15 +223,17 @@ class CPTEmbedding(_PromptEncoder):
 
         Returns
         -------
-        Tensor
-            The scalar loss.
+        object
+            ``base_model_output`` with the scalar loss as its ``loss``: a copy for a dataclass
+            (the library's outputs are frozen), otherwise the object itself.
 
         Raises
         ------
         TypeError
             ``base_model_output`` has no ``logits`` Tensor.
         ValueError
-            The shapes of the three disagree, or no position is labelled.
+            The shapes of the three disagree, or no position is labelled (a refusal of this
+            library's; a mean over no positions is not a number).
 
         Examples
         --------
@@ -239,19 +245,20 @@ class CPTEmbedding(_PromptEncoder):
         >>> output = SimpleNamespace(logits=lucid.zeros(1, 3, 4))
         >>> labels = lucid.tensor([[-100, 2, 3]], dtype=lucid.int64)
         >>> types = lucid.tensor([[1, 4, 4]], dtype=lucid.int64)
-        >>> round(CPTEmbedding.calculate_loss(output, labels, types, config).item(), 4)
+        >>> round(CPTEmbedding.calculate_loss(output, labels, types, config).loss.item(), 4)
         1.3863
         """
         logits = getattr(base_model_output, "logits", None)
         if not isinstance(logits, Tensor):
             raise TypeError("CPT needs a model output with `logits`")
+        labels, cpt_type_mask = labels.to(logits.device), cpt_type_mask.to(logits.device)
         sizes = tuple(logits.shape[:2])
         if tuple(labels.shape) != sizes or tuple(cpt_type_mask.shape) != sizes:
             raise ValueError(
                 f"labels {tuple(labels.shape)} and cpt_type_mask {tuple(cpt_type_mask.shape)} "
                 f"must be the (batch, positions) of the logits {tuple(logits.shape)}"
             )
-        return _cpt_loss(logits, labels, cpt_type_mask, config)
+        return _with_loss(base_model_output, _cpt_loss(logits, labels, cpt_type_mask, config))
 
     @override
     def requires_grad_(self, requires_grad: bool = True) -> Self:
@@ -279,7 +286,7 @@ class CPTEmbedding(_PromptEncoder):
         if delta is None:
             return
         with lucid.no_grad():
-            delta.weight.copy_(delta.weight * self.get_projection())
+            delta.weight.copy_(self.get_projection())
 
     @override
     def forward(self, indices: Tensor) -> Tensor:

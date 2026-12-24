@@ -648,6 +648,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - convert_adapters reads through _adapter_reading (LCD-968)
 
+- give the owed members the reference's meanings (LCD-968)
+
 ### Added
 
 - `quantile` and `nanquantile` differentiate a `q` tensor that requires grad. Only `"linear"` depends on it; the other rules leave `q.grad` as `None` (LCD-1176).

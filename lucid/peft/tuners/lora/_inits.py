@@ -503,6 +503,8 @@ def _doubled(config: LoraConfig) -> LoraConfig:
 def _rank_axis(key: str) -> int | None:
     """The axis ``key``'s factor grows along when a rank is added, or ``None`` if ``key`` is no factor weight."""
     *_, table, leaf = ("", "", *key.split("."))
+    if leaf in _RANK_AXIS:  # a factor kept as a raw parameter (AdaLoRA, ``target_parameters``)
+        return _RANK_AXIS[leaf]
     return _RANK_AXIS.get(table) if leaf == "weight" else None
 
 

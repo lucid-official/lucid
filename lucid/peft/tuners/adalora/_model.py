@@ -4,9 +4,8 @@ Everything that is not AdaLoRA — planning, applying, freezing, switching,
 merging, unloading — is ``_BaseTuner``'s, in ``lucid.peft.tuners._tuner``.
 """
 
-import dataclasses
 from collections.abc import Mapping
-from typing import ClassVar, Final, override
+from typing import ClassVar, override
 
 import lucid
 import lucid.nn as nn
@@ -22,7 +21,7 @@ from lucid.peft.tuners._layer import _tuner_layers
 from lucid.peft.tuners._plan import _NO_PARAMETERS, _Target
 from lucid.peft.tuners._tuner import _BaseTuner
 from lucid.peft.tuners._files import _FileContext, _FileFormat
-from lucid.peft.tuners._support import _reset_fan_in_fan_out
+from lucid.peft.tuners._support import _reset_fan_in_fan_out, _with_loss
 from lucid.peft.tuners.adalora._allocator import RankAllocator
 from lucid.peft.tuners.adalora._checks import _check_rank_pattern
 from lucid.peft.tuners.adalora._config import AdaLoraConfig
@@ -39,17 +38,6 @@ def _as_adalora(config: PeftConfig) -> AdaLoraConfig:
     # ``_BaseTuner`` has checked it against ``_config_class``.
     assert isinstance(config, AdaLoraConfig)
     return config
-
-
-_LOSS: Final = "loss"
-
-
-def _with_loss(outputs: object, loss: Tensor) -> object:
-    """``outputs`` carrying ``loss`` in place of the one it had: a copy for a dataclass, the object itself otherwise."""
-    if dataclasses.is_dataclass(outputs) and not isinstance(outputs, type):
-        return dataclasses.replace(outputs, **{_LOSS: loss})
-    setattr(outputs, _LOSS, loss)
-    return outputs
 
 
 def _kept_indices(pattern: list[bool]) -> list[int]:
@@ -280,7 +268,7 @@ class AdaLoraModel(_SubtractsInit, _FileFormat, _BaseTuner, peft_type=PeftType.A
         """
         outputs = self.model(*args, **kwargs)
         adapter = self.trainable_adapter_name
-        loss = getattr(outputs, _LOSS, None)
+        loss = getattr(outputs, "loss", None)
         if adapter is None or not isinstance(loss, Tensor):
             return outputs
         weight = _as_adalora(self.peft_config[adapter]).orth_reg_weight
@@ -377,7 +365,9 @@ class AdaLoraModel(_SubtractsInit, _FileFormat, _BaseTuner, peft_type=PeftType.A
 
         For a state dict saved before the layers were pruned, so that it loads into layers
         :meth:`resize_modules_by_rank_pattern` has resized.  Tensors already at the pruned rank
-        are kept as they are.  The argument is not changed.
+        are kept as they are.  The argument is not changed: a new dict is returned (the
+        reference edits the one given), and an entry whose tensors are absent is a
+        ``ValueError`` (not a ``KeyError``).
 
         Parameters
         ----------

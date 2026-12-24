@@ -76,5 +76,4 @@ class CPTModel(_PromptLearningTuner, peft_type=PeftType.CPT):
         batch, tokens = int(labels.shape[0]), int(labels.shape[1])
         type_mask = _call_types(config, types, batch, tokens, labels)
         joined = _call_labels(config, labels, type_mask)
-        loss = CPTEmbedding.calculate_loss(output, joined, type_mask, config)
-        return dataclasses.replace(output, loss=loss)
+        return CPTEmbedding.calculate_loss(output, joined, type_mask, config)

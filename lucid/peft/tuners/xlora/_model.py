@@ -577,7 +577,7 @@ class XLoraModel(_FileFormat, _AdapterHost, peft_type=PeftType.XLORA):
         return self.model(*args, **kwargs)
 
     def generate(self, *args: object, **kwargs: object) -> object:
-        r"""The model's ``generate``, run without a KV cache (the reference does the same).
+        r"""The model's ``generate``, run without a KV cache, as the reference's runs it.
 
         The experts are weighed from the whole sequence at every step, which a cached step does
         not see, so ``use_cache=False`` is passed to a ``generate`` that has the parameter,

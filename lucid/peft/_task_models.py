@@ -24,7 +24,7 @@ from typing import ClassVar, Final, override
 
 import lucid.nn as nn
 from lucid._tensor.tensor import Tensor
-from lucid.peft._config import PeftConfig, TaskType, _require_config
+from lucid.peft._config import PeftConfig, PeftType, TaskType, _require_config
 from lucid.peft._heads import CLASSIFIER_HEADS, SPAN_HEADS
 from lucid.peft._peft_model import PeftModel
 from lucid.peft._refusals import (
@@ -146,35 +146,40 @@ class _TextForward(_TaskPeftModel):
 
 
 class _PreparesInputs(_TaskPeftModel):
-    """The reference's ``prepare_inputs_for_generation``, for the two wrappers that have it."""
+    """``prepare_inputs_for_generation``, for the two wrappers that have it."""
 
     def prepare_inputs_for_generation(
         self, *args: object, task_ids: Tensor | None = None, **kwargs: object
     ) -> object:
-        r"""The adapted model's own ``prepare_inputs_for_generation``, called as given.
+        r"""The adapted model's own ``prepare_inputs_for_generation``, adjusted for the adapter.
 
-        A model of this library has none: its ``generate`` builds the inputs of each step itself
-        and the prompt of a prompt-learning method is put in by hooks inside the model, so there
-        is nothing for this wrapper to add.  A model that defines the method is called.
+        This library's models have none (their ``generate`` builds the inputs of each step
+        itself), so it is for a model that defines the method.  With a Poly adapter
+        ``task_ids`` is added to the returned inputs; other methods ignore it.
+        ``PeftModelForCausalLM`` also takes ``cache_position`` out of them.
 
         Parameters
         ----------
         *args : object
             Positional arguments of the model's method.
         task_ids : Tensor, optional
-            Not supported: a multitask prompt is applied inside ``generate(..., task_ids=)``.
+            The task of each row, for Poly.
         **kwargs : object
             Keyword arguments of the model's method.
 
         Returns
         -------
         object
-            What the model's method returns.
+            The model's inputs, adjusted.
 
         Raises
         ------
         NotImplementedError
-            The model has no such method, or ``task_ids`` is given.
+            The model has no such method, or the active adapter is a prompt-learning one: its
+            prompt is put in by hooks inside the model's forward, so splicing it into these
+            inputs as well would give the model the prompt twice.
+        TypeError
+            The inputs have to be adjusted and the model's method did not return a mapping.
 
         Examples
         --------
@@ -188,13 +193,34 @@ class _PreparesInputs(_TaskPeftModel):
         NotImplementedError: PeftModelForCausalLM.prepare_inputs_for_generation() is not supported by lucid.peft: the model has no such method; generate() prepares its own inputs
         """
         where = f"{type(self).__name__}.prepare_inputs_for_generation"
-        model = self.get_base_model()
-        prepare = getattr(model, "prepare_inputs_for_generation", None)
+        prepare = getattr(self.get_base_model(), "prepare_inputs_for_generation", None)
         if prepare is None:
             refuse_method(where, "the model has no such method; generate() prepares its own inputs")
-        if task_ids is not None:
-            refuse_method(where, "task_ids go to generate(), which applies the prompt")
-        return prepare(*args, **kwargs)
+        config = self.active_peft_config
+        if config.is_prompt_learning:
+            refuse_method(
+                where,
+                "the prompt is put in by hooks inside the model's forward; splicing it into the "
+                "inputs too would give the model the prompt twice (use generate())",
+            )
+        return self._adjusted_inputs(config, prepare(*args, **kwargs), task_ids)
+
+    def _adjusted_inputs(
+        self, config: PeftConfig, inputs: object, task_ids: Tensor | None
+    ) -> object:
+        """``inputs`` as the active method needs them: Poly's ``task_ids`` among them."""
+        if config.peft_type != PeftType.POLY:
+            return inputs
+        return {**_as_inputs(inputs), "task_ids": task_ids}
+
+
+def _as_inputs(inputs: object) -> Mapping[object, object]:
+    """``inputs`` as the mapping of model arguments it has to be to be adjusted."""
+    if not isinstance(inputs, Mapping):
+        raise TypeError(
+            f"prepare_inputs_for_generation must return a mapping, got {type(inputs).__name__}"
+        )
+    return inputs
 
 
 class PeftModelForCausalLM(_PreparesInputs, _TextForward, task_type=TaskType.CAUSAL_LM):
@@ -227,6 +253,14 @@ class PeftModelForCausalLM(_PreparesInputs, _TextForward, task_type=TaskType.CAU
     >>> peft.generate(lucid.randn(1, 4), steps=3).shape
     (1, 4)
     """
+
+    @override
+    def _adjusted_inputs(
+        self, config: PeftConfig, inputs: object, task_ids: Tensor | None
+    ) -> object:
+        """As the base's, without ``cache_position``: a causal model places its own."""
+        adjusted = _as_inputs(super()._adjusted_inputs(config, inputs, task_ids))
+        return {key: value for key, value in adjusted.items() if key != "cache_position"}
 
 
 class PeftModelForSeq2SeqLM(_PreparesInputs, task_type=TaskType.SEQ_2_SEQ_LM):
