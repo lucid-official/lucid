@@ -622,19 +622,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `linspace` rounds every point as the reference does: the lower half counts up from `start`, the upper half down from `end`. `linspace(0, 1, 11, dtype=float64)[6]` is `0.6`, not `0.6000000000000001`. `float16`, `bfloat16` and complex results round after every operation, an integer dtype truncates both ends before the step is taken, and a compiled `linspace` gives the same bits as eager. `logspace` takes its exponents from the same rule. A million points take 0.31 ms instead of 0.14 ms on an M4 Max CPU (LCD-1172)
 
-- make arange's elements and refusals the reference's
+- `masked_fill` passes the gradient to its value tensor. It read the tensor as a number, so `value.grad` stayed `None` with no error, and `lucid.func.grad` / `jvp` answered zero. `local_response_norm` (`alpha`, `beta`, `k`), `lp_pool` (`norm_type`) and `normalize` (`eps`) differentiate theirs too (LCD-1174)
 
-- scale 3-D affine_grid centres in the reference's order
+- `arange` into an integer dtype gives the reference's elements and length: `arange(-3.5, 10.0, 2.5, dtype=int64)` is `[-3, -1, 1, 3, 5, 7, 9]`, not six other values. A float element is `start + i * step` rounded once on both devices and in compiled code; the reference's vector loop differs in last bits that depend on its vector width and thread count, and Lucid does not follow it on purpose. An integer `logspace` whose power passes its dtype saturates, and a 5-D `affine_grid(align_corners=False)` places its centres in the reference's order of operations (LCD-1175)
 
-- round each float arange element once
+- A complex `masked_fill` value tensor, complex bounds of `hardtanh_` and `rrelu`, a complex number scattered through an empty index, and `softplus` on a bool tensor answer or refuse as the reference does (LCD-1174)
 
-- keep arange's refusals catchable as ValueError
 
-- keep the gradient of a tensor fill value in masked_fill
 
-- refuse a tracked tensor where a number is declared
 
-- one refusal owner per dtype for softplus
+
+
+
 
 ### Added
 
@@ -843,6 +842,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The zoo's accept-side config guard (`test_the_zoo_matrix_shrunken_config_is_not_refused`) replays the compile-matrix shrink over every registered default in every domain, not only vision (LCD-1113).
 
 ### Changed
+
+- **Behaviour change:** a tensor that requires grad raises `TypeError` where an op takes a plain number: activation slopes and thresholds, dropout probabilities, normalisation `eps` / `momentum`, loss margins, `linalg` norm orders and tolerances, `isclose` tolerances, the `histc` range, window shapes, `nn.init` arguments, `pad` values, `quantile`'s `q` and the like. The tensor used to be read as a number and its gradient dropped in silence. One that does not require grad is still read (LCD-1174)
+
+- **Behaviour change:** `masked_fill` refuses a value tensor with dimensions, a value outside the range of the tensor's dtype (a number wrapped or became infinity before; `index_fill` judges a tensor value the same way) and a GPU value for a CPU tensor. `F.hardtanh_` with `min_val > max_val` fills `max_val` instead of raising (LCD-1174)
+
+- **Behaviour change:** `arange` raises for a `step` that points away from `end` (it returned an empty tensor), for an argument its type cannot hold, and for an int64 `step` that truncates to 0 (LCD-1175)
 
 - **Behaviour change:** `linspace` and `logspace` raise `RuntimeError` for an end their dtype cannot hold: a finite number past its range, or inf / NaN for an integer dtype. They returned wrapped or meaningless values, e.g. `linspace(0, 200, 3, dtype=int8)` gave `[0, 100, -56]`. Over an infinite span the last point is NaN instead of `end` (LCD-1172)
 
