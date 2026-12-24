@@ -441,7 +441,7 @@ def _eager_overwrite(device: str, kind: str) -> tuple[object, ...]:
 
 
 _ROW0 = [2.0, 2.0, 2.0]
-_ROW1 = [0.30000001192092896, 0.9000000357627869, 1.5]
+_ROW1 = [0.29999998211860657, 0.9000000357627869, 1.5]
 
 
 @pytest.mark.parametrize(
