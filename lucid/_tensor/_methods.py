@@ -146,23 +146,13 @@ def _fixed_arity_method(e: OpEntry, tensor_cls: type) -> object:
 
 def _masked_fill_(self: Tensor, mask: Tensor, value: float | Tensor) -> Tensor:
     """Fill elements of ``self`` where ``mask`` is ``True`` with ``value``, in place."""
-    import lucid
+    from lucid._ops.composite._shared import _is_tensor
     from lucid._ops.composite.indexing import _write_inplace
 
-    if isinstance(value, lucid.Tensor):
-        if value.ndim != 0:
-            raise RuntimeError("masked_fill_ only supports a 0-dimensional value tensor")
-        if value.requires_grad:
-            return _write_inplace(
-                self,
-                "masked_fill_",
-                lambda base: lucid.where(mask, value.to(base.dtype), base),
-                value,
-            )
-        scalar = value.item()
-    else:
-        scalar = value
-    return _write_inplace(self, "masked_fill_", lambda base: base.masked_fill(mask, scalar))
+    others = (value,) if _is_tensor(value) else ()
+    return _write_inplace(
+        self, "masked_fill_", lambda base: base.masked_fill(mask, value), *others
+    )
 
 
 def _scatter_(

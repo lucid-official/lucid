@@ -630,6 +630,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - keep arange's refusals catchable as ValueError
 
+- keep the gradient of a tensor fill value in masked_fill
+
 ### Added
 
 - `NeuralODEConfig.solver_steps` sets the uniform steps of every solve, training and sampling alike, and `log_prob` / `bits_per_dim` of Flow Matching and Rectified Flow take `steps=`, as `sample` does (LCD-1173)

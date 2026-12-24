@@ -442,18 +442,34 @@ def _write_inplace[T: Tensor](
 # ── public API ─────────────────────────────────────────────────────────────
 
 
-def _fill_values(input: Tensor, value: Tensor | float) -> Tensor:
-    """What ``index_fill`` writes: ``value`` as a tensor of ``input``'s dtype and device.
+def _holds_every(dtype: _C_engine.Dtype, source: _C_engine.Dtype) -> bool:
+    """Whether every value of ``source`` is in range of ``dtype``, so none needs reading."""
+    if source == dtype or source == _C_engine.Bool:
+        return True
+    if _promotion.is_half(dtype) and _promotion.bit_width(source) > 8:
+        return False  # an int32 or int64 can be past the largest half
+    return _promotion.promote_types(source, dtype) == dtype
+
+
+def _fill_values(input: Tensor, value: Tensor | float, name: str) -> Tensor:
+    """What ``index_fill`` and ``masked_fill`` write: ``value`` as a tensor of ``input``'s.
 
     A 0-d tensor stays in the graph (it is cast and moved, not read out), so
-    the gradient of the filled positions reaches it; any other tensor is
-    refused, as the reference does.
+    the gradient of the filled positions reaches it, and a traced or batched
+    value stays one; any other tensor is refused, as the reference does.
+
+    Only a dtype that can hold what ``input``'s cannot (a wider one, a complex
+    one beside a real ``input``) costs a host read, so that the value is judged
+    by :func:`~lucid._scalar_cast.cast_scalar` as a number would be.
     """
     if not isinstance(value, lucid.Tensor):
         return lucid.full_like(input, value)
     from lucid.autograd._overwritten import scalar_value
 
-    return scalar_value(value, "index_fill_").to(device=input.device, dtype=input.dtype)
+    scalar_value(value, name)
+    if not _holds_every(input._impl.dtype, value._impl.dtype):
+        cast_scalar(input._impl.dtype, value.item())
+    return value.to(device=input.device, dtype=input.dtype)
 
 
 def index_fill(input: Tensor, dim: int, index: Tensor, value: Tensor | float) -> Tensor:
@@ -522,7 +538,7 @@ def index_fill(input: Tensor, dim: int, index: Tensor, value: Tensor | float) ->
     mask = _wrap(_C_engine.reshape(hits, along)) > 0
     if input.ndim == 0:
         mask = mask.reshape(())
-    return lucid.where(mask, _fill_values(input, value), input)
+    return lucid.where(mask, _fill_values(input, value, "index_fill_"), input)
 
 
 @scale_factors("alpha")

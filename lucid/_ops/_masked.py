@@ -3,9 +3,10 @@
 import math
 from typing import TYPE_CHECKING
 
+import lucid
 from lucid import _promotion
 from lucid._C import engine as _C_engine
-from lucid._dispatch import _unwrap
+from lucid._dispatch import _unwrap, _wrap
 from lucid._dtype import _ENGINE_TO_DTYPE
 from lucid._factories._build import _fill
 from lucid._ops._bool_refusal import refuse_unless_bool
@@ -57,19 +58,46 @@ def _masked_select_adapter(a_impl: _Impl, mask: _Impl) -> _Impl:
     refuse_unless_bool("masked_select", mask, "mask")
     a_impl, mask = _broadcast_with_mask("masked_select", a_impl, mask)
     if a_impl.requires_grad and _C_engine.grad_enabled():
-        from lucid._dispatch import _wrap
-
         return _unwrap(_wrap(a_impl)[_wrap(mask)])
     return _C_engine.masked_select(_C_engine.contiguous(a_impl), _C_engine.contiguous(mask))
 
 
-def _masked_fill_adapter(x_impl: _Impl, mask: Tensor, value: float) -> _Impl:
+def _fill_from_tensor(x_impl: _Impl, mask: _Impl, value: Tensor) -> _Impl:
+    """``masked_fill`` of a tensor ``value``: a selection, so its gradient reaches it.
+
+    The kernel takes a ``double``, which would cut the value out of the graph.
+    The fill is the one ``index_fill`` writes.
+
+    Raises
+    ------
+    RuntimeError
+        ``value`` is not 0-d, or has no value in ``x``'s dtype.
+    lucid._C.engine.DeviceMismatch
+        ``value`` is on the GPU and ``x`` is on the CPU (a CPU value moves to
+        ``x``'s device).
+    """
+    from lucid._ops.composite.indexing import _fill_values
+
+    x = _wrap(x_impl)
+    if value.device.type != x.device.type and x.device.type == "cpu":
+        raise _C_engine.DeviceMismatch(
+            f"masked_fill: value must be on input's device cpu, got {value.device.type}"
+        )
+    fill = _fill_values(x, value, "masked_fill_")
+    return _unwrap(lucid.where(_wrap(mask), fill, x))
+
+
+def _masked_fill_adapter(x_impl: _Impl, mask: Tensor, value: float | Tensor) -> _Impl:
     """masked_fill(x, mask, value) — auto-cast mask to bool.
 
     ``x`` and the mask broadcast to their common shape, as the reference's
     do: the engine kernel reads them side by side, so a ``[2, 1, 1, 4]``,
     ``[4]`` or 0-d mask against a ``[2, 3, 4, 4]`` input raised
     ``ShapeMismatch`` instead.
+
+    A number is read by value as ``x``'s element type, as every scalar that is
+    written into a tensor is (:mod:`lucid._scalar_cast`); a 0-d tensor stays
+    in the graph.
 
     An integer or bool tensor has no infinity and no NaN, and the engine's
     cast wrote whatever the conversion gave: ``-inf`` became ``INT64_MIN``
@@ -81,20 +109,22 @@ def _masked_fill_adapter(x_impl: _Impl, mask: Tensor, value: float) -> _Impl:
     if m.dtype != _C_engine.Bool:
         m = _C_engine.astype(m, _C_engine.Bool)
     x_impl, m = _broadcast_with_mask("masked_fill", x_impl, m)
-    number: complex = value
-    if not isinstance(value, (int, float)):
-        number = _promotion.as_number(value)
-    if isinstance(number, complex):
-        number = cast_scalar(x_impl.dtype, number)
-        if isinstance(number, complex):
-            # Only a complex tensor keeps the imaginary part; the kernel takes a double.
-            fill_impl = _fill(list(x_impl.shape), number, x_impl.dtype, x_impl.device)
-            return _C_engine.where(m, fill_impl, x_impl)
-    fill = float(number)
-    if not math.isfinite(fill) and _promotion.is_integral(x_impl.dtype):
+    if isinstance(value, lucid.Tensor):
+        return _fill_from_tensor(x_impl, m, value)
+    number: complex = _promotion.as_number(value)
+    if (
+        isinstance(number, float)
+        and not math.isfinite(number)
+        and _promotion.is_integral(x_impl.dtype)
+    ):
         dtype = _ENGINE_TO_DTYPE.get(x_impl.dtype, x_impl.dtype)
         raise RuntimeError(
-            f"masked_fill: {fill} cannot be written into a {dtype} tensor, "
+            f"masked_fill: {number} cannot be written into a {dtype} tensor, "
             "which has no infinity or NaN — cast it to a floating dtype first"
         )
-    return _C_engine.masked_fill(x_impl, m, fill)
+    number = cast_scalar(x_impl.dtype, number)
+    if isinstance(number, complex):
+        # Only a complex tensor keeps the imaginary part; the kernel takes a double.
+        fill_impl = _fill(list(x_impl.shape), number, x_impl.dtype, x_impl.device)
+        return _C_engine.where(m, fill_impl, x_impl)
+    return _C_engine.masked_fill(x_impl, m, float(number))

@@ -2662,7 +2662,7 @@ def where(condition: Tensor, input: TensorOrScalar | None = ..., other: TensorOr
     Tensor([-1.,  2.,  3.])
     """
     ...
-def masked_fill(input: Tensor, mask: Tensor, value: _float) -> Tensor:
+def masked_fill(input: Tensor, mask: Tensor, value: _float | Tensor) -> Tensor:
     r"""    Return ``input`` with positions where ``mask`` is True set to ``value``.
     
     The mask must be broadcast-compatible with ``input``.  Out-of-place:
@@ -2674,13 +2674,20 @@ def masked_fill(input: Tensor, mask: Tensor, value: _float) -> Tensor:
         Source tensor.
     mask : Tensor
         Boolean tensor broadcastable to ``input``.
-    value : float
-        Scalar fill value.
+    value : float or Tensor
+        The fill value, read as ``input``'s element type.  A tensor must be
+        0-d; it receives the gradient of the filled positions, summed.
     
     Returns
     -------
     Tensor
-        Tensor of the same shape and dtype as ``input``.
+        Tensor of ``input``'s dtype, shaped as ``input`` and ``mask`` broadcast.
+    
+    Raises
+    ------
+    RuntimeError
+        ``value`` is a tensor that is not 0-d, or has no value in ``input``'s
+        dtype.
     
     Notes
     -----
