@@ -596,6 +596,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `python -m lucid.benchmarks.run_all --check` counts the current metrics that have no baseline entry and names the suites with none at all, instead of skipping them silently; `--strict` exits 3 when anything went uncompared (LCD-1160)
 
+- --check fails an empty run, reports unproduced entries
+
 ### Added
 
 - expose Tracer.is_constant for a value kept past the call

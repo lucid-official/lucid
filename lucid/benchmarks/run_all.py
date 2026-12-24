@@ -42,10 +42,13 @@ Baseline file (``baseline/baseline.json``)::
   the whole file and survives a partial save, or ``{"suites": [...], "text": "..."}``, which
   names the suites it is about: a partial save of ``X`` removes ``X`` from that list and drops
   the note once the list is empty.  ``--check`` prints every note before the comparison.
-* ``--check`` compares only the keys both sides have.  A current metric the baseline has no entry
-  for is never compared, so ``--check`` counts those (and names the suites with none at all) after
-  the comparison; ``--strict`` turns that gap into a failure.  Exit codes of ``--check``: 0 clean,
-  1 regressions, 2 no usable baseline, 3 ``--strict`` and something went uncompared.
+* ``--check`` compares only the keys both sides have, and reports what is left over after the
+  comparison: current metrics the baseline has no entry for (naming the suites with none at all),
+  and baseline entries of the selected suites that the run did not produce (a renamed or deleted
+  case, or a suite that could not run).  Suites left out by ``--suite`` are not a gap.
+  ``--strict`` turns either gap into a failure.  A run that compared nothing never passes.
+  Exit codes of ``--check``: 0 clean, 1 regressions, 2 no usable comparison (no baseline, or
+  nothing compared), 3 ``--strict`` and something went uncompared.
 """
 
 import argparse
@@ -64,8 +67,9 @@ from lucid.benchmarks import bench_models, bench_ops, bench_train, bench_transfe
 _BASELINE_DIR = os.path.join(os.path.dirname(__file__), "baseline")
 _BASELINE_PATH = os.path.join(_BASELINE_DIR, "baseline.json")
 _DEFAULT_THRESHOLD = 15.0  # percent
-_COVERAGE_LIST_LIMIT = 20  # uncovered metrics named in the report; the rest are only counted
-_EXIT_UNCOVERED = 3  # --strict, and a current metric had no baseline entry
+_COVERAGE_LIST_LIMIT = 20  # keys named per list in the coverage report; the rest are only counted
+_EXIT_NO_COMPARISON = 2  # no baseline, or nothing in the run could be compared with it
+_EXIT_UNCOVERED = 3  # --strict, and a current metric or baseline entry had no counterpart
 
 
 class BaselineError(ValueError):
@@ -317,8 +321,9 @@ def _partition(
 ) -> tuple[list[str], list[str]]:
     """Split ``current``'s keys into those ``baseline`` has an entry for and those it has none for.
 
-    The one place that decides what is compared: the regression check and the comparison table
-    walk the first list, the coverage report names the second.
+    The one place that matches keys: the regression check and the comparison table walk the first
+    list, the coverage report names the second — with the arguments swapped, for the baseline
+    entries a run did not produce.
     """
     covered: list[str] = []
     uncovered: list[str] = []
@@ -344,31 +349,50 @@ def check_regressions(
 
 @dataclass(frozen=True)
 class Coverage:
-    """What a check could not compare: the current metrics the baseline has no entry for."""
+    """How much of a check was a comparison, and what was left out on either side."""
 
-    metrics: tuple[str, ...]  # every such metric, in run order
+    compared: int  # metrics a regression verdict could be given for
+    metrics: tuple[str, ...]  # current metrics the baseline has no entry for, in run order
     suites: tuple[str, ...]  # suites the run measured and the baseline has no entry of at all
+    missing: tuple[str, ...]  # baseline entries of the selected suites the run did not produce
 
     @property
     def complete(self) -> bool:
-        return not self.metrics
+        return not self.metrics and not self.missing
 
 
-def check_coverage(current: Mapping[str, object], baseline: Mapping[str, object]) -> Coverage:
-    """The part of ``current`` that ``check_regressions`` skips for want of a baseline entry."""
-    _, uncovered = _partition(current, baseline)
+def check_coverage(
+    current: Mapping[str, object], baseline: Mapping[str, object], suite: str = "all"
+) -> Coverage:
+    """What ``check_regressions`` could and could not compare in a run of ``suite``."""
+    covered, uncovered = _partition(current, baseline)
+    compared = sum(_regression_pct(k, current[k], baseline[k]) is not None for k in covered)
     recorded = set(_suites_in(baseline))
     bare = tuple(name for name in _suites_in(current) if name not in recorded)
-    return Coverage(tuple(uncovered), bare)
+    selected = {k: v for k, v in baseline.items() if suite in ("all", _suite_of(k))}
+    _, missing = _partition(selected, current)
+    return Coverage(compared, tuple(uncovered), bare, tuple(missing))
+
+
+def _print_keys(keys: list[str] | tuple[str, ...]) -> None:
+    """The first ``_COVERAGE_LIST_LIMIT`` of ``keys``, and how many were left out."""
+    for key in keys[:_COVERAGE_LIST_LIMIT]:
+        print(f"    - {key}")
+    if len(keys) > _COVERAGE_LIST_LIMIT:
+        print(f"    ... and {len(keys) - _COVERAGE_LIST_LIMIT} more not listed")
 
 
 def print_coverage(coverage: Coverage, total: int) -> None:
-    """Say how many of the ``total`` current metrics went uncompared, and which."""
+    """Say which of the ``total`` current metrics and of the baseline entries went uncompared."""
     print("\n── Coverage vs baseline ────────────────────────────")
     if coverage.complete:
         print(f"  All {total} current metric(s) have a baseline entry.")
         return
-    print(f"  ⚠️  {len(coverage.metrics)} current metric(s) have no baseline entry (not compared).")
+    if coverage.metrics:
+        print(
+            f"  ⚠️  {len(coverage.metrics)} current metric(s) have no baseline entry "
+            "(not compared)."
+        )
     if coverage.suites:
         print("  Suites with no baseline entries at all:")
         for name in coverage.suites:
@@ -377,11 +401,13 @@ def print_coverage(coverage: Coverage, total: int) -> None:
     rest = [key for key in coverage.metrics if _suite_of(key) not in coverage.suites]
     if rest:
         print("  Metrics with no baseline entry:")
-        for key in rest[:_COVERAGE_LIST_LIMIT]:
-            print(f"    - {key}")
-        if len(rest) > _COVERAGE_LIST_LIMIT:
-            print(f"    ... and {len(rest) - _COVERAGE_LIST_LIMIT} more not listed")
-    print("  Record them with --save (or --suite <name> --save).")
+        _print_keys(rest)
+    if coverage.metrics:
+        print("  Record them with --save (or --suite <name> --save).")
+    if coverage.missing:
+        print(f"  ⚠️  {len(coverage.missing)} baseline entry(ies) were not produced by this run.")
+        print("  Baseline entries not produced (renamed or deleted case, or it could not run):")
+        _print_keys(coverage.missing)
 
 
 def print_comparison(
@@ -438,7 +464,8 @@ def _build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help=(
             "With --check: also exit non-zero when a current metric or suite has no baseline "
-            f"entry, so was not compared (exit code {_EXIT_UNCOVERED})"
+            "entry, or a baseline entry of the selected suites was not produced "
+            f"(exit code {_EXIT_UNCOVERED})"
         ),
     )
     parser.add_argument(
@@ -461,12 +488,14 @@ def _build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _run_check(results: dict[str, object], threshold: float, strict: bool = False) -> None:
+def _run_check(
+    results: dict[str, object], threshold: float, strict: bool = False, suite: str = "all"
+) -> None:
     payload = _load_baseline(_BASELINE_PATH)
     if payload is None:
         print(f"\n⚠️  Baseline not found: {_BASELINE_PATH}")
         print("   Run with --save first to establish a baseline.")
-        sys.exit(2)
+        sys.exit(_EXIT_NO_COMPARISON)
     print(f"\n   Baseline commit: {payload.get('commit', 'unknown')}")
     if "suites" in payload:
         print("   Recorded per suite: " + ", ".join(_describe_stamps(_suite_stamps(payload))))
@@ -477,8 +506,11 @@ def _run_check(results: dict[str, object], threshold: float, strict: bool = Fals
             print(f"   - {_format_note(note)}")
     baseline = _results_of(payload)
     regressions = print_comparison(results, baseline, threshold)
-    coverage = check_coverage(results, baseline)
+    coverage = check_coverage(results, baseline, suite)
     print_coverage(coverage, len(results))
+    if not coverage.compared:
+        print(f"\n💥 Nothing was compared: {len(results)} metric(s) produced, none comparable.")
+        sys.exit(_EXIT_NO_COMPARISON)
     if regressions:
         print(f"\n💥 {len(regressions)} regression(s) detected.")
         sys.exit(1)
@@ -507,7 +539,7 @@ def main() -> None:
             save_baseline(results, args.suite)
             return
         if args.check:
-            _run_check(results, args.threshold, strict=args.strict)
+            _run_check(results, args.threshold, strict=args.strict, suite=args.suite)
             return
     except (BaselineError, json.JSONDecodeError) as exc:  # say so; the file is untouched
         print(f"\n⚠️  {exc}")

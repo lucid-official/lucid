@@ -10,7 +10,9 @@ temporary file: nothing is timed and the committed ``baseline.json`` is never wr
 * notes: a partial save drops what it resolved, ``--check`` prints them before the regressions;
 * the round trip through ``main`` shows the kept suites are still guarded;
 * ``--check`` counts the current metrics and suites the baseline has no entry for, and ``--strict``
-  turns that into a failure (LCD-1160).
+  turns that into a failure (LCD-1160);
+* a check that compared nothing never passes, and baseline entries a run did not produce are
+  reported too (LCD-1169).
 """
 
 import json
@@ -622,17 +624,100 @@ class TestStrict:
         capsys.readouterr()
 
         check = ("--suite", "train", "--check", "--quiet")
-        assert main_exit(monkeypatch, *check) is None  # unchanged without --strict ...
-        assert "Suites with no baseline entries at all:\n    - train (2 metric(s))" in (
-            capsys.readouterr().out
-        )  # ... but it now says so
-        assert main_exit(monkeypatch, *check, "--strict") == run_all._EXIT_UNCOVERED
+        assert main_exit(monkeypatch, *check) == run_all._EXIT_NO_COMPARISON
+        out = capsys.readouterr().out
+        assert "Suites with no baseline entries at all:\n    - train (2 metric(s))" in out
+        assert "No regressions detected" not in out
 
     def test_strict_without_check_is_refused_before_anything_runs(
         self, suites: dict[str, FakeSuite], monkeypatch: pytest.MonkeyPatch
     ) -> None:
         assert main_exit(monkeypatch, "--strict", "--quiet") == 2
         assert all(fake.runs == 0 for fake in suites.values())
+
+
+class TestNothingCompared:
+    """A check that compared nothing is not a pass (LCD-1169)."""
+
+    BASE: dict[str, object] = {"ops/add/cpu_median_us": 10.0, "ops/mul/cpu_median_us": 20.0}
+
+    @pytest.mark.parametrize("strict", (False, True))
+    @pytest.mark.parametrize(
+        "current",
+        (
+            {},
+            {"ops/new/cpu_median_us": 1.0},  # nothing in common with the baseline
+            {"ops/add/cpu_median_us": "n/a"},  # in both, but not a number
+        ),
+        ids=("empty-run", "no-common-key", "not-comparable"),
+    )
+    def test_it_exits_2_and_does_not_claim_success(
+        self,
+        baseline: Path,
+        capsys: pytest.CaptureFixture[str],
+        current: dict[str, object],
+        strict: bool,
+    ) -> None:
+        seed(baseline, {"commit": "c0", "results": self.BASE})
+        with pytest.raises(SystemExit) as exit_info:
+            run_all._run_check(current, 15.0, strict=strict)
+        assert exit_info.value.code == run_all._EXIT_NO_COMPARISON
+        out = capsys.readouterr().out
+        assert "Nothing was compared" in out
+        assert "No regressions detected" not in out
+
+
+class TestEntriesNotProduced:
+    """Baseline entries of the selected suites that a run did not produce (LCD-1169)."""
+
+    BASE: dict[str, object] = {
+        "ops/add/cpu_median_us": 10.0,
+        "ops/old/cpu_median_us": 20.0,
+        "train/bs64/cpu/forward_samples_sec": 100.0,
+    }
+    RUN: dict[str, object] = {"ops/add/cpu_median_us": 10.0}
+
+    def test_a_renamed_or_deleted_case_is_reported(
+        self, baseline: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        seed(baseline, {"commit": "c0", "results": self.BASE})
+        coverage = run_all.check_coverage(self.RUN, self.BASE, "ops")
+        assert coverage.missing == ("ops/old/cpu_median_us",)
+        assert coverage.metrics == ()
+        assert not coverage.complete
+
+        run_all._run_check(self.RUN, 15.0, suite="ops")  # no --strict: still passes
+        out = capsys.readouterr().out
+        assert "1 baseline entry(ies) were not produced" in out
+        assert "- ops/old/cpu_median_us" in out
+        assert "train/" not in out.split("Coverage vs baseline")[1]
+
+        with pytest.raises(SystemExit) as exit_info:
+            run_all._run_check(self.RUN, 15.0, strict=True, suite="ops")
+        assert exit_info.value.code == run_all._EXIT_UNCOVERED
+
+    def test_a_selected_suite_that_produced_nothing_is_a_gap(self) -> None:
+        coverage = run_all.check_coverage(self.RUN, self.BASE)  # --suite all, no train results
+        assert "train/bs64/cpu/forward_samples_sec" in coverage.missing
+
+    def test_suites_that_were_not_selected_are_not_a_gap(self) -> None:
+        coverage = run_all.check_coverage(
+            {**self.RUN, "ops/old/cpu_median_us": 20.0}, self.BASE, "ops"
+        )
+        assert coverage.complete
+
+    def test_main_passes_the_selected_suite_through(
+        self,
+        suites: dict[str, FakeSuite],
+        baseline: Path,
+        commit: list[str],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        main_exit(monkeypatch, "--save", "--quiet")
+        check = ("--suite", "ops", "--check", "--strict", "--quiet")
+        assert main_exit(monkeypatch, *check) is None
+        suites["ops"].results = {"ops/add/cpu_median_us": 10.0}
+        assert main_exit(monkeypatch, *check) == run_all._EXIT_UNCOVERED
 
 
 class TestSuiteTable:
