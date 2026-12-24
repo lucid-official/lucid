@@ -166,6 +166,12 @@ PINS: dict[str, Pin] = {
     # ── activations, dropout and normalisation composed from other ops ──────────────────────────
     "celu": pin("celu", lambda fw, x, m: functional(fw).celu(x)),
     "celu-inplace": pin("celu", lambda fw, x, m: functional(fw).celu_(x.clone())),
+    "softplus": pin(
+        "softplus", lambda fw, x, m: functional(fw).softplus(x), kind="kernel", refused=ALL
+    ),
+    "softplus-beta": pin(
+        "softplus", lambda fw, x, m: functional(fw).softplus(x, 2.0), kind="kernel", refused=ALL
+    ),
     "hardshrink": pin("hardshrink", lambda fw, x, m: functional(fw).hardshrink(x)),
     "softshrink": pin("softshrink", lambda fw, x, m: functional(fw).softshrink(x)),
     "tanhshrink": pin("tanhshrink", lambda fw, x, m: functional(fw).tanhshrink(x)),

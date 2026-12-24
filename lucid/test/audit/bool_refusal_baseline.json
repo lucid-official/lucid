@@ -28,11 +28,6 @@
         "cpu"
       ]
     },
-    "F.softplus": {
-      "kind": "class",
-      "owner": "out-of-batch",
-      "reason": "refuses through an inner op (a DtypeMismatch from mul); the reference raises NotImplementedError"
-    },
     "Tensor.argmax": {
       "kind": "class",
       "owner": "call-dependent",

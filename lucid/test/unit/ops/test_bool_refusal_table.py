@@ -372,6 +372,8 @@ _TABLE: dict[str, _Row] = {
         "celu", lambda fw, t, m: fw.nn.functional.celu(t.clone(), alpha=2.0, inplace=True)
     ),
     "celu-module": _kernel("celu", lambda fw, t, m: fw.nn.CELU(alpha=2.0)(t)),
+    "softplus": _kernel("softplus", lambda fw, t, m: fw.nn.functional.softplus(t)),
+    "softplus-module": _kernel("softplus", lambda fw, t, m: fw.nn.Softplus()(t)),
     "hardshrink": _kernel("hardshrink", lambda fw, t, m: fw.nn.functional.hardshrink(t)),
     "hardshrink-module": _kernel("hardshrink", lambda fw, t, m: fw.nn.Hardshrink()(t)),
     "softshrink": _kernel("softshrink", lambda fw, t, m: fw.nn.functional.softshrink(t)),

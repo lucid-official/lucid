@@ -16,10 +16,17 @@ from lucid._ops._autocast import _autocast_entry, _autocast_suspended
 from lucid._ops._bool_refusal import (
     refuse as _refuse,
     refuse_bool as _refuse_bool,
+    refuse_declared as _refuse_declared,
     refuse_mixed as _refuse_mixed,
 )
 from lucid._ops._dims import _dim_size, _wrap_dim
-from lucid._scalar_cast import ScalarRead, cast_scalar, double_scalar, kernel_scalar, number_arguments
+from lucid._scalar_cast import (
+    ScalarRead,
+    cast_scalar,
+    double_scalar,
+    kernel_scalar,
+    number_arguments,
+)
 from lucid._types import GeluApproximate
 from lucid.nn.functional._distance import (
     cosine_similarity as cosine_similarity,
@@ -649,6 +656,7 @@ def softplus(input: Tensor, beta: float = 1.0, threshold: float = 20.0) -> Tenso
         # Hot-path: the bare engine kernel is already correct here.
         return _wrap(_C_engine.softplus(_unwrap(input)))
     _refuse("softplus", input)
+    _refuse_declared("softplus", input)
     with _autocast_entry("softplus", _unwrap(input)) as (xi,):
         beta_t = _C_engine.full(list(xi.shape), float(beta), xi.dtype, xi.device)
         threshold_t = _C_engine.full(list(xi.shape), float(threshold), xi.dtype, xi.device)
