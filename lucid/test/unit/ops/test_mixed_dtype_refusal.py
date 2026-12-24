@@ -73,6 +73,12 @@ _BROADCAST = (
     Layout("0d-0d", _SCALAR, _SCALAR),
 )
 
+
+def _identity_pivots(fw: ModuleType, factor: object) -> object:
+    """The pivots of an order-2 factorisation that swapped nothing, beside ``factor``."""
+    return fw.tensor([1, 2], dtype=fw.int32, device=factor.device)
+
+
 PAIR_CASES: tuple[PairCase, ...] = (
     PairCase("polar", lambda fw, a, b: fw.polar(a, b), _BROADCAST),
     # The engine's ``mul`` reads a wide 0-d beside a half operand as a scalar and answers in the
@@ -92,6 +98,21 @@ PAIR_CASES: tuple[PairCase, ...] = (
         "linalg.cross",
         lambda fw, a, b: fw.linalg.cross(a, b),
         (Layout("vectors", _VECTOR, [3.0, 2.0, 1.0]),),
+    ),
+    PairCase(
+        "linalg.lu_solve",
+        lambda fw, a, b: fw.linalg.lu_solve(a, _identity_pivots(fw, a), b),
+        (Layout("matrix-column", [[2.0, 0.0], [0.0, 2.0]], [[1.0], [2.0]]),),
+    ),
+    PairCase(
+        "linalg.ldl_solve",
+        lambda fw, a, b: fw.linalg.ldl_solve(a, _identity_pivots(fw, a), b),
+        (Layout("matrix-column", [[2.0, 0.0], [0.0, 2.0]], [[1.0], [2.0]]),),
+    ),
+    PairCase(
+        "linalg.lstsq",
+        lambda fw, a, b: fw.linalg.lstsq(a, b),
+        (Layout("matrix-column", [[2.0, 0.0], [0.0, 2.0]], [[1.0], [2.0]]),),
     ),
     PairCase(
         "linalg.householder_product",

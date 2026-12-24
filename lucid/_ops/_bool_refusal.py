@@ -471,6 +471,9 @@ _PAIRED: tuple[Pair, ...] = (
     Pair("linalg.cross"),
     Pair("linalg.vecdot", "x", "y"),
     Pair("linalg.solve", "A", "B"),
+    Pair("linalg.lu_solve", "LU", "B"),
+    Pair("linalg.ldl_solve", "LD", "B"),
+    Pair("linalg.lstsq", "input", "other"),
     Pair("linalg.householder_product", "input", "tau"),
     Pair("grid_sample", "input", "grid"),
 )
@@ -1038,7 +1041,7 @@ def refuse_unlike(op: str, first: object, second: object) -> None:
     """Raise ``op``'s refusal when two tensor operands do not share a dtype.
 
     The reference's ``heaviside``, ``complex``, ``polar``, ``cdist``, ``grid_sample``,
-    ``cross``, ``vecdot``, ``solve`` and ``householder_product`` do not promote: a pair of
+    ``cross``, ``vecdot``, the ``linalg`` solvers and ``householder_product`` do not promote: a pair of
     dtypes that differ is a ``RuntimeError``, whatever the dtypes (a ``float16`` beside a
     ``float32``) and whatever the shapes (a 0-d operand beside a vector).
     A number, ``None`` and anything else that is not a tensor passes: it takes the other

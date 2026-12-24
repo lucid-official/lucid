@@ -21,7 +21,7 @@ import lucid
 from lucid._C import engine as _C_engine
 from lucid._dispatch import _unwrap, _wrap
 from lucid._dtype import bool_, int8, int16, int32, int64
-from lucid._ops._bool_refusal import refuse, refuse_declared
+from lucid._ops._bool_refusal import refuse, refuse_declared, refuse_unlike
 from lucid._tensor._indexing import broadcast_shapes
 from lucid._tensor.tensor import Tensor
 
@@ -57,15 +57,6 @@ def _require_lu_input(op: str, a: Tensor) -> None:
         raise _C_engine.ShapeMismatch(
             f"{op}: Expected tensor with 2 or more dimensions. "
             f"Got size: {list(a.shape)} instead"
-        )
-
-
-def _require_same_dtype(op: str, name: str, a: Tensor, b: Tensor) -> None:
-    """Refuse a right-hand side of another dtype than the factor it is solved against."""
-    if a.dtype != b.dtype:
-        raise _C_engine.DtypeMismatch(
-            f"{op}: expected {name} and B to have the same dtype, "
-            f"but found {_name(a)} and {_name(b)}"
         )
 
 
@@ -144,7 +135,7 @@ def _check_lu_solve_operands(lu: Tensor, pivots: Tensor, b: Tensor, *, left: boo
     # A bool factor is left to the engine, which words it as a missing kernel.
     if lu.dtype != bool_:
         refuse_declared("lu_solve", lu)
-    _require_same_dtype(op, "LU", lu, b)
+    refuse_unlike(op, lu, b)
     if pivots.dtype not in _PIVOT_DTYPES:
         raise _C_engine.DtypeMismatch(
             f"{op}: pivots should be a Tensor of scalar type int32, got {_name(pivots)}; "
@@ -183,7 +174,7 @@ def _check_ldl_solve_operands(ld: Tensor, pivots: Tensor, b: Tensor) -> tuple[in
     op = "linalg.ldl_solve"
     _require_square(op, ld)
     refuse("ldl_solve", ld)
-    _require_same_dtype(op, "LD", ld, b)
+    refuse_unlike(op, ld, b)
     _require_ldl_rhs(b)
     n, rows = ld.shape[-1], b.shape[-2]
     if rows != n:
@@ -219,11 +210,7 @@ def _check_lstsq_operands(a: Tensor, b: Tensor) -> tuple[bool, tuple[int, ...]]:
         raise _C_engine.ShapeMismatch(f"{op}: input must have at least 2 dimensions.")
     if b_ndim < 1:
         raise _C_engine.ShapeMismatch(f"{op}: other must have at least 1 dimension.")
-    if a.dtype != b.dtype:
-        raise _C_engine.DtypeMismatch(
-            f"{op}: Expected input and other to have the same dtype, but got input's "
-            f"dtype {_name(a)} and other's dtype {_name(b)}"
-        )
+    refuse_unlike(op, a, b)
     if not 0 <= a_ndim - b_ndim <= 1:
         raise _C_engine.ShapeMismatch(
             f"{op}: input.dim() must be greater or equal to other.dim() and "
