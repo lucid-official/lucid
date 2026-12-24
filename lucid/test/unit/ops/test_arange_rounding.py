@@ -208,7 +208,7 @@ def test_integer_arange_matches_the_reference(
     for start, end, step in _sequences(dtype):
         want = _outcome(lambda: ref.arange(start, end, step, dtype=getattr(ref, dtype)).tolist())
         got = _outcome(lambda: _arange(start, end, step, dtype, device))
-        assert got == want, (start, end, step)
+        _assert_same(got, want, (start, end, step))
 
 
 def _reference_slack(start: float, step: float, index: int, value: float, dtype: str) -> float:
