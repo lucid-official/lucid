@@ -612,9 +612,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `quantile` / `nanquantile` read `q` as the reference does: a number, or a 0-d or 1-D tensor of the input's dtype and device (LCD-1135)
 
-- run the ODE solver a flow config names (LCD-1168)
+- Flow Matching and Rectified Flow run the solver the config names. With `steps=N` a misspelt or differently-cased `solver` (`"rk44"`, `"RK4"`), and every implicit and Adams method, sampled with Euler without a word; Rectified Flow ignored `solver` altogether. Default configs give the same samples bit for bit (LCD-1168)
 
 ### Added
+
+- `lucid.diffeq.canonical_method(method, *, fixed_step=False)` returns the registered spelling of an ODE method name (case, `_` and `-` ignored) and refuses an unknown one, or an adaptive one with `fixed_step=True`; `odeint` and the other entry points read names through it (LCD-1168)
 
 - expose Tracer.is_constant for a value kept past the call
 
@@ -816,6 +818,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The zoo's accept-side config guard (`test_the_zoo_matrix_shrunken_config_is_not_refused`) replays the compile-matrix shrink over every registered default in every domain, not only vision (LCD-1113).
 
 ### Changed
+
+- **Behaviour change:** `FlowMatchingConfig`, `NeuralODEConfig` and `RectifiedFlowConfig` refuse an unknown `solver` when they are made. Sampling with `steps=N` runs the solver asked for, so a config that names one of the methods above now samples with it; an adaptive solver other than the default `"dopri5"` raises `ValueError` and lists the fixed-step methods. `"dopri5"` with `steps=N` still means Euler (LCD-1168).
 
 - **Behaviour change:** `quantile` / `nanquantile` (and the Tensor methods) refuse a list or tuple `q` (TypeError), and a `q` tensor with more than one dimension or with another dtype or device than the input (RuntimeError). Write `q=lucid.tensor([0.25, 0.75], dtype=x.dtype)` in place of `q=[0.25, 0.75]` (LCD-1135).
 
