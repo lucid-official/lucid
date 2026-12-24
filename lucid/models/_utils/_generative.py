@@ -32,6 +32,7 @@ from lucid._dtype import _float32_or_wider
 from lucid._globals import get_default_device
 from lucid._tensor.tensor import Tensor
 from lucid._types import Reduction
+from lucid.diffeq import DOPRI5, EULER, canonical_method
 from lucid.models._utils._common import host_floats
 
 __all__ = [
@@ -58,6 +59,7 @@ __all__ = [
     "exact_divergence",
     "check_image_shape",
     "odeint_endpoint",
+    "budget_endpoint",
     "LikelihoodDynamics",
     "cnf_gaussian_log_prob",
 ]
@@ -1279,6 +1281,66 @@ def odeint_endpoint(
         return res
     assert isinstance(res, tuple) and len(res) == 2 and isinstance(res[1], Tensor)
     return res[0], res[1]
+
+
+def budget_endpoint(
+    velocity: Callable[[Tensor, Tensor], Tensor],
+    x: Tensor,
+    *,
+    steps: int,
+    solver: str,
+    clock_start: float | None = None,
+) -> Tensor:
+    """Sample a continuous flow with ``steps`` uniform steps of a config's ``solver``.
+
+    The configs default to ``dopri5``, the solver of the tolerance-driven solve,
+    which cannot take a fixed grid.  Under a step budget that default stands for
+    the paper's sampler, Euler.  Any other name runs as asked, or is refused.
+
+    Parameters
+    ----------
+    velocity : callable
+        The field ``v(t, x)``.
+    x : Tensor
+        The state at the start of the flow.
+    steps : int
+        Number of steps, each of size ``1 / steps``.
+    solver : str
+        The config's ``solver``.  The default is recognised by name, so spelling
+        it out is the same request as leaving it.
+    clock_start : float, optional
+        Read the field on ``[clock_start, 1]`` while the step size stays
+        ``1 / steps``, which is Rectified Flow's clock.  ``None`` reads it at
+        the solver's own times on ``[0, 1]``.
+
+    Returns
+    -------
+    Tensor
+        The state after the last step.
+
+    Raises
+    ------
+    ValueError
+        If ``solver`` is unknown, or adaptive and not the default.
+    """
+    if canonical_method(solver) == DOPRI5.name:
+        solver = EULER.name
+    method = canonical_method(solver, fixed_step=True)
+    grid = [index / steps for index in range(steps + 1)]
+    if clock_start is None:
+        return odeint_endpoint(velocity, x, grid, method=method)
+    span = 1.0 - clock_start
+    if method == EULER.name:
+        # Written out so each time is rounded once, from host arithmetic.
+        for index in range(steps):
+            t = lucid.tensor(index / steps * span + clock_start, dtype=x.dtype, device=x.device)
+            x = x + velocity(t, x) * (1.0 / steps)
+        return x
+
+    def warped(s: Tensor, y: Tensor) -> Tensor:
+        return velocity(s * span + clock_start, y)
+
+    return odeint_endpoint(warped, x, grid, method=method)
 
 
 @final

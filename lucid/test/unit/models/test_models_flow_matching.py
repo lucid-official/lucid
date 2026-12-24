@@ -525,8 +525,8 @@ class TestFlowMatchingModel:
     def test_fixed_step_sampling_refuses_to_go_adaptive(self) -> None:
         # ``solver`` defaults to an adaptive method, which on a fixed grid
         # would re-choose its own step sizes and stop ``steps`` being a
-        # budget at all.  The fixed-step path falls back to Euler instead —
-        # one evaluation per step, as the reference's sampler defaults to.
+        # budget at all.  The default stands for Euler there — one evaluation
+        # per step; any other adaptive name is refused (LCD-1168).
         model = FlowMatchingModel(_cfg(solver="dopri5")).eval()
         model.sample(n_samples=2, steps=5)
         assert model.nfe == 5

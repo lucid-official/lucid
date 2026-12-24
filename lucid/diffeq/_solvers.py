@@ -37,7 +37,7 @@ from lucid.diffeq._typing import EventFunction, RightHandSide, ScalarFactory, St
 # stage combination that every explicit method reduces to.
 _combine = _fused.combine
 
-__all__ = ["odeint", "odeint_dense", "odeint_event"]
+__all__ = ["canonical_method", "odeint", "odeint_dense", "odeint_event"]
 
 
 def _fold(name: str) -> str:
@@ -65,9 +65,68 @@ def _alias_table() -> dict[str, str]:
 _METHOD_ALIASES = _alias_table()
 
 
-def _canonical_name(method: str) -> str:
-    """The registered spelling of ``method``, or ``method`` itself if unknown."""
-    return _METHOD_ALIASES.get(_fold(method), method)
+def _takes_fixed_step(name: str) -> bool:
+    """Whether the registered method ``name`` steps on exactly the grid it is handed."""
+    if name in _multistep.METHODS:
+        return True
+    tableau = _METHODS[name]
+    return tableau.is_implicit or not tableau.is_adaptive
+
+
+def canonical_method(method: str, *, fixed_step: bool = False) -> str:
+    r"""Return the registered spelling of an ODE method name.
+
+    The one place a method name is read: :func:`odeint` and the other entry
+    points resolve their ``method`` string through it, so a caller that wants
+    to refuse a bad name early gets the same answer they would.
+
+    Parameters
+    ----------
+    method : str
+        A method name.  Case, ``_`` and ``-`` are ignored, so ``"RK4"`` and
+        ``"radau_iia3"`` name ``"rk4"`` and ``"radauIIA3"``.
+    fixed_step : bool, default=False
+        Also require a method that steps on exactly the grid it is handed.
+        An adaptive method chooses its own step sizes and is refused.
+
+    Returns
+    -------
+    str
+        The registered name.
+
+    Raises
+    ------
+    ValueError
+        If ``method`` names no registered method, or ``fixed_step`` is set
+        and the method is adaptive.
+    TypeError
+        If ``method`` is not a string.
+
+    Examples
+    --------
+    >>> from lucid import diffeq
+    >>> diffeq.canonical_method("Implicit-Adams")
+    'implicit_adams'
+    >>> diffeq.canonical_method("RK4", fixed_step=True)
+    'rk4'
+    >>> diffeq.canonical_method("rk44")
+    Traceback (most recent call last):
+        ...
+    ValueError: unknown method 'rk44'; expected one of: ...
+    """
+    if not isinstance(method, str):
+        raise TypeError(f"method must be a str, got {type(method).__name__}")
+    name = _METHOD_ALIASES.get(_fold(method))
+    if name is None:
+        known = ", ".join(sorted(_METHOD_ALIASES.values()))
+        raise ValueError(f"unknown method {method!r}; expected one of: {known}")
+    if fixed_step and not _takes_fixed_step(name):
+        usable = ", ".join(sorted(filter(_takes_fixed_step, _METHOD_ALIASES.values())))
+        raise ValueError(
+            f"method {method!r} is adaptive and cannot run with a fixed step; "
+            f"the fixed-step methods are: {usable}"
+        )
+    return name
 
 
 def _resolve_method(method: str | ButcherTableau | None) -> ButcherTableau:
@@ -96,11 +155,7 @@ def _resolve_method(method: str | ButcherTableau | None) -> ButcherTableau:
     if isinstance(method, ButcherTableau):
         return method
     if isinstance(method, str):
-        tableau = _METHODS.get(_canonical_name(method))
-        if tableau is None:
-            known = ", ".join(sorted({*_METHODS, *_multistep.METHODS}))
-            raise ValueError(f"unknown method {method!r}; expected one of: {known}")
-        return tableau
+        return _METHODS[canonical_method(method)]
     raise TypeError(f"method must be a str or ButcherTableau, got {type(method).__name__}")
 
 
@@ -120,7 +175,7 @@ def _multistep_kind(method: str | ButcherTableau | None) -> bool | None:
         method that a tableau describes.
     """
     if isinstance(method, str):
-        return _multistep.METHODS.get(_canonical_name(method))
+        return _multistep.METHODS.get(_METHOD_ALIASES.get(_fold(method), ""))
     return None
 
 

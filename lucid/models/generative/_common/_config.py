@@ -17,6 +17,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import ClassVar, Literal, Protocol, get_args, override
 
+from lucid.diffeq import canonical_method
 from lucid.models._base import ModelConfig
 from lucid.models._utils._common import (
     check_choice,
@@ -898,6 +899,8 @@ class _ODESolverConfig(Protocol):
     """The fields a continuous-flow config hands its ODE solver (read-only views)."""
 
     @property
+    def solver(self) -> str: ...
+    @property
     def rtol(self) -> float: ...
     @property
     def atol(self) -> float: ...
@@ -910,7 +913,7 @@ class _ODESolverConfig(Protocol):
 
 
 def check_ode_solver(config: _ODESolverConfig) -> None:
-    """Refuse solver tolerances, a trace cut-off or a trace mode no solve can use.
+    """Refuse a solver, tolerances, a trace cut-off or a trace mode no solve can use.
 
     Neural ODE, Flow Matching and Rectified Flow integrate a vector field
     with an adaptive solver and pick the exact or the Hutchinson divergence
@@ -922,16 +925,23 @@ def check_ode_solver(config: _ODESolverConfig) -> None:
     Parameters
     ----------
     config : NeuralODEConfig or FlowMatchingConfig or RectifiedFlowConfig
-        A config with ``rtol``, ``atol``, ``exact_trace_max_dim``,
+        A config with ``solver``, ``rtol``, ``atol``, ``exact_trace_max_dim``,
         ``trace_method`` and ``trace_noise``.
 
     Raises
     ------
     ValueError
-        If ``rtol`` or ``atol`` is not positive, ``exact_trace_max_dim``
-        is below 1, or ``trace_method`` / ``trace_noise`` names no mode.
+        If ``solver`` names no :mod:`lucid.diffeq` method, ``rtol`` or
+        ``atol`` is not positive, ``exact_trace_max_dim`` is below 1, or
+        ``trace_method`` / ``trace_noise`` names no mode.
+    TypeError
+        If ``solver`` is not a string.
     """
     owner = type(config).__name__
+    try:
+        canonical_method(config.solver)
+    except ValueError as exc:
+        raise ValueError(f"{owner}: solver: {exc}") from exc
     check_positive(
         owner, rtol=config.rtol, atol=config.atol, exact_trace_max_dim=config.exact_trace_max_dim
     )

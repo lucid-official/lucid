@@ -46,6 +46,7 @@ from lucid.models._utils._generative import (
     cnf_gaussian_log_prob,
     generative_activation,
     odeint_endpoint,
+    budget_endpoint,
     resolve_generation_device,
     start_noise,
 )
@@ -1094,11 +1095,13 @@ class RectifiedFlowModel(PretrainedModel):
         n_samples : int, default=1
             How many samples to draw.  Ignored when ``noise`` is given.
         steps : int, optional
-            Force a fixed-budget Euler solve with this many uniform steps.
+            Force a fixed-budget solve with this many uniform steps.
             **This is the setting the method exists for**: a straight flow
             is integrated exactly by Euler, so quality at ``steps=1``
-            measures straightness directly.  Left ``None``, an adaptive
-            solve runs instead and spends whatever the tolerance demands.
+            measures straightness directly.  The solve runs
+            ``config.solver``; the default ``"dopri5"``, which takes no fixed
+            step, stands for Euler here.  Left ``None``, ``config.solver``
+            runs to its tolerances and spends whatever they demand.
         device : str, optional
             Where to allocate the prior draw.  Defaults to the device the
             model's parameters are on; an explicit value wins.
@@ -1111,12 +1114,19 @@ class RectifiedFlowModel(PretrainedModel):
         Tensor
             ``(N, C, H, W)`` samples at ``t = 1``.
 
+        Raises
+        ------
+        ValueError
+            For a non-positive ``n_samples`` or ``steps``, and for a step
+            budget that ``config.solver`` cannot run.
+
         Notes
         -----
-        Euler is used for the fixed-budget path rather than a higher-order
-        method on purpose: the paper's claim is about the error a *single
-        first-order step* makes, and a Runge–Kutta step would hide it by
-        spending four evaluations per step.
+        Euler is the default under a budget because the paper's claim is about
+        the error a *single first-order step* makes.  Each step has size
+        ``1/steps`` while the field is read on ``[time_eps, 1]``, so the last
+        one slightly overshoots ``t = 1``, as the reference does and as the
+        reported one-step numbers were produced.
 
         Examples
         --------
@@ -1154,27 +1164,14 @@ class RectifiedFlowModel(PretrainedModel):
         else:
             if steps <= 0:
                 raise ValueError(f"steps must be positive, got {steps}")
-            out = self._euler(flat, steps)
-        return out.reshape(batch, *self._image_shape)
-
-    def _euler(self, flat: Tensor, steps: int) -> Tensor:
-        """Explicit Euler over ``steps`` uniform intervals.
-
-        Written out rather than handed to the solver because the step size
-        the paper uses is ``1/steps`` while the grid starts at
-        ``time_eps`` — the last step therefore slightly overshoots ``t =
-        1``, which is what the reference does and what the reported
-        one-step numbers were produced with.
-        """
-        dt = 1.0 / steps
-        span = 1.0 - self._time_eps
-        x = flat
-        for index in range(steps):
-            t = lucid.tensor(
-                index / steps * span + self._time_eps, dtype=flat.dtype, device=flat.device
+            out = budget_endpoint(
+                self.dynamics.velocity,
+                flat,
+                steps=steps,
+                solver=self._solver,
+                clock_start=self._time_eps,
             )
-            x = x + self.dynamics.velocity(t, x) * dt
-        return x
+        return out.reshape(batch, *self._image_shape)
 
     @lucid.no_grad()
     def reflow_pairs(
@@ -1198,7 +1195,7 @@ class RectifiedFlowModel(PretrainedModel):
         n_samples : int, default=1
             How many pairs to generate.  Ignored when ``noise`` is given.
         steps : int, optional
-            Fixed Euler budget instead of an adaptive solve.
+            Fixed step budget instead of an adaptive solve.
         device : str, optional
             Where to allocate the prior draw.  Defaults to the device the
             model's parameters are on; an explicit value wins.
@@ -1553,7 +1550,7 @@ class RectifiedFlowForImageGeneration(ImageGenerationModel):
         n_samples : int, default=1
             How many pairs to generate.  Ignored when ``noise`` is given.
         steps : int, optional
-            Fixed Euler budget instead of an adaptive solve.
+            Fixed step budget instead of an adaptive solve.
         device : str, optional
             Where to allocate the prior draw.  Defaults to the device the
             model's parameters are on; an explicit value wins.
@@ -1587,7 +1584,7 @@ class RectifiedFlowForImageGeneration(ImageGenerationModel):
         n_samples : int, default=1
             Number of samples to draw.
         steps : int, optional
-            Fixed Euler budget instead of an adaptive solve.  ``steps=1``
+            Fixed step budget instead of an adaptive solve.  ``steps=1``
             is the regime the method exists for.
         device : str, optional
             Where to allocate the prior draw.  Defaults to the device the

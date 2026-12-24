@@ -1069,7 +1069,7 @@
     "lucid/linalg/__init__.py": 1273,
     "lucid/models/_utils/_detection.py": 1218,
     "lucid/models/generative/diamond/_model.py": 616,
-    "lucid/models/generative/rectified_flow/_model.py": 127,
+    "lucid/models/generative/rectified_flow/_model.py": 124,
     "lucid/nn/functional/loss.py": 764,
     "lucid/nn/modules/activation.py": 707,
     "lucid/nn/modules/loss.py": 990,

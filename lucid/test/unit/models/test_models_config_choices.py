@@ -46,6 +46,7 @@ from lucid.models.generative.dit._model import DiTModel, _CrossAttentionBlock, _
 from lucid.models.generative.dreamer import DreamerConfig, DreamerModel
 from lucid.models.generative.dreamer_v2 import DreamerV2Config, DreamerV2Model
 from lucid.models.generative.dreamer_v3 import DreamerV3Config, DreamerV3Model
+from lucid.models.generative.flow_matching import FlowMatchingModel
 from lucid.models.generative.flow_matching._model import _path_coefficients
 from lucid.models.generative.mean_flow import MeanFlowForImageGeneration
 from lucid.models.generative.ncsn import NCSNModel
@@ -195,12 +196,6 @@ _FREE_TEXT: dict[tuple[str, str], str] = {
         "PVTConfig",
         "variant",
     ): "an informational label of the checkpointed variant; no builder reads it",
-    ("FlowMatchingConfig", "solver"): (
-        "a method name that lucid.diffeq resolves (aliases folded) and refuses at the first solve, "
-        "naming the registered methods; the owner has no public way to ask earlier"
-    ),
-    ("NeuralODEConfig", "solver"): "resolved and refused by lucid.diffeq at the first solve",
-    ("RectifiedFlowConfig", "solver"): "resolved and refused by lucid.diffeq at the first solve",
 }
 
 # A family handles fewer of the values its annotation lists than the shared base declares.
@@ -702,7 +697,44 @@ def _probe_prediction_type(site: _Site) -> None:
     _all_different(seen)
 
 
+def _probe_solver(site: _Site) -> None:
+    """The config takes exactly the names ``lucid.diffeq`` integrates, and each model runs the
+    one it was given: three fixed-step methods give three different samples."""
+    y0, grid = lucid.ones(1), [0.0, 0.5, 1.0]
+    names = ("euler", "RK4", "rk-4", "implicit_adams", "Radau_IIA3", "dopri5", "tsit5", "rk44")
+    handled = {v for v in names if _ok(lambda v=v: lucid.diffeq.odeint(_decay, y0, grid, method=v))}
+    assert handled == {v for v in names if site.accepts(v)} == set(names) - {"rk44"}
+    models: dict[str, Any] = {
+        "FlowMatchingConfig": FlowMatchingModel,
+        "NeuralODEConfig": NeuralODEModel,
+        "RectifiedFlowConfig": RectifiedFlowModel,
+    }
+    seen: dict[str, Hashable] = {}
+    for value in ("euler", "midpoint", "rk4"):
+        lucid.manual_seed(8)
+        model = models[site.config_class.__name__](
+            _registered_config(site.config_class, solver=value)
+        ).eval()
+        for p in model.parameters():
+            nn.init.normal_(p, std=0.1)
+        lucid.manual_seed(9)
+        size = model.config.sample_size
+        height, width = size if isinstance(size, tuple) else (size, size)
+        x = lucid.randn(1, model.config.in_channels, height, width)
+        if isinstance(model, NeuralODEModel):  # one solve over its two end points
+            out = model.decode(x.reshape(1, -1))
+        else:
+            out = model.sample(noise=x, steps=2)
+        seen[value] = _fingerprint(out)
+    _all_different(seen)
+
+
+def _decay(t: lucid.Tensor, y: lucid.Tensor) -> lucid.Tensor:
+    return -y
+
+
 _PROBES: dict[str, Callable[[_Site], None]] = {
+    "solver": _probe_solver,
     "act_fn": lambda site: (
         _probe_clip_activation(site)
         if site.config_class.__module__.startswith("lucid.models.multimodal")
@@ -746,10 +778,13 @@ _NO_MODEL_SIDE: dict[tuple[str, str], str] = {
     ): "DDPM feeds the field to make_beta_schedule, probed on the base tier",
 }
 
+# The listed modes, and ``solver``: a plain ``str`` whose names ``lucid.diffeq`` owns.
 _PROBED_SITES = [
     site
-    for site in _LISTED_SITES
-    if site.key not in _VALIDATED_BEFORE and site.key not in _NO_MODEL_SIDE
+    for site in _CHOICE_SITES
+    if (site.listed is not None or site.field == "solver")
+    and site.key not in _VALIDATED_BEFORE
+    and site.key not in _NO_MODEL_SIDE
 ]
 
 

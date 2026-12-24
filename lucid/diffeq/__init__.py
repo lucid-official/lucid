@@ -11,7 +11,8 @@ long enough that retained stages dominate, and :func:`odeint_event` runs until a
 condition fires rather than to a time you name;
 :class:`ButcherTableau` is the coefficient table they dispatch on.  Twenty-one
 built-in tableaux are exported, and a custom tableau is accepted anywhere a
-method name is.
+method name is.  :func:`canonical_method` reads a name the way the solvers
+do, and says whether the method can run with a fixed step.
 
 The tableau decides how ``t`` is read.  An **adaptive** method — the default
 :data:`DOPRI5`, plus :data:`DOPRI8`, :data:`TSIT5`, :data:`BOSH3`,
@@ -147,7 +148,7 @@ TRBDF2 : ButcherTableau
 
 from lucid.diffeq._adjoint import odeint_adjoint
 from lucid.diffeq._implicit import ImplicitSolveError
-from lucid.diffeq._solvers import odeint, odeint_dense, odeint_event
+from lucid.diffeq._solvers import canonical_method, odeint, odeint_dense, odeint_event
 from lucid.diffeq._tableau import (
     ADAPTIVE_HEUN,
     BOSH3,
@@ -178,6 +179,7 @@ __all__ = [
     "odeint_adjoint",
     "odeint_dense",
     "odeint_event",
+    "canonical_method",
     "ButcherTableau",
     "ImplicitSolveError",
     "DOPRI5",

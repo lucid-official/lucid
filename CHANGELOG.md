@@ -612,6 +612,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `quantile` / `nanquantile` read `q` as the reference does: a number, or a 0-d or 1-D tensor of the input's dtype and device (LCD-1135)
 
+- run the ODE solver a flow config names (LCD-1168)
+
 ### Added
 
 - expose Tracer.is_constant for a value kept past the call

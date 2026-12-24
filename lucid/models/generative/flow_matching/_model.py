@@ -35,6 +35,7 @@ from lucid.models._utils._generative import (
     cnf_gaussian_log_prob,
     generative_activation,
     odeint_endpoint,
+    budget_endpoint,
     resolve_generation_device,
     start_noise,
     timestep_mlp,
@@ -441,13 +442,6 @@ _LikelihoodDynamics = LikelihoodDynamics
 # ─────────────────────────────────────────────────────────────────────────────
 
 
-# ``lucid.diffeq`` solvers that take exactly the grid they are handed.
-# Anything else is adaptive and re-chooses its own step sizes.
-_FIXED_STEP_SOLVERS: frozenset[str] = frozenset(
-    {"euler", "midpoint", "heun2", "heun3", "rk4", "rk4_classic"}
-)
-
-
 class FlowMatchingModel(PretrainedModel):
     r"""Velocity field trained by Conditional Flow Matching.
 
@@ -735,7 +729,9 @@ class FlowMatchingModel(PretrainedModel):
             Force a fixed-step solve with this many uniform steps instead
             of the adaptive method.  The honest way to report the
             few-evaluation sampling the straight paths are supposed to
-            allow: fix the budget rather than the tolerance.
+            allow: fix the budget rather than the tolerance.  The solve
+            runs ``config.solver``; the default ``"dopri5"``, which takes no
+            fixed step, stands for Euler here.
         device : str, optional
             Where to allocate the prior draw.  Defaults to the device the
             model's parameters are on.
@@ -749,6 +745,12 @@ class FlowMatchingModel(PretrainedModel):
         Tensor
             ``(N, C, H, W)`` samples at ``t = 1``.
 
+        Raises
+        ------
+        ValueError
+            If ``n_samples`` or ``steps`` is not positive, or ``steps`` is
+            given with an adaptive ``config.solver`` other than the default.
+
         Examples
         --------
         >>> import lucid
@@ -761,7 +763,7 @@ class FlowMatchingModel(PretrainedModel):
         >>> model = FlowMatchingModel(cfg).eval()
         >>> model.sample(n_samples=2, steps=4).shape
         (2, 3, 8, 8)
-        >>> model.nfe  # the adaptive default falls back to Euler: one call a step
+        >>> model.nfe  # the default solver is Euler under a budget: one call a step
         4
         >>> noise = lucid.randn((3, 3, 8, 8))
         >>> model.sample(noise=noise, steps=4).shape  # the batch follows noise
@@ -783,13 +785,7 @@ class FlowMatchingModel(PretrainedModel):
         else:
             if steps <= 0:
                 raise ValueError(f"steps must be positive, got {steps}")
-            grid = [index / steps for index in range(steps + 1)]
-            out = odeint_endpoint(
-                self.dynamics.velocity,
-                flat,
-                grid,
-                method=(self._solver if self._solver in _FIXED_STEP_SOLVERS else "euler"),
-            )
+            out = budget_endpoint(self.dynamics.velocity, flat, steps=steps, solver=self._solver)
         return out.reshape(batch, *self._image_shape)
 
     def log_prob(self, x: Tensor) -> Tensor:

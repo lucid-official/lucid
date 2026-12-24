@@ -2826,3 +2826,40 @@ class TestDiffeqKernelDtypesAndHalfPrecision:
         expected = [(1.0 + 0.5j) * cmath.exp(1j * omega), (-0.5 + 1.0j) * cmath.exp(1j * omega)]
         for got, want in zip(final, expected, strict=True):
             assert abs(got - want) < 1e-4
+
+
+class TestCanonicalMethod:
+    """``canonical_method`` is the one reader of method names."""
+
+    @pytest.mark.parametrize(
+        ("spelling", "name"),
+        [
+            ("RK4", "rk4"),
+            ("rk-4_classic", "rk4_classic"),
+            ("radau_iia3", "radauIIA3"),
+            ("Implicit-Adams", "implicit_adams"),
+            ("DOPRI5", "dopri5"),
+        ],
+    )
+    def test_a_spelling_gives_the_registered_name(self, spelling: str, name: str) -> None:
+        assert diffeq.canonical_method(spelling) == name
+
+    def test_an_unknown_name_is_refused_as_odeint_refuses_it(self) -> None:
+        with pytest.raises(ValueError, match="unknown method 'rk44'; expected one of") as mine:
+            diffeq.canonical_method("rk44")
+        with pytest.raises(ValueError) as theirs:
+            diffeq.odeint(lambda t, y: -y, lucid.ones(1), [0.0, 1.0], method="rk44")
+        assert str(mine.value) == str(theirs.value)
+
+    def test_a_tableau_is_not_a_name(self) -> None:
+        with pytest.raises(TypeError, match="method must be a str"):
+            diffeq.canonical_method(diffeq.RK4)  # type: ignore[arg-type]
+
+    @pytest.mark.parametrize("name", ["euler", "rk4", "gl4", "trbdf2", "fixed_adams"])
+    def test_a_grid_stepping_method_takes_a_fixed_step(self, name: str) -> None:
+        assert diffeq.canonical_method(name, fixed_step=True) == name
+
+    @pytest.mark.parametrize("name", ["dopri5", "dopri8", "tsit5", "bosh3", "adaptive_heun"])
+    def test_an_adaptive_method_takes_no_fixed_step(self, name: str) -> None:
+        with pytest.raises(ValueError, match="cannot run with a fixed step"):
+            diffeq.canonical_method(name, fixed_step=True)
