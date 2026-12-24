@@ -26,6 +26,7 @@
 #include "../../core/Profiler.h"
 #include "../../core/Scope.h"
 #include "../../core/TensorImpl.h"
+#include "../../core/UniformBins.h"
 #include "../../core/Validate.h"
 #include "_Detail.h"
 
@@ -87,20 +88,78 @@ double read_double(const CpuStorage& s, std::size_t i, Dtype dt) {
     }
 }
 
-// Allocate a 1-D F64 tensor of shape (bins+1,) containing uniformly spaced
-// bin boundary values from `lo` to `hi` inclusive.  The last entry is forced
-// to exactly `hi` to avoid floating-point accumulation drift at the right edge.
+// Copy an axis' edges into an F64 buffer.
+template <typename T>
+void write_edges(const uniform_bins::Axis<T>& axis, double* dst) {
+    std::copy(axis.edges().begin(), axis.edges().end(), dst);
+}
+
+// A 1-D F64 tensor of the float64 edges of ``[lo, hi]``.
 TensorImplPtr build_edges(double lo, double hi, std::int64_t bins) {
     Shape sh{bins + 1};
     auto cpu = allocate_cpu(sh, Dtype::F64);
-    auto* dst = reinterpret_cast<double*>(cpu.ptr.get());
-    const double step = (hi - lo) / static_cast<double>(bins);
-    for (std::int64_t i = 0; i <= bins; ++i)
-        dst[i] = lo + static_cast<double>(i) * step;
-    // Assign the last edge exactly to avoid rounding errors that could leave
-    // the rightmost boundary slightly below `hi`.
-    dst[bins] = hi;
+    write_edges(uniform_bins::Axis<double>{lo, hi, bins}, reinterpret_cast<double*>(cpu.ptr.get()));
     return fresh(Storage{std::move(cpu)}, std::move(sh), Dtype::F64, Device::CPU);
+}
+
+// Count the rows of an (N, D) buffer into ``dst`` and write the D edge arrays,
+// end to end, into ``edst``, both in ``T``, the dtype the edges are returned
+// in.  A row with a value outside its axis' range, or a NaN, is skipped.
+template <typename T>
+void count_rows(const CpuStorage& src,
+                Dtype dtype,
+                std::int64_t n,
+                const std::vector<std::pair<double, double>>& ranges,
+                const std::vector<std::int64_t>& bins,
+                const Stride& stride,
+                double* dst,
+                double* edst) {
+    std::vector<uniform_bins::Axis<T>> axes;
+    axes.reserve(bins.size());
+    for (std::size_t d = 0; d < bins.size(); ++d) {
+        axes.emplace_back(static_cast<T>(ranges[d].first), static_cast<T>(ranges[d].second),
+                          bins[d]);
+        write_edges(axes.back(), edst);
+        edst += bins[d] + 1;
+    }
+    const auto d_axes = static_cast<std::int64_t>(bins.size());
+    for (std::int64_t i = 0; i < n; ++i) {
+        std::size_t flat = 0;
+        bool inside = true;
+        for (std::int64_t d = 0; d < d_axes; ++d) {
+            const T v = static_cast<T>(read_double(src, i * d_axes + d, dtype));
+            if (!axes[d].holds(v)) {
+                inside = false;
+                break;
+            }
+            flat +=
+                static_cast<std::size_t>(axes[d].place(v)) * static_cast<std::size_t>(stride[d]);
+        }
+        if (inside)
+            dst[flat] += 1.0;
+    }
+}
+
+// Call ``fn`` with a zero of the type the edges of an input of ``dtype`` are
+// rounded in: ``float`` for float32 and narrower.
+template <typename Fn>
+void with_edge_type(Dtype dtype, Fn&& fn) {
+    switch (dtype) {
+    case Dtype::F16:
+    case Dtype::BF16:
+    case Dtype::F32:
+        fn(0.0F);
+        break;
+    case Dtype::F64:
+    case Dtype::I8:
+    case Dtype::I16:
+    case Dtype::I32:
+    case Dtype::I64:
+        fn(0.0);
+        break;
+    default:
+        ErrorBuilder("histogramdd").not_implemented("dtype not supported");
+    }
 }
 
 // The bin width along each axis of ``histogramdd``, once the counts and the
@@ -121,7 +180,7 @@ std::vector<double> histogramdd_steps(const std::vector<std::int64_t>& bins,
 
 }  // namespace
 
-// Count elements of `a` into `bins` uniform bins over [lo, hi).  Delegates
+// Count elements of `a` into `bins` uniform bins over [lo, hi].  Delegates
 // the per-element bucketing to the CPU backend's histogram_forward kernel.
 // After counting, the edge array is constructed via build_edges and both
 // outputs are optionally transferred back to the input device (except when
@@ -174,8 +233,8 @@ histogram_op(const TensorImplPtr& a, std::int64_t bins, double lo, double hi, bo
 // The edge tensor concatenates the x-edges (length bins_a+1) followed by the
 // y-edges (length bins_b+1) into a single 1-D output of length
 // (bins_a + bins_b + 2) for compact return.
-// Samples outside either range are silently skipped.  Elements that land
-// exactly on the right boundary are clamped to the last bin.
+// Samples outside either range are silently skipped; bins and edges are those
+// of ``core/UniformBins.h``, in float64.
 std::vector<TensorImplPtr> histogram2d_op(const TensorImplPtr& a,
                                           const TensorImplPtr& b,
                                           std::int64_t bins_a,
@@ -204,22 +263,14 @@ std::vector<TensorImplPtr> histogram2d_op(const TensorImplPtr& a,
     auto* dst = reinterpret_cast<double*>(counts.ptr.get());
     std::memset(dst, 0, counts.nbytes);
 
+    const uniform_bins::Axis<double> axis_a{lo_a, hi_a, bins_a};
+    const uniform_bins::Axis<double> axis_b{lo_b, hi_b, bins_b};
     for (std::size_t i = 0; i < n; ++i) {
         const double va = read_double(ca, i, a->dtype());
         const double vb = read_double(cb, i, b->dtype());
-        if (va < lo_a || va > hi_a)
+        if (!axis_a.holds(va) || !axis_b.holds(vb))
             continue;
-        if (vb < lo_b || vb > hi_b)
-            continue;
-        std::int64_t ia = static_cast<std::int64_t>((va - lo_a) / step_a);
-        std::int64_t ib = static_cast<std::int64_t>((vb - lo_b) / step_b);
-        // Clamp to last bin: a value exactly equal to the right boundary would
-        // otherwise map to an out-of-range index one past the last bin.
-        if (ia >= bins_a)
-            ia = bins_a - 1;
-        if (ib >= bins_b)
-            ib = bins_b - 1;
-        dst[ia * bins_b + ib] += 1.0;
+        dst[axis_a.place(va) * bins_b + axis_b.place(vb)] += 1.0;
     }
 
     if (density) {
@@ -239,16 +290,12 @@ std::vector<TensorImplPtr> histogram2d_op(const TensorImplPtr& a,
     if (auto* trc = ::lucid::compile::current_tracer())
         trc->on_op_io({a, b}, counts_t);
 
-    // Build independent edge arrays for each axis, then pack them into a
-    // single concatenated 1-D edge tensor to match the declared return layout.
-    auto ea = build_edges(lo_a, hi_a, bins_a);
-    auto eb = build_edges(lo_b, hi_b, bins_b);
+    // Both edge arrays, packed into one 1-D tensor to match the return layout.
     Shape edge_shape{bins_a + 1 + bins_b + 1};
     auto edges = allocate_cpu(edge_shape, Dtype::F64);
     auto* edst = reinterpret_cast<double*>(edges.ptr.get());
-    std::memcpy(edst, storage_cpu(ea->storage()).ptr.get(), (bins_a + 1) * sizeof(double));
-    std::memcpy(edst + (bins_a + 1), storage_cpu(eb->storage()).ptr.get(),
-                (bins_b + 1) * sizeof(double));
+    write_edges(axis_a, edst);
+    write_edges(axis_b, edst + (bins_a + 1));
     auto edges_storage = to_device_storage(std::move(edges), out_dev, edge_shape);
     auto edges_t = fresh(std::move(edges_storage), std::move(edge_shape), Dtype::F64, out_dev);
     return {counts_t, edges_t};
@@ -261,8 +308,8 @@ std::vector<TensorImplPtr> histogram2d_op(const TensorImplPtr& a,
 //
 // The flat index for a data point is computed using a pre-computed row-major
 // stride vector so that multi-dimensional bin addressing does not require
-// nested indexing.  Points outside any dimension's range are silently skipped.
-// Values exactly on the right boundary are clamped to the last bin.
+// nested indexing.  Points outside any dimension's range are silently skipped;
+// bins and edges are those of ``core/UniformBins.h``.
 std::vector<TensorImplPtr> histogramdd_op(const TensorImplPtr& a,
                                           std::vector<std::int64_t> bins,
                                           std::vector<std::pair<double, double>> ranges,
@@ -294,24 +341,17 @@ std::vector<TensorImplPtr> histogramdd_op(const TensorImplPtr& a,
             stride[d] = stride[d + 1] * bins[d + 1];
     }
 
-    for (std::int64_t i = 0; i < N; ++i) {
-        std::size_t flat = 0;
-        bool inside = true;
-        for (std::int64_t d = 0; d < D; ++d) {
-            const double v = read_double(ca, i * D + d, a->dtype());
-            if (v < ranges[d].first || v > ranges[d].second) {
-                inside = false;
-                break;
-            }
-            std::int64_t bd = static_cast<std::int64_t>((v - ranges[d].first) / step[d]);
-            // Clamp to the last bin to handle values at exactly the right edge.
-            if (bd >= bins[d])
-                bd = bins[d] - 1;
-            flat += static_cast<std::size_t>(bd) * static_cast<std::size_t>(stride[d]);
-        }
-        if (inside)
-            dst[flat] += 1.0;
-    }
+    // The total length of the edges is sum(bins[d]+1) for d in [0, D).
+    std::int64_t edge_total = 0;
+    for (auto b_ : bins)
+        edge_total += (b_ + 1);
+    Shape edge_shape{edge_total};
+    auto edges = allocate_cpu(edge_shape, Dtype::F64);
+    auto* edst = reinterpret_cast<double*>(edges.ptr.get());
+
+    with_edge_type(a->dtype(), [&](auto zero) {
+        count_rows<decltype(zero)>(ca, a->dtype(), N, ranges, bins, stride, dst, edst);
+    });
 
     if (density) {
         // Each cell is normalised by (cell_volume * N) so the histogram is a
@@ -334,24 +374,6 @@ std::vector<TensorImplPtr> histogramdd_op(const TensorImplPtr& a,
     if (auto* trc = ::lucid::compile::current_tracer())
         trc->on_op_io({a}, counts_t);
 
-    // Concatenate all per-dimension edge arrays into a single 1-D tensor.
-    // The total length is sum(bins[d]+1) for d in [0, D).
-    std::int64_t edge_total = 0;
-    for (auto b_ : bins)
-        edge_total += (b_ + 1);
-    Shape edge_shape{edge_total};
-    auto edges = allocate_cpu(edge_shape, Dtype::F64);
-    auto* edst = reinterpret_cast<double*>(edges.ptr.get());
-    std::int64_t off = 0;
-    for (std::int64_t d = 0; d < D; ++d) {
-        const double lo = ranges[d].first;
-        const double hi = ranges[d].second;
-        for (std::int64_t i = 0; i <= bins[d]; ++i)
-            edst[off + i] = lo + static_cast<double>(i) * step[d];
-        // Pin the last edge exactly to `hi` to avoid drift from repeated addition.
-        edst[off + bins[d]] = hi;
-        off += bins[d] + 1;
-    }
     auto edges_storage = to_device_storage(std::move(edges), out_dev, edge_shape);
     auto edges_t = fresh(std::move(edges_storage), std::move(edge_shape), Dtype::F64, out_dev);
     return {counts_t, edges_t};

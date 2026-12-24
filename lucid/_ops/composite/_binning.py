@@ -1,8 +1,9 @@
 """Uniform histogram bins: the range, the edges, and each sample's place.
 
-The one owner for ``histogram``, ``histogramdd`` and ``histogram2d``.  Edges
-are rounded as the reference rounds them, and every sample is placed against
-those edges, so the counts and the returned edges cannot disagree.
+The tensor form of ``lucid/_C/core/UniformBins.h``, which the histogram
+kernels use: ``histogram`` and a weighted ``histogramdd`` bin on the device
+with these.  Edges are rounded as the reference rounds them, and every sample
+is placed against those edges.
 """
 
 import math
@@ -113,44 +114,40 @@ def _density(counts: Tensor, edges: list[Tensor]) -> Tensor:
     return counts
 
 
-def _histogram_nd(
-    op: str,
-    columns: list[Tensor],
-    bins: list[int],
-    ranges: Sequence[tuple[float, float]] | None,
-    weight: Tensor | None,
-    density: bool,
-) -> tuple[Tensor, list[Tensor]]:
-    """Joint histogram of ``columns``, one 1-D tensor of samples per axis.
-
-    Counts, edges and the arithmetic are in the columns' dtype and on their
-    device.
-    """
+def _axis_ranges(
+    op: str, columns: list[Tensor], bins: list[int], ranges: Sequence[tuple[float, float]] | None
+) -> list[tuple[float, float]]:
+    """``bins`` checked, and the range of every axis."""
     if min(bins, default=1) <= 0:
         raise _C_engine.InvalidArgument(f"{op}: bins must be > 0, got {bins}")
     if ranges is not None and len(ranges) != len(columns):
         raise ValueError(
             f"{op}: range must be a length-{len(columns)} sequence, got length {len(ranges)}"
         )
-    n_samples = int(columns[0].numel()) if columns else 0
-    dtype = columns[0].dtype if columns else lucid.get_default_dtype()
-    device = columns[0].device if columns else "cpu"
-    if weight is not None and tuple(weight.shape) != (n_samples,):
-        raise ValueError(
-            f"{op}: weight shape {tuple(weight.shape)} must match sample count ({n_samples},)"
-        )
+    return [
+        _sample_range(op, column, None if ranges is None else ranges[d])
+        for d, column in enumerate(columns)
+    ]
+
+
+def _weighted_counts(
+    columns: list[Tensor], bins: list[int], ranges: list[tuple[float, float]], weight: Tensor
+) -> tuple[Tensor, list[Tensor]]:
+    """Summed weights and edges over ``columns``, which the kernels do not do.
+
+    The edges and each sample's bin follow ``core/UniformBins.h``.
+    """
+    n_samples = int(weight.numel())
+    dtype, device = weight.dtype, weight.device
     # Allocated before any edge, so an impossible bin product is refused first.
     hist = lucid.zeros(tuple(bins), dtype=dtype, device=device).reshape(-1)
     flat_idx = lucid.zeros(n_samples, dtype=lucid.int64, device=device)
     inside = lucid.ones(n_samples, dtype=lucid.bool, device=device)
     edges: list[Tensor] = []
-    for d, (column, count) in enumerate(zip(columns, bins, strict=True)):
-        lo, hi = _sample_range(op, column, None if ranges is None else ranges[d])
+    for column, count, (lo, hi) in zip(columns, bins, ranges, strict=True):
         axis_edges = _uniform_edges(lo, hi, count, column)
         edges.append(axis_edges)
         inside = inside & (column >= axis_edges[0]) & (column <= axis_edges[-1])
         flat_idx = flat_idx * count + _uniform_bucket(column, axis_edges, count).clamp(0, count - 1)
-    mass = lucid.ones(n_samples, dtype=dtype, device=device) if weight is None else weight.to(dtype)
-    mass = lucid.where(inside, mass, lucid.zeros_like(mass))
-    counts = _scatter_add(hist, 0, flat_idx, mass).reshape(bins)
-    return (_density(counts, edges) if density else counts), edges
+    mass = lucid.where(inside, weight, lucid.zeros_like(weight))
+    return _scatter_add(hist, 0, flat_idx, mass).reshape(bins), edges

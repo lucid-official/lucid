@@ -779,38 +779,58 @@ Storage CpuBackend::histogram_forward(const Storage& input,
                                       double hi,
                                       std::int64_t bins,
                                       bool density) {
-    if (detail::is_half_like(input_dtype))
-        return histogram_forward(detail::as_f32(input), input_shape, Dtype::F32, lo, hi, bins,
-                                 density);
     if (detail::is_narrow_int(input_dtype))
         return histogram_forward(detail::as_i64(input), input_shape, Dtype::I64, lo, hi, bins,
                                  density);
-    const auto& cs = std::get<CpuStorage>(input);
+    // A half input is read as float32, and its arithmetic rounded back to it.
+    const bool half = detail::is_half_like(input_dtype);
+    const Storage values = half ? detail::as_f32(input) : input;
+    const auto& cs = std::get<CpuStorage>(values);
     const std::size_t n = shape_numel(input_shape);
     const double step = (hi - lo) / static_cast<double>(bins);
     CpuStorage counts = alloc_cpu(static_cast<std::size_t>(bins), Dtype::F64);
     auto* dst = reinterpret_cast<double*>(counts.ptr.get());
     detail::zero_bytes(dst, counts.nbytes);
-    auto read_val = [&](std::size_t i) -> double {
-        switch (input_dtype) {
-        case Dtype::F32:
-            return static_cast<double>(reinterpret_cast<const float*>(cs.ptr.get())[i]);
-        case Dtype::F64:
-            return reinterpret_cast<const double*>(cs.ptr.get())[i];
-        case Dtype::I64:
-            return static_cast<double>(reinterpret_cast<const std::int64_t*>(cs.ptr.get())[i]);
-        default:
-            ErrorBuilder("cpu::histogram_forward").not_implemented("dtype");
+    // Each value is compared and placed in the input's own dtype, the range
+    // rounded to it: ``(v - lo) * bins / (hi - lo)``, as the reference's ``histc``.
+    const auto count_as = [&](auto round, const auto* src) {
+        using T = decltype(round(0));
+        const T t_lo = round(lo);
+        const T t_hi = round(hi);
+        for (std::size_t i = 0; i < n; ++i) {
+            const T v = static_cast<T>(src[i]);
+            if (uniform_bins::holds(v, t_lo, t_hi))
+                dst[uniform_bins::position(v, t_lo, t_hi, bins, round)] += 1.0;
         }
     };
-    for (std::size_t i = 0; i < n; ++i) {
-        const double v = read_val(i);
-        if (v < lo || v > hi)
-            continue;
-        std::int64_t bin = static_cast<std::int64_t>((v - lo) / step);
-        if (bin >= bins)
-            bin = bins - 1;
-        dst[bin] += 1.0;
+    const auto to_f32 = [](auto x) { return static_cast<float>(x); };
+    const auto to_f64 = [](auto x) { return static_cast<double>(x); };
+    const auto to_f16 = [](auto x) {
+        return detail::half_bits_to_float(detail::float_to_half_bits(static_cast<float>(x)));
+    };
+    const auto to_bf16 = [](auto x) {
+        return detail::bfloat16_bits_to_float(
+            detail::float_to_bfloat16_bits(static_cast<float>(x)));
+    };
+    const auto* f32 = reinterpret_cast<const float*>(cs.ptr.get());
+    switch (input_dtype) {
+    case Dtype::F16:
+        count_as(to_f16, f32);
+        break;
+    case Dtype::BF16:
+        count_as(to_bf16, f32);
+        break;
+    case Dtype::F32:
+        count_as(to_f32, f32);
+        break;
+    case Dtype::F64:
+        count_as(to_f64, reinterpret_cast<const double*>(cs.ptr.get()));
+        break;
+    case Dtype::I64:
+        count_as(to_f64, reinterpret_cast<const std::int64_t*>(cs.ptr.get()));
+        break;
+    default:
+        ErrorBuilder("cpu::histogram_forward").not_implemented("dtype");
     }
     if (density) {
         for (std::int64_t i = 0; i < bins; ++i)

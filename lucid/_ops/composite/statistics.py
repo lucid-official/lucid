@@ -13,10 +13,12 @@ from lucid._ops._autocast import _autocast_entry
 from lucid._ops._bool_refusal import refuse, refuse_bool, refuse_complex, refuse_half, refuse_unlike
 from lucid._types import DeviceLike, DTypeLike
 from lucid._ops.composite._binning import (
-    _histogram_nd,
+    _axis_ranges,
+    _density,
     _outer_range,
     _uniform_bucket,
     _uniform_edges,
+    _weighted_counts,
 )
 from lucid._ops.composite._euclidean import _euclidean_cdist
 from lucid._ops.composite.indexing import _scatter_add
@@ -1047,9 +1049,18 @@ def histogram2d(
     for t in (x, y):
         if t.dtype == lucid.bool or t.is_complex():
             raise NotImplementedError(f"histogram2d does not accept {t.dtype} input")
-    columns = [t.reshape(-1).to(device="cpu").to(lucid.float64) for t in (x, y)]
-    counts, edges = _histogram_nd("histogram2d", columns, bins_seq, range, None, density)
-    return counts, edges[0], edges[1]
+    columns = [x.reshape(-1), y.reshape(-1)]
+    (lo_a, hi_a), (lo_b, hi_b) = _axis_ranges("histogram2d", columns, bins_seq, range)
+    counts_impl, edges_impl = _C_engine.histogram2d(
+        _unwrap(x), _unwrap(y), bins_seq[0], bins_seq[1], lo_a, hi_a, lo_b, hi_b, False
+    )
+    # The engine packs both edge arrays into one tensor.
+    edges = _wrap(edges_impl)
+    x_edges, y_edges = edges[: bins_seq[0] + 1], edges[bins_seq[0] + 1 :]
+    counts = _wrap(counts_impl)
+    if density:
+        counts = _density(counts, [x_edges, y_edges])
+    return counts, x_edges, y_edges
 
 
 def histogramdd(
@@ -1114,7 +1125,22 @@ def histogramdd(
     axes = int(input.shape[1])
     bins_seq = _bins_per_axis("histogramdd", bins, axes)
     columns = list(input.unbind(1))
-    return _histogram_nd("histogramdd", columns, bins_seq, range, weight, density)
+    ranges = _axis_ranges("histogramdd", columns, bins_seq, range)
+    if weight is not None:
+        n_samples = int(input.shape[0])
+        if tuple(weight.shape) != (n_samples,):
+            raise ValueError(
+                f"histogramdd: weight shape {tuple(weight.shape)} must match "
+                f"sample count ({n_samples},)"
+            )
+        counts, edges = _weighted_counts(columns, bins_seq, ranges, weight.to(input.dtype))
+    else:
+        counts_impl, edges_impl = _C_engine.histogramdd(_unwrap(input), bins_seq, ranges, False)
+        # The engine counts in float64, and on the host for an input of any device.
+        counts = _wrap(counts_impl).to(dtype=input.dtype, device=input.device)
+        flat = _wrap(edges_impl).to(dtype=input.dtype, device=input.device)
+        edges = list(flat.split([n + 1 for n in bins_seq]))
+    return (_density(counts, edges) if density else counts), edges
 
 
 def histogram(
@@ -1194,7 +1220,8 @@ def histogram(
     n_bins = int(edges.numel()) - 1
     inside = (values >= edges[0]) & (values <= edges[-1])
     if weight is None:
-        mass = lucid.ones(values.shape, dtype=dtype, device=device)
+        # Counted in int64: adding 1.0 in float32 stops at 2**24.
+        mass = lucid.ones(values.shape, dtype=lucid.int64, device=device)
     elif weight.numel() != values.numel():
         raise ValueError(
             f"histogram: weight must have as many elements as input "
@@ -1204,7 +1231,8 @@ def histogram(
         mass = weight.reshape(-1).to(dtype)
     mass = lucid.where(inside, mass, lucid.zeros_like(mass))
     bucket = bucket.clamp(0, n_bins - 1)
-    hist = _scatter_add(lucid.zeros(n_bins, dtype=dtype, device=device), 0, bucket, mass)
+    hist = _scatter_add(lucid.zeros(n_bins, dtype=mass.dtype, device=device), 0, bucket, mass)
+    hist = hist.to(dtype)
     if density:
         hist = hist / (hist.sum() * (edges[1:] - edges[:-1]))
     if finite is not None:

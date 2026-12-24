@@ -4,10 +4,12 @@
 ``0.5000000000000001`` in the middle of ``[0.2, 0.8]`` and a sample on 0.5 in
 the bin below.  The reference's edges are its ``linspace``: the lower half
 from ``lo``, the upper half from ``hi``, each rounded once.  ``histogram``,
-``histogramdd`` and ``histogram2d`` now take them from one helper and place
-every sample against them.
+``histogramdd`` and ``histogram2d`` now take them from one rule and place
+every sample against them: ``core/UniformBins.h`` in the kernels, its tensor
+form where ``histogram`` bins on the device.
 """
 
+from collections.abc import Callable
 from types import ModuleType
 
 import pytest
@@ -198,16 +200,46 @@ def test_histogramdd_on_edges_matches_the_reference(
 
 
 @pytest.mark.parity
-@pytest.mark.parametrize(
-    ("dtype", "bins", "value"), [("float64", 5, 0.6), ("float32", 6, 0.8333333134651184)]
-)
-@pytest.mark.xfail(
-    strict=True,
-    reason="LCD-1133 follow-up: the engine's histc kernel divides by a rounded bin width",
-)
-def test_histc_on_an_edge_matches_the_reference(
-    ref: ModuleType, dtype: str, bins: int, value: float
+@pytest.mark.parametrize("dtype", [*_DTYPES, "float16", "bfloat16"])
+@pytest.mark.parametrize(("lo", "hi", "bins"), _GRIDS)
+def test_histc_on_edges_matches_the_reference(
+    ref: ModuleType, device: str, dtype: str, lo: float, hi: float, bins: int
 ) -> None:
-    want = ref.histc(ref.tensor([value], dtype=getattr(ref, dtype)), bins=bins, min=0, max=1)
+    _skip_metal_f64(dtype, device)
+    values = _on_edges(lo, hi, bins)
+    want = ref.histc(ref.tensor(values, dtype=getattr(ref, dtype)), bins=bins, min=lo, max=hi)
+    x = lucid.tensor(values, dtype=getattr(lucid, dtype), device=device)
+    assert lucid.histc(x, bins=bins, min=lo, max=hi).tolist() == want.tolist()
+
+
+@pytest.mark.parametrize(
+    ("dtype", "bins", "value", "bin_"),
+    [("float64", 5, 0.6, 3), ("float32", 6, 0.8333333134651184, 4)],
+)
+def test_histc_places_a_value_by_its_position(
+    dtype: str, bins: int, value: float, bin_: int
+) -> None:
     x = lucid.tensor([value], dtype=getattr(lucid, dtype))
-    assert lucid.histc(x, bins=bins, min=0, max=1).tolist() == want.tolist()
+    want = [float(k == bin_) for k in range(bins)]
+    assert lucid.histc(x, bins=bins, min=0, max=1).tolist() == want
+
+
+# ── counts past 2**24, where adding 1.0 in float32 stops ────────────────────
+
+_MANY = 2**24 + 1000
+
+
+@pytest.mark.parametrize(
+    "count",
+    [
+        lambda x: lucid.histc(x, bins=1, min=0, max=1),
+        lambda x: lucid.histogram(x, bins=1, range=(0.0, 1.0))[0],
+        lambda x: lucid.histogramdd(x.reshape(-1, 1), [1], range=[(0.0, 1.0)])[0],
+        lambda x: lucid.histogram2d(x, x, bins=1, range=((0.0, 1.0), (0.0, 1.0)))[0],
+    ],
+    ids=["histc", "histogram", "histogramdd", "histogram2d"],
+)
+def test_a_count_past_the_float32_integers_is_exact(
+    count: Callable[[lucid.Tensor], lucid.Tensor],
+) -> None:
+    assert count(lucid.zeros(_MANY)).reshape(-1).tolist() == [float(_MANY)]

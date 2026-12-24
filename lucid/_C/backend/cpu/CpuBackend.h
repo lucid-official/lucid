@@ -93,6 +93,7 @@
 #include "../../core/Half.h"
 #include "../../core/Shape.h"
 #include "../../core/StridedCopy.h"
+#include "../../core/UniformBins.h"
 #include "../Dispatcher.h"
 #include "../IBackend.h"
 #include "../LapackInfo.h"
