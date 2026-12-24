@@ -598,6 +598,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `python -m lucid.benchmarks.run_all --check` exits 2 when nothing could be compared (it said "No regressions detected" for an empty run), and reports the baseline entries of the selected suites that the run did not produce; `--strict` fails on those too (LCD-1169)
 
+- `python -m lucid.benchmarks.run_all --check` gates the GPT-2 decode `mean_ms` and `tok_s` metrics, which matched no rule and were never judged. It also says how many entries are informational only (p95 and overhead ratios), and a metric whose name is in no class fails `--check` with exit code 4 and is refused by `--save`. The `--strict` failure message counts the baseline entries the run did not produce too (LCD-1171)
+
 - CPU complex `sqrt` and `rsqrt` match the reference bit for bit: `sqrt(-2+0j)` is `0+1.414j` (it was `1.07e-07+1.414j`, the C++ library's polar form) (LCD-1163)
 
 - complex gradients of `sin`, `cos`, `tan`, `sinh`, `cosh`, `tanh`, `asin`, `acos`, `atan`, `log2`, `rsqrt` and `square` agree with the reference at zeros, infinities and NaN on the CPU; on Metal they agree wherever the forward does. Ordinary values are unchanged to rounding (LCD-1163)
