@@ -4,6 +4,7 @@ DS-15 / LCD-356 (the whitelist and decorators), DS-18 (both are gate
 contract), DS-24 (engine bindings no production module reaches).
 """
 
+import ast
 from pathlib import Path
 
 import pytest
@@ -54,66 +55,44 @@ def test_registry_decorators_are_not_flagged_while_unused_function_is(
     assert counts == {("vulture", "unused-function", "lucid/sample.py"): 1}
 
 
-@pytest.mark.parametrize(
-    ("kind", "snippet", "dead_snippet", "expected_rule"),
-    [
-        (
-            "tensor_public_method",
-            "class Tensor:\n"
-            "    def clamp_min_(self) -> int:\n"
-            "        return 0\n"
-            "    def share_memory_(self) -> int:\n"
-            "        return 0\n"
-            "Tensor()\n",
-            "class _Holder:\n"
-            "    def _truly_dead_method(self) -> int:\n"
-            "        return 0\n"
-            "_Holder()\n",
-            "unused-method",
-        ),
-        (
-            "weights_enum_members",
-            "class Weights:\n"
-            "    ALIEN = 1\n"
-            "    UPNDOWN = 2\n"
-            "    IMAGENET1K_512 = 3\n"
-            "Weights()\n",
-            "class _DeadWeights:\n" "    TRULY_DEAD_MEMBER = 99\n" "_DeadWeights()\n",
-            "unused-variable",
-        ),
-        (
-            "cpp_and_stdlib_hooks",
-            "class Hooks:\n"
-            "    def __init__(self) -> None:\n"
-            "        self.once_differentiable = True\n"
-            "        self.redraw_rng = False\n"
-            "    def persistent_id(self) -> None:\n"
-            "        return None\n"
-            "    def _on_queue_feeder_error(self) -> None:\n"
-            "        return None\n"
-            "Hooks()\n",
-            "class _AttrHolder:\n"
-            "    def __init__(self) -> None:\n"
-            "        self._truly_dead_attr = 1\n"
-            "_AttrHolder()\n",
-            "unused-attribute",
-        ),
-    ],
-)
-def test_whitelisted_indirect_symbols_are_not_flagged(
-    tmp_path: Path, kind: str, snippet: str, dead_snippet: str, expected_rule: str
-) -> None:
-    """Whitelisted public API, WeightsEnum members, and runtime hooks are ignored."""
-    del kind
-    assert config.VULTURE_WHITELIST.is_file()
+def _whitelisted_names() -> list[str]:
+    """Every ``_.name`` entry of the whitelist file, so no name is pinned here."""
+    tree = ast.parse(config.VULTURE_WHITELIST.read_text())
+    return sorted(
+        node.attr
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Attribute)
+        and isinstance(node.value, ast.Name)
+        and node.value.id == "_"
+    )
+
+
+def _class_defining(form: str, names: list[str]) -> str:
+    """A class, used once, that defines each name as ``form`` and uses none of them."""
+    head = "class Holder:\n"
+    if form == "method":
+        body = "".join(f"    def {n}(self) -> int:\n        return 0\n" for n in names)
+    elif form == "variable":
+        body = "".join(f"    {n} = 1\n" for n in names)
+    else:
+        body = "    def __init__(self) -> None:\n"
+        body += "".join(f"        self.{n} = 1\n" for n in names)
+    return f"{head}{body}Holder()\n"
+
+
+@pytest.mark.parametrize("form", ["method", "variable", "attribute"])
+def test_whitelisted_indirect_symbols_are_not_flagged(tmp_path: Path, form: str) -> None:
+    """A whitelisted name is ignored in every form it can be defined in, an unlisted one is not."""
     assert "@_emitter" in config.VULTURE_IGNORE_DECORATORS
     assert "@register_kl" in config.VULTURE_IGNORE_DECORATORS
+    names = _whitelisted_names()
+    assert names, f"{config.VULTURE_WHITELIST.name} holds no entry"
+    dead = "truly_dead_symbol"
+    assert dead not in names
 
-    clean_counts = _collect_single_file(tmp_path, snippet)
-    assert clean_counts == {}
-
-    seeded_counts = _collect_single_file(tmp_path, snippet + "\n" + dead_snippet)
-    assert seeded_counts == {("vulture", expected_rule, "lucid/sample.py"): 1}
+    assert _collect_single_file(tmp_path, _class_defining(form, names)) == {}
+    seeded = _collect_single_file(tmp_path, _class_defining(form, [*names, dead]))
+    assert seeded == {("vulture", f"unused-{form}", "lucid/sample.py"): 1}
 
 
 # ── DS-18: the whitelist and the allowlists are contract ────────────────────
