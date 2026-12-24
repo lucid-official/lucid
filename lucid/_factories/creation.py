@@ -507,18 +507,21 @@ def _arange_number(value: SupportsFloat) -> int | float:
 
 
 def _refuse_arange_range(start: float, end: float, step: float) -> None:
-    r"""Refuse an ``arange`` no dtype can make, with the reference's classes.
+    r"""Refuse an ``arange`` no dtype can make, with the reference's messages.
+
+    ``InvalidArgument`` is the reference's ``RuntimeError`` and also a
+    ``ValueError``, which callers already catch here.
 
     A step that is zero or NaN, an end that is not finite, and a step that
     points away from ``end``.
     """
     if not (step > 0 or step < 0):
-        raise RuntimeError("step must be nonzero")
+        raise _C_engine.InvalidArgument("step must be nonzero")
     for value in (start, end):
         if not math.isfinite(value):
-            raise RuntimeError(f"unsupported range: {start:g} -> {end:g}")
+            raise _C_engine.InvalidArgument(f"unsupported range: {start:g} -> {end:g}")
     if (step > 0 and end < start) or (step < 0 and end > start):
-        raise RuntimeError("upper bound and lower bound inconsistent with step sign")
+        raise _C_engine.InvalidArgument("upper bound and lower bound inconsistent with step sign")
 
 
 def _refuse_arange_values(dtype: _C_engine.Dtype, start: float, end: float, step: float) -> None:

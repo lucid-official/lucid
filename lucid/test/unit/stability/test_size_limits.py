@@ -69,7 +69,7 @@ _FACTORIES = [
     (
         "arange_nan_step",
         "out = lucid.arange(0.0, 1.0, float('nan'), device=D)",
-        ("InvalidArgument", "NaN"),
+        ("InvalidArgument", "step"),
     ),
     ("expand", "out = R(1).expand(2**40, 2**40)", OVERFLOW),
     # A zero extent makes the count 0, however large the others.

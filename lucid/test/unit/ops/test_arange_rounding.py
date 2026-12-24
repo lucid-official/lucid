@@ -173,13 +173,23 @@ def _sequences(dtype: str) -> Iterator[tuple[float, float, float]]:
         yield -3.5, -3.5 + 0.0007 * count, 0.0007
 
 
-def _outcome(call: Callable[[], list[float]]) -> object:
-    """The elements, or the refusal's class and message."""
+def _outcome(call: Callable[[], list[float]]) -> list[float] | Exception:
+    """The elements, or the refusal."""
     try:
         return call()
     except (RuntimeError, ValueError) as error:
-        kind = ValueError if isinstance(error, ValueError) else RuntimeError
-        return kind.__name__, str(error)
+        return error
+
+
+def _assert_same(got: object, want: object, args: object) -> None:
+    """Equal elements, or a refusal with ``want``'s message that ``want``'s class catches.
+
+    An engine refusal is a ``ValueError`` as well as a ``RuntimeError``.
+    """
+    if isinstance(want, Exception):
+        assert isinstance(got, type(want)) and str(got) == str(want), (args, got, want)
+    else:
+        assert got == want, args
 
 
 @pytest.fixture
@@ -259,7 +269,7 @@ def test_arange_refuses_where_the_reference_refuses(ref: ModuleType, dtype: str)
         if dtype in _FLOATS and isinstance(want, list):
             assert isinstance(got, list) and len(got) == len(want), args
         else:
-            assert got == want, args
+            _assert_same(got, want, args)
 
 
 @pytest.mark.parity
@@ -279,4 +289,4 @@ def test_integer_logspace_matches_the_reference(ref: ModuleType, dtype: str, bas
         got = _outcome(
             lambda: lucid.logspace(*args, base=base, dtype=getattr(lucid, dtype)).tolist()
         )
-        assert got == want, args
+        _assert_same(got, want, args)
