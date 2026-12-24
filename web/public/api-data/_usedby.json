@@ -14783,6 +14783,10 @@
     {
       "kind": "module",
       "module": "lucid.nn.functional"
+    },
+    {
+      "kind": "module",
+      "module": "lucid.nn.modules.activation"
     }
   ],
   "lucid.nn.functional.activations.mish": [
