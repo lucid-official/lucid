@@ -18,6 +18,7 @@ from lucid._C import engine as _C_engine
 from lucid._factories._build import _fill_scalar
 from lucid._ops._bool_refusal import refuse as _refuse
 from lucid._scalar_args import _as_float, _as_int
+from lucid._scalar_cast import number_arguments
 
 if TYPE_CHECKING:
     from lucid._tensor.tensor import Tensor
@@ -95,6 +96,7 @@ def _fill_from_impl(tensor: Tensor, src_impl: _C_engine.TensorImpl) -> Tensor:
     return tensor
 
 
+@number_arguments("a", "b")
 @_skippable
 def uniform_(
     tensor: Tensor, a: float = 0.0, b: float = 1.0, generator: _C_engine.Generator | None = None
@@ -153,6 +155,7 @@ def uniform_(
         return tensor.uniform_(a, b, generator=generator)
 
 
+@number_arguments("mean", "std")
 @_skippable
 def normal_(
     tensor: Tensor,
@@ -380,6 +383,7 @@ def eye_(tensor: Tensor) -> Tensor:
     return _fill_from_impl(tensor, _C_engine.eye(n, m, 0, tensor._impl.dtype, tensor._impl.device))
 
 
+@number_arguments("gain")
 @_skippable
 def xavier_uniform_(
     tensor: Tensor, gain: float = 1.0, generator: _C_engine.Generator | None = None
@@ -442,13 +446,14 @@ def xavier_uniform_(
     """
     fan_in, fan_out = _calculate_fan_in_and_fan_out(tensor)
     if 0 in tensor.shape:
-        warnings.warn("Initializing zero-element tensors is a no-op", stacklevel=3)
+        warnings.warn("Initializing zero-element tensors is a no-op", stacklevel=4)
         return tensor
     std = gain * math.sqrt(2.0 / (fan_in + fan_out))
     a = math.sqrt(3.0) * std
     return uniform_(tensor, -a, a, generator=generator)
 
 
+@number_arguments("gain")
 @_skippable
 def xavier_normal_(
     tensor: Tensor, gain: float = 1.0, generator: _C_engine.Generator | None = None
@@ -504,7 +509,7 @@ def xavier_normal_(
     """
     fan_in, fan_out = _calculate_fan_in_and_fan_out(tensor)
     if 0 in tensor.shape:
-        warnings.warn("Initializing zero-element tensors is a no-op", stacklevel=3)
+        warnings.warn("Initializing zero-element tensors is a no-op", stacklevel=4)
         return tensor
     std = gain * math.sqrt(2.0 / (fan_in + fan_out))
     return normal_(tensor, 0.0, std, generator=generator)
@@ -754,6 +759,7 @@ def _inverse_cdf_draw(
     return _C_engine.clip(scaled, a, b)
 
 
+@number_arguments("mean", "std")
 @_skippable
 def trunc_normal_(
     tensor: Tensor,
@@ -828,7 +834,7 @@ def trunc_normal_(
         warnings.warn(
             "mean is more than 2 std from [a, b] in nn.init.trunc_normal_. "
             "The distribution of values may be incorrect.",
-            stacklevel=3,
+            stacklevel=4,
         )
     lo = 2.0 * _norm_cdf((a - mean) / std) - 1.0
     hi = 2.0 * _norm_cdf((b - mean) / std) - 1.0

@@ -13,7 +13,7 @@ from lucid._tensor.tensor import Tensor as _Tensor
 from lucid._tensor.tensor import Tensor  # public alias for NamedTuple field annotations
 from lucid._types import DeviceLike, DTypeLike
 from lucid._factories._build import _fill_scalar
-from lucid._scalar_cast import refuse_complex_argument
+from lucid._scalar_cast import number_arguments, refuse_complex_argument
 from lucid._C import engine as _C_engine
 
 # Integer-dtype → struct format-code map, used by _int_tensor_to_list to
@@ -486,6 +486,7 @@ def pack_padded_sequence(
     return PackedSequence(data, _cpu_int64(batch_sizes_list), sorted_t, unsorted_t)
 
 
+@number_arguments("padding_value")
 def pad_packed_sequence(
     sequence: PackedSequence,
     batch_first: bool = False,
@@ -593,6 +594,7 @@ def pad_packed_sequence(
     return out_t, _cpu_int64(lengths_list)
 
 
+@number_arguments("padding_value")
 def pad_sequence(
     sequences: list[Tensor],
     batch_first: bool = False,

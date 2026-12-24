@@ -9,6 +9,7 @@ import math
 from typing import TYPE_CHECKING
 
 import lucid as _l
+from lucid import _promotion
 from lucid._C import engine as _C_engine
 from lucid._dispatch import _float_operand, _unwrap, _wrap
 from lucid._ops._autocast import _autocast_entry, _autocast_suspended
@@ -18,7 +19,7 @@ from lucid._ops._bool_refusal import (
     refuse_mixed as _refuse_mixed,
 )
 from lucid._ops._dims import _dim_size, _wrap_dim
-from lucid._scalar_cast import ScalarRead, cast_scalar, double_scalar, kernel_scalar
+from lucid._scalar_cast import ScalarRead, cast_scalar, double_scalar, kernel_scalar, number_arguments
 from lucid._types import GeluApproximate
 from lucid.nn.functional._distance import (
     cosine_similarity as cosine_similarity,
@@ -101,6 +102,7 @@ def relu(input: Tensor, inplace: bool = False) -> Tensor:
     return input
 
 
+@number_arguments("negative_slope")
 def leaky_relu(input: Tensor, negative_slope: float = 0.01, inplace: bool = False) -> Tensor:
     r"""Leaky rectified linear unit activation.
 
@@ -152,6 +154,7 @@ def leaky_relu(input: Tensor, negative_slope: float = 0.01, inplace: bool = Fals
     return _wrap(_C_engine.leaky_relu(_unwrap(input), negative_slope))
 
 
+@number_arguments("alpha")
 def elu(input: Tensor, alpha: float = 1.0, inplace: bool = False) -> Tensor:
     r"""Exponential linear unit activation.
 
@@ -588,6 +591,7 @@ def tanh(input: Tensor) -> Tensor:
     return _wrap(_C_engine.tanh(_float_operand(_unwrap(input))))
 
 
+@number_arguments("beta", "threshold")
 def softplus(input: Tensor, beta: float = 1.0, threshold: float = 20.0) -> Tensor:
     r"""Smooth approximation of :func:`relu`.
 
@@ -644,6 +648,7 @@ def softplus(input: Tensor, beta: float = 1.0, threshold: float = 20.0) -> Tenso
     if beta == 1.0 and threshold >= 50.0:
         # Hot-path: the bare engine kernel is already correct here.
         return _wrap(_C_engine.softplus(_unwrap(input)))
+    _refuse("softplus", input)
     with _autocast_entry("softplus", _unwrap(input)) as (xi,):
         beta_t = _C_engine.full(list(xi.shape), float(beta), xi.dtype, xi.device)
         threshold_t = _C_engine.full(list(xi.shape), float(threshold), xi.dtype, xi.device)
@@ -812,6 +817,7 @@ def prelu(input: Tensor, weight: Tensor) -> Tensor:
         return _wrap(_C_engine.add(pos, neg_part))
 
 
+@number_arguments("alpha")
 def celu(input: Tensor, alpha: float = 1.0, inplace: bool = False) -> Tensor:
     r"""Continuously-differentiable Exponential Linear Unit (Barron 2017).
 
@@ -870,6 +876,7 @@ def celu(input: Tensor, alpha: float = 1.0, inplace: bool = False) -> Tensor:
 # ── P3 fills: missing activations ──────────────────────────────────────────
 
 
+@number_arguments("min_val", "max_val")
 def hardtanh(
     input: Tensor, min_val: float = -1.0, max_val: float = 1.0, inplace: bool = False
 ) -> Tensor:
@@ -923,8 +930,13 @@ def hardtanh(
     _refuse_bool("hardtanh", input)
     if inplace:
         return _in_place(input, "hardtanh_", lambda t: hardtanh(t, min_val, max_val))
+    return _clamp_between(input, min_val, max_val)
+
+
+def _clamp_between(input: Tensor, min_val: float, max_val: float) -> Tensor:
+    """:func:`hardtanh`'s result, with bounds nobody has ordered: ``max_val`` wins."""
     inside = _unwrap((input > min_val) & (input < max_val))
-    clamped = _C_engine.clip(_unwrap(input.detach()), min_val, max_val)
+    clamped = _C_engine.clip(_unwrap(input.detach()), min(min_val, max_val), max_val)
     return _keep_in_graph(_wrap(_C_engine.where(inside, _unwrap(input), clamped)), input)
 
 
@@ -1012,6 +1024,7 @@ def softsign(input: Tensor) -> Tensor:
     return input / (1.0 + _l.abs(input))
 
 
+@number_arguments("threshold", "value")
 def threshold(input: Tensor, threshold: float, value: float, inplace: bool = False) -> Tensor:
     r"""Threshold activation — gate elements by a scalar cutoff.
 
@@ -1083,6 +1096,7 @@ def _threshold(x: Tensor, threshold: complex, value: complex) -> Tensor:
     return _keep_in_graph(_l.where(replaced, replacement, x), x)
 
 
+@number_arguments("lower", "upper")
 def rrelu(
     input: Tensor,
     lower: float = 1.0 / 8.0,
@@ -1142,6 +1156,11 @@ def rrelu(
     >>> rrelu(x, training=False)
     tensor([-0.2292, 0., 1.])
     """
+    # The reference reads both bounds as doubles before it looks at the input.
+    if isinstance(lower, complex):
+        lower = double_scalar(lower)
+    if isinstance(upper, complex):
+        upper = double_scalar(upper)
     if lower > upper:
         raise _C_engine.InvalidArgument(
             f"rrelu: lower bound must be less than or equal to the upper bound, "
@@ -1182,6 +1201,7 @@ def relu_(input: Tensor, inplace: bool = True) -> Tensor:
     return relu(input, inplace)
 
 
+@number_arguments("alpha", "scale", "input_scale")
 def elu_(input: Tensor, alpha: float = 1.0, scale: float = 1.0, input_scale: float = 1.0) -> Tensor:
     r"""In-place ELU — overwrites ``input`` with :math:`\text{ELU}(\text{input}, \alpha)`.
 
@@ -1210,6 +1230,7 @@ def elu_(input: Tensor, alpha: float = 1.0, scale: float = 1.0, input_scale: flo
     )
 
 
+@number_arguments("alpha")
 def celu_(input: Tensor, alpha: float = 1.0) -> Tensor:
     r"""In-place CELU — overwrites ``input`` with :math:`\text{CELU}(\text{input}, \alpha)`.
 
@@ -1251,6 +1272,7 @@ def selu_(input: Tensor, inplace: bool = True) -> Tensor:
     return selu(input, inplace)
 
 
+@number_arguments("negative_slope")
 def leaky_relu_(input: Tensor, negative_slope: float = 0.01, inplace: bool = True) -> Tensor:
     r"""In-place Leaky ReLU — overwrites ``input`` with the leaky-rectified result.
 
@@ -1276,6 +1298,7 @@ def leaky_relu_(input: Tensor, negative_slope: float = 0.01, inplace: bool = Tru
     return leaky_relu(input, negative_slope, inplace)
 
 
+@number_arguments("min_val", "max_val")
 def hardtanh_(
     input: Tensor, min_val: float = -1.0, max_val: float = 1.0, inplace: bool = True
 ) -> Tensor:
@@ -1298,9 +1321,26 @@ def hardtanh_(
     Tensor
         The same ``input`` tensor, now clamped.
     """
-    return hardtanh(input, min_val, max_val, inplace)
+    if not inplace:
+        return hardtanh(input, min_val, max_val)
+    # The reference's in-place form hands the bounds straight to its clamp: it reads
+    # a complex one by value and does not ask that they be in order.
+    _refuse_bool("hardtanh", input)
+    low, high = (_in_place_bound(input, bound) for bound in (min_val, max_val))
+    return _in_place(input, "hardtanh_", lambda t: _clamp_between(t, low, high))
 
 
+def _in_place_bound(input: Tensor, bound: float) -> float:
+    """``bound`` of :func:`hardtanh_`, a complex one read as a real number or refused."""
+    if not isinstance(bound, complex):
+        return bound
+    dtype = input._impl.dtype
+    if _promotion.is_integral(dtype):
+        return cast_scalar(_C_engine.Dtype.I64, bound).real
+    return double_scalar(bound)
+
+
+@number_arguments("threshold", "value")
 def threshold_(input: Tensor, threshold: float, value: float, inplace: bool = True) -> Tensor:
     """In-place threshold — replace entries ``<= threshold`` with ``value``.
 
@@ -1329,6 +1369,7 @@ def threshold_(input: Tensor, threshold: float, value: float, inplace: bool = Tr
     )
 
 
+@number_arguments("lower", "upper")
 def rrelu_(
     input: Tensor,
     lower: float = 1.0 / 8,

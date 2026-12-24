@@ -13,6 +13,7 @@ from lucid._scalar_args import _as_int
 from lucid._unsupported import unsupported_if
 from lucid.nn.functional._index_checks import _check_indices, _check_table, _padding_index
 from lucid.nn.functional.activations import straight_through
+from lucid._scalar_cast import number_arguments
 
 if TYPE_CHECKING:
     from lucid._tensor.tensor import Tensor
@@ -69,6 +70,7 @@ def check_embedding_indices(x: Tensor, weight: Tensor, op: str) -> None:
     _check_table(x, weight, op)
 
 
+@number_arguments("max_norm", "norm_type")
 def embedding(
     input: Tensor,
     weight: Tensor,

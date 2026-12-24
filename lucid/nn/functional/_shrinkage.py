@@ -6,11 +6,12 @@ Re-exported by :mod:`lucid.nn.functional.activations`.
 from lucid._C import engine as _C_engine
 from lucid._dispatch import _float_operand, _unwrap, _wrap
 from lucid._ops._bool_refusal import refuse, refuse_bool
-from lucid._scalar_cast import ScalarRead, double_scalar, kernel_scalar
+from lucid._scalar_cast import ScalarRead, double_scalar, kernel_scalar, number_arguments
 from lucid._tensor.tensor import Tensor
 from lucid.nn.functional._inplace import _dead_zone_zero, _keep_in_graph
 
 
+@number_arguments("lambd")
 def hardshrink(input: Tensor, lambd: float = 0.5) -> Tensor:
     r"""Hard shrinkage operator.
 
@@ -103,6 +104,7 @@ def tanhshrink(input: Tensor) -> Tensor:
     return _wrap(_C_engine.sub(xi, _C_engine.tanh(xi)))
 
 
+@number_arguments("lambd")
 def softshrink(input: Tensor, lambd: float = 0.5) -> Tensor:
     r"""Soft shrinkage operator — proximal operator of :math:`\lambda \|\cdot\|_1`.
 

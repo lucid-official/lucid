@@ -26,6 +26,7 @@ from typing import TYPE_CHECKING
 import lucid
 from lucid._C import engine as _C_engine
 from lucid._dispatch import _REAL_FLOATS
+from lucid._scalar_cast import number_arguments
 from lucid._scalar_args import _as_int
 from lucid._dtype import to_engine_dtype
 from lucid._ops.composite._bessel import _i0_scalar
@@ -738,6 +739,7 @@ def gaussian(
     return _trim(w, M, sym, requires_grad)
 
 
+@number_arguments("p", "sig")
 def general_gaussian(
     M: int,
     p: float = 1.0,

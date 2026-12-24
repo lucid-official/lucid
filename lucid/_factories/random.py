@@ -38,6 +38,7 @@ import lucid
 from lucid import _promotion
 from lucid._dtype import _ENGINE_TO_DTYPE, finfo, iinfo, int64
 from lucid._types import DeviceLike, DTypeLike
+from lucid._scalar_cast import number_arguments
 
 if TYPE_CHECKING:
     from lucid._tensor.tensor import Tensor
@@ -696,6 +697,7 @@ def randint(
     return _wrap(_leaf(_C_engine.astype(impl, _dt) if draw_dt != _dt else impl, requires_grad))
 
 
+@number_arguments("p")
 def bernoulli(
     input: Tensor, p: float | None = None, *, generator: _C_engine.Generator | None = None
 ) -> Tensor:

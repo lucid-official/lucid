@@ -56,7 +56,7 @@ _UNIONS = (typing.Union, types.UnionType)
 
 #: How many live parameters the enumeration finds.  A new public op with an integer or real
 #: parameter raises it; update it together with the table or ``OTHER_ANSWERS``.
-LIVE_COUNT = 693
+LIVE_COUNT = 695
 
 
 def _is_int_sequence(annotation: object) -> bool:
@@ -128,6 +128,7 @@ OUT_OF_ENUMERATION: tuple[str, ...] = (
     "lucid.diagonal:offset",
     "lucid.gradient:spacing",
     "lucid.index_fill:value",
+    "lucid.masked_fill:value",
     "lucid.stack:dim",
     "lucid.unbind:dim",
     "lucid.unsqueeze:dim",

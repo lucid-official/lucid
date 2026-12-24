@@ -2006,7 +2006,7 @@ def vector_norm(
         r = _C_engine.abs(xi) if xi.dtype in (_C_engine.C64, _C_engine.C128) else xi
         # Every axis, rather than a flatten, for ``dim=None`` so ``keepdim`` retains rank.
         axes = list(range(len(r.shape))) if dim is None else _reduction_axes(r, dim, "vector_norm")
-        if ord == 0:
+        if (ord := _read_ord("vector_norm", ord)) == 0:
             nz = _truth_mask(xi)
             return _wrap(_C_engine.astype(_C_engine.sum(nz, axes, keepdim), r.dtype))
         return _wrap(_scaled_p_norm(r, float(ord), axes, keepdim))

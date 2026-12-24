@@ -344,6 +344,7 @@ _DECLARED: tuple[Row, ...] = (
     # Activations, dropout and normalisation composed from other ops.  ``rms_norm``'s
     # integers are the engine's (the schema declares them); only its bool is here.
     _row("celu", bool=KERNEL_FLOATING, ints=KERNEL_FLOATING),
+    _row("softplus", bool=KERNEL_FLOATING, ints=KERNEL_FLOATING),
     _row("hardshrink", bool=KERNEL_FLOATING, ints=KERNEL_FLOATING),
     _row("softshrink", bool=KERNEL_FLOATING, ints=KERNEL_FLOATING),
     _row("tanhshrink", bool=GUARD_NUMBER),

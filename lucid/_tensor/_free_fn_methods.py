@@ -26,6 +26,7 @@ from lucid._C import engine as _C_engine
 
 from lucid._scalar_args import _as_int
 from lucid._tensor.tensor import Tensor
+from lucid._scalar_cast import number_arguments
 
 #: ``x.<name>(...)`` is ``lucid.<name>(x, ...)``: the composites among the
 #: out-of-place twins of the in-place methods, and the free functions whose
@@ -342,6 +343,7 @@ def _cauchy_(
     return _fill_drawn(self, "cauchy_", lambda base: _cauchy_like(base, median, sigma, generator))
 
 
+@number_arguments("mean", "std", op="log_normal_")
 def _log_normal_(
     self: Tensor,
     mean: float = 1.0,
@@ -359,6 +361,7 @@ def _log_normal_(
     )
 
 
+@number_arguments("p", op="geometric_")
 def _geometric_(self: Tensor, p: float, *, generator: _C_engine.Generator | None = None) -> Tensor:
     """Fill `self` with samples from `Geometric(p)` in `{1, 2, ...}`."""
     from lucid._factories.random import _geometric_like

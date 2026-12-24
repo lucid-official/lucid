@@ -19,6 +19,7 @@ from lucid._tensor_args import GUARD_FRAMES
 from lucid._C import engine as _C_engine
 from lucid._tensor.tensor import Tensor
 from lucid._types import DeviceLike, DTypeLike
+from lucid._scalar_cast import number_arguments
 
 # ``lucid.fft``, ``lucid.signal`` and ``lucid.nn`` are imported where they
 # are used: this module loads with ``import lucid``, which must not load them.
@@ -93,6 +94,7 @@ def hann_window(
     return _as_factory(w, requires_grad)
 
 
+@number_arguments("alpha", "beta")
 def hamming_window(
     window_length: int,
     periodic: bool = True,
@@ -240,6 +242,7 @@ def bartlett_window(
     return _as_factory(w, requires_grad)
 
 
+@number_arguments("beta")
 def kaiser_window(
     window_length: int,
     periodic: bool = True,

@@ -13,6 +13,7 @@ from collections.abc import Callable
 from typing import NamedTuple, final, override
 
 import lucid
+from lucid._scalar_cast import refuse_tracked_number
 from lucid._C import engine as _C_engine
 from lucid._dispatch import _unwrap, _wrap
 from lucid._dtype import finfo as _finfo
@@ -972,6 +973,8 @@ def _pinv_with_tol(
     A: Tensor, *, atol: float | Tensor | None, rtol: float | Tensor | None, hermitian: bool
 ) -> Tensor:
     """Compute ``pinv(A)`` under custom ``atol``/``rtol`` or ``hermitian=True``."""
+    refuse_tracked_number(atol, "pinv", "atol")
+    refuse_tracked_number(rtol, "pinv", "rtol")
     if A.ndim < 2 or (hermitian and A.shape[-1] != A.shape[-2]):
         raise ValueError(f"pinv: invalid input shape {tuple(A.shape)}")
     if A.requires_grad and _C_engine.grad_enabled():

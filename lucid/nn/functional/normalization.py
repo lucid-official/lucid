@@ -5,6 +5,7 @@ nn.functional normalization operations.
 import math
 from typing import TYPE_CHECKING
 
+from lucid import _promotion
 from lucid._C import engine as _C_engine
 from lucid._dispatch import _unwrap, _wrap
 from lucid._ops._autocast import _autocast_entry, _autocast_suspended
@@ -14,6 +15,7 @@ from lucid._scalar_args import _as_int
 from lucid._ops._reduce import _require_normable
 from lucid._types import DimLike, DTypeLike
 from lucid.linalg import vector_norm
+from lucid._scalar_cast import number_arguments
 
 if TYPE_CHECKING:
     from lucid._tensor.tensor import Tensor
@@ -36,6 +38,7 @@ def _check_batch_norm_input(x: Tensor, eps: float, training: bool) -> None:
         )
 
 
+@number_arguments("momentum", "eps")
 def batch_norm(
     input: Tensor,
     running_mean: Tensor | None,
@@ -155,6 +158,7 @@ def _normalized_shape(normalized_shape: list[int] | tuple[int, ...]) -> tuple[in
     return shape
 
 
+@number_arguments("eps")
 def layer_norm(
     input: Tensor,
     normalized_shape: list[int] | tuple[int, ...],
@@ -260,6 +264,7 @@ def _check_group_norm(num_groups: int, num_channels: int) -> int:
     return num_groups
 
 
+@number_arguments("eps")
 def group_norm(
     input: Tensor,
     num_groups: int,
@@ -338,6 +343,7 @@ def group_norm(
     return _wrap(_C_engine.nn.group_norm(_unwrap(input), w, b, groups, eps))
 
 
+@number_arguments("eps")
 def rms_norm(
     input: Tensor,
     normalized_shape: list[int] | tuple[int, ...],
@@ -519,6 +525,7 @@ def _cast_if_amp(t: Tensor | None, dt: DTypeLike, active: bool) -> Tensor | None
     return t.to(dt) if active and t is not None and t.dtype != dt else t
 
 
+@number_arguments("momentum", "eps")
 def instance_norm(
     input: Tensor,
     running_mean: Tensor | None = None,
@@ -726,6 +733,24 @@ def _lrn_operand(xi: _C_engine.TensorImpl) -> _C_engine.TensorImpl:
     return xi
 
 
+def _tracks_grad(value: object) -> bool:
+    """Whether ``value`` is a tensor that requires grad, so must stay in the graph."""
+    held = _promotion.try_unwrap(value)
+    return held is not None and held.requires_grad
+
+
+def _lrn_constant(
+    value: float, shape: list[int], like: _C_engine.TensorImpl
+) -> _C_engine.TensorImpl:
+    """``value`` as a tensor of ``like``'s dtype: a tracked tensor keeps its graph."""
+    held = _promotion.try_unwrap(value)
+    if held is not None and held.requires_grad:
+        target = _wrap(like)
+        moved = _wrap(held).to(device=target.device, dtype=target.dtype)
+        return _C_engine.broadcast_to(_unwrap(moved), shape)
+    return _C_engine.full(shape, value, like.dtype, like.device)
+
+
 def _lrn_body(
     xi: _C_engine.TensorImpl, size: int, alpha: float, beta: float, k: float
 ) -> _C_engine.TensorImpl:
@@ -758,13 +783,19 @@ def _lrn_body(
     # channel divides by ``size``.  Mean, then ``* alpha``, then ``+ k`` is
     # the reference's order, which keeps float64 results bit-close.
     size_t = _C_engine.full(out_shape, float(size), xi.dtype, xi.device)
-    k_t = _C_engine.full(out_shape, k, xi.dtype, xi.device)
-    alpha_t = _C_engine.full(out_shape, alpha, xi.dtype, xi.device)
+    k_t = _lrn_constant(k, out_shape, xi)
+    alpha_t = _lrn_constant(alpha, out_shape, xi)
     window_mean = _C_engine.div(window_sum_rs, size_t)
-    scale = _C_engine.pow_scalar(_C_engine.add(_C_engine.mul(window_mean, alpha_t), k_t), beta)
+    base = _C_engine.add(_C_engine.mul(window_mean, alpha_t), k_t)
+    scale = (
+        _C_engine.pow(base, _lrn_constant(beta, out_shape, xi))
+        if _tracks_grad(beta)
+        else _C_engine.pow_scalar(base, beta)
+    )
     return _C_engine.div(xi, scale)
 
 
+@number_arguments("p")
 def normalize(input: Tensor, p: float = 2.0, dim: DimLike = 1, eps: float = 1e-12) -> Tensor:
     r"""Normalize a tensor to unit :math:`L_p` norm along a dimension.
 
@@ -811,7 +842,9 @@ def normalize(input: Tensor, p: float = 2.0, dim: DimLike = 1, eps: float = 1e-1
     """
     xi = _require_normable(_unwrap(input), "normalize")
     _to_axes(dim, "normalize")  # refuses a bool or a non-index dim up front
-    if isinstance(dim, int):
+    # The kernel takes ``eps`` as a number; a tensor that requires grad divides
+    # through the graph instead, as the several-dims case does.
+    if isinstance(dim, int) and not _tracks_grad(eps):
         return _wrap(_C_engine.nn.lp_normalize(xi, p, dim, eps))
     # Several dims, or all of them, have no kernel: the norm over them,
     # kept for broadcasting, divides as the kernel's does.  ``normalize`` has

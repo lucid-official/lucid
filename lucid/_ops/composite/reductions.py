@@ -17,6 +17,7 @@ from lucid._ops._reduce import (
     _truth_count,
 )
 from lucid._types import DTypeLike
+from lucid._scalar_cast import number_arguments
 
 if TYPE_CHECKING:
     from lucid._tensor.tensor import Tensor
@@ -590,6 +591,7 @@ def logcumsumexp(input: Tensor, dim: int) -> Tensor:
     return acc.to(input.dtype) if work_dt != input.dtype else acc
 
 
+@number_arguments("p")
 def renorm(input: Tensor, p: float, dim: int, maxnorm: float) -> Tensor:
     r"""Rescale each sub-tensor along ``dim`` whose ``p``-norm exceeds ``maxnorm``.
 
@@ -808,6 +810,7 @@ def _diff(
     return result
 
 
+@number_arguments("p")
 def dist(input: Tensor, other: Tensor, p: float = 2.0) -> Tensor:
     """Compute the ``p``-norm of ``(input - other)`` across all elements.
 

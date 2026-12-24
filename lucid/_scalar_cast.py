@@ -41,11 +41,17 @@ reference takes a 0-d tensor for a ``Scalar`` argument and reads it as the numbe
 is refused for an integer tensor as ``alpha=2.5`` is.  :func:`scale_factor` is the one entry
 that makes that reading, at the top of every op that takes a scale factor: what the two rules
 above receive is always a number.
+
+Every other number argument an op declares ``float`` (a slope, a margin, an ``eps``, a
+probability) is read on the host, so a tensor that requires grad would be cut out of the graph
+without a word.  :func:`number_arguments` declares those parameters and refuses such a tensor,
+as the reference's argument parser does.
 """
 
 import abc
 import enum
 import functools
+import inspect
 import math
 from collections.abc import Callable
 from typing import NoReturn, override
@@ -335,6 +341,82 @@ def scale_factors[**P, R](*names: str) -> Callable[[Callable[P, R]], Callable[P,
         return at_entry
 
     return decorate
+
+
+def number_arguments[**P, R](
+    *names: str, op: str | None = None
+) -> Callable[[Callable[P, R]], Callable[P, R]]:
+    """Decorate an op so a number argument is never a tensor that tracks gradients.
+
+    The parameters ``names`` are numbers: the op reads them on the host, so a tensor passed
+    for one is cut out of the graph, and ``value.grad`` stays ``None`` with nothing to say so.
+    The reference's argument parser refuses such a tensor, whatever the grad mode; a tensor
+    that does not require grad is still read as the number it holds.
+
+    Parameters
+    ----------
+    *names : str
+        The number parameters of the op, positional or keyword.
+    op : str, optional
+        The name the refusal uses; the decorated function's, a leading underscore dropped,
+        when not given.
+
+    Returns
+    -------
+    Callable
+        The decorator.
+
+    Raises
+    ------
+    TypeError
+        (From the decorated op.)  One of ``names`` is a tensor that requires grad.
+    """
+
+    def decorate(fn: Callable[P, R]) -> Callable[P, R]:
+        code = inspect.unwrap(fn).__code__
+        positional = code.co_varnames[: code.co_argcount]
+        keyword = code.co_varnames[: code.co_argcount + code.co_kwonlyargcount]
+        missing = set(names) - set(keyword)
+        if missing:
+            raise TypeError(f"{fn.__name__} has no parameter {sorted(missing)}")
+        slots = tuple(
+            (name, positional.index(name) if name in positional else len(keyword)) for name in names
+        )
+        spelled = op if op is not None else fn.__name__.removeprefix("_")
+
+        @functools.wraps(fn)
+        def at_entry(*args: P.args, **kwargs: P.kwargs) -> R:
+            for name, index in slots:
+                value = args[index] if index < len(args) else kwargs.get(name)
+                if value is not None and type(value) not in _PLAIN:
+                    refuse_tracked_number(value, spelled, name)
+            return fn(*args, **kwargs)
+
+        return at_entry
+
+    return decorate
+
+
+def refuse_tracked_number(value: object, op: str, name: str) -> None:
+    """Refuse a tensor that requires grad where ``op`` takes the number ``name``.
+
+    Parameters
+    ----------
+    value : object
+        The argument as passed.
+    op : str
+        The op's name.
+    name : str
+        The argument's name.
+
+    Raises
+    ------
+    TypeError
+        ``value`` is a tensor that requires grad: reading it would drop its gradient.
+    """
+    impl = _promotion.try_unwrap(value)
+    if impl is not None and impl.requires_grad:
+        raise TypeError(f"{op}(): argument '{name}' must be Number, not {type(value).__name__}")
 
 
 def check_alpha(

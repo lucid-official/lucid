@@ -10,6 +10,7 @@ from lucid._dispatch import _unwrap, _wrap
 from lucid._ops._bool_refusal import refuse as _refuse
 from lucid._types import DeviceLike
 from lucid.nn.functional._inplace import _in_place
+from lucid._scalar_cast import number_arguments
 
 if TYPE_CHECKING:
     from lucid._tensor.tensor import Tensor
@@ -83,6 +84,7 @@ def _alloc_philox_state(device: DeviceLike) -> Tensor:
         return _lucid.randint(0, 2**31 - 1, (7,), dtype=_lucid.int32, device=device)
 
 
+@number_arguments("p")
 def dropout(input: Tensor, p: float = 0.5, training: bool = True, inplace: bool = False) -> Tensor:
     r"""Element-wise Bernoulli dropout — the canonical Srivastava 2014 form.
 
@@ -240,6 +242,7 @@ def _channel_dropout(
     return drop(x)
 
 
+@number_arguments("p")
 def dropout1d(
     input: Tensor, p: float = 0.5, training: bool = True, inplace: bool = False
 ) -> Tensor:
@@ -302,6 +305,7 @@ def dropout1d(
     return _channel_dropout(input, p, training, inplace, "dropout1d", unbatched=input.ndim == 2)
 
 
+@number_arguments("p")
 def dropout2d(
     input: Tensor, p: float = 0.5, training: bool = True, inplace: bool = False
 ) -> Tensor:
@@ -353,6 +357,7 @@ def dropout2d(
     return _channel_dropout(input, p, training, inplace, "dropout2d")
 
 
+@number_arguments("p")
 def dropout3d(
     input: Tensor, p: float = 0.5, training: bool = True, inplace: bool = False
 ) -> Tensor:
@@ -403,6 +408,7 @@ def dropout3d(
     return _channel_dropout(input, p, training, inplace, "dropout3d", unbatched=input.ndim != 5)
 
 
+@number_arguments("p")
 def alpha_dropout(
     input: Tensor, p: float = 0.5, training: bool = False, inplace: bool = False
 ) -> Tensor:
@@ -473,6 +479,7 @@ def alpha_dropout(
     return _wrap(_C_engine.nn.alpha_dropout(_unwrap(input), p, training))
 
 
+@number_arguments("p")
 def feature_alpha_dropout(
     input: Tensor, p: float = 0.5, training: bool = False, inplace: bool = False
 ) -> Tensor:

@@ -12,8 +12,10 @@ from lucid._ops._reduce import _require_floating
 from lucid._tensor._indexing import broadcast_shapes
 from lucid._tensor.tensor import Tensor
 from lucid.nn.functional.normalization import normalize
+from lucid._scalar_cast import number_arguments
 
 
+@number_arguments("eps")
 def cosine_similarity(x1: Tensor, x2: Tensor, dim: int = 1, eps: float = 1e-8) -> Tensor:
     r"""Cosine similarity between two tensors along a dimension.
 
@@ -74,6 +76,7 @@ def cosine_similarity(x1: Tensor, x2: Tensor, dim: int = 1, eps: float = 1e-8) -
         return _wrap(_C_engine.sum(_C_engine.mul(x1n, x2n), [dim]))
 
 
+@number_arguments("p")
 def pairwise_distance(
     x1: Tensor, x2: Tensor, p: float = 2.0, eps: float = 1e-6, keepdim: bool = False
 ) -> Tensor:

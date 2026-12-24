@@ -1262,6 +1262,11 @@ def _build_real() -> tuple[Pair, ...]:
             lambda s, v, param=param: s.grid(4, 6).clone().nan_to_num_(**{param: v}),
             0.5,
         )
+        add(
+            f"lucid.nan_to_num:{param}",
+            lambda s, v, param=param: s.lib.nan_to_num(s.grid(4, 6), **{param: v}),
+            0.5,
+        )
     for name, args in (
         ("normal_", ("mean", "std")),
         ("log_normal_", ("mean", "std")),

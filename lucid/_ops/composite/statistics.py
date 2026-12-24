@@ -32,6 +32,7 @@ from lucid._ops._reduce import (
     _variance_operands,
     _zero_safe_root,
 )
+from lucid._scalar_cast import number_arguments, refuse_tracked_number
 
 if TYPE_CHECKING:
     from lucid._tensor.tensor import Tensor
@@ -150,6 +151,8 @@ def _read_q(op: str, q: float | Tensor) -> tuple[list[float], bool, bool]:
     (:func:`_require_q_matches`).
     """
     if isinstance(q, lucid.Tensor):
+        # The samples are picked and mixed by ``q``'s value, outside the graph.
+        refuse_tracked_number(q, op, "q")
         if q.ndim > 1:
             raise _C_engine.InvalidArgument("quantile() q must be a scalar or 1D tensor")
         if q.ndim == 0:
@@ -563,6 +566,7 @@ _CDIST_MODES: frozenset[str] = frozenset(
 )
 
 
+@number_arguments("p")
 def cdist(
     x1: Tensor,
     x2: Tensor,

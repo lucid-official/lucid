@@ -217,8 +217,10 @@ def _signature_for_entry(entry: OpEntry) -> inspect.Signature:
     # ``annotation_format=Format.FORWARDREF`` (PEP 749) so a name held under
     # ``TYPE_CHECKING`` (``Tensor`` in ``_adapters``) comes back as a
     # ``ForwardRef`` rather than raising ``NameError``.
+    # A Python function under a decorator also carries ``__wrapped__``, and is
+    # introspected like any adapter.
     pybind_fn = getattr(fn, "__wrapped__", None)
-    if pybind_fn is not None:
+    if pybind_fn is not None and not inspect.isfunction(pybind_fn):
         # Adapter wrapping a pybind11 builtin: parse the original docstring
         # directly so the signature uses pybind11 param names, then rename.
         # A list-taking one (the joins) goes on to the ``tensors`` rewrite

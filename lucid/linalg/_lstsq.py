@@ -37,6 +37,7 @@ from lucid._tensor._indexing import broadcast_shapes as _broadcast_batch
 from lucid._tensor.tensor import Tensor
 from lucid.linalg import _Pinv, qr, solve_triangular, svdvals
 from lucid.linalg._ex import _pinv_with_tol, _sv_cutoff
+from lucid._scalar_cast import number_arguments
 
 
 class _LstsqResult(NamedTuple):
@@ -432,6 +433,7 @@ def _lstsq_solution(
     return _LstsqResult(sol, residuals, rank_out, sv_out)
 
 
+@number_arguments("rcond")
 def lstsq(
     input: Tensor, b: Tensor, rcond: float | None = None, *, driver: str | None = None
 ) -> tuple[Tensor, Tensor, Tensor, Tensor]:

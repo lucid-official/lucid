@@ -389,14 +389,17 @@ def _lp_pool(x: Tensor, norm_type: float, g: _PoolGeometry, ceil_mode: bool) -> 
     power average would take ``inf ** 0`` and give 1 everywhere.
     """
     p = float(norm_type)
+    # A tensor exponent that requires grad stays one, so its gradient reaches it.
+    held = _promotion.try_unwrap(norm_type)
+    exponent: float = norm_type if held is not None and held.requires_grad else p
     n = len(g.kernel)
     if p == math.inf:
         return _max_pool(_lucid.abs(x), g, ceil_mode, False)
     if not p > 0.0:
         raise _C_engine.InvalidArgument(f"lp_pool{n}d: norm_type must be > 0, got {p}")
-    pooled = _avg_pool(x**p, g, ceil_mode, True, None)
+    pooled = _avg_pool(x**exponent, g, ceil_mode, True, None)
     summed = _lucid.where(pooled != 0, pooled, _lucid.zeros_like(pooled))
-    return (summed * float(math.prod(g.kernel))) ** (1.0 / p)
+    return (summed * float(math.prod(g.kernel))) ** (1.0 / exponent)
 
 
 def _adaptive_size(

@@ -13,6 +13,7 @@ from lucid import _promotion
 from lucid._C import engine as _C_engine
 from lucid._dispatch import _impl_with_grad, _wrap, _unwrap
 from lucid._tensor.tensor import Tensor
+from lucid._scalar_cast import number_arguments
 
 _Func = Callable[..., Tensor | tuple[Tensor, ...]]
 
@@ -141,6 +142,7 @@ def _mismatch(
     )
 
 
+@number_arguments("atol", "rtol")
 def gradcheck(
     func: Callable[..., Tensor | tuple[Tensor, ...]],
     inputs: Sequence[Tensor],
@@ -200,6 +202,7 @@ def gradcheck(
     return True
 
 
+@number_arguments("atol", "rtol")
 def gradgradcheck(
     func: Callable[..., Tensor | tuple[Tensor, ...]],
     inputs: Sequence[Tensor],

@@ -56,13 +56,10 @@ from lucid.nn.functional._loss_checks import (
     _triplet_distances,
 )
 from lucid.nn.functional._index_checks import (
-    _ClassTargets,
-    _check_ctc,
-    _class_index,
-    _class_targets,
-    _poison,
+    _ClassTargets, _check_ctc, _class_index, _class_targets, _poison
 )
 from lucid.nn.functional._inplace import _keep_in_graph
+from lucid._scalar_cast import number_arguments
 
 if TYPE_CHECKING:
     from lucid._tensor.tensor import Tensor
@@ -1098,6 +1095,7 @@ def kl_div(
     return total / int(xi.shape[0]) if xi.shape else total
 
 
+@number_arguments("margin", "p")
 @_amp_op("triplet_margin_loss")
 def triplet_margin_loss(
     anchor: Tensor,
@@ -1366,6 +1364,7 @@ def cosine_embedding_loss(
     return _reduce(loss, reduction)
 
 
+@number_arguments("margin")
 @_amp_op("margin_ranking_loss")
 def margin_ranking_loss(
     input1: Tensor,
@@ -1512,6 +1511,7 @@ def hinge_embedding_loss(
     return _reduce(loss, reduction)
 
 
+@number_arguments("eps")
 @_amp_op("poisson_nll_loss")
 def poisson_nll_loss(
     input: Tensor,

@@ -6,6 +6,7 @@ import lucid
 from lucid._ops._bool_refusal import is_bool, refuse_bool
 from lucid._ops.composite._shared import _operands_together
 from lucid._types import TensorLike
+from lucid._scalar_cast import number_arguments
 
 if TYPE_CHECKING:
     from lucid._tensor.tensor import Tensor
@@ -601,6 +602,7 @@ def resolve_neg(input: Tensor) -> Tensor:
     return input
 
 
+@number_arguments("rtol", "atol")
 def allclose(
     input: Tensor, other: Tensor, rtol: float = 1e-5, atol: float = 1e-8, equal_nan: bool = False
 ) -> bool:

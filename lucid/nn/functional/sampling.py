@@ -16,7 +16,7 @@ from lucid._ops._bool_refusal import (
     refuse_integral as _refuse_integral,
 )
 from lucid._ops._reduce import _require_floating
-from lucid._scalar_cast import refuse_complex_argument
+from lucid._scalar_cast import number_arguments, refuse_complex_argument
 from lucid._scalar_args import _as_int
 from lucid.nn.functional._inplace import _keep_in_graph
 from lucid.nn.functional._grid_sampling import (
@@ -504,6 +504,7 @@ def fold(
     return _drop_batch_axis(_wrap(out), unbatched)
 
 
+@number_arguments("max_norm", "norm_type")
 def embedding_bag(
     input: Tensor,
     weight: Tensor,
@@ -784,6 +785,7 @@ def _pad_one_dim(x: Tensor, dim: int, lo: int, hi: int, mode: str) -> Tensor:
     return out if mode == "circular" else _crop(out, dim, lo, hi)
 
 
+@number_arguments("value")
 def pad(
     input: Tensor, pad: Sequence[int], mode: str = "constant", value: float | None = None
 ) -> Tensor:
@@ -1021,6 +1023,7 @@ def pixel_unshuffle(input: Tensor, downscale_factor: int) -> Tensor:
     return _wrap(_C_engine.reshape(t, [*lead, c * r * r, h, w]))
 
 
+@number_arguments("dropout_p")
 def multi_head_attention_forward(
     query: Tensor,
     key: Tensor,
@@ -1322,6 +1325,7 @@ def channel_shuffle(input: Tensor, groups: int) -> Tensor:
     return transposed.reshape(n, c, *spatial)
 
 
+@number_arguments("p")
 def pdist(input: Tensor, p: float = 2.0) -> Tensor:
     r"""Pairwise :math:`L_p` distances between rows of a 2-D tensor.
 

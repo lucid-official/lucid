@@ -16,6 +16,7 @@ import operator
 from typing import SupportsIndex
 
 from lucid import _promotion
+from lucid._scalar_cast import refuse_tracked_number
 from lucid._C import engine as _C_engine
 
 _D = _C_engine.Dtype
@@ -125,13 +126,15 @@ def _as_float(op: str, name: str, value: object) -> float:
     Raises
     ------
     TypeError
-        For complex numbers, complex or multi-element tensors, or objects
+        For complex numbers, complex or multi-element tensors, tensors that
+        require grad, or objects
         that are not numbers (``None``, strings, sequences).
     """
     if type(value) is float:
         return value
     impl = _promotion.try_unwrap(value)
     if impl is not None:
+        refuse_tracked_number(value, op, name)
         if impl.numel() != 1 or _promotion.is_complex(impl.dtype):
             raise TypeError(f"{op}(): argument '{name}' must be float, not Tensor")
         return float(impl.item())

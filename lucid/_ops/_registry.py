@@ -453,7 +453,7 @@ _REGISTRY: list[OpEntry] = [
     OpEntry("isinf",      _R.isinf,     1, method_name="isinf",     free_fn_name="isinf"),
     OpEntry("isnan",      _R.isnan,     1, method_name="isnan",     free_fn_name="isnan"),
     OpEntry("isfinite",   _R.isfinite,  1, method_name="isfinite",  free_fn_name="isfinite"),
-    OpEntry("nan_to_num", _R.nan_to_num,1, method_name="nan_to_num",free_fn_name="nan_to_num",
+    OpEntry("nan_to_num", A._nan_to_num_adapter, 1, method_name="nan_to_num",free_fn_name="nan_to_num",
             extra_kwargs=["nan", "posinf", "neginf"]),
 
     # ── tensor lifecycle ────────────────────────────────────────────────────

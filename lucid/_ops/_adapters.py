@@ -39,7 +39,7 @@ from lucid._ops._dims import (
     _wrap_dims,
 )
 from lucid._ops._reduce import _ValuesIndices, _logical_not_adapter
-from lucid._scalar_cast import ScalarRead, check_alpha, check_pow_scalar, clamp_bounds, scale_factor
+from lucid._scalar_cast import ScalarRead, check_alpha, check_pow_scalar, clamp_bounds, scale_factor, number_arguments
 from lucid._scalar_args import _as_int
 from lucid._tensor_args import require_tensor, require_tensors
 from lucid._types import Scalar, TensorOrScalar
@@ -339,7 +339,9 @@ def _scatter_adapter(
     axis = _as_int("scatter", "dim", dim)
     src = _promotion.as_number(src)
     if isinstance(src, _promotion.NUMBER):
-        src_impl = _fill_scalar(list(idx_impl.shape), src, x_impl.dtype, x_impl.device)
+        # An empty index writes nothing, and the reference then never reads the number.
+        written = 0 if 0 in idx_impl.shape else src
+        src_impl = _fill_scalar(list(idx_impl.shape), written, x_impl.dtype, x_impl.device)
     else:
         src_impl = _unwrap(src)
         if src_impl.dtype != x_impl.dtype:
@@ -1191,6 +1193,18 @@ def _nonzero_adapter(a_impl: _Impl, *, as_tuple: bool = False) -> _Impl | tuple[
 # ── Stats / search / combinatorial ───────────────────────────────────────────
 
 
+@number_arguments("nan", "posinf", "neginf", op="nan_to_num")
+def _nan_to_num_adapter(
+    a_impl: _Impl,
+    nan: float | None = None,
+    posinf: float | None = None,
+    neginf: float | None = None,
+) -> _Impl:
+    """nan_to_num(a, nan, posinf, neginf) — the three replacements are numbers."""
+    return _C_engine.nan_to_num(a_impl, nan, posinf, neginf)
+
+
+@number_arguments("min", "max", op="histc")
 def _histc_adapter(a_impl: _Impl, bins: int = 100, min: float = 0.0, max: float = 0.0) -> _Impl:
     """histc(a, bins=100, min=0, max=0) — counts over ``[min, max]``, as the reference.
 
@@ -1410,6 +1424,7 @@ def _cartesian_prod_adapter(*tensors: Tensor) -> _Impl:
     return _C_engine.cartesian_prod([_unwrap(t) for t in tensors])
 
 
+@number_arguments("rtol", "atol", op="isclose")
 def _isclose_adapter(
     a_impl: _Impl | Scalar,
     b_impl: _Impl | Scalar,

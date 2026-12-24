@@ -9,6 +9,7 @@ from lucid._dispatch import _unwrap, _wrap
 from lucid._scalar_args import _as_int
 from lucid._ops._bool_refusal import refuse as _refuse
 from lucid.nn.functional.dropout import _check_probability
+from lucid._scalar_cast import number_arguments
 
 if TYPE_CHECKING:
     from lucid._tensor.tensor import Tensor
@@ -225,6 +226,7 @@ def _attention_operands(
     return query, key, value
 
 
+@number_arguments("dropout_p", "scale")
 def scaled_dot_product_attention(
     query: Tensor,
     key: Tensor,

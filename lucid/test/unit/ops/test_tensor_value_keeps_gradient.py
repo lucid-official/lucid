@@ -4,8 +4,13 @@
 entered the graph: ``value.grad`` stayed ``None`` and the transforms of ``lucid.func``
 answered zero.  Every public op that takes "a number or a tensor" is listed here; each
 either passes the gradient on or refuses the tensor.
+
+``TestEveryRealArgument`` holds the whole class: it runs every ``float`` parameter of the public
+API (``_scalar_argument_table.REAL_PAIRS``, whose completeness ``_scalar_argument_inventory``
+pins) with a tensor that requires grad.
 """
 
+import math
 from collections.abc import Callable
 from types import ModuleType
 from typing import Any
@@ -13,6 +18,8 @@ from typing import Any
 import pytest
 
 import lucid
+import lucid.nn.functional as F
+from lucid.test.unit.ops._scalar_argument_table import REAL_PAIRS, Pair, Side
 
 _DEVICES = ("cpu", "metal")
 
@@ -180,3 +187,195 @@ def test_fill_gradients_match_the_reference(
         (out.real if dtype == "complex64" else out).sum().backward()
         seen.append((out.detach().tolist(), v.grad.item()))
     assert seen[0] == seen[1]
+
+
+#: Arguments that have no derivative to carry (a bound of an initialiser, a clipping norm, a
+#: check's step size), which the reference also takes and reads as numbers.
+_READ_AS_THE_REFERENCE_DOES = frozenset(
+    {
+        "nn.init.constant_:val",
+        "nn.init.trunc_normal_:a",
+        "nn.init.trunc_normal_:b",
+        "nn.init.orthogonal_:gain",
+        "nn.utils.clip_grad_value_:clip_value",
+        "nn.utils.clip_grad_norm_:max_norm",
+        "nn.utils.clip_grad_norm_:norm_type",
+        "nn.utils.clip_grads_with_norm_:max_norm",
+        "nn.utils.get_total_norm:norm_type",
+        "F.gumbel_softmax:eps",  # unused by both
+        "nn.utils.fuse_conv_bn_weights:bn_eps",
+        "nn.utils.fuse_linear_bn_weights:bn_eps",
+        "autograd.gradcheck:eps",
+        "autograd.gradgradcheck:eps",
+        "lucid.linspace:start",
+        "lucid.linspace:end",
+        "lucid.logspace:start",
+        "lucid.logspace:end",
+        "signal.windows.kaiser:beta",
+        "signal.windows.gaussian:std",
+        "signal.windows.exponential:tau",
+        "signal.windows.exponential:center",
+    }
+)
+#: Held in ``_factories/creation.py``, which LCD-1172's branch owns.
+_NOT_YET_REFUSED = frozenset(
+    {"lucid.arange:start", "lucid.arange:end", "lucid.arange:step", "lucid.logspace:base", "Tensor.new_full:fill_value"}
+)
+
+
+def _real_cases() -> list[object]:
+    pending = pytest.mark.xfail(strict=True, reason="LCD-1174: creation.py takes the tensor")
+    return [
+        pytest.param(p, id=p.key, marks=[pending] if p.key in _NOT_YET_REFUSED else [])
+        for p in REAL_PAIRS
+        if p.key not in _READ_AS_THE_REFERENCE_DOES
+    ]
+
+
+class TestEveryRealArgument:
+    @pytest.mark.parametrize("pair", _real_cases())
+    def test_tracked_tensor_is_differentiated_or_refused(self, pair: Pair) -> None:
+        value = lucid.tensor(float(pair.value), requires_grad=True)
+        try:
+            out = pair.call(Side(lucid, "cpu"), value)
+        except TypeError as error:
+            assert "must be" in str(error)
+            return
+        results = out if isinstance(out, (tuple, list)) else (out,)
+        tracked = [t for t in results if t.requires_grad]
+        assert tracked, "the value was read out of the graph and nothing said so"
+        sum(t.sum() for t in tracked).backward()
+        assert value.grad is not None
+
+    @pytest.mark.parametrize("device", _DEVICES)
+    def test_refused_without_grad_mode_too(self, device: str) -> None:
+        slope = lucid.tensor(0.1, device=device, requires_grad=True)
+        with lucid.no_grad(), pytest.raises(TypeError, match="negative_slope"):
+            F.leaky_relu(lucid.ones(2, device=device), slope)
+
+    @pytest.mark.parametrize("device", _DEVICES)
+    def test_untracked_tensor_is_still_read(self, device: str) -> None:
+        x = lucid.tensor([-1.0, 1.0], device=device)
+        out = F.leaky_relu(x, lucid.tensor(0.5, device=device))
+        assert out.tolist() == [-0.5, 1.0]
+
+    @pytest.mark.parametrize(
+        "call",
+        [
+            lambda x, v: F.pad(x, (1, 1), value=v),
+            lambda x, v: lucid.constant_pad_nd(x, (1, 1), v),
+            lambda x, v: lucid.linalg.pinv(lucid.eye(2), rtol=v),
+            lambda x, v: lucid.quantile(x, v),
+            lambda x, v: x.quantile(v),
+            lambda x, v: lucid.gradient(x, spacing=v),
+            lambda x, v: x.renorm(v, 0, 1.0),
+        ],
+        ids=["pad", "constant_pad_nd", "pinv", "quantile", "method", "gradient", "renorm"],
+    )
+    def test_arguments_beside_the_table(self, call: Call) -> None:
+        with pytest.raises(TypeError, match="must be Number"):
+            call(lucid.ones(3), lucid.tensor(0.5, requires_grad=True))
+
+    @pytest.mark.parametrize("name", ["full", "full_like"])
+    @pytest.mark.xfail(strict=True, reason="LCD-1174: creation.py takes the tensor")
+    def test_factory_fill_value(self, name: str) -> None:
+        v = lucid.tensor(0.5, requires_grad=True)
+        head: object = (2,) if name == "full" else lucid.ones(2)
+        with pytest.raises(TypeError):
+            getattr(lucid, name)(head, v)
+
+
+@pytest.mark.parametrize("device", _DEVICES)
+class TestCompositesKeepTheGradient:
+    """Arguments the reference differentiates."""
+
+    @pytest.mark.parametrize("name", ["alpha", "beta", "k"])
+    def test_local_response_norm(self, device: str, name: str) -> None:
+        x = lucid.arange(1.0, 9.0, device=device).reshape(1, 4, 2)
+        given = {"alpha": 0.5, "beta": 0.75, "k": 1.0}
+        value = lucid.tensor(given[name], device=device, requires_grad=True)
+        F.local_response_norm(x, 3, **{**given, name: value}).sum().backward()
+        assert value.grad is not None
+        step = 1e-3
+        high, low = (
+            F.local_response_norm(x, 3, **{**given, name: given[name] + d}).sum().item()
+            for d in (step, -step)
+        )
+        assert value.grad.item() == pytest.approx((high - low) / (2 * step), rel=1e-2)
+
+    def test_lp_pool_exponent(self, device: str) -> None:
+        # one window of (1, 2): d/dp (1 + 2**p) ** (1/p) at p = 2
+        x = lucid.tensor([[[1.0, 2.0]]], device=device)
+        p = lucid.tensor(2.0, device=device, requires_grad=True)
+        F.lp_pool1d(x, p, 2).sum().backward()
+        root = 5.0**0.5
+        expected = root * (-math.log(5.0) / 4.0 + 4.0 * math.log(2.0) / 10.0)
+        assert p.grad is not None and p.grad.item() == pytest.approx(expected, rel=1e-5)
+
+    def test_normalize_eps(self, device: str) -> None:
+        # the norm is below eps, so the result is x / eps
+        x = lucid.tensor([[3e-3, 4e-3]], device=device)
+        eps = lucid.tensor(1.0, device=device, requires_grad=True)
+        F.normalize(x, eps=eps).sum().backward()
+        assert eps.grad is not None and eps.grad.item() == pytest.approx(-7e-3)
+
+
+@pytest.mark.parametrize("device", _DEVICES)
+class TestScalarsReadByTheOwner:
+    """The other readings of LCD-1174: bounds, an unwritten number, a bool softplus."""
+
+    @pytest.mark.parametrize("dtype", ["float32", "float16"])
+    def test_hardtanh_in_place_bounds(self, device: str, dtype: str) -> None:
+        def x() -> lucid.Tensor:
+            return lucid.tensor([-2.0, 0.5, 2.0], device=device, dtype=getattr(lucid, dtype))
+
+        assert F.hardtanh_(x(), 0j, 1.0).tolist() == [0.0, 0.5, 1.0]
+        assert F.hardtanh_(x(), 1.0, -1.0).tolist() == [-1.0, -1.0, -1.0]
+        with pytest.raises(RuntimeError, match="type double without overflow"):
+            F.hardtanh_(x(), 1j, 1.0)
+        with pytest.raises(ValueError, match="min_val"):
+            F.hardtanh(x(), 1.0, -1.0, inplace=True)
+
+    @pytest.mark.parametrize("training", [False, True])
+    def test_rrelu_bounds(self, device: str, training: bool) -> None:
+        x = lucid.tensor([-1.0, 1.0], device=device)
+        assert F.rrelu(x, 0j, 0j, training=training).tolist() == [0.0, 1.0]
+        with pytest.raises(RuntimeError, match="type double without overflow"):
+            F.rrelu(x, 1j, 0.3, training=training)
+        with pytest.raises(RuntimeError, match="lower bound"):
+            F.rrelu_(x, 0.5, 0.3, training=training)
+
+    @pytest.mark.parametrize("dtype", ["float32", "int8", "bool"])
+    @pytest.mark.parametrize("value", [1j, 1e300])
+    def test_empty_scatter_reads_nothing(self, device: str, dtype: str, value: complex) -> None:
+        x = lucid.ones(3, device=device, dtype=getattr(lucid, dtype))
+        empty = lucid.zeros(0, device=device, dtype=lucid.int64)
+        assert x.scatter(0, empty, value).tolist() == x.tolist()
+        assert x.clone().scatter_(0, empty, value, reduce="add").tolist() == x.tolist()
+
+    def test_bool_softplus_is_refused_as_bool(self, device: str) -> None:
+        with pytest.raises(NotImplementedError, match="softplus does not accept bool"):
+            F.softplus(lucid.ones(2, device=device, dtype=lucid.bool))
+
+
+@pytest.mark.parametrize("op", [F.leaky_relu, F.elu])
+@pytest.mark.xfail(strict=True, reason="LCD-1174: the Metal kernel accepts complex64")
+def test_complex_activation_is_refused_on_metal(op: Callable[..., lucid.Tensor]) -> None:
+    with pytest.raises(NotImplementedError):
+        op(lucid.ones(2, device="metal", dtype=lucid.complex64), 1.0)
+
+
+@pytest.mark.parity
+@pytest.mark.parametrize(
+    "call",
+    [
+        lambda fw, x: fw.nn.functional.hardtanh_(x, 0j, 1.0),
+        lambda fw, x: fw.nn.functional.hardtanh_(x, 1.0, -1.0),
+        lambda fw, x: fw.nn.functional.rrelu(x, 0j, 0.3),
+        lambda fw, x: x.scatter(0, fw.tensor([], dtype=fw.int64), 1j),
+    ],
+    ids=["hardtanh_complex", "hardtanh_inverted", "rrelu_complex", "scatter_empty"],
+)
+def test_scalar_readings_match_the_reference(ref: ModuleType, call: Call) -> None:
+    got, expected = (call(fw, fw.tensor([-2.0, 0.5, 2.0])).tolist() for fw in (lucid, ref))
+    assert got == pytest.approx(expected)

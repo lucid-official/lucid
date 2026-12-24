@@ -38,7 +38,7 @@ from lucid._ops._adapters import (
     _refuse_complex_bound,
 )
 from lucid._ops._registry import _REGISTRY, OpEntry, _bind_leading
-from lucid._scalar_cast import clamp_bounds, scale_factors
+from lucid._scalar_cast import clamp_bounds, number_arguments, scale_factors
 
 if TYPE_CHECKING:
     from lucid._tensor.tensor import Tensor
@@ -1086,6 +1086,7 @@ def _bernoulli_(
     return _fill_drawn(self, "bernoulli_", _draw)
 
 
+@number_arguments("mean", "std")
 def _normal_(
     self: Tensor,
     mean: float = 0.0,
@@ -1126,6 +1127,7 @@ def _normal_(
     return _fill_drawn(self, "normal_", lambda base: _normal_like(base, mean, std, generator))
 
 
+@number_arguments("from_", "to")
 def _uniform_(
     self: Tensor,
     from_: float = 0.0,
