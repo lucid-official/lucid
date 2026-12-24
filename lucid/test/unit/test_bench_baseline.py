@@ -12,7 +12,9 @@ temporary file: nothing is timed and the committed ``baseline.json`` is never wr
 * ``--check`` counts the current metrics and suites the baseline has no entry for, and ``--strict``
   turns that into a failure (LCD-1160);
 * a check that compared nothing never passes, and baseline entries a run did not produce are
-  reported too (LCD-1169).
+  reported too (LCD-1169);
+* every metric name is latency, throughput or informational, and nothing else gets recorded or
+  passes (LCD-1171).
 """
 
 import json
@@ -695,6 +697,7 @@ class TestEntriesNotProduced:
         with pytest.raises(SystemExit) as exit_info:
             run_all._run_check(self.RUN, 15.0, strict=True, suite="ops")
         assert exit_info.value.code == run_all._EXIT_UNCOVERED
+        assert "--strict: 1 metric(s) were not compared" in capsys.readouterr().out
 
     def test_a_selected_suite_that_produced_nothing_is_a_gap(self) -> None:
         coverage = run_all.check_coverage(self.RUN, self.BASE)  # --suite all, no train results
@@ -718,6 +721,77 @@ class TestEntriesNotProduced:
         assert main_exit(monkeypatch, *check) is None
         suites["ops"].results = {"ops/add/cpu_median_us": 10.0}
         assert main_exit(monkeypatch, *check) == run_all._EXIT_UNCOVERED
+
+
+class TestMetricClasses:
+    """Every metric is gated or informational by decision, never by omission (LCD-1171)."""
+
+    LATENCY = run_all.MetricClass.LATENCY
+    THROUGHPUT = run_all.MetricClass.THROUGHPUT
+    INFORMATIONAL = run_all.MetricClass.INFORMATIONAL
+
+    @pytest.mark.parametrize(
+        ("key", "kind"),
+        (
+            ("ops/add/cpu_median_us", LATENCY),
+            ("models/gpt2_static_decode_eager/cpu/mean_ms", LATENCY),
+            ("models/gpt2_static_decode_eager/cpu/tok_s", THROUGHPUT),
+            ("models/gpt2/metal/step_tok_s", THROUGHPUT),
+            ("models/gpt2_static_decode_eager/cpu/p95_ms", INFORMATIONAL),
+            ("ops/add/gpu_p95_us", INFORMATIONAL),
+            ("ops/add/layer_overhead_pct", INFORMATIONAL),
+            ("ops/add/cpu_p99_us", None),
+            ("ops/add/xmean_ms", None),
+        ),
+    )
+    def test_the_class_of_a_key(self, key: str, kind: object) -> None:
+        assert run_all._metric_class(key) is kind
+
+    def test_no_name_can_match_two_suffixes(self) -> None:
+        for suffix in run_all._METRIC_CLASSES:
+            for other in run_all._METRIC_CLASSES:
+                assert suffix == other or not suffix.endswith(f"_{other}")
+
+    def test_every_entry_of_the_committed_baseline_is_classified(self) -> None:
+        payload = run_all._load_baseline(run_all._BASELINE_PATH)
+        assert payload is not None
+        assert run_all._unclassified(entries(payload)) == []
+
+    def test_informational_entries_are_counted_and_are_not_a_gap(
+        self, baseline: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        results: dict[str, object] = {
+            "ops/add/cpu_median_us": 10.0,
+            "ops/add/cpu_p95_us": 10.0,
+            "ops/add/layer_overhead_pct": 5.0,
+        }
+        seed(baseline, {"commit": "c0", "results": results})
+        run_all._run_check({**results, "ops/add/cpu_p95_us": 1000.0}, 15.0, strict=True)
+        out = capsys.readouterr().out
+        assert "2 entry(ies) on both sides are informational only" in out
+        assert "not gated: overhead_pct, p95_us." in out
+
+    @pytest.mark.parametrize("strict", (False, True))
+    def test_check_fails_and_names_an_unclassified_metric(
+        self, baseline: Path, capsys: pytest.CaptureFixture[str], strict: bool
+    ) -> None:
+        results: dict[str, object] = {"ops/add/cpu_median_us": 10.0, "ops/add/peak_mb": 1.0}
+        seed(baseline, {"commit": "c0", "results": results})
+        with pytest.raises(SystemExit) as exit_info:
+            run_all._run_check(results, 15.0, strict=strict)
+        assert exit_info.value.code == run_all._EXIT_UNCLASSIFIED
+        out = capsys.readouterr().out
+        assert "- ops/add/peak_mb" in out
+        assert "No regressions detected" not in out
+
+    @pytest.mark.parametrize("suite", ("all", "ops"))
+    def test_save_refuses_to_record_an_unclassified_metric(
+        self, suites: dict[str, FakeSuite], baseline: Path, commit: list[str], suite: str
+    ) -> None:
+        before = seed(baseline, {"commit": "c0", "results": {"ops/add/cpu_median_us": 10.0}})
+        with pytest.raises(run_all.BaselineError, match="ops/add/peak_mb"):
+            run_all.save_baseline({"ops/add/peak_mb": 1.0}, suite)
+        assert baseline.read_bytes() == before
 
 
 class TestSuiteTable:

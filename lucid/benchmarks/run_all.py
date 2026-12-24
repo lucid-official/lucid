@@ -48,7 +48,11 @@ Baseline file (``baseline/baseline.json``)::
   case, or a suite that could not run).  Suites left out by ``--suite`` are not a gap.
   ``--strict`` turns either gap into a failure.  A run that compared nothing never passes.
   Exit codes of ``--check``: 0 clean, 1 regressions, 2 no usable comparison (no baseline, or
-  nothing compared), 3 ``--strict`` and something went uncompared.
+  nothing compared), 3 ``--strict`` and something went uncompared, 4 unclassified metrics.
+* Every metric name ends in a suffix of ``_METRIC_CLASSES``.  Latency and throughput are gated;
+  informational ones (tail latency and overhead ratios, too noisy to gate) are recorded and
+  counted by ``--check`` but never judged, and are not a gap.  A name in no class fails
+  ``--check`` and is refused by ``--save``.
 """
 
 import argparse
@@ -60,6 +64,7 @@ import sys
 import time
 from collections.abc import Mapping
 from dataclasses import dataclass
+from enum import Enum
 from typing import Protocol
 
 from lucid.benchmarks import bench_models, bench_ops, bench_train, bench_transfer
@@ -70,6 +75,31 @@ _DEFAULT_THRESHOLD = 15.0  # percent
 _COVERAGE_LIST_LIMIT = 20  # keys named per list in the coverage report; the rest are only counted
 _EXIT_NO_COMPARISON = 2  # no baseline, or nothing in the run could be compared with it
 _EXIT_UNCOVERED = 3  # --strict, and a current metric or baseline entry had no counterpart
+_EXIT_UNCLASSIFIED = 4  # a metric in no class: nobody decided whether to gate it
+
+
+class MetricClass(Enum):
+    """How ``--check`` judges a metric."""
+
+    LATENCY = "latency"  # gated, higher is worse
+    THROUGHPUT = "throughput"  # gated, lower is worse
+    INFORMATIONAL = "informational"  # recorded, never judged
+
+
+#: Metric-name suffix -> class.  A suffix is the whole last segment of a key (``.../tok_s``) or
+#: follows an underscore in it (``.../step_tok_s``).
+_METRIC_CLASSES: dict[str, MetricClass] = {
+    "median_us": MetricClass.LATENCY,
+    "mean_us": MetricClass.LATENCY,
+    "median_ms": MetricClass.LATENCY,
+    "mean_ms": MetricClass.LATENCY,
+    "gbps": MetricClass.THROUGHPUT,
+    "samples_sec": MetricClass.THROUGHPUT,
+    "tok_s": MetricClass.THROUGHPUT,
+    "p95_us": MetricClass.INFORMATIONAL,
+    "p95_ms": MetricClass.INFORMATIONAL,
+    "overhead_pct": MetricClass.INFORMATIONAL,
+}
 
 
 class BaselineError(ValueError):
@@ -244,8 +274,14 @@ def build_baseline(
     """The baseline file after saving ``results`` of ``suite`` over ``existing``.
 
     ``suite == "all"`` is a fresh file.  A single suite replaces its own entries and keeps the
-    rest of ``existing``; BaselineError (and nothing to write) if the run cannot be merged.
+    rest of ``existing``; BaselineError (and nothing to write) if the run cannot be merged or
+    holds an unclassified metric.
     """
+    unclassified = _unclassified(results)
+    if unclassified:
+        raise BaselineError(
+            f"unclassified metric(s), add their suffix to _METRIC_CLASSES: {unclassified[:5]}"
+        )
     if suite == "all":
         stamps = {name: dict(stamp) for name in _suites_in(results)}
         return {**stamp, "suites": stamps, "results": dict(results)}
@@ -286,20 +322,25 @@ def save_baseline(results: dict[str, object], suite: str = "all") -> None:
         print(f"   note still open: {_format_note(note)}")
 
 
-def _is_latency_key(key: str) -> bool:
-    """Return True for keys where a higher value = regression (latency/time)."""
-    return any(key.endswith(suf) for suf in ("_median_us", "_mean_us", "_median_ms", "_mean_ms"))
+def _metric_suffix(key: str) -> str | None:
+    """The suffix of ``_METRIC_CLASSES`` that the metric name of ``key`` ends in, or None."""
+    name = key.rsplit("/", 1)[-1]
+    return next((s for s in _METRIC_CLASSES if name == s or name.endswith(f"_{s}")), None)
 
 
-def _is_throughput_key(key: str) -> bool:
-    """Return True for keys where a lower value = regression (throughput/rate)."""
-    return any(key.endswith(suf) for suf in ("_gbps", "_samples_sec", "_tok_s"))
+def _metric_class(key: str) -> MetricClass | None:
+    suffix = _metric_suffix(key)
+    return None if suffix is None else _METRIC_CLASSES[suffix]
+
+
+def _unclassified(results: Mapping[str, object]) -> list[str]:
+    return [key for key in results if _metric_class(key) is None]
 
 
 def _regression_pct(
     key: str, cur_val: object, base_val: object
 ) -> tuple[float, float, float, str] | None:
-    """Return ``(base_f, cur_f, regression_pct, raw_pct_str)`` for comparable keys.
+    """Return ``(base_f, cur_f, regression_pct, raw_pct_str)`` for gated, numeric keys.
 
     ``regression_pct > 0`` means slower/worse; ``regression_pct < 0`` means faster/better.
     """
@@ -309,9 +350,10 @@ def _regression_pct(
     if base_f == 0.0:
         return None
     raw_pct = (cur_f - base_f) / base_f * 100.0
-    if _is_latency_key(key):
+    kind = _metric_class(key)
+    if kind is MetricClass.LATENCY:
         return base_f, cur_f, raw_pct, f"{raw_pct:+.1f}%"
-    if _is_throughput_key(key):
+    if kind is MetricClass.THROUGHPUT:
         return base_f, cur_f, -raw_pct, f"{raw_pct:+.1f}%"
     return None
 
@@ -355,6 +397,8 @@ class Coverage:
     metrics: tuple[str, ...]  # current metrics the baseline has no entry for, in run order
     suites: tuple[str, ...]  # suites the run measured and the baseline has no entry of at all
     missing: tuple[str, ...]  # baseline entries of the selected suites the run did not produce
+    informational: tuple[str, ...]  # on both sides, never judged by design; not a gap
+    unclassified: tuple[str, ...]  # current metrics whose name is in no class
 
     @property
     def complete(self) -> bool:
@@ -371,7 +415,9 @@ def check_coverage(
     bare = tuple(name for name in _suites_in(current) if name not in recorded)
     selected = {k: v for k, v in baseline.items() if suite in ("all", _suite_of(k))}
     _, missing = _partition(selected, current)
-    return Coverage(compared, tuple(uncovered), bare, tuple(missing))
+    informational = tuple(k for k in covered if _metric_class(k) is MetricClass.INFORMATIONAL)
+    unclassified = tuple(_unclassified(current))
+    return Coverage(compared, tuple(uncovered), bare, tuple(missing), informational, unclassified)
 
 
 def _print_keys(keys: list[str] | tuple[str, ...]) -> None:
@@ -387,7 +433,15 @@ def print_coverage(coverage: Coverage, total: int) -> None:
     print("\n── Coverage vs baseline ────────────────────────────")
     if coverage.complete:
         print(f"  All {total} current metric(s) have a baseline entry.")
-        return
+    if coverage.informational:
+        suffixes = sorted({str(_metric_suffix(key)) for key in coverage.informational})
+        print(
+            f"  {len(coverage.informational)} entry(ies) on both sides are informational only, "
+            f"not gated: {', '.join(suffixes)}."
+        )
+    if coverage.unclassified:
+        print(f"  ❌  {len(coverage.unclassified)} unclassified metric(s), in no class:")
+        _print_keys(coverage.unclassified)
     if coverage.metrics:
         print(
             f"  ⚠️  {len(coverage.metrics)} current metric(s) have no baseline entry "
@@ -508,6 +562,9 @@ def _run_check(
     regressions = print_comparison(results, baseline, threshold)
     coverage = check_coverage(results, baseline, suite)
     print_coverage(coverage, len(results))
+    if coverage.unclassified:
+        print(f"\n💥 {len(coverage.unclassified)} unclassified metric(s); see _METRIC_CLASSES.")
+        sys.exit(_EXIT_UNCLASSIFIED)
     if not coverage.compared:
         print(f"\n💥 Nothing was compared: {len(results)} metric(s) produced, none comparable.")
         sys.exit(_EXIT_NO_COMPARISON)
@@ -515,7 +572,8 @@ def _run_check(
         print(f"\n💥 {len(regressions)} regression(s) detected.")
         sys.exit(1)
     if strict and not coverage.complete:
-        print(f"\n💥 --strict: {len(coverage.metrics)} metric(s) were not compared.")
+        gap = len(coverage.metrics) + len(coverage.missing)
+        print(f"\n💥 --strict: {gap} metric(s) were not compared.")
         sys.exit(_EXIT_UNCOVERED)
     print("\n✅ No regressions detected.")
 

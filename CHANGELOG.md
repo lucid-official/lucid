@@ -614,6 +614,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Flow Matching and Rectified Flow run the solver the config names. With `steps=N` a misspelt or differently-cased `solver` (`"rk44"`, `"RK4"`), and every implicit and Adams method, sampled with Euler without a word; Rectified Flow ignored `solver` altogether. Default configs give the same samples bit for bit (LCD-1168)
 
+- classify every benchmark metric; gate decode timings
+
 ### Added
 
 - `lucid.diffeq.canonical_method(method, *, fixed_step=False)` returns the registered spelling of an ODE method name (case, `_` and `-` ignored) and refuses an unknown one, or an adaptive one with `fixed_step=True`; `odeint` and the other entry points read names through it (LCD-1168)
