@@ -922,9 +922,7 @@ def test_boundary_regressions_uncovered_by_registry_properties(device: str) -> N
     assert lucid.hstack((k0, k0)).shape == (2,)
     assert lucid.vstack((k0, k0)).shape == (2, 1)
 
-    # 7. sigmoid, silu, var, and sign on complex64 raise NotImplementedError on both devices.
-    with pytest.raises(NotImplementedError):
-        lucid.sigmoid(c_a)
+    # 7. silu, var, and sign on complex64 raise NotImplementedError on both devices.
     with pytest.raises(NotImplementedError):
         lucid._ops.silu(c_a)
     with pytest.raises(NotImplementedError):

@@ -13,6 +13,19 @@ Storage CpuBackend::sigmoid(const Storage& a, const Shape& shape, Dtype dt) {
         const Storage wide = Storage{detail::widen_half(std::get<CpuStorage>(a), half_n)};
         return detail::narrow_half(sigmoid(wide, shape, Dtype::F32), half_n, dt);
     }
+    if (is_complex(dt)) {
+        const auto& cz = std::get<CpuStorage>(a);
+        const std::size_t count = shape_numel(shape);
+        const std::size_t bytes = count * dtype_size(dt);
+        auto out = allocate_aligned_bytes(bytes, Device::CPU);
+        if (dt == Dtype::C128)
+            cpu::vzsigmoid(reinterpret_cast<const double*>(cz.ptr.get()),
+                           reinterpret_cast<double*>(out.get()), count);
+        else
+            cpu::vzsigmoid(reinterpret_cast<const float*>(cz.ptr.get()),
+                           reinterpret_cast<float*>(out.get()), count);
+        return Storage{CpuStorage{out, bytes, dt}};
+    }
     // One pass over L1 tiles, split across cores.  The chain this replaces
     // — neg, exp, ones, add, reciprocal — wrote three full-size
     // temporaries and ran on one core, 2.4 times the reference.  Each

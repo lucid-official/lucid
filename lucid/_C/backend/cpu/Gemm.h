@@ -36,6 +36,29 @@ void complex_gemm_batches(
     }
 }
 
+// Calls ``fn`` with a value of the element type of a linear layer's bias term, which the fused
+// kernel adds (and sums in the backward) beside the product.  ``false`` for a dtype that has
+// none, with ``fn`` not called.
+template <typename Fn>
+bool visit_linear_dtype(Dtype dt, Fn fn) {
+    switch (dt) {
+    case Dtype::F32:
+        fn(float{});
+        return true;
+    case Dtype::F64:
+        fn(double{});
+        return true;
+    case Dtype::C64:
+        fn(Complex64{});
+        return true;
+    case Dtype::C128:
+        fn(Complex128{});
+        return true;
+    default:
+        return false;
+    }
+}
+
 // The product for ``dt`` when it is complex or integer.
 //
 // Returns

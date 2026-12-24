@@ -36,8 +36,8 @@ struct Word128 {
 // real transcendental grain is already past the cost of a dispatch.
 inline constexpr std::size_t kComplexMathGrain = 4096;
 
-// Elements per vForce call inside a parallel chunk of ``vzlog``: the tile of
-// magnitudes lives on the stack (8 KiB of double).
+// Elements per vForce call inside a parallel chunk of ``vzlog`` and ``vzsigmoid``: their tiles
+// live on the stack (8 KiB of double each).
 inline constexpr std::size_t kComplexLogTile = 1024;
 
 // The principal logarithm over interleaved complex values:
@@ -121,6 +121,38 @@ void vz_apply(const Scalar* in, Scalar* out, std::size_t n, Fn fn) {
     parallel_for(n, kComplexMathGrain, [&](std::size_t lo, std::size_t hi) {
         for (std::size_t i = lo; i < hi; ++i)
             dst[i] = fn(src[i]);
+    });
+}
+
+// The logistic function $\sigma(z) = 1 / (1 + e^{-z})$ over interleaved complex values, written so
+// the exponential it takes never exceeds 1 in modulus: $1 / (1 + w)$ with $w = e^{-z}$ for
+// $\Re z \ge 0$, $w / (1 + w)$ with $w = e^{z}$ otherwise.  The first form alone is ``inf / inf``
+// at a large negative real part.  $w$ is $e^{-|\Re z|} (\cos t + i \sin t)$, three vForce calls
+// per tile.
+template <typename Scalar>
+void vzsigmoid(const Scalar* in, Scalar* out, std::size_t n) {
+    const auto* src = reinterpret_cast<const std::complex<Scalar>*>(in);
+    auto* dst = reinterpret_cast<std::complex<Scalar>*>(out);
+    parallel_for(n, kComplexMathGrain, [&](std::size_t lo, std::size_t hi) {
+        Scalar modulus[kComplexLogTile], angle[kComplexLogTile];
+        Scalar cosine[kComplexLogTile], sine[kComplexLogTile];
+        for (std::size_t start = lo; start < hi; start += kComplexLogTile) {
+            const std::size_t count = std::min(kComplexLogTile, hi - start);
+            for (std::size_t i = 0; i < count; ++i) {
+                const bool left = src[start + i].real() < Scalar(0);
+                modulus[i] = left ? src[start + i].real() : -src[start + i].real();
+                angle[i] = left ? src[start + i].imag() : -src[start + i].imag();
+            }
+            vexp(modulus, modulus, count);
+            vcos(angle, cosine, count);
+            vsin(angle, sine, count);
+            for (std::size_t i = 0; i < count; ++i) {
+                const std::complex<Scalar> w(modulus[i] * cosine[i], modulus[i] * sine[i]);
+                const bool left = src[start + i].real() < Scalar(0);
+                dst[start + i] = complex_div(left ? w : std::complex<Scalar>(Scalar(1), Scalar(0)),
+                                             std::complex<Scalar>(Scalar(1) + w.real(), w.imag()));
+            }
+        }
     });
 }
 

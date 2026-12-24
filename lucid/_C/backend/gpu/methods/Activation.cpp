@@ -6,8 +6,16 @@ namespace lucid {
 namespace backend {
 
 Storage GpuBackend::sigmoid(const Storage& a, const Shape& shape, Dtype dt) {
+    // The CPU stream's two forms (``cpu::complex_sigmoid``): the exponential's modulus never
+    // exceeds 1, where ``1 / (1 + exp(-z))`` alone is inf / inf at a large negative real part.
     if (is_complex(dt))
-        ErrorBuilder("gpu_backend::sigmoid").not_implemented("dtype not supported");
+        return mlx_unary(a, shape, dt, [dt](auto& x) {
+            namespace mx = ::mlx::core;
+            const mx::array one(1.0, gpu::to_mlx_dtype(dt));
+            const mx::array left = mx::less(mx::real(x), mx::array(0.0f));
+            const mx::array w = mx::exp(mx::where(left, x, mx::negative(x)));
+            return mx::divide(mx::where(left, w, one), mx::add(one, w));
+        });
     return mlx_unary(a, shape, dt, [](auto& x) { return ::mlx::core::sigmoid(x); });
 }
 

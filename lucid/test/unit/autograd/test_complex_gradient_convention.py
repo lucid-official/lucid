@@ -160,8 +160,7 @@ _STOCHASTIC = re.compile(
 #: matching fails the sweep until it is removed.
 _KNOWN: dict[tuple[str, str], str] = {}
 
-#: Must be compared on every device — a sweep that skipped them would pass vacuously.  The CPU
-#: stream compares every one but ``_CPU_GAPS``.
+#: Must be compared on every device — a sweep that skipped them would pass vacuously.
 _FIRST_ORDER_FLOOR = frozenset(
     {
         *(f"_ops.{n}" for n in ("exp", "log", "log1p", "sqrt", "rsqrt", "square", "reciprocal")),
@@ -179,16 +178,8 @@ _SECOND_ORDER_FLOOR = frozenset(
 ) | {"lucid.expm1", "lucid.sinc", "nn.functional.linear"}
 
 
-#: Floor entries the CPU stream does not answer for a complex input: ``linear`` has no complex
-#: kernel there ("linear: dtype not supported", found by LCD-1136).  Strict: an entry that starts
-#: being compared fails the sweep until it is removed.
-_CPU_GAPS = frozenset({"nn.functional.linear"})
-
-
-def _assert_floor(floor: frozenset[str], compared: set[str], device: str) -> None:
-    gaps = _CPU_GAPS if device == "cpu" else frozenset[str]()
-    assert floor - gaps <= compared, sorted(floor - gaps - compared)
-    assert not gaps & compared, f"compared now, remove from _CPU_GAPS: {sorted(gaps & compared)}"
+def _assert_floor(floor: frozenset[str], compared: set[str]) -> None:
+    assert floor <= compared, sorted(floor - compared)
 
 
 @dataclass(frozen=True)
@@ -412,7 +403,7 @@ def test_every_first_derivative_matches_the_reference(
 ) -> None:
     compared, problems = _sweep(ref, device, dtype, order=1)
     assert not problems, "\n".join(problems)
-    _assert_floor(_FIRST_ORDER_FLOOR, compared, device)
+    _assert_floor(_FIRST_ORDER_FLOOR, compared)
 
 
 @pytest.mark.parity
@@ -422,4 +413,4 @@ def test_every_second_derivative_matches_the_reference(
 ) -> None:
     compared, problems = _sweep(ref, device, dtype, order=2)
     assert not problems, "\n".join(problems)
-    _assert_floor(_SECOND_ORDER_FLOOR, compared, device)
+    _assert_floor(_SECOND_ORDER_FLOOR, compared)

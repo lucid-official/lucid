@@ -292,13 +292,12 @@ void CpuBackend::add_linear_bias_typed(T* y, const T* b, std::size_t M, std::siz
 
 void CpuBackend::add_linear_bias(
     CpuStorage& y, const CpuStorage& bias, std::size_t M, std::size_t N, Dtype dt) {
-    if (dt == Dtype::F32)
-        add_linear_bias_typed(reinterpret_cast<float*>(y.ptr.get()),
-                              reinterpret_cast<const float*>(bias.ptr.get()), M, N);
-    else if (dt == Dtype::F64)
-        add_linear_bias_typed(reinterpret_cast<double*>(y.ptr.get()),
-                              reinterpret_cast<const double*>(bias.ptr.get()), M, N);
-    else
+    const bool known = cpu::visit_linear_dtype(dt, [&](auto tag) {
+        using T = decltype(tag);
+        add_linear_bias_typed(reinterpret_cast<T*>(y.ptr.get()),
+                              reinterpret_cast<const T*>(bias.ptr.get()), M, N);
+    });
+    if (!known)
         ErrorBuilder("cpu_backend::linear").not_implemented("dtype not supported");
 }
 
@@ -314,13 +313,12 @@ void CpuBackend::sum_linear_rows_typed(const T* grad, T* db, std::size_t M, std:
 
 void CpuBackend::sum_linear_rows(
     const CpuStorage& grad, CpuStorage& db, std::size_t M, std::size_t N, Dtype dt) {
-    if (dt == Dtype::F32)
-        sum_linear_rows_typed(reinterpret_cast<const float*>(grad.ptr.get()),
-                              reinterpret_cast<float*>(db.ptr.get()), M, N);
-    else if (dt == Dtype::F64)
-        sum_linear_rows_typed(reinterpret_cast<const double*>(grad.ptr.get()),
-                              reinterpret_cast<double*>(db.ptr.get()), M, N);
-    else
+    const bool known = cpu::visit_linear_dtype(dt, [&](auto tag) {
+        using T = decltype(tag);
+        sum_linear_rows_typed(reinterpret_cast<const T*>(grad.ptr.get()),
+                              reinterpret_cast<T*>(db.ptr.get()), M, N);
+    });
+    if (!known)
         ErrorBuilder("cpu_backend::linear_backward").not_implemented("dtype not supported");
 }
 
