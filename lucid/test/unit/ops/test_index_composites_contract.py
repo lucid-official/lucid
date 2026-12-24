@@ -436,12 +436,16 @@ def test_duplicate_index_overwrite_is_last_write_wins_under_deterministic(
     ref: ModuleType, device: str, name: str
 ) -> None:
     fn = _DUP_OPS[name]
-    prev = lucid.are_deterministic_algorithms_enabled()
-    lucid.use_deterministic_algorithms(True)
+    previous = [(m, m.are_deterministic_algorithms_enabled()) for m in (lucid, ref)]
     try:
+        lucid.use_deterministic_algorithms(True)
+        # The reference splits index_put over threads otherwise, and answers an earlier write
+        # under load.  It has no deterministic ``put_``, hence the warning in place of an error.
+        ref.use_deterministic_algorithms(True, warn_only=True)
         got = fn(lucid, device)
         want = fn(ref, None)
         assert isinstance(got, lucid.Tensor)
         assert got.tolist() == want.tolist()
     finally:
-        lucid.use_deterministic_algorithms(prev)
+        for m, was in previous:
+            m.use_deterministic_algorithms(was)
