@@ -27,6 +27,7 @@ import lucid
 import lucid.nn as nn
 import lucid.nn.functional as F
 
+from lucid._C import engine as _C_engine
 from lucid.test.unit.compile._helpers import COMPILE_DEVICE as DEV
 from lucid.test.unit.compile._op_matrix import CASES, Case, _leaves
 
@@ -406,7 +407,7 @@ def main(names: list[str]) -> None:
         except Exception as why:  # noqa: BLE001 — the parent reports it
             bad = f"raised {type(why).__name__}: {str(why)[:200]}"
         print("RES " + json.dumps([job, bad]), flush=True)
-        lucid._C.engine.compile.session_cache_clear()
+        _C_engine.compile.session_cache_clear()
 
 
 if __name__ == "__main__":
