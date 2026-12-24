@@ -1205,19 +1205,6 @@ def eigvals(input: Tensor) -> Tensor:
         return _wrap(vals)
 
 
-def _complex_matmul(a: Tensor, b: Tensor) -> Tensor:
-    """``a @ b`` for complex operands, from four real products.
-
-    Predates the CPU's complex GEMM (LCD-1070); runs on both devices and
-    differentiates like any product.  Folding it into ``matmul`` is LCD-1079.
-    """
-    ar, ai = lucid.real(a), lucid.imag(a)
-    br, bi = lucid.real(b), lucid.imag(b)
-    return lucid.complex(
-        lucid.matmul(ar, br) - lucid.matmul(ai, bi), lucid.matmul(ar, bi) + lucid.matmul(ai, br)
-    )
-
-
 def _complex_solve(A: Tensor, B: Tensor) -> Tensor:
     """``A⁻¹ B`` for complex operands, as the real system of twice the size.
 
@@ -1267,14 +1254,14 @@ class _Eig(_AutogradFunction):
         eye = lucid.eye(n, dtype=real_dtype, device=V.device)
         eye_c = lucid.complex(eye, lucid.zeros_like(eye))
         Vh = lucid.conj(V).mT
-        VhgV = _complex_matmul(Vh, gV)
+        VhgV = lucid.matmul(Vh, gV)
         scale = lucid.real(lucid.diagonal(VhgV, 0, -2, -1))
         scale_c = lucid.complex(scale, lucid.zeros_like(scale))
-        inner = VhgV - _complex_matmul(Vh, V * scale_c.unsqueeze(-2))
+        inner = VhgV - lucid.matmul(Vh, V * scale_c.unsqueeze(-2))
         wc = lucid.conj(w)
         E = wc.unsqueeze(-2) - wc.unsqueeze(-1) + eye_c
         inner = inner / E * (1 - eye_c) + eye_c * gw.unsqueeze(-2)
-        gA = _complex_solve(Vh, _complex_matmul(inner, Vh))
+        gA = _complex_solve(Vh, lucid.matmul(inner, Vh))
         if cast(bool, ctx.real_input):
             return lucid.real(gA)
         return gA
