@@ -460,7 +460,13 @@ _GENERATE_SMALLER: dict[str, dict[str, object]] = {
         "num_noise_levels": 10,
         "langevin_steps": 1,
     },
-    "neural_ode": {"sample_size": 4, "hidden_dim": 8, "num_blocks": 1, "solver": "euler"},
+    "neural_ode": {
+        "sample_size": 4,
+        "hidden_dim": 8,
+        "num_blocks": 1,
+        "solver": "euler",
+        "solver_steps": 2,
+    },
     "nice": {"hidden_dim": 32},
     "realnvp": {"sample_size": 8, "num_scales": 1, "residual_blocks": 1, "base_dim": 8},
     "score_sde": {

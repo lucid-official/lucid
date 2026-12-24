@@ -703,7 +703,13 @@ def _probe_solver(site: _Site) -> None:
     y0, grid = lucid.ones(1), [0.0, 0.5, 1.0]
     names = ("euler", "RK4", "rk-4", "implicit_adams", "Radau_IIA3", "dopri5", "tsit5", "rk44")
     handled = {v for v in names if _ok(lambda v=v: lucid.diffeq.odeint(_decay, y0, grid, method=v))}
-    assert handled == {v for v in names if site.accepts(v)} == set(names) - {"rk44"}
+    accepted = {v for v in names if site.accepts(v)}
+    steps: dict[str, int] = {}
+    if site.config_class.__name__ == "NeuralODEConfig":
+        # Its step count is a config field: fixed-step names need it, adaptive ones refuse it.
+        steps = {"solver_steps": 2}
+        accepted |= {v for v in names if _ok(lambda v=v: site.config_class(solver=v, **steps))}
+    assert handled == accepted == set(names) - {"rk44"}
     models: dict[str, Any] = {
         "FlowMatchingConfig": FlowMatchingModel,
         "NeuralODEConfig": NeuralODEModel,
@@ -713,7 +719,7 @@ def _probe_solver(site: _Site) -> None:
     for value in ("euler", "midpoint", "rk4"):
         lucid.manual_seed(8)
         model = models[site.config_class.__name__](
-            _registered_config(site.config_class, solver=value)
+            _registered_config(site.config_class, solver=value, **steps)
         ).eval()
         for p in model.parameters():
             nn.init.normal_(p, std=0.1)

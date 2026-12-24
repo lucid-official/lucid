@@ -11,6 +11,7 @@ from typing import ClassVar, Literal, get_args, override
 
 from lucid.models._meta import model_family_meta
 from lucid.models._utils._common import check_choice
+from lucid.models._utils._generative import solver_grid
 from lucid.models.generative._common._config import (
     FlowPrior,
     NormalizingFlowConfig,
@@ -129,7 +130,12 @@ class NeuralODEConfig(NormalizingFlowConfig):
     solver : str, default="dopri5"
         Method name handed to :func:`lucid.diffeq.odeint`.  Any adaptive
         method works; the fixed-step ones trade accuracy for a predictable
-        cost per sample.
+        cost per sample, and need ``solver_steps``.
+    solver_steps : int, optional
+        Uniform steps of every solve, training and sampling alike.  Required
+        with a fixed-step ``solver``; with it the default ``"dopri5"`` stands
+        for Euler, and another adaptive ``solver`` is refused.  ``None``
+        leaves the step sizes to the solver.
     rtol, atol : float, default=1e-5, 1e-5
         Solver tolerances.  Looser than the ``lucid.diffeq`` defaults on
         purpose: the flow is trained, so solving it to twelve digits buys
@@ -180,6 +186,8 @@ class NeuralODEConfig(NormalizingFlowConfig):
     trace_method: TraceMethod | None = None
     trace_noise: TraceNoise = "rademacher"
     exact_trace_max_dim: int = 32
+    # Last: the fields above may be passed by position.
+    solver_steps: int | None = None
 
     @property
     def data_dim(self) -> int:
@@ -212,6 +220,10 @@ class NeuralODEConfig(NormalizingFlowConfig):
         if self.num_blocks <= 0:
             raise ValueError(f"num_blocks must be positive, got {self.num_blocks}")
         check_ode_solver(self)
+        try:
+            solver_grid(self.solver, 0.0, 1.0, self.solver_steps)
+        except ValueError as exc:
+            raise ValueError(f"{type(self).__name__}: solver_steps: {exc}") from exc
 
 
 __all__ = ["NeuralODEConfig", "TraceMethod", "TraceNoise"]

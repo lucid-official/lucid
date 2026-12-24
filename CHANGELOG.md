@@ -620,7 +620,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `histogramdd`, `histogram`, `histogram2d` and `histc` place a sample that lies on a bin edge as the reference does. Uniform edges are rounded once each, the lower half counted up from the low end and the upper half down from the high end; `histc` computes `(v - min) * bins / (max - min)` in the input's dtype. `histogramdd([[0.1, 0.2], [0.4, 0.8], [0.9, 0.5]], bins=[2, 2])` counted 0.5 in the lower bin. `histogram` also counts exactly past 2**24 samples in one bin, where it stopped at 16777216. Checking the edges costs `histogram2d` about 2x at a million samples (2.8 to 5.3 ms on an M4 Max CPU) (LCD-1133)
 
-
+- a fixed-step flow solve needs a step count (LCD-1173)
 
 ### Added
 

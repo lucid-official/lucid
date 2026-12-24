@@ -128,6 +128,7 @@ class TestNeuralODE:
         hidden_dim=8,
         num_blocks=1,
         solver="euler",
+        solver_steps=2,
         use_adjoint=False,
     )
 

@@ -60,6 +60,7 @@ __all__ = [
     "check_image_shape",
     "odeint_endpoint",
     "budget_endpoint",
+    "solver_grid",
     "LikelihoodDynamics",
     "cnf_gaussian_log_prob",
 ]
@@ -1239,15 +1240,69 @@ def check_image_shape(x: Tensor, image_shape: tuple[int, int, int], what: str) -
         )
 
 
+def solver_grid(
+    solver: str, t0: float, t1: float, steps: int | None = None
+) -> tuple[str, list[float]]:
+    """The method and time grid of one solve of a continuous flow.
+
+    :func:`lucid.diffeq.odeint` takes its grid from the caller, so a fixed-step
+    method handed only the two end points crosses the whole flow in one step.
+    A continuous-flow solve therefore needs a step count for such a method, and
+    one that has none is refused.
+
+    Parameters
+    ----------
+    solver : str
+        The config's ``solver``.
+    t0, t1 : float
+        The end points.
+    steps : int, optional
+        Number of uniform steps from ``t0`` to ``t1``.  ``None`` leaves the
+        step sizes to an adaptive method.
+
+    Returns
+    -------
+    tuple[str, list[float]]
+        The method and the times to hand :func:`lucid.diffeq.odeint`.  With
+        ``steps``, the default ``dopri5``, which takes no fixed grid, stands
+        for the paper's sampler, Euler.
+
+    Raises
+    ------
+    ValueError
+        If ``solver`` is unknown, takes a fixed step and ``steps`` is ``None``,
+        or is adaptive, not the default, and ``steps`` is given; or if
+        ``steps`` is not positive.
+    """
+    name = canonical_method(solver)
+    if steps is None:
+        try:
+            canonical_method(name, fixed_step=True)
+        except ValueError:  # adaptive: it chooses its own steps
+            return name, [t0, t1]
+        raise ValueError(
+            f"solver {solver!r} takes a fixed step and this solve has no step count, so it "
+            f"would cross the flow in one; pass steps= (solver_steps= in NeuralODEConfig), "
+            f"or name an adaptive solver"
+        )
+    if steps <= 0:
+        raise ValueError(f"steps must be positive, got {steps}")
+    if name == DOPRI5.name:
+        name = EULER.name
+    name = canonical_method(name, fixed_step=True)
+    return name, [t0 + index * (t1 - t0) / steps for index in range(steps + 1)]
+
+
 @overload
 def odeint_endpoint(
     func: Callable[..., object],
     state: Tensor,
-    span: Sequence[float],
+    span: tuple[float, float],
     *,
+    solver: str,
+    steps: int | None = None,
     rtol: float = 1e-7,
     atol: float = 1e-9,
-    method: str | None = None,
 ) -> Tensor: ...
 
 
@@ -1255,26 +1310,29 @@ def odeint_endpoint(
 def odeint_endpoint(
     func: Callable[..., object],
     state: tuple[Tensor, Tensor],
-    span: Sequence[float],
+    span: tuple[float, float],
     *,
+    solver: str,
+    steps: int | None = None,
     rtol: float = 1e-7,
     atol: float = 1e-9,
-    method: str | None = None,
 ) -> tuple[Tensor, Tensor]: ...
 
 
 def odeint_endpoint(
     func: Callable[..., object],
     state: Tensor | tuple[Tensor, Tensor],
-    span: Sequence[float],
+    span: tuple[float, float],
     *,
+    solver: str,
+    steps: int | None = None,
     rtol: float = 1e-7,
     atol: float = 1e-9,
-    method: str | None = None,
 ) -> Tensor | tuple[Tensor, Tensor]:
-    """Integrate ``func`` over ``span`` and return the endpoint with narrowed state type."""
+    """Integrate ``func`` across ``span`` as :func:`solver_grid` lays it out, endpoint only."""
+    method, grid = solver_grid(solver, span[0], span[1], steps)
     res = lucid.diffeq.odeint(
-        func, state, span, rtol=rtol, atol=atol, method=method, return_trajectory=False
+        func, state, grid, rtol=rtol, atol=atol, method=method, return_trajectory=False
     )
     if isinstance(state, Tensor):
         assert isinstance(res, Tensor)
@@ -1293,10 +1351,6 @@ def budget_endpoint(
 ) -> Tensor:
     """Sample a continuous flow with ``steps`` uniform steps of a config's ``solver``.
 
-    The configs default to ``dopri5``, the solver of the tolerance-driven solve,
-    which cannot take a fixed grid.  Under a step budget that default stands for
-    the paper's sampler, Euler.  Any other name runs as asked, or is refused.
-
     Parameters
     ----------
     velocity : callable
@@ -1306,8 +1360,7 @@ def budget_endpoint(
     steps : int
         Number of steps, each of size ``1 / steps``.
     solver : str
-        The config's ``solver``.  The default is recognised by name, so spelling
-        it out is the same request as leaving it.
+        The config's ``solver``, read by :func:`solver_grid`.
     clock_start : float, optional
         Read the field on ``[clock_start, 1]`` while the step size stays
         ``1 / steps``, which is Rectified Flow's clock.  ``None`` reads it at
@@ -1321,16 +1374,12 @@ def budget_endpoint(
     Raises
     ------
     ValueError
-        If ``solver`` is unknown, or adaptive and not the default.
+        As :func:`solver_grid` raises for a step count.
     """
-    if canonical_method(solver) == DOPRI5.name:
-        solver = EULER.name
-    method = canonical_method(solver, fixed_step=True)
-    grid = [index / steps for index in range(steps + 1)]
     if clock_start is None:
-        return odeint_endpoint(velocity, x, grid, method=method)
+        return odeint_endpoint(velocity, x, (0.0, 1.0), solver=solver, steps=steps)
     span = 1.0 - clock_start
-    if method == EULER.name:
+    if solver_grid(solver, 0.0, 1.0, steps)[0] == EULER.name:
         # Written out so each time is rounded once, from host arithmetic.
         for index in range(steps):
             t = lucid.tensor(index / steps * span + clock_start, dtype=x.dtype, device=x.device)
@@ -1340,7 +1389,7 @@ def budget_endpoint(
     def warped(s: Tensor, y: Tensor) -> Tensor:
         return velocity(s * span + clock_start, y)
 
-    return odeint_endpoint(warped, x, grid, method=method)
+    return odeint_endpoint(warped, x, (0.0, 1.0), solver=solver, steps=steps)
 
 
 @final

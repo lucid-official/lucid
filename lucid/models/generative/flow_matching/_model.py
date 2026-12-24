@@ -18,6 +18,7 @@ lines in :func:`_path_coefficients`, not a new model.
 
 import math
 from collections.abc import Callable
+from functools import partial
 from typing import ClassVar, TypeVar, final, override
 
 import lucid
@@ -703,11 +704,22 @@ class FlowMatchingModel(PretrainedModel):
         return loss, prediction, target
 
     def _integrate(
-        self, func: Callable[..., object], state: _StateT, t0: float, t1: float
+        self,
+        func: Callable[..., object],
+        state: _StateT,
+        t0: float,
+        t1: float,
+        steps: int | None = None,
     ) -> _StateT:
         """One solve, endpoint only."""
         return odeint_endpoint(
-            func, state, [t0, t1], rtol=self._rtol, atol=self._atol, method=self._solver
+            func,
+            state,
+            (t0, t1),
+            solver=self._solver,
+            steps=steps,
+            rtol=self._rtol,
+            atol=self._atol,
         )
 
     @lucid.no_grad()
@@ -731,7 +743,8 @@ class FlowMatchingModel(PretrainedModel):
             few-evaluation sampling the straight paths are supposed to
             allow: fix the budget rather than the tolerance.  The solve
             runs ``config.solver``; the default ``"dopri5"``, which takes no
-            fixed step, stands for Euler here.
+            fixed step, stands for Euler here.  A fixed-step
+            ``config.solver`` requires ``steps``.
         device : str, optional
             Where to allocate the prior draw.  Defaults to the device the
             model's parameters are on.
@@ -748,8 +761,9 @@ class FlowMatchingModel(PretrainedModel):
         Raises
         ------
         ValueError
-            If ``n_samples`` or ``steps`` is not positive, or ``steps`` is
-            given with an adaptive ``config.solver`` other than the default.
+            If ``n_samples`` or ``steps`` is not positive, ``steps`` is
+            given with an adaptive ``config.solver`` other than the default,
+            or left ``None`` with a fixed-step one.
 
         Examples
         --------
@@ -788,7 +802,7 @@ class FlowMatchingModel(PretrainedModel):
             out = budget_endpoint(self.dynamics.velocity, flat, steps=steps, solver=self._solver)
         return out.reshape(batch, *self._image_shape)
 
-    def log_prob(self, x: Tensor) -> Tensor:
+    def log_prob(self, x: Tensor, *, steps: int | None = None) -> Tensor:
         r"""Exact per-sample :math:`\log p_1(x)` in nats.
 
         Integrates the field from ``t = 1`` back to ``t = 0`` alongside the
@@ -799,11 +813,20 @@ class FlowMatchingModel(PretrainedModel):
         ----------
         x : Tensor
             ``(B, C, H, W)`` data samples.
+        steps : int, optional
+            Uniform steps for the solve, which a fixed-step ``config.solver``
+            requires; the default ``"dopri5"`` then stands for Euler.  Left
+            ``None``, ``config.solver`` runs to its tolerances.
 
         Returns
         -------
         Tensor
             ``(B,)`` log-likelihood.
+
+        Raises
+        ------
+        ValueError
+            If ``steps`` does not suit ``config.solver``, as in :meth:`sample`.
 
         Notes
         -----
@@ -838,14 +861,17 @@ class FlowMatchingModel(PretrainedModel):
         return cnf_gaussian_log_prob(
             self.dynamics,
             x,
-            integrate=self._integrate,
+            integrate=partial(self._integrate, steps=steps),
             trace_method=self._trace_method,
             input_dim=self._input_dim,
         )
 
-    def bits_per_dim(self, x: Tensor) -> Tensor:
-        """Per-sample negative log-likelihood in bits per dimension."""
-        return -self.log_prob(x) / (self._input_dim * math.log(2.0))
+    def bits_per_dim(self, x: Tensor, *, steps: int | None = None) -> Tensor:
+        """Per-sample negative log-likelihood in bits per dimension.
+
+        ``steps`` is :meth:`log_prob`'s.
+        """
+        return -self.log_prob(x, steps=steps) / (self._input_dim * math.log(2.0))
 
     @override
     def forward(self, sample: Tensor, t: Tensor) -> DiffusionModelOutput:

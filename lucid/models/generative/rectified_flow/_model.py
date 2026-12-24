@@ -1076,7 +1076,7 @@ class RectifiedFlowModel(PretrainedModel):
     ) -> _StateT:
         """One adaptive solve, endpoint only."""
         return odeint_endpoint(
-            func, state, [t0, t1], rtol=self._rtol, atol=self._atol, method=self._solver
+            func, state, (t0, t1), solver=self._solver, rtol=self._rtol, atol=self._atol
         )
 
     @lucid.no_grad()
@@ -1098,10 +1098,9 @@ class RectifiedFlowModel(PretrainedModel):
             Force a fixed-budget solve with this many uniform steps.
             **This is the setting the method exists for**: a straight flow
             is integrated exactly by Euler, so quality at ``steps=1``
-            measures straightness directly.  The solve runs
-            ``config.solver``; the default ``"dopri5"``, which takes no fixed
-            step, stands for Euler here.  Left ``None``, ``config.solver``
-            runs to its tolerances and spends whatever they demand.
+            measures straightness.  The solve runs ``config.solver``, the
+            default ``"dopri5"`` standing for Euler.  Left ``None``, it runs
+            to its tolerances; a fixed-step solver requires ``steps``.
         device : str, optional
             Where to allocate the prior draw.  Defaults to the device the
             model's parameters are on; an explicit value wins.
@@ -1117,16 +1116,12 @@ class RectifiedFlowModel(PretrainedModel):
         Raises
         ------
         ValueError
-            For a non-positive ``n_samples`` or ``steps``, and for a step
-            budget that ``config.solver`` cannot run.
+            For a non-positive count, or ``steps`` that do not suit the solver.
 
         Notes
         -----
-        Euler is the default under a budget because the paper's claim is about
-        the error a *single first-order step* makes.  Each step has size
-        ``1/steps`` while the field is read on ``[time_eps, 1]``, so the last
-        one slightly overshoots ``t = 1``, as the reference does and as the
-        reported one-step numbers were produced.
+        Each step has size ``1/steps`` with the field read on ``[time_eps, 1]``,
+        so the last one slightly overshoots ``t = 1``, as in the paper's runs.
 
         Examples
         --------
@@ -1408,6 +1403,11 @@ class RectifiedFlowModel(PretrainedModel):
         -------
         Tensor
             ``(B,)`` log-likelihood.
+
+        Raises
+        ------
+        ValueError
+            If ``config.solver`` takes a fixed step: this solve is adaptive.
 
         Notes
         -----

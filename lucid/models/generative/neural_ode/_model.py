@@ -34,6 +34,7 @@ from lucid.models._utils._generative import (
     generative_activation,
     hutchinson_divergence,
     odeint_endpoint,
+    solver_grid,
     start_noise,
     trace_probe,
 )
@@ -380,6 +381,7 @@ class NeuralODEModel(PretrainedModel):
         self._prior = config.prior
 
         self._solver = config.solver
+        self._solver_steps = config.solver_steps
         self._rtol = config.rtol
         self._atol = config.atol
         self._use_adjoint = config.use_adjoint
@@ -441,17 +443,17 @@ class NeuralODEModel(PretrainedModel):
         t1: float,
     ) -> Tensor | tuple[Tensor, Tensor]:
         """Run one solve, adjoint or direct, and return the endpoint only."""
-        span = [t0, t1]
         if self._use_adjoint and lucid.is_grad_enabled():
             if self._adjoint_params is None:
                 self._adjoint_params = list(self.parameters())
+            method, grid = solver_grid(self._solver, t0, t1, self._solver_steps)
             out = lucid.diffeq.odeint_adjoint(
                 func,
                 state,
-                span,
+                grid,
                 rtol=self._rtol,
                 atol=self._atol,
-                method=self._solver,
+                method=method,
                 adjoint_params=self._adjoint_params,
             )
             self._nfe_forward = self.dynamics.nfe
@@ -462,12 +464,24 @@ class NeuralODEModel(PretrainedModel):
             return out[0][-1], out[1][-1]
         if isinstance(state, Tensor):
             direct_t = odeint_endpoint(
-                func, state, span, rtol=self._rtol, atol=self._atol, method=self._solver
+                func,
+                state,
+                (t0, t1),
+                solver=self._solver,
+                steps=self._solver_steps,
+                rtol=self._rtol,
+                atol=self._atol,
             )
             self._nfe_forward = self.dynamics.nfe
             return direct_t
         direct_pair = odeint_endpoint(
-            func, state, span, rtol=self._rtol, atol=self._atol, method=self._solver
+            func,
+            state,
+            (t0, t1),
+            solver=self._solver,
+            steps=self._solver_steps,
+            rtol=self._rtol,
+            atol=self._atol,
         )
         self._nfe_forward = self.dynamics.nfe
         return direct_pair

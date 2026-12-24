@@ -231,7 +231,7 @@ CASES: list[Any] = [
     (
         "neural_ode",
         "neural_ode_gen",
-        {"sample_size": 4, "hidden_dim": 8, "num_blocks": 1, "solver": "euler"},
+        {"sample_size": 4, "hidden_dim": 8, "num_blocks": 1, "solver": "euler", "solver_steps": 2},
         _pixels(4),
     ),
     ("vae", "vae_gen", {"latent_dim": 8, "down_block_channels": (8, 16, 32)}, _pixels(32)),
