@@ -18,6 +18,7 @@
 #include <variant>
 #include <vector>
 
+#include "../../../core/Linspace.h"
 #include "../../MpsDtype.h"
 #include "../OpEmitter.h"
 #include "../_AttrHelpers.h"
@@ -186,10 +187,10 @@ public:
     }
 };
 
-// ── linspace — bake ``start + i·step`` with the last value pinned to
-// ``stop``, exactly as ``ops/gfunc/Gfunc.cpp::linspace_op`` fills it.  It was
-// a stub, so a model that builds a grid in its forward — Mask2Former's point
-// sampling — could not compile at all.
+// ── linspace — bake the sequence ``ops/gfunc/Gfunc.cpp::linspace_op`` fills,
+// from the same rule (``core/Linspace.h``).  It was a stub, so a model that
+// builds a grid in its forward — Mask2Former's point sampling — could not
+// compile at all.
 class LinspaceEmitter final : public OpEmitter {
 public:
     std::string_view op_name() const override { return "linspace"; }
@@ -210,12 +211,6 @@ public:
             return false;
         const std::int64_t n = meta.shape[0];
         const double start = *startp, stop = *stopp;
-        const double step = n > 1 ? (stop - start) / static_cast<double>(n - 1) : 0.0;
-        auto value = [&](std::int64_t i) {
-            if (n >= 2 && i == n - 1)
-                return stop;
-            return n == 1 ? start : start + static_cast<double>(i) * step;
-        };
         MPSGraph* graph = (__bridge MPSGraph*)ctx.graph();
         if (graph == nil)
             return false;
@@ -224,24 +219,21 @@ public:
         switch (meta.dtype) {
         case Dtype::I32: {
             std::vector<std::int32_t> buf(static_cast<std::size_t>(n));
-            for (std::int64_t i = 0; i < n; ++i)
-                buf[static_cast<std::size_t>(i)] = static_cast<std::int32_t>(value(i));
+            linear_space::fill(meta.dtype, start, stop, n, buf.data());
             NSData* d = [NSData dataWithBytes:buf.data() length:buf.size() * sizeof(std::int32_t)];
             y = [graph constantWithData:d shape:ns_shape dataType:MPSDataTypeInt32];
             break;
         }
         case Dtype::I64: {
             std::vector<std::int64_t> buf(static_cast<std::size_t>(n));
-            for (std::int64_t i = 0; i < n; ++i)
-                buf[static_cast<std::size_t>(i)] = static_cast<std::int64_t>(value(i));
+            linear_space::fill(meta.dtype, start, stop, n, buf.data());
             NSData* d = [NSData dataWithBytes:buf.data() length:buf.size() * sizeof(std::int64_t)];
             y = [graph constantWithData:d shape:ns_shape dataType:MPSDataTypeInt64];
             break;
         }
         default: {
             std::vector<float> buf(static_cast<std::size_t>(n));
-            for (std::int64_t i = 0; i < n; ++i)
-                buf[static_cast<std::size_t>(i)] = static_cast<float>(value(i));
+            linear_space::fill(meta.dtype, start, stop, n, buf.data());
             NSData* d = [NSData dataWithBytes:buf.data() length:buf.size() * sizeof(float)];
             y = [graph constantWithData:d shape:ns_shape dataType:MPSDataTypeFloat32];
             const auto mdt = mps_dtype_of(meta.dtype);

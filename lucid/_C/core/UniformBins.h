@@ -1,9 +1,10 @@
 // lucid/_C/core/UniformBins.h
 //
 // Uniform histogram bins: where each edge lies and which bin holds a value.
-// Header-only and free of engine types, so the histogram kernels of both the
-// CPU backend and the histogram ops share one rule.  ``T`` is the dtype the
-// edges are returned in: every operation below is done in it.
+// Header-only, so the histogram kernels of both the CPU backend and the
+// histogram ops share one rule.  The edges are a linear sequence of
+// ``bins + 1`` points (``Linspace.h``).  ``T`` is the dtype they are returned
+// in: every operation below is done in it.
 
 #pragma once
 
@@ -12,20 +13,10 @@
 #include <cstdint>
 #include <vector>
 
+#include "Linspace.h"
+
 namespace lucid {
 namespace uniform_bins {
-
-// Edge ``i`` of ``bins + 1``, rounded as the reference's ``linspace`` rounds
-// it: the lower half counts up from ``lo`` and the upper half down from
-// ``hi``, each edge with one rounding.  ``lo + i * step`` in two roundings put
-// 0.5000000000000001 between 0.2 and 0.8.
-template <typename T>
-T edge(T lo, T hi, std::int64_t bins, std::int64_t i) {
-    const T step = (hi - lo) / static_cast<T>(bins);
-    if (i < (bins + 1) / 2)
-        return std::fma(step, static_cast<T>(i), lo);
-    return std::fma(-step, static_cast<T>(bins - i), hi);
-}
 
 // The bin ``(v - lo) * bins / (hi - lo)`` names, held inside ``[0, bins)``,
 // for a ``v`` in ``[lo, hi]``.  This alone is ``histc``'s rule: it has no
@@ -59,7 +50,7 @@ public:
     Axis(T lo, T hi, std::int64_t bins)
         : scale_{static_cast<T>(bins) / (hi - lo)}, edges_(static_cast<std::size_t>(bins) + 1) {
         for (std::int64_t i = 0; i <= bins; ++i)
-            edges_[static_cast<std::size_t>(i)] = edge(lo, hi, bins, i);
+            edges_[static_cast<std::size_t>(i)] = linear_space::point(lo, hi, bins, i);
     }
 
     const std::vector<T>& edges() const { return edges_; }

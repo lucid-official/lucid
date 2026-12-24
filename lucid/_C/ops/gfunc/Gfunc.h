@@ -219,10 +219,11 @@ LUCID_API TensorImplPtr arange_op(
 //
 // Math
 // ----
-// Element $i$ equals
-// $\text{start} + i \cdot (\text{stop} - \text{start}) / (\text{num} - 1)$;
-// the final element is pinned to ``stop`` exactly to avoid floating-point
-// drift.
+// Element $i$ is
+// $\text{start} + i \cdot \text{step}$ in the lower half and
+// $\text{stop} - (\text{num} - 1 - i) \cdot \text{step}$ in the upper, with
+// $\text{step} = (\text{stop} - \text{start}) / (\text{num} - 1)$, rounded as
+// ``core/Linspace.h`` states for ``dt``.
 //
 // Parameters
 // ----------
@@ -247,7 +248,7 @@ LUCID_API TensorImplPtr arange_op(
 // Raises
 // ------
 // LucidError
-//     If ``num < 0``.
+//     If ``num < 0``, or an end is one ``dt`` cannot hold.
 LUCID_API TensorImplPtr linspace_op(double start,
                                     double stop,
                                     std::int64_t num,
