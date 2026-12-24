@@ -620,11 +620,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `histogramdd`, `histogram`, `histogram2d` and `histc` place a sample that lies on a bin edge as the reference does. Uniform edges are rounded once each, the lower half counted up from the low end and the upper half down from the high end; `histc` computes `(v - min) * bins / (max - min)` in the input's dtype. `histogramdd([[0.1, 0.2], [0.4, 0.8], [0.9, 0.5]], bins=[2, 2])` counted 0.5 in the lower bin. `histogram` also counts exactly past 2**24 samples in one bin, where it stopped at 16777216. Checking the edges costs `histogram2d` about 2x at a million samples (2.8 to 5.3 ms on an M4 Max CPU) (LCD-1133)
 
-- a fixed-step flow solve needs a step count (LCD-1173)
 
-- score Rectified Flow with steps= too (LCD-1173)
 
 ### Added
+
+- `NeuralODEConfig.solver_steps` sets the uniform steps of every solve, training and sampling alike, and `log_prob` / `bits_per_dim` of Flow Matching and Rectified Flow take `steps=`, as `sample` does (LCD-1173)
 
 - `lucid.diffeq.canonical_method(method, *, fixed_step=False)` returns the registered spelling of an ODE method name (case, `_` and `-` ignored) and refuses an unknown one, or an adaptive one with `fixed_step=True`; `odeint` and the other entry points read names through it (LCD-1168)
 
@@ -829,6 +829,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The zoo's accept-side config guard (`test_the_zoo_matrix_shrunken_config_is_not_refused`) replays the compile-matrix shrink over every registered default in every domain, not only vision (LCD-1113).
 
 ### Changed
+
+- **Behaviour change:** a continuous flow with a fixed-step `solver` (`"euler"`, `"rk4"`, ...) and no step count raises `ValueError`. It used to cross the whole flow in one step, in sampling, likelihood and Neural ODE training. Pass `steps=` to `sample` / `generate` / `reflow_pairs` / `log_prob` / `bits_per_dim` of Flow Matching and Rectified Flow, or set `solver_steps` in `NeuralODEConfig`; a saved Neural ODE `config.json` with a fixed-step solver needs it too. `steps=1` still gives the one-step sample (LCD-1173)
 
 - **Behaviour change:** `histogramdd` and `histogram2d` widen a zero-width range to `(v - 0.5, v + 0.5)` (it was `(v, v + 1)`, and an explicit `lo == hi` was refused), and `density=True` divides by the counted total instead of the number of samples. They accept an empty input, raise `ValueError` for a non-finite or reversed range, and no longer count a NaN sample in the first bin. `histogram2d` edges can differ from before by one unit in the last place (LCD-1133)
 
