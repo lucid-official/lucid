@@ -36,8 +36,9 @@ namespace lucid {
 // The reference has no bool (and no integer) kernel for softmax or log_softmax,
 // so both refuse a bool with ``NotImplementedError``.
 const OpSchema SoftmaxBackward::schema_v1 =
-    OpSchema{"softmax", 1, AmpPolicy::ForceFP32, true}.refusing(kBoolAndSignedIntegers,
-                                                                DtypeRefusal::Kernel);
+    OpSchema{"softmax", 1, AmpPolicy::ForceFP32, true}
+        .refusing(kBoolAndSignedIntegers, DtypeRefusal::Kernel)
+        .refusing_complex();
 
 // Normalise the axis, dispatch the forward softmax, and wire the backward node.
 // The output tensor is saved on the node (saved_output_) so apply() can use p
@@ -109,8 +110,9 @@ LUCID_REGISTER_OP(SoftmaxBackward)
 
 // log_softmax — ForceFP32 for the same numerical stability reason as softmax.
 const OpSchema LogSoftmaxBackward::schema_v1 =
-    OpSchema{"log_softmax", 1, AmpPolicy::ForceFP32, true}.refusing(kBoolAndSignedIntegers,
-                                                                    DtypeRefusal::Kernel);
+    OpSchema{"log_softmax", 1, AmpPolicy::ForceFP32, true}
+        .refusing(kBoolAndSignedIntegers, DtypeRefusal::Kernel)
+        .refusing_complex();
 
 // Forward: compute log_softmax via the numerically-stable backend,
 // save the log_softmax output for use in the backward pass.

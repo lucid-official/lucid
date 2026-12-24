@@ -144,6 +144,49 @@ _DECLARED: Final[dict[str, _Rule]] = {
     "nextafter": (_KERNEL, _FLOATING, _BOOL | _INTS | _COMPLEX),
 }
 
+#: The ops whose schema also refuses a complex operand (``refusing_complex``), always as the
+#: reference's missing kernel whatever the class of the dtypes in ``_DECLARED`` is.  ``sign``
+#: refuses nothing else.
+_COMPLEX_REFUSING: Final = frozenset(
+    {
+        "round",
+        "floor",
+        "ceil",
+        "trunc",
+        "sign",
+        "relu",
+        "relu6",
+        "selu",
+        "gelu",
+        "gelu_exact",
+        "mish",
+        "hard_sigmoid",
+        "hard_swish",
+        "leaky_relu",
+        "elu",
+        "softplus",
+        "softmax",
+        "log_softmax",
+    }
+)
+_DECLARED["sign"] = (_KERNEL, _FLOATING, frozenset())
+_DECLARED.update(
+    {
+        name: (kind, hint, refused | _COMPLEX)
+        for name, (kind, hint, refused) in _DECLARED.items()
+        if name in _COMPLEX_REFUSING
+    }
+)
+
+
+def _rule_of(name: str, dtype: _C_engine.Dtype) -> tuple[str, str]:
+    """The class and the cast hint ``name`` refuses ``dtype`` with."""
+    if dtype in _COMPLEX:
+        return _KERNEL, _FLOATING
+    kind, hint, _ = _ALL[name]
+    return kind, hint
+
+
 #: Ops that refuse and that no ``LUCID_REGISTER_OP`` publishes, so the registry does not list them
 #: (``var``, ``frac``); declared once in the helper every other refusal-aware test reads.
 _UNREGISTERED: Final[dict[str, _Rule]] = UNREGISTERED
@@ -211,6 +254,7 @@ _CALLS: Final[dict[str, _Call]] = {
     "floor": lambda x, real: _E.floor(x(3)),
     "ceil": lambda x, real: _E.ceil(x(3)),
     "trunc": lambda x, real: _E.trunc(x(3)),
+    "sign": lambda x, real: _E.sign(x(3)),
     "relu": lambda x, real: _E.relu(x(3)),
     "relu6": lambda x, real: _E.relu6(x(3)),
     "selu": lambda x, real: _E.selu(x(3)),
@@ -348,9 +392,13 @@ def test_the_registry_declares_exactly_the_expected_ops() -> None:
         refused = schema.refused_dtypes
         if not refused:
             continue
-        rules = {schema.refusal_for(dt) for dt in refused}
-        assert len(rules) == 1, (schema.name, rules)  # one class and one hint per op
-        rule = rules.pop()
+        # One class and one hint per op for bools and integers; a complex operand is
+        # always the missing kernel.
+        rules = {schema.refusal_for(dt) for dt in refused if dt not in _COMPLEX}
+        complex_rules = {schema.refusal_for(dt) for dt in refused if dt in _COMPLEX}
+        assert len(rules) <= 1, (schema.name, rules)
+        assert complex_rules <= {(_KERNEL, _FLOATING)}, (schema.name, complex_rules)
+        rule = (rules or complex_rules).pop()
         assert rule is not None, schema.name
         declared[schema.name] = (rule[0], rule[1], frozenset(refused))
     assert declared == _DECLARED
@@ -394,7 +442,7 @@ def test_the_kinds_are_the_two_the_reference_has() -> None:
 
 
 def test_a_float_is_never_in_a_declared_mask() -> None:
-    # The refusal is of bools, integers and (for nextafter) complex; a float reaches the kernel.
+    # The refusal is of bools, integers and complex; a float reaches the kernel.
     floats = {_D.F16, _D.BF16, _D.F32, _D.F64}
     assert all(not (dts & floats) for _, _, dts in _ALL.values())
 
@@ -406,7 +454,7 @@ def test_a_float_is_never_in_a_declared_mask() -> None:
 def test_a_refused_dtype_is_refused_with_the_declared_class(
     name: str, dtype: _C_engine.Dtype, device: str
 ) -> None:
-    kind, hint, _ = _ALL[name]
+    kind, hint = _rule_of(name, dtype)
     error = _refusal(name, dtype, device)
     # Exact: ``DtypeMismatch`` and ``NotImplementedError`` are both ``RuntimeError``, and the
     # reference's callers catch one without the other.

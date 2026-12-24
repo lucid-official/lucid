@@ -57,8 +57,9 @@ const TensorImplPtr& unary_input(const TensorImplPtr& a, const char* op) {
 // (``NotImplementedError``), and a composite has no registered schema to say so:
 // this one is never registered, only asked.  Without it a bool reached ``trunc``
 // and was refused there under the wrong name.
-const OpSchema kFracDtypes = OpSchema{"frac", 1, AmpPolicy::KeepInput, true}.refusing(
-    kBoolAndSignedIntegers, DtypeRefusal::Kernel);
+const OpSchema kFracDtypes = OpSchema{"frac", 1, AmpPolicy::KeepInput, true}
+                                 .refusing(kBoolAndSignedIntegers, DtypeRefusal::Kernel)
+                                 .refusing_complex();
 
 // The two operands of a binary composite, cast together by its scope.
 std::pair<TensorImplPtr, TensorImplPtr>

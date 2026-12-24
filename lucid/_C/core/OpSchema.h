@@ -164,8 +164,9 @@ constexpr DtypeMask kBoolAndSignedIntegers = dtype_bit(Dtype::Bool) | kSignedInt
 //     (implementation-detail kernels, fused / internal helpers).  The
 //     Python binding layer hides these from ``dir(lucid)`` etc.
 // refusal : DtypeRefusal
-//     ``None`` unless the reference CPU refuses some dtype for this op; then
-//     the error class it raises.  One class per op.
+//     ``None`` unless the reference CPU refuses a bool or integer dtype for
+//     this op; then the error class it raises.  One class per op; a complex
+//     refusal has its own (:func:`refusing_complex`).
 // refused : DtypeMask
 //     The dtypes the op refuses, one bit per :class:`Dtype` code.
 //     :class:`SchemaGuard` reads it first, so every entry that builds a guard
@@ -349,6 +350,30 @@ struct LUCID_API OpSchema {
     // that turn away a bool and nothing else (``round``, ``relu``).
     constexpr OpSchema refusing_bool(DtypeRefusal kind, CastHint hint) const {
         return refusing(dtype_bit(Dtype::Bool), kind, hint);
+    }
+
+    // Returns a copy of this schema that also refuses complex64 and complex128.
+    //
+    // The reference has no complex kernel for these ops, so a complex operand
+    // is always its ``NotImplementedError`` with the floating cast, whatever
+    // class the op declares for a bool or an integer (``relu`` guards a bool):
+    // :func:`refusal_of` and :func:`cast_of` answer that, and the schema's own
+    // class and hint stay those of the other dtypes.
+    constexpr OpSchema refusing_complex() const {
+        OpSchema out = *this;
+        out.refused =
+            static_cast<DtypeMask>(refused | dtype_bit(Dtype::C64) | dtype_bit(Dtype::C128));
+        return out;
+    }
+
+    // The error class of the refusal of ``dt``, a dtype the mask holds.
+    constexpr DtypeRefusal refusal_of(Dtype dt) const noexcept {
+        return is_complex(dt) ? DtypeRefusal::Kernel : refusal;
+    }
+
+    // The cast the refusal of ``dt`` offers.
+    constexpr CastHint cast_of(Dtype dt) const noexcept {
+        return is_complex(dt) ? CastHint::Floating : cast;
     }
 
     // Whether this op turns ``dt`` away.

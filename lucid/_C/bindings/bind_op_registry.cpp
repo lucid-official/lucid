@@ -30,8 +30,8 @@ using RefusalView = std::optional<std::pair<std::string, std::string>>;
 RefusalView refusal_view(const OpSchema& s, Dtype dt) {
     if (!s.refuses(dt))
         return std::nullopt;
-    return std::pair{std::string(s.refusal == DtypeRefusal::Kernel ? "kernel" : "guard"),
-                     std::string(cast_hint_text(s.cast))};
+    return std::pair{std::string(s.refusal_of(dt) == DtypeRefusal::Kernel ? "kernel" : "guard"),
+                     std::string(cast_hint_text(s.cast_of(dt)))};
 }
 
 }  // namespace

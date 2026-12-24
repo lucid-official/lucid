@@ -161,7 +161,8 @@ LUCID_REGISTER_OP(AbsBackward)
 // integers).  kHasGradient = false means UnaryKernel never wires autograd, so
 // grad_formula is only called if someone constructs a backward node manually;
 // the returned empty CpuStorage acts as a zero-gradient sentinel.
-const OpSchema SignBackward::schema_v1{"sign", 1, AmpPolicy::KeepInput, true};
+const OpSchema SignBackward::schema_v1 =
+    OpSchema{"sign", 1, AmpPolicy::KeepInput, true}.refusing_complex();
 
 // Gradient of sign is zero almost everywhere (discontinuous at 0).
 Storage SignBackward::grad_formula(const Storage&) {

@@ -406,7 +406,6 @@ class TestScalarsReadByTheOwner:
 
 
 @pytest.mark.parametrize("op", [F.leaky_relu, F.elu])
-@pytest.mark.xfail(strict=True, reason="LCD-1174: the Metal kernel accepts complex64")
 def test_complex_activation_is_refused_on_metal(op: Callable[..., lucid.Tensor]) -> None:
     with pytest.raises(NotImplementedError):
         op(lucid.ones(2, device="metal", dtype=lucid.complex64), 1.0)

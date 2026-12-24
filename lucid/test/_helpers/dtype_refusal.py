@@ -40,7 +40,7 @@ _BOOL_AND_INTS: Final = frozenset({_D.Bool, _D.I8, _D.I16, _D.I32, _D.I64})
 #: ``check_schema_dtype`` of a schema of its own that is never registered.
 UNREGISTERED: Final[dict[str, tuple[str, str, frozenset[_C_engine.Dtype]]]] = {
     "var": ("guard", "a floating dtype, e.g. x.float()", _BOOL_AND_INTS),
-    "frac": ("kernel", "a floating dtype, e.g. x.float()", _BOOL_AND_INTS),
+    "frac": ("kernel", "a floating dtype, e.g. x.float()", _BOOL_AND_INTS | {_D.C64, _D.C128}),
 }
 
 

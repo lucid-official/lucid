@@ -85,7 +85,7 @@ void throw_dtype_refusal(std::string_view op, Dtype dt, DtypeRefusal kind, CastH
 
 void check_schema_dtype(const OpSchema& schema, Dtype dtype) {
     if (schema.refuses(dtype)) [[unlikely]]
-        throw_dtype_refusal(schema.name, dtype, schema.refusal, schema.cast);
+        throw_dtype_refusal(schema.name, dtype, schema.refusal_of(dtype), schema.cast_of(dtype));
 }
 
 SchemaGuard::SchemaGuard(const OpSchema& schema, Dtype input_dtype, Device device) {
@@ -93,7 +93,8 @@ SchemaGuard::SchemaGuard(const OpSchema& schema, Dtype input_dtype, Device devic
     // data, so the CPU and Metal entries, the in-place twin, a direct engine call
     // and a trace all stop here with the same class and the same message.
     if (schema.refuses(input_dtype)) [[unlikely]]
-        throw_dtype_refusal(schema.name, input_dtype, schema.refusal, schema.cast);
+        throw_dtype_refusal(schema.name, input_dtype, schema.refusal_of(input_dtype),
+                            schema.cast_of(input_dtype));
 
     check_schema_determinism(schema);
 

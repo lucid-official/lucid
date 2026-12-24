@@ -80,6 +80,17 @@ constexpr OpSchema kBoolAndInts =
         .refusing(kSignedIntegers, DtypeRefusal::Kernel, CastHint::Floating);
 static_assert(kBoolAndInts.refuses(Dtype::Bool) && kBoolAndInts.refuses(Dtype::I64));
 
+// A complex refusal has its own class and hint, and leaves those of the others alone.
+constexpr OpSchema kGuardAndComplex =
+    kBase.refusing_bool(DtypeRefusal::Guard, CastHint::Number).refusing_complex();
+static_assert(kGuardAndComplex.refuses(Dtype::C64) && kGuardAndComplex.refuses(Dtype::C128));
+static_assert(!kGuardAndComplex.refuses(Dtype::F32) && !kGuardAndComplex.refuses(Dtype::I32));
+static_assert(kGuardAndComplex.refusal_of(Dtype::Bool) == DtypeRefusal::Guard &&
+              kGuardAndComplex.cast_of(Dtype::Bool) == CastHint::Number);
+static_assert(kGuardAndComplex.refusal_of(Dtype::C64) == DtypeRefusal::Kernel &&
+              kGuardAndComplex.cast_of(Dtype::C64) == CastHint::Floating);
+static_assert(kBase.refusing_complex().refusal_of(Dtype::C128) == DtypeRefusal::Kernel);
+
 // ... a different class or hint is not a constant expression, so a declaration
 // that is one fails to compile, and one that is not fails at load.
 template <DtypeRefusal Kind, CastHint Hint>
