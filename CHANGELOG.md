@@ -622,7 +622,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `linspace` rounds every point as the reference does: the lower half counts up from `start`, the upper half down from `end`. `linspace(0, 1, 11, dtype=float64)[6]` is `0.6`, not `0.6000000000000001`. `float16`, `bfloat16` and complex results round after every operation, an integer dtype truncates both ends before the step is taken, and a compiled `linspace` gives the same bits as eager. `logspace` takes its exponents from the same rule. A million points take 0.31 ms instead of 0.14 ms on an M4 Max CPU (LCD-1172)
 
-
+- make arange's elements and refusals the reference's
 
 ### Added
 

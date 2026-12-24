@@ -38,7 +38,7 @@ def test_a_phantom_arange_has_the_real_length_dtype_and_device():
     with shadow_alloc():
         quarters = lucid.arange(0, 1, 0.25)
         ids = lucid.arange(5, device="metal")
-        empty = lucid.arange(3, 0)
+        empty = lucid.arange(3, 3)
     assert quarters.shape == (4,)
     assert ids.shape == (5,)
     assert ids.dtype == lucid.int64

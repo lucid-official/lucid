@@ -6,6 +6,7 @@ import math
 import struct
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, SupportsFloat
+from lucid import _promotion
 from lucid._C import engine as _C_engine
 from lucid._dispatch import _default_dtype_enum_cached, normalize_factory_kwargs, _unwrap, _wrap
 from lucid._factories._build import _fill, _leaf, _python_scalar, _scalar_dtype
@@ -505,6 +506,39 @@ def _arange_number(value: SupportsFloat) -> int | float:
     return int(v) if isinstance(v, int) else v
 
 
+def _refuse_arange_range(start: float, end: float, step: float) -> None:
+    r"""Refuse an ``arange`` no dtype can make, with the reference's classes.
+
+    A step that is zero or NaN, an end that is not finite, and a step that
+    points away from ``end``.
+    """
+    if not (step > 0 or step < 0):
+        raise RuntimeError("step must be nonzero")
+    for value in (start, end):
+        if not math.isfinite(value):
+            raise RuntimeError(f"unsupported range: {start:g} -> {end:g}")
+    if (step > 0 and end < start) or (step < 0 and end > start):
+        raise RuntimeError("upper bound and lower bound inconsistent with step sign")
+
+
+def _refuse_arange_values(dtype: _C_engine.Dtype, start: float, end: float, step: float) -> None:
+    r"""Refuse the arguments ``arange`` cannot read in the type it computes in.
+
+    An integer sequence reads ``start`` and ``step`` as int64 (an int64 one
+    ``end`` too, and its truncated ``step`` must not be 0), a half one reads
+    them as float32.  The engine converts them itself.
+    """
+    if _promotion.is_integral(dtype) and dtype != _C_engine.Bool:
+        wide = (start, end, step) if dtype == _C_engine.I64 else (start, step)
+        for value in wide:
+            cast_scalar(_C_engine.I64, value)
+        if dtype == _C_engine.I64 and int(step) == 0:
+            raise ValueError("step must be nonzero")
+    elif dtype in (_C_engine.F16, _C_engine.BF16):
+        for value in (start, step):
+            cast_scalar(dtype, value, read=ScalarRead.OP_MATH)
+
+
 def _exact_int64_arange(
     start: int, end: int, step: int, device: _C_engine.Device
 ) -> _C_engine.TensorImpl:
@@ -587,21 +621,20 @@ def arange(
     Tensor
         1-D tensor containing the arithmetic sequence.
 
+    Raises
+    ------
+    RuntimeError
+        ``step`` is 0 or NaN or points away from ``end``, an end is not finite,
+        or an argument has no value in the type the sequence is computed in.
+    ValueError
+        An int64 sequence's ``step`` truncates to 0.
+
     Notes
     -----
-    Due to floating-point rounding, the number of elements may differ
-    from the naively expected $\lceil (\texttt{end} - \texttt{start}) /
-    \texttt{step} \rceil$ by $\pm 1$.  When exact element counts matter,
-    prefer `linspace` which always produces exactly ``steps`` values.
-
-    The last element is always **strictly less than** ``end`` (for
-    positive ``step``) or **strictly greater than** ``end`` (for negative
-    ``step``).
-
-    An ``int64`` result is exact at any magnitude.  The engine computes
-    each element in double precision, which holds integers exactly only
-    up to $2^{53}$, so a range reaching past that is built from Python
-    integers instead.
+    Float rounding can move the count by $\pm 1$ (use `linspace` for an exact
+    one) and a float element's last bit.  An integer dtype truncates the
+    arguments first.  An ``int64`` result of integer arguments is exact at any
+    magnitude.
 
     Examples
     --------
@@ -621,12 +654,6 @@ def arange(
     >>> lucid.arange(5, 0, -1).tolist()
     [5, 4, 3, 2, 1]
 
-    An explicit ``dtype`` overrides the rule, as for position encoding
-    indices that are wanted as floats:
-
-    >>> lucid.arange(4, dtype=lucid.float32).tolist()
-    [0.0, 1.0, 2.0, 3.0]
-
     Integers past $2^{53}$ stay exact:
 
     >>> lucid.arange(2**53 + 1, 2**53 + 3).tolist()
@@ -638,6 +665,7 @@ def arange(
     stop = _arange_number(end)
     stride = _arange_number(step)
     _dt, _dev, _rg = normalize_factory_kwargs(dtype, device, requires_grad)
+    _refuse_arange_range(first, stop, stride)
     impl: _C_engine.TensorImpl | None = None
     if isinstance(first, int) and isinstance(stop, int) and isinstance(stride, int):
         if dtype is None:
@@ -646,6 +674,7 @@ def arange(
         if _dt == _C_engine.I64 and stride != 0 and widest > _EXACT_IN_DOUBLE:
             impl = _exact_int64_arange(first, stop, stride, _dev)
     if impl is None:
+        _refuse_arange_values(_dt, first, stop, stride)
         impl = _C_engine.arange(first, stop, stride, _dt, _dev)
     return _wrap(_leaf(impl, _rg))
 

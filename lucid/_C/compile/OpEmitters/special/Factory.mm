@@ -18,6 +18,7 @@
 #include <variant>
 #include <vector>
 
+#include "../../../core/Arange.h"
 #include "../../../core/Linspace.h"
 #include "../../MpsDtype.h"
 #include "../OpEmitter.h"
@@ -107,10 +108,10 @@ private:
     std::string name_;
 };
 
-// ── arange — bake the sequence ``start + i*step`` as a constant.  The
-// generator parameters are static (recorded as ``start`` / ``step`` attrs by
-// ``ops/gfunc/Gfunc.cpp::arange_op``; the length is the output dim), so the
-// whole 1-D tensor is known at compile time.  This is what unblocks strided
+// ── arange — bake the sequence ``ops/gfunc/Gfunc.cpp::arange_op`` fills, from
+// the same rule (``core/Arange.h``).  The generator parameters are static
+// (recorded as ``start`` / ``step`` attrs; the length is the output dim), so
+// the whole 1-D tensor is known at compile time.  This is what unblocks strided
 // slicing (``x[..., ::2]`` lowers to ``gather`` over an ``arange`` index), so
 // e.g. RoFormer's interleaved RoPE compiles instead of falling back to eager.
 class ArangeEmitter final : public OpEmitter {
@@ -149,18 +150,14 @@ public:
         switch (meta.dtype) {
         case Dtype::I32: {
             std::vector<std::int32_t> buf(static_cast<std::size_t>(n));
-            for (std::int64_t i = 0; i < n; ++i)
-                buf[static_cast<std::size_t>(i)] =
-                    static_cast<std::int32_t>(start + static_cast<double>(i) * step);
+            arange_rule::fill(meta.dtype, start, step, n, buf.data());
             NSData* d = [NSData dataWithBytes:buf.data() length:buf.size() * sizeof(std::int32_t)];
             y = [graph constantWithData:d shape:ns_shape dataType:MPSDataTypeInt32];
             break;
         }
         case Dtype::I64: {
             std::vector<std::int64_t> buf(static_cast<std::size_t>(n));
-            for (std::int64_t i = 0; i < n; ++i)
-                buf[static_cast<std::size_t>(i)] =
-                    static_cast<std::int64_t>(start + static_cast<double>(i) * step);
+            arange_rule::fill(meta.dtype, start, step, n, buf.data());
             NSData* d = [NSData dataWithBytes:buf.data() length:buf.size() * sizeof(std::int64_t)];
             y = [graph constantWithData:d shape:ns_shape dataType:MPSDataTypeInt64];
             break;
@@ -169,9 +166,7 @@ public:
             // F16 / F32 / F64 — bake float32 and cast to the target type
             // (Metal has no f64; F32 is the highest-precision graph type).
             std::vector<float> buf(static_cast<std::size_t>(n));
-            for (std::int64_t i = 0; i < n; ++i)
-                buf[static_cast<std::size_t>(i)] =
-                    static_cast<float>(start + static_cast<double>(i) * step);
+            arange_rule::fill(meta.dtype, start, step, n, buf.data());
             NSData* d = [NSData dataWithBytes:buf.data() length:buf.size() * sizeof(float)];
             y = [graph constantWithData:d shape:ns_shape dataType:MPSDataTypeFloat32];
             const auto mdt = mps_dtype_of(meta.dtype);

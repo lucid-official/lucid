@@ -184,8 +184,10 @@ LUCID_API TensorImplPtr eye_op(std::int64_t N,
 //
 // Math
 // ----
-// Output length is $\lceil (\text{stop} - \text{start}) / \text{step} \rceil$;
-// element $i$ equals $\text{start} + i \cdot \text{step}$.
+// Output length is $\lceil (\text{stop} - \text{start}) / \text{step} \rceil$
+// (counted from the truncated arguments for int64), and 0 when ``step`` points
+// away from ``stop``.  Element $i$ is $\text{start} + i \cdot \text{step}$
+// rounded as ``core/Arange.h`` states for ``dt``.
 //
 // Parameters
 // ----------
@@ -196,7 +198,7 @@ LUCID_API TensorImplPtr eye_op(std::int64_t N,
 // step : double
 //     Constant stride.  Must be non-zero.
 // dt : Dtype
-//     Element dtype (the values are cast at the end).
+//     Element dtype.
 // device : Device
 //     Target device.
 // requires_grad : bool
@@ -210,7 +212,8 @@ LUCID_API TensorImplPtr eye_op(std::int64_t N,
 // Raises
 // ------
 // LucidError
-//     If ``step == 0``.
+//     If ``step`` is 0 or NaN, an end is not finite, or the length is past what
+//     a tensor holds.
 LUCID_API TensorImplPtr arange_op(
     double start, double stop, double step, Dtype dt, Device device, bool requires_grad = false);
 

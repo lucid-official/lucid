@@ -35,6 +35,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <limits>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -48,6 +49,7 @@
 #include "../../autograd/Node.h"
 #include "../../backend/Dispatcher.h"
 #include "../../core/Allocator.h"
+#include "../../core/Arange.h"
 #include "../../core/Error.h"
 #include "../../core/ErrorBuilder.h"
 #include "../../core/GradMode.h"
@@ -225,10 +227,12 @@ sequence_to_device(CpuStorage cpu, const Shape& shape, Dtype fill, Dtype dt, Dev
     return backend::Dispatcher::for_device(device).from_cpu(std::move(cpu), shape);
 }
 
-// ``ceil((stop - start) / step)`` elements, 0 when ``step`` points away from
-// ``stop``.  The count is checked as a double: converting one past ``int64``
-// is undefined, and an infinite ``stop`` came out as INT64_MAX elements.
-std::int64_t arange_length(double start, double stop, double step) {
+// ``ceil((stop - start) / step)`` elements in double, 0 when ``step`` points
+// away from ``stop``; an int64 sequence is counted in integers from the
+// truncated arguments.  The count is checked before it is converted: one past
+// ``int64`` is undefined, and an infinite ``stop`` came out as INT64_MAX
+// elements.  The refusals of the reference's classes are the Python factory's.
+std::int64_t arange_length(double start, double stop, double step, Dtype dt) {
     if (step == 0.0 || std::isnan(step))
         ErrorBuilder("arange").invalid_argument("step must be non-zero and not NaN");
     const auto text = [](double v) {
@@ -239,13 +243,38 @@ std::int64_t arange_length(double start, double stop, double step) {
     if (!std::isfinite(start) || !std::isfinite(stop))
         ErrorBuilder("arange").invalid_argument("unsupported range: " + text(start) + " -> " +
                                                 text(stop));
-    const double diff = stop - start;
-    const double count = (diff * step <= 0) ? 0.0 : std::ceil(diff / step);
+    double count = 0.0;
+    if (dt == Dtype::I64) {
+        const std::int64_t stride = linear_space::saturating_int64(step);
+        if (stride == 0)
+            ErrorBuilder("arange").invalid_argument("step must be non-zero");
+        count = static_cast<double>(arange_rule::integer_count(
+            linear_space::saturating_int64(start), linear_space::saturating_int64(stop), stride));
+    } else {
+        const double diff = stop - start;
+        count = (diff * step <= 0) ? 0.0 : std::ceil(diff / step);
+    }
     if (!(count <= static_cast<double>(kMaxNumel)))
         ErrorBuilder("arange").invalid_argument(
             "Storage size calculation overflowed: the range holds " + text(count) +
             " elements, more than the " + std::to_string(kMaxNumel) + " a tensor holds");
     return static_cast<std::int64_t>(count);
+}
+
+// ``v`` as an element of type ``T``.  An integer result saturates as the
+// reference's does: to int64 for an int64 tensor, to int32 for a narrower one,
+// which then wraps into it (``10 ** 10`` is -1 in int16); NaN is 0.
+template <typename T>
+T as_power(double v, Dtype dt) {
+    if constexpr (std::is_integral_v<T>) {
+        std::int64_t whole = linear_space::saturating_int64(v);
+        if (dt != Dtype::I64)
+            whole = std::clamp<std::int64_t>(whole, std::numeric_limits<std::int32_t>::min(),
+                                             std::numeric_limits<std::int32_t>::max());
+        return static_cast<T>(whole);
+    } else {
+        return static_cast<T>(v);
+    }
 }
 
 // A sequence fills a host buffer before it dispatches, which phantom mode
@@ -259,19 +288,12 @@ TensorImplPtr phantom_sequence(const Shape& shape, Dtype dt, Device device, bool
 
 // Create a 1-D tensor with arithmetic progression values.
 //
-// Computes the element count as ceil((stop - start) / step) and fills a CPU
-// buffer with typed values, then routes through from_cpu so the result lands
-// on the right device.  The element count formula matches numpy.arange exactly.
-//
-// When diff and step have opposite signs (e.g. start=5, stop=0, step=1), the
-// range is empty and n=0, producing an empty 1-D tensor — not an error.
-//
-// The compute_cpu lambda is templated on pointer type via CTAD, avoiding
-// a separate switch-inside-switch to handle the float/int cases.  Each case
-// of the outer switch simply casts the raw buffer pointer to the correct type.
+// The length is ``arange_length`` and each element is ``core/Arange.h``'s.  A
+// ``step`` that points away from ``stop`` gives an empty tensor here; the
+// Python factory refuses it.
 TensorImplPtr
 arange_op(double start, double stop, double step, Dtype dt, Device device, bool requires_grad) {
-    const std::int64_t n = arange_length(start, stop, step);
+    const std::int64_t n = arange_length(start, stop, step, dt);
     Shape shape{n};
     OpScopeFull scope{"arange", device, dt, shape};
     // Record the generator parameters so the compile emitter can bake the
@@ -279,13 +301,7 @@ arange_op(double start, double stop, double step, Dtype dt, Device device, bool 
     scope.set_attr("start", start);
     scope.set_attr("step", step);
 
-    // Fill p[i] = start + i * step, cast to the target element type.
-    auto compute_cpu = [&](auto* p) {
-        using T = std::remove_pointer_t<decltype(p)>;
-        for (std::int64_t i = 0; i < n; ++i) {
-            p[i] = static_cast<T>(start + static_cast<double>(i) * step);
-        }
-    };
+    auto compute_cpu = [&](auto* p) { arange_rule::fill(dt, start, step, n, p); };
 
     const Dtype fill = sequence_fill_dtype(dt, "arange", /*complex_ok=*/false);
     if (PhantomMode::is_enabled())
@@ -390,14 +406,18 @@ TensorImplPtr logspace_op(double start,
     check_concrete_shape(shape);
 
     // The exponents are ``linspace``'s, taken in float32 for a float32 result
-    // and in double otherwise; the power is taken in double.
+    // and in double otherwise; the power is taken in double.  An integer
+    // result truncates the ends of the exponents first; a single point reads
+    // ``start`` as given.
+    const bool whole_ends = !is_floating_point(dt) && !is_complex(dt) && num >= 2;
     auto compute_cpu = [&](auto* p) {
         using T = std::remove_pointer_t<decltype(p)>;
         std::vector<double> exponents(static_cast<std::size_t>(num));
-        linear_space::fill(dt == Dtype::F32 ? Dtype::F32 : Dtype::F64, start, stop, num,
-                           exponents.data());
+        linear_space::fill(dt == Dtype::F32 ? Dtype::F32 : Dtype::F64,
+                           whole_ends ? std::trunc(start) : start,
+                           whole_ends ? std::trunc(stop) : stop, num, exponents.data());
         for (std::int64_t i = 0; i < num; ++i)
-            p[i] = static_cast<T>(std::pow(base, exponents[static_cast<std::size_t>(i)]));
+            p[i] = as_power<T>(std::pow(base, exponents[static_cast<std::size_t>(i)]), dt);
     };
 
     const Dtype fill = sequence_fill_dtype(dt, "logspace", /*complex_ok=*/true);
