@@ -37,6 +37,7 @@ from lucid._tensor._indexing import broadcast_shapes as _broadcast_batch
 from lucid._tensor.tensor import Tensor
 from lucid.linalg import _Pinv, qr, solve_triangular, svdvals
 from lucid.linalg._ex import _pinv_with_tol, _sv_cutoff
+from lucid.linalg._operand_guard import _check_lstsq_operands, _require_broadcastable
 from lucid._scalar_cast import number_arguments
 
 
@@ -45,29 +46,6 @@ class _LstsqResult(NamedTuple):
     residuals: Tensor
     rank: Tensor
     singular_values: Tensor
-
-
-def _check_lstsq_shapes(
-    a_shape: tuple[int, ...], b_shape: tuple[int, ...]
-) -> tuple[bool, tuple[int, ...]]:
-    """Return ``(vec_rhs, b_batch)`` or raise ``ValueError`` for malformed shapes."""
-    a_ndim, b_ndim = len(a_shape), len(b_shape)
-    if a_ndim < 2:
-        raise ValueError(f"lstsq: A must have at least 2 dimensions, got shape {a_shape}")
-    if b_ndim < 1 or not (0 <= a_ndim - b_ndim <= 1):
-        raise ValueError(
-            f"lstsq: A.ndim must be >= B.ndim and A.ndim - B.ndim <= 1, "
-            f"got A of shape {a_shape} and B of shape {b_shape}"
-        )
-    vec_rhs = (b_ndim == 1) or (a_ndim - 1 == b_ndim and a_shape[:-2] == b_shape[:-1])
-    b_rows = b_shape[-1] if vec_rhs else (b_shape[-2] if b_ndim >= 2 else -1)
-    if b_rows != a_shape[-2]:
-        raise ValueError(
-            f"lstsq: B must have one row per row of A — A is {a_shape} "
-            f"({a_shape[-2]} rows), B is {b_shape}"
-        )
-    b_batch = b_shape[:-1] if a_ndim > b_ndim else b_shape[:-2]
-    return vec_rhs, b_batch
 
 
 _LSTSQ_DRIVERS = frozenset({None, "gels", "gelsy", "gelsd", "gelss"})
@@ -405,14 +383,14 @@ def _lstsq_solution(
             "None, 'gels', 'gelsy', 'gelsd', 'gelss'"
         )
     drv = ("gelsy" if A.device.type == "cpu" else "gels") if driver is None else driver
-    a_shape = tuple(int(s) for s in A.shape)
-    b_shape = tuple(int(s) for s in B.shape)
-    vec_rhs, b_batch = _check_lstsq_shapes(a_shape, b_shape)
-    batch = _broadcast_batch(a_shape[:-2], b_batch)
+    vec_rhs, b_batch = _check_lstsq_operands(A, B)
     # After the shapes, as the reference's: it is a kernel's refusal when ``rcond`` is given, a dtype
-    # guard when it is not.
+    # guard when it is not.  The batch comes after both.
     refuse("lstsq", A, "" if rcond is None else "rcond")
-    n = a_shape[-1]
+    a_batch = tuple(A.shape[:-2])
+    _require_broadcastable(b_batch, a_batch)  # the reference names ``a`` = the matrix here
+    batch = _broadcast_batch(a_batch, b_batch)
+    n = A.shape[-1]
     b_mat = B.unsqueeze(-1) if vec_rhs else B
     k = int(b_mat.shape[-1])
     fast = _qr_route(A, b_mat, rcond, batch) if drv in _QR_DRIVERS else None

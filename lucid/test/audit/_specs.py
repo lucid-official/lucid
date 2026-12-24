@@ -823,6 +823,10 @@ def _matmul(name: str, domain: str) -> Iterator[Call]:
         yield Call([vec, _f((3,), domain)], {}, 0, "outer(1-D, 1-D)")
     elif name in ("multi_dot",):
         yield Call([[mat, other, mat]], {}, 0, "multi_dot([a, b, c])")
+        # The substituting axes hand the chain one stacked tensor in place of the
+        # list: a two-row first operand makes that stack a chain of two vectors.
+        pair = [_f((2, 4), domain), _f((4, 3), domain)]
+        yield Call([pair], {}, 0, "multi_dot([a, b]) two rows")
     elif name in ("einsum",):
         yield Call(["ij,jk->ik", mat, other], {}, 1, "einsum(subscripts, a, b)")
     elif name in ("float_power",):

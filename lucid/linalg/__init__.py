@@ -10,7 +10,7 @@ from lucid._C import engine as _C_engine
 from lucid._dispatch import _unwrap, _wrap
 from lucid._dtype import _ENGINE_TO_DTYPE, to_engine_dtype
 from lucid._ops._autocast import _autocast_entry
-from lucid._ops._bool_refusal import refuse as _refuse, refuse_bool as _refuse_bool
+from lucid._ops._bool_refusal import refuse as _refuse, refuse_bool as _refuse_bool, refuse_declared
 from lucid._ops._products import _dot_adapter, _inner_adapter, _outer_adapter
 from lucid._ops._reduce import _reduction_axes, _require_normable, _truth_mask
 from lucid._promotion import try_unwrap as _try_unwrap
@@ -19,7 +19,15 @@ from lucid._tensor._indexing import broadcast_shapes as _broadcast_batch
 from lucid._tensor.tensor import Tensor
 from lucid.linalg._dtype_guard import _check_solve_operands, _inv_operand
 from lucid.linalg._norm_scale import _read_ord, _scaled, _scaled_p_norm
-from lucid.linalg._operand_guard import _check_ldl_solve_operands, _require_triangular_system
+from lucid.linalg._operand_guard import (
+    _check_ldl_solve_operands,
+    _chain_product,
+    _check_multi_dot,
+    _check_solve_shapes,
+    _require_matrix,
+    _require_square,
+    _require_triangular_system,
+)
 
 _la = _C_engine.linalg
 
@@ -102,7 +110,7 @@ def inv(A: Tensor) -> Tensor:
     For ill-conditioned ``A`` consider :func:`pinv` (SVD-based) for a
     more robust pseudo-inverse.
 
-    A floating matrix with a zero dimension is returned unchanged rather than handed to the
+    A floating empty square matrix is returned unchanged rather than handed to the
     factorisation: the 0x0 matrix is its own inverse, and LAPACK's behaviour at ``n = 0`` is not
     uniform across the implementations this runs against.
 
@@ -115,9 +123,7 @@ def inv(A: Tensor) -> Tensor:
     tensor([[0.6, -0.7], [-0.2, 0.4]])
     """
     A = _inv_operand(A)
-    if len(A.shape) >= 2 and A.shape[-1] == 0:
-        return A
-    return _la.inv(A)  # type: ignore[arg-type, return-value]
+    return _la.inv(A) if A.shape[-1] else A  # type: ignore[arg-type, return-value]
 
 
 @_linalg_op
@@ -156,6 +162,7 @@ def det(A: Tensor) -> Tensor:
     >>> det(lucid.tensor([[1.0, 2.0], [3.0, 4.0]]))
     tensor(-2.)
     """
+    _require_square("linalg.det", A)
     return _la.det(A)  # type: ignore[arg-type, return-value]
 
 
@@ -210,11 +217,8 @@ def solve(A: Tensor, B: Tensor, *, left: bool = True) -> Tensor:
     tensor([2., 3.])
     """
     _check_solve_operands(A, B)
+    _check_solve_shapes(A, B, left=left)
     if not left:
-        if B.ndim < 2 or tuple(B.shape) == tuple(A.shape[:-1]):
-            raise _C_engine.ShapeMismatch(
-                f"solve(left=False): B must be a matrix or batch of matrices, got shape {tuple(B.shape)}"
-            )
         rhs = B.unsqueeze(0).mT if tuple(B.mT.shape) == tuple(A.shape[:-1]) else B.mT
         return _wrap(_la.solve(_unwrap(A.mT), _unwrap(rhs))).mT
     return _wrap(_la.solve(_unwrap(A), _unwrap(B)))
@@ -413,12 +417,10 @@ def norm(
     cost :math:`O(\min(m,n) \cdot mn)`; entry-wise norms reduce in a
     single pass.
 
-    Overflow is not a failure mode here: the input is rescaled by its
-    largest magnitude before reducing, so a norm whose value is
-    representable is computed even when its squares are not.
+    Overflow is not a failure mode here: the input is rescaled by its largest magnitude before
+    reducing, so a norm whose value is representable is computed even when its squares are not.
 
-    A complex input is reduced through its magnitudes :math:`|x_i|` by
-    whichever of the two norms runs, and the result is real.
+    A complex input is reduced through its magnitudes :math:`|x_i|`, and the result is real.
 
     Examples
     --------
@@ -432,6 +434,8 @@ def norm(
     >>> norm(A, ord=1, dim=1)   # per-row vector 1-norm
     tensor([6., 15.])
     """
+    if isinstance(ord, str) and dim is None and input.ndim == 1:  # a matrix order
+        _require_matrix("linalg.matrix_norm", "A", input)  # judged before the dtype
     _require_normable(_unwrap(input), "norm")
     x = _wrap(_cast_for_norm(input, dtype)) if dtype is not None else input
     with _autocast_entry("norm", _unwrap(x)) as (x_impl,):
@@ -460,10 +464,6 @@ def _norm_body(
             return _scaled(x, ord, lambda t: matrix_norm(t, ord, (0, 1), keepdim))
         if rank == 1 and not isinstance(ord, str):
             return _scaled(x, ord, lambda t: vector_norm(t, ord, 0, keepdim))
-        if rank == 1:
-            raise ValueError(
-                f"norm: ord={ord!r} is a matrix order and needs at least " "2 dimensions, got 1-D"
-            )
         raise ValueError(
             "norm: when dim is not given but ord is, the input must be 1-D "
             f"or 2-D, got {rank}-D — pass dim to say which axes to reduce"
@@ -1051,6 +1051,7 @@ def pinv(
         if atol is not None or rtol is not None:
             raise TypeError("pinv: rcond cannot be specified together with atol or rtol")
         rtol = rcond
+    _require_matrix("linalg.pinv", "A", input)
     _refuse("pinv", input)
     if atol is not None or rtol is not None or hermitian:
         return _pinv_with_tol(input, atol=atol, rtol=rtol, hermitian=hermitian)
@@ -1157,6 +1158,7 @@ def eig(input: Tensor) -> tuple[Tensor, Tensor]:
     >>> w
     tensor([(2.+0.j), (3.+0.j)], dtype=lucid.complex64)
     """
+    refuse_declared("eig", input)  # the dtype is judged before the shape
     with _autocast_entry("eig", _unwrap(input)) as (a_impl,):
         A_cast = _wrap(a_impl)
         if A_cast.requires_grad and _C_engine.grad_enabled():
@@ -1197,6 +1199,7 @@ def eigvals(input: Tensor) -> Tensor:
     >>> eigvals(lucid.tensor([[2.0, 0.0], [0.0, 3.0]]))
     tensor([(2.+0.j), (3.+0.j)], dtype=lucid.complex64)
     """
+    refuse_declared("eig", input)
     with _autocast_entry("eigvals", _unwrap(input)) as (a_impl,):
         A_cast = _wrap(a_impl)
         if A_cast.requires_grad and _C_engine.grad_enabled():
@@ -1690,7 +1693,7 @@ def multi_dot(tensors: list[Tensor]) -> Tensor:
     Parameters
     ----------
     tensors : list of Tensor
-        Sequence of at least one matrix.  Inner dimensions must agree
+        Matrices; the first and last may be vectors.  Inner dimensions must agree
         (``tensors[i].shape[-1] == tensors[i+1].shape[-2]``).
 
     Returns
@@ -1714,14 +1717,8 @@ def multi_dot(tensors: list[Tensor]) -> Tensor:
     >>> multi_dot([A, B, C])
     tensor([[55.]])
     """
-    if len(tensors) == 0:
-        raise ValueError("multi_dot requires at least one tensor")
-    if len(tensors) == 1:
-        return tensors[0]
-    result = _wrap(_C_engine.matmul(_unwrap(tensors[0]), _unwrap(tensors[1])))
-    for t in tensors[2:]:
-        result = _wrap(_C_engine.matmul(_unwrap(result), _unwrap(t)))
-    return result
+    _check_multi_dot(tensors)
+    return functools.reduce(_chain_product, tensors)
 
 
 def solve_triangular(
@@ -2204,13 +2201,13 @@ def matrix_norm(
     >>> matrix_norm(lucid.tensor([[3 + 4j, 0j], [0j, 0j]]), ord="fro")
     tensor(5.)
     """
+    _require_matrix("linalg.matrix_norm", "A", input)  # judged before the dtype
     xi, ord = _require_normable(_unwrap(input), "matrix_norm"), _read_ord("matrix_norm", ord)
     with _autocast_entry("matrix_norm", xi) as (xi_cast,):
         xi = _cast_for_norm(input, dtype, "matrix_norm") if dtype is not None else xi_cast
         if dtype is None:
             input = _wrap(xi)
         d0, d1 = _check_matrix_norm_dims(len(xi.shape), dim)
-
         # Entry-wise orders reduce through ``vector_norm``, which owns taking |x|.
         if ord == "fro" or (ord in (1, float("inf")) and (xi.shape[d0] == 0 or xi.shape[d1] == 0)):
             return vector_norm(input, 2, [d0, d1], keepdim, dtype=dtype)

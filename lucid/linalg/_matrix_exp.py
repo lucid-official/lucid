@@ -9,6 +9,7 @@ import lucid
 from lucid._ops._bool_refusal import refuse
 from lucid._tensor.tensor import Tensor
 from lucid.linalg import inv
+from lucid.linalg._operand_guard import _require_square
 
 
 def matrix_exp(input: Tensor) -> Tensor:
@@ -60,13 +61,10 @@ def matrix_exp(input: Tensor) -> Tensor:
     >>> matrix_exp(A)
     tensor([[0.5403, 0.8415], [-0.8415, 0.5403]])
     """
+    _require_square("linalg.matrix_exp", input)
     refuse("matrix_exp", input)
     A = input
     sh: tuple[int, ...] = tuple(A.shape)
-    if len(sh) < 2 or sh[-1] != sh[-2]:
-        raise ValueError(
-            f"matrix_exp requires a square matrix in the last two dims, got shape {sh}"
-        )
     n: int = int(sh[-1])
 
     # -- Padé [6/6] coefficients c_j = (12-j)! * 6! / (12! * j! * (6-j)!) ----

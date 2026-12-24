@@ -255,7 +255,7 @@ def test_ex_refuses_a_non_square_input(op: str, shape: tuple[int, ...]) -> None:
     ``info = 1`` with a zero result, because the kernel's shape refusal is
     the same exception type as a failed factorisation."""
     args = (lucid.ones(*shape),) + ((lucid.ones(2, 1),) if op == "solve_ex" else ())
-    with pytest.raises(ValueError, match="square"):
+    with pytest.raises(ValueError, match="square|at least 2 dimensions"):
         getattr(LA, op)(*args)
 
 
@@ -376,13 +376,14 @@ def test_ldl_solve_differentiates_through_a_2x2_block() -> None:
 def test_ldl_solve_refuses_malformed_pivots(pivots: list[int]) -> None:
     ld, _ = LA.ldl_factor(lucid.tensor(_symmetric(0, 3)))
     with pytest.raises(ValueError, match="pivot"):
-        LA.ldl_solve(ld, lucid.tensor(pivots, dtype=lucid.int32), lucid.ones(3, 1))
+        b = lucid.ones(3, 1, dtype=ld.dtype)
+        LA.ldl_solve(ld, lucid.tensor(pivots, dtype=lucid.int32), b)
 
 
 def test_ldl_solve_refuses_float_pivots() -> None:
     ld, piv = LA.ldl_factor(lucid.tensor(_symmetric(0, 3)))
     with pytest.raises(TypeError, match="integer"):
-        LA.ldl_solve(ld, piv.to(lucid.float32), lucid.ones(3, 1))
+        LA.ldl_solve(ld, piv.to(lucid.float32), lucid.ones(3, 1, dtype=ld.dtype))
 
 
 def test_lu_and_lu_factor_gradient_take_a_batch(device: str) -> None:

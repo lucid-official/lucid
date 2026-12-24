@@ -14,6 +14,7 @@ from lucid._dispatch import _unwrap, _wrap
 from lucid._tensor.tensor import Tensor
 from lucid.autograd.function import Function, FunctionCtx
 from lucid.linalg import _build_permutation_matrix, _check_pivots, _la, solve_triangular
+from lucid.linalg._operand_guard import _require_lu_input
 
 
 class _LuResult(NamedTuple):
@@ -26,8 +27,16 @@ def _lu_factor_packed(A: Tensor) -> tuple[Tensor, Tensor, Tensor]:
     """``getrf``'s packed factor (differentiable in ``A``), pivots and ``info``.
 
     A singular matrix is factored and reported, never raised; whether that is
-    an error is the caller's call.
+    an error is the caller's call.  An empty bool or integer matrix has no element
+    to factor, so it is answered as it is, as the reference does.
     """
+    if A.numel() == 0 and not (A.is_floating_point() or A.is_complex()):
+        batch, k = tuple(A.shape[:-2]), min(A.shape[-2], A.shape[-1])
+        return (
+            A,
+            lucid.zeros(*batch, k, dtype=lucid.int32, device=A.device),
+            lucid.zeros(*batch, dtype=lucid.int32, device=A.device),
+        )
     lu_data, pivots, info = _la.lu_factor(_unwrap(A))
     LU, piv = _wrap(lu_data), _wrap(pivots)
     if A.requires_grad and _C_engine.grad_enabled():
@@ -206,8 +215,7 @@ def lu(A: Tensor, *, pivot: bool = True) -> tuple[Tensor, Tensor, Tensor]:
     """
     if not pivot:
         raise NotImplementedError("lu: pivot=False is not supported")
-    if A.ndim < 2:
-        raise ValueError(f"lu requires a matrix in the last two dims, got {tuple(A.shape)}")
+    _require_lu_input("linalg.lu", A)
     # A singular matrix has an LU factorization; only lu_factor refuses it.
     LU, pivots, _ = _lu_factor_packed(A)
     return lu_unpack(LU, pivots)

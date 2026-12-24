@@ -14,6 +14,7 @@ from lucid._tensor.tensor import Tensor
 from lucid.autograd.function import Function, FunctionCtx
 from lucid.linalg import _la, det, diagonal, inv
 from lucid.linalg._lu import _lu_factor_packed, _lu_solve_packed
+from lucid.linalg._operand_guard import _require_square
 
 
 class _SlogdetResult(NamedTuple):
@@ -75,9 +76,10 @@ def slogdet(A: Tensor) -> tuple[Tensor, Tensor]:
     >>> sign, logabs
     (tensor(-1.), tensor(0.6931))
     """
-    n = int(A.shape[-1]) if A.ndim else 0
-    if A.ndim < 2 or int(A.shape[-2]) != n or A.dtype not in (lucid.float32, lucid.float64):
-        # Not a float square matrix: ``det`` owns the refusal and its type.
+    _require_square("linalg.slogdet", A)
+    n = int(A.shape[-1])
+    if A.dtype not in (lucid.float32, lucid.float64):
+        # Not a real float matrix: ``det`` owns the refusal and its type.
         _la.det(_unwrap(A))
     if A.numel() == 0:
         # The empty product: det = 1, so (sign, logabsdet) = (1, 0).

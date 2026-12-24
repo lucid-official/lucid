@@ -355,7 +355,7 @@ def test_lu_solve_refuses_non_integer_pivots(dtype_name: str) -> None:
     """A float pivot vector had its mantissa bits read as row indices."""
     a, b = _pivoting_system()
     lu, pivots = lucid.linalg.lu_factor(a)
-    with pytest.raises(TypeError, match="must be an integer tensor"):
+    with pytest.raises(TypeError, match="pivots should be a Tensor"):
         lucid.linalg.lu_solve(lu, pivots.to(getattr(lucid, dtype_name)), b)
 
 

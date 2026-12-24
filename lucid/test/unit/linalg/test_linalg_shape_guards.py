@@ -122,7 +122,7 @@ def test_lstsq_refuses_a_B_with_too_few_rows() -> None:
     *returning an answer* on the runs where the read happened to land on
     mapped memory, which is the worse half of the bug.
     """
-    with pytest.raises(ValueError, match="one row per row of A"):
+    with pytest.raises(ValueError, match=r"should match other.size\(-2\)"):
         LA.lstsq(lucid.randn(6, 3, dtype=lucid.float64), lucid.randn(2, 2, dtype=lucid.float64))
 
 

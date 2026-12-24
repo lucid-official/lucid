@@ -319,7 +319,7 @@ def test_lu_without_pivoting_is_still_refused() -> None:
 
 
 def test_lu_refuses_a_vector() -> None:
-    with pytest.raises(ValueError, match="matrix"):
+    with pytest.raises(ValueError, match="2 or more dimensions"):
         LA.lu(lucid.randn(4))
 
 

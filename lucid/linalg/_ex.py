@@ -38,7 +38,7 @@ from lucid.linalg import (
     svd,
 )
 from lucid.linalg._lu import _lu_factor_packed
-from lucid.linalg._operand_guard import _require_matrix
+from lucid.linalg._operand_guard import _check_lu_solve_operands, _require_lu_input, _require_square
 
 
 class _EighResult(NamedTuple):
@@ -540,6 +540,7 @@ def lu_factor_ex(
 def _lu_factor_ex(A: Tensor, *, check_errors: bool, op: str) -> _LuFactorExResult:
     """``(LU, pivots, info)``, ``info`` being ``getrf``'s own code from the
     kernel; ``check_errors`` raises for the first matrix it marks."""
+    _require_lu_input("lu_factor", A)
     LU, pivots, info = _lu_factor_packed(A)
     if check_errors:
         _raise_ex_failure(op, info, _zero_pivot_reason)
@@ -688,6 +689,7 @@ def _ldl_factor_ex(
     kernel is the symmetric ``A = L D Lᵀ``: for a real ``A`` that is also the
     Hermitian one, so ``hermitian`` chooses nothing; for a complex ``A`` it
     does, and only ``False`` has a kernel."""
+    _require_square("linalg.ldl_factor_ex", A)
     if hermitian and A.is_complex():
         raise NotImplementedError(
             f"{op}: hermitian=True on a complex matrix needs the Hermitian factorization "
@@ -1136,25 +1138,21 @@ def _lu_solve_general(
     LU: Tensor, pivots: Tensor, B: Tensor, *, left: bool, adjoint: bool
 ) -> Tensor:
     """``lu_solve(LU, pivots, B, left=..., adjoint=...)`` across all flags."""
+    _check_lu_solve_operands(LU, pivots, B, left=left)
     piv = _check_pivots(pivots, LU, "lu_solve")
-    _require_matrix("linalg.lu_solve", "B", B)
+    return _lu_solve_checked(LU, piv, B, left=left, adjoint=adjoint)
+
+
+def _lu_solve_checked(LU: Tensor, piv: Tensor, B: Tensor, *, left: bool, adjoint: bool) -> Tensor:
+    """:func:`_lu_solve_general` on operands it has already judged."""
     if left and not adjoint:
         return _wrap(_la.lu_solve(_unwrap(LU), _unwrap(piv), _unwrap(B)))
     if not left:
         # X A = B  <=>  Aᴴ Xᴴ = Bᴴ, so the transposed problem is the *adjoint* solve
         # (the plain transpose for a real dtype).
-        return _lu_solve_general(LU, piv, B.mH, left=True, adjoint=not adjoint).mH
-    lu_sh = tuple(int(s) for s in LU.shape)
-    b_sh = tuple(int(s) for s in B.shape)
-    if len(lu_sh) < 2 or lu_sh[-1] != lu_sh[-2]:
-        raise _C_engine.ShapeMismatch(
-            f"lu_solve: LU must be a square matrix or batch of them, got {lu_sh}"
-        )
-    n = lu_sh[-1]
-    if b_sh[-2] != n:
-        raise _C_engine.ShapeMismatch(f"lu_solve: B must have shape (*, {n}, k), got {b_sh}")
-    batch = _broadcast_batch(lu_sh[:-2], b_sh[:-2])
-    k = b_sh[-1]
+        return _lu_solve_checked(LU, piv, B.mH, left=True, adjoint=not adjoint).mH
+    n, k = int(LU.shape[-1]), int(B.shape[-1])
+    batch = _broadcast_batch(tuple(LU.shape[:-2]), tuple(B.shape[:-2]))
     if n == 0 or k == 0 or 0 in batch:
         return lucid.zeros(*batch, n, k, dtype=LU.dtype, device=LU.device)
     P = _build_permutation_matrix(piv, n, LU.dtype, LU.device)
