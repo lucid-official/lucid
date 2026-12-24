@@ -2984,6 +2984,25 @@ _REAL_MUTANTS = [
 ]
 
 
+def _keep_the_named_node(registry: Path, check: str, said: str) -> None:
+    """Cut ``check``'s pytest control to the one test ``said`` names, if it names one.
+
+    Such a case asks whether that test notices its mutation, so the control's other
+    tests add minutes and prove nothing about it (LCD-1178).  The registry must list
+    the test already: a node dropped from the real record fails here.
+    """
+    _, marker, name = said.partition("control: tools/test_rules.py::")
+    if not marker:
+        return
+    text = registry.read_text()
+    block = re.search(rf'check = \["{check}"\]\nnodes = \[\n(?P<nodes>.*?\n)\]', text, re.S)
+    assert block is not None, check
+    listed = block["nodes"].splitlines(keepends=True)
+    named = [node for node in listed if f"tools/test_rules.py::{name}" in node]
+    assert len(named) == 1, (name, named)
+    registry.write_text(text[: block.start("nodes")] + named[0] + text[block.end("nodes") :])
+
+
 @pytest.mark.parametrize(
     ("path", "line", "new", "check", "said"),
     [m[1:] for m in _REAL_MUTANTS],
@@ -2992,14 +3011,16 @@ _REAL_MUTANTS = [
 def test_a_real_tool_or_record_broken_is_seen(
     real_copy: Path, path: str, line: str, new: str, check: str, said: str
 ) -> None:
-    target = real_copy / path
-    original = target.read_bytes()
-    assert line in original.decode(), line
-    target.write_text(original.decode().replace(line, new, 1))
+    target, registry = real_copy / path, real_copy / _ENG
+    originals = {file: file.read_bytes() for file in (target, registry)}
+    assert line in originals[target].decode(), line
     try:
+        _keep_the_named_node(registry, check, said)
+        target.write_text(target.read_text().replace(line, new, 1))
         done = _audit_copy(real_copy, "--check", check)
     finally:
-        target.write_bytes(original)
+        for file, original in originals.items():
+            file.write_bytes(original)
     assert done.returncode != 0 and said in done.stdout + done.stderr, done.stdout + done.stderr
     assert "Traceback" not in done.stderr, done.stderr
 
