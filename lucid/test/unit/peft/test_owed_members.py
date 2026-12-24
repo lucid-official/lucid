@@ -279,3 +279,27 @@ class TestPolyGenerate:
         )
         with pytest.raises(AttributeError, match="no generate"):
             bare.base_model.generate()
+
+
+class TestPrepareInputsForGeneration:
+    def test_a_model_without_the_method_is_refused(self) -> None:
+        config = LoraConfig(r=2, target_modules=["c_attn"], task_type="CAUSAL_LM")
+        peft = get_peft_model(_lm(), config)
+        with pytest.raises(NotImplementedError, match="generate\\(\\) prepares its own"):
+            peft.prepare_inputs_for_generation(lucid.zeros(1, 2).long())
+
+    def test_a_models_own_method_is_called(self) -> None:
+        class Net(nn.Module):
+            def __init__(self) -> None:
+                super().__init__()
+                self.body = nn.Linear(4, 4)
+
+            def prepare_inputs_for_generation(self, ids: int, extra: int = 0) -> int:
+                return ids + extra
+
+        peft = get_peft_model(
+            Net(), LoraConfig(r=2, target_modules=["body"], task_type="CAUSAL_LM")
+        )
+        assert peft.prepare_inputs_for_generation(2, extra=3) == 5
+        with pytest.raises(NotImplementedError, match="task_ids"):
+            peft.prepare_inputs_for_generation(2, task_ids=lucid.zeros(1).long())

@@ -435,12 +435,6 @@ _OWED_MEMBERS: dict[str, Owed] = {
     "BaseTuner.supports_lora_conversion": Owed(_HERE, _SHADOW, ("ShadowModel",)),
     "BaseTuner.unload": Owed(_HERE, _SHADOW, ("ShadowModel",)),
     "BaseTuner.unmerge_adapter": Owed(_HERE, _SHADOW, ("ShadowModel",)),
-    "PeftModelForCausalLM.prepare_inputs_for_generation": Owed(
-        _HERE, "no meaning here: the prompt is applied by hooks inside the model's own generate"
-    ),
-    "PeftModelForSeq2SeqLM.prepare_inputs_for_generation": Owed(
-        _HERE, "no meaning here: the prompt is applied by hooks inside the model's own generate"
-    ),
     "ShadowModel.delete_adapter": Owed(_HERE, _SHADOW),
     "ShadowModel.forward": Owed(_HERE, _SHADOW),
     "ShadowModel.set_adapter": Owed(_HERE, _SHADOW),

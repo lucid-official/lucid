@@ -30,6 +30,7 @@ from lucid.peft._peft_model import PeftModel
 from lucid.peft._refusals import (
     NO_FLOAT_AUTOCAST_OFF,
     NO_META_DEVICE,
+    refuse_method,
     reject_unexpected,
     refuse_value,
 )
@@ -144,7 +145,59 @@ class _TextForward(_TaskPeftModel):
         return self._called(input_ids, named, task_ids, kwargs)
 
 
-class PeftModelForCausalLM(_TextForward, task_type=TaskType.CAUSAL_LM):
+class _PreparesInputs(_TaskPeftModel):
+    """The reference's ``prepare_inputs_for_generation``, for the two wrappers that have it."""
+
+    def prepare_inputs_for_generation(
+        self, *args: object, task_ids: Tensor | None = None, **kwargs: object
+    ) -> object:
+        r"""The adapted model's own ``prepare_inputs_for_generation``, called as given.
+
+        A model of this library has none: its ``generate`` builds the inputs of each step itself
+        and the prompt of a prompt-learning method is put in by hooks inside the model, so there
+        is nothing for this wrapper to add.  A model that defines the method is called.
+
+        Parameters
+        ----------
+        *args : object
+            Positional arguments of the model's method.
+        task_ids : Tensor, optional
+            Not supported: a multitask prompt is applied inside ``generate(..., task_ids=)``.
+        **kwargs : object
+            Keyword arguments of the model's method.
+
+        Returns
+        -------
+        object
+            What the model's method returns.
+
+        Raises
+        ------
+        NotImplementedError
+            The model has no such method, or ``task_ids`` is given.
+
+        Examples
+        --------
+        >>> import lucid.nn as nn
+        >>> from lucid.peft import LoraConfig, PeftModelForCausalLM
+        >>> peft = PeftModelForCausalLM(nn.Sequential(nn.Linear(4, 4)),
+        ...                             LoraConfig(r=2, target_modules=["0"]))
+        >>> peft.prepare_inputs_for_generation()
+        Traceback (most recent call last):
+        ...
+        NotImplementedError: PeftModelForCausalLM.prepare_inputs_for_generation() is not supported by lucid.peft: the model has no such method; generate() prepares its own inputs
+        """
+        where = f"{type(self).__name__}.prepare_inputs_for_generation"
+        model = self.get_base_model()
+        prepare = getattr(model, "prepare_inputs_for_generation", None)
+        if prepare is None:
+            refuse_method(where, "the model has no such method; generate() prepares its own inputs")
+        if task_ids is not None:
+            refuse_method(where, "task_ids go to generate(), which applies the prompt")
+        return prepare(*args, **kwargs)
+
+
+class PeftModelForCausalLM(_PreparesInputs, _TextForward, task_type=TaskType.CAUSAL_LM):
     r"""An adapted causal language model: the ``PeftModel`` for ``task_type="CAUSAL_LM"``.
 
     What :func:`~lucid.peft.get_peft_model` returns for a ``CAUSAL_LM``
@@ -176,7 +229,7 @@ class PeftModelForCausalLM(_TextForward, task_type=TaskType.CAUSAL_LM):
     """
 
 
-class PeftModelForSeq2SeqLM(_TaskPeftModel, task_type=TaskType.SEQ_2_SEQ_LM):
+class PeftModelForSeq2SeqLM(_PreparesInputs, task_type=TaskType.SEQ_2_SEQ_LM):
     r"""An adapted encoder-decoder model: the ``PeftModel`` for ``task_type="SEQ_2_SEQ_LM"``.
 
     What :func:`~lucid.peft.get_peft_model` returns for a ``SEQ_2_SEQ_LM``
