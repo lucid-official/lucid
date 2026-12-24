@@ -11,6 +11,7 @@ from lucid.nn.parameter import Parameter
 from lucid.peft._config import PromptLearningConfig
 from lucid.peft.tuners._prompt._encoder import _Injection, _PromptEncoder
 from lucid.peft.tuners.cpt._config import CPTConfig
+from lucid.peft.tuners.cpt._loss import _cpt_loss
 
 #: The radius of a row that must not move: the projection leaves it at (almost) zero.
 _MIN_EPSILON = 1e-10
@@ -76,6 +77,7 @@ class CPTEmbedding(_PromptEncoder):
     def __init__(self, config: CPTConfig, word_embeddings: nn.Module | None) -> None:
         """Build the frozen embeddings (from ``word_embeddings``) and, to train, the zero delta."""
         super().__init__()
+        self.config = config
         assert config.cpt_token_ids is not None and config.cpt_tokens_type_mask is not None
         assert config.token_dim is not None
         count = len(config.cpt_token_ids)
@@ -94,18 +96,58 @@ class CPTEmbedding(_PromptEncoder):
             self.delta_embedding = nn.Embedding(count, config.token_dim)
             with lucid.no_grad():
                 self.delta_embedding.weight.copy_(lucid.zeros_like(self.delta_embedding.weight))
-        types = config.cpt_tokens_type_mask
-        update = [float(t > 0 and t % 4 in _TRAINABLE_TYPES) for t in types]
-        self.register_buffer(
-            "update_mask",
-            lucid.tensor(update, dtype=lucid.float32).reshape(-1, 1),
-            persistent=False,
-        )
-        self.register_buffer("epsilon", self._epsilons(config), persistent=False)
+        self.set_updated_tokens()
+        self.register_buffer("epsilon", self.get_epsilon(), persistent=False)
 
-    @staticmethod
-    def _epsilons(config: CPTConfig) -> Tensor:
-        """The projection radius of each prompt token, ``(count, 1)``."""
+    def set_updated_tokens(self) -> None:
+        """Mark the prompt rows whose delta trains, from the config's token types.
+
+        Types 1 to 3 (modulo 4) are a template, an input and an output template; their rows of
+        ``delta_embedding`` receive a gradient.  Outputs (type 4) and padding (type 0) do not.
+        The mark is ``update_mask``, ``(num_virtual_tokens, 1)`` of zeros and ones, rebuilt from
+        the config on each call.
+
+        Examples
+        --------
+        >>> import lucid.nn as nn
+        >>> from lucid.peft import CPTConfig
+        >>> from lucid.peft.tuners.cpt import CPTEmbedding
+        >>> config = CPTConfig(cpt_token_ids=[1, 2], cpt_tokens_type_mask=[2, 4], token_dim=8,
+        ...                    task_type="CAUSAL_LM")
+        >>> prompt = CPTEmbedding(config, nn.Embedding(5, 8))
+        >>> prompt.set_updated_tokens()
+        >>> prompt.update_mask.tolist()
+        [[1.0], [0.0]]
+        """
+        config = self.config
+        assert config.cpt_tokens_type_mask is not None
+        update = [float(t > 0 and t % 4 in _TRAINABLE_TYPES) for t in config.cpt_tokens_type_mask]
+        mask = lucid.tensor(update, dtype=lucid.float32, device=self.embedding.weight.device.type)
+        self.register_buffer("update_mask", mask.reshape(-1, 1), persistent=False)
+
+    def get_epsilon(self) -> Tensor:
+        r"""The radius of each prompt row's ball: how far its delta may move.
+
+        ``opt_projection_format_epsilon`` for a template token and ``opt_projection_epsilon``
+        for an input token, each times :math:`\sqrt{d/2048}`; the other rows get a radius of
+        almost zero.
+
+        Returns
+        -------
+        Tensor
+            ``(num_virtual_tokens, 1)``, on the prompt's device.
+
+        Examples
+        --------
+        >>> import lucid.nn as nn
+        >>> from lucid.peft import CPTConfig
+        >>> from lucid.peft.tuners.cpt import CPTEmbedding
+        >>> config = CPTConfig(cpt_token_ids=[1, 2], cpt_tokens_type_mask=[2, 4], token_dim=2048,
+        ...                    opt_projection_epsilon=0.5, task_type="CAUSAL_LM")
+        >>> CPTEmbedding(config, nn.Embedding(5, 2048)).get_epsilon()[0].tolist()
+        [0.5]
+        """
+        config = self.config
         assert config.token_dim is not None and config.cpt_tokens_type_mask is not None
         scale = math.sqrt(config.token_dim / _REFERENCE_WIDTH)
         radii: list[float] = []
@@ -116,7 +158,100 @@ class CPTEmbedding(_PromptEncoder):
                 radii.append(config.opt_projection_epsilon * scale)
             else:
                 radii.append(_MIN_EPSILON)
-        return lucid.tensor(radii, dtype=lucid.float32).reshape(-1, 1)
+        device = self.embedding.weight.device.type
+        return lucid.tensor(radii, dtype=lucid.float32, device=device).reshape(-1, 1)
+
+    def get_projection(self) -> Tensor:
+        r"""The factor that pulls each delta row back inside its ball.
+
+        :math:`\epsilon_t / \max(\lVert\delta_t\rVert, \epsilon_t)`: one for a row already
+        inside, less than one for a row outside.  Computed without gradient.
+
+        Returns
+        -------
+        Tensor
+            ``(num_virtual_tokens, 1)``.
+
+        Raises
+        ------
+        RuntimeError
+            The adapter was built for inference and has no delta.
+
+        Examples
+        --------
+        >>> import lucid.nn as nn
+        >>> from lucid.peft import CPTConfig
+        >>> from lucid.peft.tuners.cpt import CPTEmbedding
+        >>> config = CPTConfig(cpt_token_ids=[1], token_dim=8, task_type="CAUSAL_LM")
+        >>> CPTEmbedding(config, nn.Embedding(5, 8)).get_projection().tolist()
+        [[1.0]]
+        """
+        delta = self.delta_embedding
+        if delta is None:
+            raise RuntimeError("an inference CPT prompt has no delta_embedding to project")
+        with lucid.no_grad():
+            weight = delta.weight
+            norm = (weight * weight).sum(dim=1, keepdim=True).sqrt()
+            return self.epsilon / lucid.maximum(norm, self.epsilon)
+
+    @staticmethod
+    def calculate_loss(
+        base_model_output: object, labels: Tensor, cpt_type_mask: Tensor, config: CPTConfig
+    ) -> Tensor:
+        r"""CPT's loss: next-token cross-entropy over the labelled positions, optionally decayed.
+
+        ``labels`` and ``cpt_type_mask`` cover the whole call, the prompt's positions first; a
+        position that is not an output token is ``-100`` in ``labels``.  Under
+        ``config.opt_weighted_loss_type="decay"`` each earlier output segment of a row is weighted
+        by a further ``config.opt_loss_decay_factor``.  The sum is divided by the number of
+        labelled positions.
+
+        Parameters
+        ----------
+        base_model_output : object
+            What the model returned, with ``logits`` of shape ``(batch, positions, vocab)``.
+        labels : Tensor
+            ``(batch, positions)`` token ids, ``-100`` where no label is.
+        cpt_type_mask : Tensor
+            ``(batch, positions)`` token types.
+        config : CPTConfig
+            Read for the loss weighting.
+
+        Returns
+        -------
+        Tensor
+            The scalar loss.
+
+        Raises
+        ------
+        TypeError
+            ``base_model_output`` has no ``logits`` Tensor.
+        ValueError
+            The shapes of the three disagree, or no position is labelled.
+
+        Examples
+        --------
+        >>> import lucid
+        >>> from types import SimpleNamespace
+        >>> from lucid.peft import CPTConfig
+        >>> from lucid.peft.tuners.cpt import CPTEmbedding
+        >>> config = CPTConfig(cpt_token_ids=[1], task_type="CAUSAL_LM")
+        >>> output = SimpleNamespace(logits=lucid.zeros(1, 3, 4))
+        >>> labels = lucid.tensor([[-100, 2, 3]], dtype=lucid.int64)
+        >>> types = lucid.tensor([[1, 4, 4]], dtype=lucid.int64)
+        >>> round(CPTEmbedding.calculate_loss(output, labels, types, config).item(), 4)
+        1.3863
+        """
+        logits = getattr(base_model_output, "logits", None)
+        if not isinstance(logits, Tensor):
+            raise TypeError("CPT needs a model output with `logits`")
+        sizes = tuple(logits.shape[:2])
+        if tuple(labels.shape) != sizes or tuple(cpt_type_mask.shape) != sizes:
+            raise ValueError(
+                f"labels {tuple(labels.shape)} and cpt_type_mask {tuple(cpt_type_mask.shape)} "
+                f"must be the (batch, positions) of the logits {tuple(logits.shape)}"
+            )
+        return _cpt_loss(logits, labels, cpt_type_mask, config)
 
     @override
     def requires_grad_(self, requires_grad: bool = True) -> Self:
@@ -144,10 +279,7 @@ class CPTEmbedding(_PromptEncoder):
         if delta is None:
             return
         with lucid.no_grad():
-            weight = delta.weight
-            norm = (weight * weight).sum(dim=1, keepdim=True).sqrt()
-            # A row inside its ball keeps its value; one outside is rescaled to the ball's radius.
-            weight.copy_(weight * (self.epsilon / lucid.maximum(norm, self.epsilon)))
+            delta.weight.copy_(delta.weight * self.get_projection())
 
     @override
     def forward(self, indices: Tensor) -> Tensor:

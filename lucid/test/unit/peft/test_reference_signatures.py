@@ -421,7 +421,6 @@ class Owed:
 #: directions: a member Lucid lacks and this table does not list, or one listed that Lucid now has
 #: (or on a class it is not lacking on), fails.  A row leaves the table in the commit that adds it.
 _SHADOW = "SHADOW is refused, so its model class is a stand-in with no tuner behaviour"
-_CPT_HELPER = "not ported: a CPT training-loss helper of the reference's embedding"
 _GENERATE = "not ported: PeftModel.generate routes the batch; the tuner has none of its own"
 _HERE = "LCD-968"
 
@@ -440,10 +439,6 @@ _OWED_MEMBERS: dict[str, Owed] = {
     "BaseTuner.supports_lora_conversion": Owed(_HERE, _SHADOW, ("ShadowModel",)),
     "BaseTuner.unload": Owed(_HERE, _SHADOW, ("ShadowModel",)),
     "BaseTuner.unmerge_adapter": Owed(_HERE, _SHADOW, ("ShadowModel",)),
-    "CPTEmbedding.calculate_loss": Owed(_HERE, _CPT_HELPER),
-    "CPTEmbedding.get_epsilon": Owed(_HERE, _CPT_HELPER),
-    "CPTEmbedding.get_projection": Owed(_HERE, _CPT_HELPER),
-    "CPTEmbedding.set_updated_tokens": Owed(_HERE, _CPT_HELPER),
     "CartridgeEncoder.embedding": Owed(
         _HERE, "not ported: the reference's proxy giving the cache as embedding.weight"
     ),

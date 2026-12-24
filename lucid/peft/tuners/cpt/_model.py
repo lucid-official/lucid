@@ -9,7 +9,7 @@ from lucid.peft.tuners._prompt._encoder import _PromptEncoder
 from lucid.peft.tuners._prompt._tuner import _PromptLearningTuner
 from lucid.peft.tuners.cpt._config import CPTConfig
 from lucid.peft.tuners.cpt._embedding import CPTEmbedding
-from lucid.peft.tuners.cpt._loss import _call_labels, _call_types, _cpt_loss
+from lucid.peft.tuners.cpt._loss import _call_labels, _call_types
 
 
 class CPTModel(_PromptLearningTuner, peft_type=PeftType.CPT):
@@ -71,14 +71,10 @@ class CPTModel(_PromptLearningTuner, peft_type=PeftType.CPT):
             raise TypeError("labels and input_type_mask must be Tensors")
         del kwargs["labels"]
         output = self.model(*args, **kwargs)
-        logits = getattr(output, "logits", None)
-        if not (
-            isinstance(logits, Tensor)
-            and dataclasses.is_dataclass(output)
-            and not isinstance(output, type)
-        ):
+        if not (dataclasses.is_dataclass(output) and not isinstance(output, type)):
             raise TypeError("CPT needs a model whose output is a dataclass with `logits`")
         batch, tokens = int(labels.shape[0]), int(labels.shape[1])
         type_mask = _call_types(config, types, batch, tokens, labels)
-        loss = _cpt_loss(logits, _call_labels(config, labels, type_mask), type_mask, config)
+        joined = _call_labels(config, labels, type_mask)
+        loss = CPTEmbedding.calculate_loss(output, joined, type_mask, config)
         return dataclasses.replace(output, loss=loss)
