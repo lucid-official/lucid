@@ -1044,6 +1044,14 @@
     },
     {
       "kind": "module",
+      "module": "lucid._ops.composite._complex_phase"
+    },
+    {
+      "kind": "module",
+      "module": "lucid._ops.composite._complex_power"
+    },
+    {
+      "kind": "module",
       "module": "lucid._ops.composite._gamma"
     },
     {
@@ -1135,6 +1143,14 @@
     {
       "kind": "module",
       "module": "lucid._ops.composite._bessel"
+    },
+    {
+      "kind": "module",
+      "module": "lucid._ops.composite._complex_phase"
+    },
+    {
+      "kind": "module",
+      "module": "lucid._ops.composite._complex_power"
     },
     {
       "kind": "module",
@@ -13105,6 +13121,10 @@
     {
       "kind": "module",
       "module": "lucid.models.generative._common._transformers"
+    },
+    {
+      "kind": "module",
+      "module": "lucid.models.generative._common._unet_blocks"
     },
     {
       "kind": "module",
