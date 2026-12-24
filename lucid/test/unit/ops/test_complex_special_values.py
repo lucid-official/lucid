@@ -640,10 +640,7 @@ _BINARY_LAYOUT_OPS: dict[str, Callable[[Any, Any], Any]] = {
 
 @pytest.mark.parity
 @pytest.mark.parametrize("op", list(_BINARY_LAYOUT_OPS))
-@pytest.mark.parametrize(
-    "layout",
-    ["broadcast", "transposed-view", "zero-d", "empty"],
-)
+@pytest.mark.parametrize("layout", ["broadcast", "transposed-view", "zero-d", "empty"])
 @pytest.mark.parametrize(("device", "dtype"), _PLACEMENTS)
 def test_special_pairs_through_broadcast_strided_zero_d_and_empty_operands(
     ref: ModuleType, op: str, layout: str, device: str, dtype: lucid.dtype

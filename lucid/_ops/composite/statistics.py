@@ -10,13 +10,7 @@ from lucid._C import engine as _C_engine
 from lucid._dispatch import _unwrap, _wrap
 from lucid._scalar_args import _as_float, _as_int
 from lucid._ops._autocast import _autocast_entry
-from lucid._ops._bool_refusal import (
-    refuse,
-    refuse_bool,
-    refuse_complex,
-    refuse_half,
-    refuse_unlike,
-)
+from lucid._ops._bool_refusal import refuse, refuse_bool, refuse_complex, refuse_half, refuse_unlike
 from lucid._types import DeviceLike, DTypeLike
 from lucid._ops.composite._euclidean import _euclidean_cdist
 from lucid._ops.composite.indexing import _scatter_add
