@@ -47,6 +47,7 @@ from lucid import _promotion
 from lucid._dispatch import _cannot_cast_inplace, _unwrap, _wrap
 from lucid._ops._autocast import _autocast_entry
 from lucid._ops._dims import _dim_size, _wrap_dim
+from lucid._ops._masked import _in_place_fill_value, _refuse_tracked_integer_fill
 from lucid._scalar_args import _as_int
 from lucid._scalar_cast import cast_scalar, refuse_complex_fill, scale_factors
 import lucid._C.engine as _C_engine
@@ -538,7 +539,19 @@ def index_fill(input: Tensor, dim: int, index: Tensor, value: Tensor | float) ->
     mask = _wrap(_C_engine.reshape(hits, along)) > 0
     if input.ndim == 0:
         mask = mask.reshape(())
+    _refuse_tracked_integer_fill("index_fill", input._impl.dtype, value)
     return lucid.where(mask, _fill_values(input, value, "index_fill_"), input)
+
+
+def _index_fill_in_place[T: Tensor](
+    input: T, dim: int, index: Tensor, value: Tensor | float
+) -> T:
+    """``Tensor.index_fill_``: :func:`index_fill` written back into ``input``."""
+    return _write_inplace(
+        input,
+        "index_fill_",
+        lambda base: index_fill(base, dim, index, _in_place_fill_value(base, value)),
+    )
 
 
 @scale_factors("alpha")

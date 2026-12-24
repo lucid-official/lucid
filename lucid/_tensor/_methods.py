@@ -146,12 +146,16 @@ def _fixed_arity_method(e: OpEntry, tensor_cls: type) -> object:
 
 def _masked_fill_(self: Tensor, mask: Tensor, value: float | Tensor) -> Tensor:
     """Fill elements of ``self`` where ``mask`` is ``True`` with ``value``, in place."""
+    from lucid._ops._masked import _in_place_fill_value
     from lucid._ops.composite._shared import _is_tensor
     from lucid._ops.composite.indexing import _write_inplace
 
     others = (value,) if _is_tensor(value) else ()
     return _write_inplace(
-        self, "masked_fill_", lambda base: base.masked_fill(mask, value), *others
+        self,
+        "masked_fill_",
+        lambda base: base.masked_fill(mask, _in_place_fill_value(base, value)),
+        *others,
     )
 
 

@@ -62,6 +62,34 @@ def _masked_select_adapter(a_impl: _Impl, mask: _Impl) -> _Impl:
     return _C_engine.masked_select(_C_engine.contiguous(a_impl), _C_engine.contiguous(mask))
 
 
+def _refuse_tracked_integer_fill(op: str, dtype: _C_engine.Dtype, value: object) -> None:
+    """Refuse a value that requires grad written into an integer or bool tensor.
+
+    The result cannot carry its gradient; the reference refuses the out-of-place fill while
+    autograd records, and answers the in-place one (:func:`_in_place_fill_value`).
+
+    Raises
+    ------
+    RuntimeError
+        ``value`` requires grad, ``dtype`` is integral or bool, and autograd records.
+    """
+    if (
+        isinstance(value, lucid.Tensor)
+        and value.requires_grad
+        and _promotion.is_integral(dtype)
+        and lucid.is_grad_enabled()
+    ):
+        name = _ENGINE_TO_DTYPE.get(dtype, dtype)
+        raise _C_engine.InvalidArgument(f"{op}: autograd does not support dtype {name}")
+
+
+def _in_place_fill_value[V](target: Tensor, value: V) -> V | Tensor:
+    """``value`` as an in-place fill of ``target`` reads it: untracked for integers."""
+    if isinstance(value, lucid.Tensor) and _promotion.is_integral(target._impl.dtype):
+        return value.detach()
+    return value
+
+
 def _fill_from_tensor(x_impl: _Impl, mask: _Impl, value: Tensor) -> _Impl:
     """``masked_fill`` of a tensor ``value``: a selection, so its gradient reaches it.
 
@@ -109,6 +137,7 @@ def _masked_fill_adapter(x_impl: _Impl, mask: Tensor, value: float | Tensor) -> 
     if m.dtype != _C_engine.Bool:
         m = _C_engine.astype(m, _C_engine.Bool)
     x_impl, m = _broadcast_with_mask("masked_fill", x_impl, m)
+    _refuse_tracked_integer_fill("masked_fill", x_impl.dtype, value)
     if isinstance(value, lucid.Tensor):
         return _fill_from_tensor(x_impl, m, value)
     number: complex = _promotion.as_number(value)

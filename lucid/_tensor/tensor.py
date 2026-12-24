@@ -3286,9 +3286,9 @@ class Tensor:
         >>> row
         tensor([1., 0., 1.])
         """
-        from lucid._ops.composite.indexing import _write_inplace, index_fill
+        from lucid._ops.composite.indexing import _index_fill_in_place
 
-        return _write_inplace(self, "index_fill_", lambda base: index_fill(base, dim, index, value))
+        return _index_fill_in_place(self, dim, index, value)
 
     def index_put(
         self, indices: tuple[Tensor, ...] | list[Tensor], values: Tensor, accumulate: bool = False

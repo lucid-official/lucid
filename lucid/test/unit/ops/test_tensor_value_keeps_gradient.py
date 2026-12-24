@@ -303,6 +303,35 @@ class TestEveryRealArgument:
         assert lucid.arange(lucid.tensor(3)).tolist() == [0, 1, 2]
 
 
+_FILLS_OF_INTEGERS: list[Call] = [
+    lambda x, v: x.masked_fill(x > 0, v),
+    lambda x, v: lucid.masked_fill(x, x > 0, v),
+    lambda x, v: x.index_fill(0, lucid.tensor([1], device=x.device), v),
+]
+
+
+@pytest.mark.parametrize("device", _DEVICES)
+@pytest.mark.parametrize("dtype", ["int64", "int8", "bool"])
+class TestTrackedFillOfIntegers:
+    """The result cannot carry the gradient: refused out of place, as in the reference."""
+
+    @pytest.mark.parametrize("fill", _FILLS_OF_INTEGERS, ids=["method", "free", "index"])
+    def test_out_of_place_is_refused(self, device: str, dtype: str, fill: Call) -> None:
+        x = lucid.tensor([1, 0, 1], dtype=getattr(lucid, dtype), device=device)
+        value = lucid.tensor(1.0, device=device, requires_grad=True)
+        with pytest.raises(RuntimeError, match="autograd does not support dtype"):
+            fill(x, value)
+        with lucid.no_grad():
+            assert fill(x, value).dtype == x.dtype
+
+    def test_in_place_is_answered(self, device: str, dtype: str) -> None:
+        x = lucid.tensor([0, 0, 0], dtype=getattr(lucid, dtype), device=device)
+        value = lucid.tensor(1.0, device=device, requires_grad=True)
+        x.masked_fill_(lucid.tensor([True, False, False], device=device), value)
+        x.index_fill_(0, lucid.tensor([2], device=device), value)
+        assert [bool(v) for v in x.tolist()] == [True, False, True]
+
+
 @pytest.mark.parametrize("device", _DEVICES)
 class TestCompositesKeepTheGradient:
     """Arguments the reference differentiates."""
