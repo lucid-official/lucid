@@ -12,6 +12,12 @@ from lucid._scalar_args import _as_float, _as_int
 from lucid._ops._autocast import _autocast_entry
 from lucid._ops._bool_refusal import refuse, refuse_bool, refuse_complex, refuse_half, refuse_unlike
 from lucid._types import DeviceLike, DTypeLike
+from lucid._ops.composite._binning import (
+    _histogram_nd,
+    _outer_range,
+    _uniform_bucket,
+    _uniform_edges,
+)
 from lucid._ops.composite._euclidean import _euclidean_cdist
 from lucid._ops.composite.indexing import _scatter_add
 from lucid._ops._dims import _wrap_dim
@@ -1002,86 +1008,48 @@ def histogram2d(
         each axis independently.  Default ``10`` (i.e. 10×10).
     range : tuple of (float, float), optional
         ``((x_lo, x_hi), (y_lo, y_hi))``.  When ``None`` (default)
-        each axis uses its own ``(min, max)``.
+        each axis uses its own ``(min, max)``.  A range of zero width is
+        widened to ``(lo - 0.5, hi + 0.5)``.
     density : bool, optional
-        When ``True`` divide by total count × bin area to yield a
-        probability density (sums × bin-area = 1).  Default ``False``.
+        When ``True`` divide by the number of counted samples × bin area to
+        yield a probability density (sums × bin-area = 1).  Default ``False``.
 
     Returns
     -------
     tuple of Tensor
-        ``(counts, x_edges, y_edges)``.  ``counts`` shape
-        ``(bins_x, bins_y)`` int64 (or float64 when ``density``).
-        ``x_edges`` length ``bins_x + 1``, ``y_edges`` length
-        ``bins_y + 1``.
+        ``(counts, x_edges, y_edges)``, all float64 and on the CPU, which is
+        where float64 lives.  ``counts`` shape ``(bins_x, bins_y)``,
+        ``x_edges`` length ``bins_x + 1``, ``y_edges`` length ``bins_y + 1``.
+        A sample on an edge belongs to the bin that edge opens; the last bin
+        holds its right edge too.
+
+    Raises
+    ------
+    ValueError
+        ``bins`` is not positive, or a range is not finite or has ``lo``
+        above ``hi``.
+    NotImplementedError
+        ``x`` or ``y`` is a bool or complex tensor.
+
+    Examples
+    --------
+    >>> import lucid
+    >>> x, y = lucid.tensor([0.0, 1.0, 2.0]), lucid.tensor([0.0, 2.0, 1.0])
+    >>> counts, _, _ = lucid.histogram2d(x, y, bins=2)
+    >>> counts.tolist()
+    [[1.0, 0.0], [0.0, 2.0]]
     """
-    from lucid._C import engine as _C_engine
-    from lucid._dispatch import _unwrap, _wrap
-
-    nbins_a, nbins_b = _bins_per_axis("histogram2d", bins, 2)
-    if range is None:
-        x_flat = x.reshape(-1)
-        y_flat = y.reshape(-1)
-        lo_a, hi_a = float(x_flat.min().item()), float(x_flat.max().item())
-        lo_b, hi_b = float(y_flat.min().item()), float(y_flat.max().item())
-        if lo_a == hi_a:
-            hi_a = lo_a + 1.0
-        if lo_b == hi_b:
-            hi_b = lo_b + 1.0
-    else:
-        (lo_a, hi_a), (lo_b, hi_b) = range
-        lo_a, hi_a = float(lo_a), float(hi_a)
-        lo_b, hi_b = float(lo_b), float(hi_b)
-
-    counts_impl, edges_impl = _C_engine.histogram2d(
-        _unwrap(x), _unwrap(y), int(nbins_a), int(nbins_b), lo_a, hi_a, lo_b, hi_b, density
-    )
-    # Engine packs both edge arrays into a single (a+b+2,)-length tensor;
-    # split it back into the ``(bins_a + 1, bins_b + 1)`` pair the user
-    # expects from a NumPy/SciPy-like API.
-    counts = _wrap(counts_impl)
-    edges = _wrap(edges_impl)
-    x_edges = edges[: nbins_a + 1]
-    y_edges = edges[nbins_a + 1 :]
-    return counts, x_edges, y_edges
-
-
-def _histogramdd_weighted(
-    input: Tensor, weight: Tensor, bins_seq: list[int], edges_list: list[Tensor], density: bool
-) -> Tensor:
-    """Compute weighted N-D histogram counts over ``edges_list``."""
-    n_samples, d_axes = int(input.shape[0]), int(input.shape[1])
-    if tuple(weight.shape) != (n_samples,):
-        raise ValueError(
-            f"histogramdd: weight shape {tuple(weight.shape)} must match "
-            f"sample count ({n_samples},)"
+    bins_seq = _bins_per_axis("histogram2d", bins, 2)
+    if x.shape != y.shape:
+        raise _C_engine.ShapeMismatch(
+            f"histogram2d: x and y differ in shape, {tuple(x.shape)} and {tuple(y.shape)}"
         )
-    dtype = input.dtype
-    device = input.device
-    flat_idx = lucid.zeros(n_samples, dtype=lucid.int64, device=device)
-    inside = lucid.ones(n_samples, dtype=lucid.bool, device=device)
-    total_bins = 1
-    for d in range(d_axes):
-        nb = bins_seq[d]
-        total_bins *= nb
-        col = input[:, d].to(dtype)
-        edges = edges_list[d].to(dtype=dtype, device=device)
-        inside = inside & (col >= edges[0]) & (col <= edges[-1])
-        b_d = _uniform_bucket(col, edges, nb).clamp(0, nb - 1)
-        flat_idx = flat_idx * nb + b_d
-    mass = lucid.where(inside, weight.to(dtype), lucid.zeros(n_samples, dtype=dtype, device=device))
-    counts_flat = _scatter_add(
-        lucid.zeros(total_bins, dtype=dtype, device=device), 0, flat_idx, mass
-    )
-    counts = counts_flat.reshape(bins_seq)
-    if density:
-        counts = counts / counts.sum()
-        for d in range(d_axes):
-            edges = edges_list[d].to(dtype=dtype, device=device)
-            widths = edges[1:] - edges[:-1]
-            shape = [bins_seq[d] if i == d else 1 for i in range(d_axes)]
-            counts = counts / widths.reshape(shape)
-    return counts
+    for t in (x, y):
+        if t.dtype == lucid.bool or t.is_complex():
+            raise NotImplementedError(f"histogram2d does not accept {t.dtype} input")
+    columns = [t.reshape(-1).to(device="cpu").to(lucid.float64) for t in (x, y)]
+    counts, edges = _histogram_nd("histogram2d", columns, bins_seq, range, None, density)
+    return counts, edges[0], edges[1]
 
 
 def histogramdd(
@@ -1104,11 +1072,12 @@ def histogramdd(
         Default ``10``.
     range : sequence of (float, float), optional
         Per-axis ``(lo, hi)`` ranges.  When ``None`` (default) each
-        axis uses its own ``(min, max)`` of the samples.
+        axis uses its own ``(min, max)`` of the samples.  A range of zero
+        width is widened to ``(lo - 0.5, hi + 0.5)``.
     weight : Tensor, optional
         1-D tensor of shape ``(N,)`` holding per-sample weights.
     density : bool, optional
-        When ``True`` divide by total count × bin volume to yield a
+        When ``True`` divide by the counted total × bin volume to yield a
         density that integrates to 1.  Default ``False``.
 
     Returns
@@ -1121,57 +1090,31 @@ def histogramdd(
 
     Raises
     ------
+    ValueError
+        ``input`` is not 2-D, ``bins`` is not positive, ``range`` or
+        ``weight`` has the wrong size, or a range (given, or read from the
+        samples) is not finite or has ``lo`` above ``hi``.
     NotImplementedError
         ``input`` is a bool, integer, complex, float16 or bfloat16 tensor, as in the reference
         framework (``input.float()`` is the spelling).
-    """
-    from lucid._C import engine as _C_engine
-    from lucid._dispatch import _unwrap, _wrap
 
+    Examples
+    --------
+    >>> import lucid
+    >>> samples = lucid.tensor([[0.1, 0.2], [0.4, 0.8], [0.9, 0.5]])
+    >>> counts, edges = lucid.histogramdd(samples, bins=[2, 2])
+    >>> counts.tolist()
+    [[1.0, 1.0], [0.0, 1.0]]
+    """
     refuse("histogramdd", input)
     refuse_complex("histogramdd", input)
     refuse_half("histogramdd", input)
     if input.ndim != 2:
         raise ValueError(f"histogramdd: expected (N, D) input, got shape {tuple(input.shape)}")
-    D: int = int(input.shape[1])
-    bins_seq = _bins_per_axis("histogramdd", bins, D)
-
-    # ``range`` shadows the Python builtin in this function's signature,
-    # so capture the builtin once for use below.
-    py_range = __builtins__["range"] if isinstance(__builtins__, dict) else __builtins__.range
-
-    if range is None:
-        ranges: list[tuple[float, float]] = []
-        for d in py_range(D):
-            col = input[:, d]
-            lo: float = float(col.min().item())
-            hi: float = float(col.max().item())
-            if lo == hi:
-                hi = lo + 1.0
-            ranges.append((lo, hi))
-    else:
-        ranges = [(float(lo), float(hi)) for (lo, hi) in range]
-        if len(ranges) != D:
-            raise ValueError(
-                f"histogramdd: range must be a length-{D} sequence, " f"got length {len(ranges)}"
-            )
-
-    counts_impl, edges_impl = _C_engine.histogramdd(
-        _unwrap(input), bins_seq, ranges, density and weight is None
-    )
-    # The engine counts in float64, and on the host for an unweighted input of any device.
-    counts = _wrap(counts_impl).to(dtype=input.dtype, device=input.device)
-    edges_flat = _wrap(edges_impl).to(dtype=input.dtype, device=input.device)
-    # Split the concatenated edges into D per-axis tensors.
-    edges_list: list[Tensor] = []
-    offset: int = 0
-    for d in py_range(D):
-        n = bins_seq[d] + 1
-        edges_list.append(edges_flat[offset : offset + n])
-        offset += n
-    if weight is not None:
-        counts = _histogramdd_weighted(input, weight, bins_seq, edges_list, density)
-    return counts, edges_list
+    axes = int(input.shape[1])
+    bins_seq = _bins_per_axis("histogramdd", bins, axes)
+    columns = list(input.unbind(1))
+    return _histogram_nd("histogramdd", columns, bins_seq, range, weight, density)
 
 
 def histogram(
@@ -1302,44 +1245,12 @@ def _histogram_range(
     of zero width widened by 0.5 either side by ``where``.
     """
     if range is not None:
-        lo, hi = float(range[0]), float(range[1])
-        if not (math.isfinite(lo) and math.isfinite(hi)):
-            raise ValueError(f"histogram: the range [{lo}, {hi}] is not finite")
-        if lo > hi:
-            raise ValueError(f"histogram: the range's lo {lo} exceeds its hi {hi}")
-        return (lo - 0.5, hi + 0.5) if lo == hi else (lo, hi)
+        return _outer_range("histogram", float(range[0]), float(range[1]))
     if not values.numel():
         return 0.0, 1.0
     low, high = values.min(), values.max()
     flat = low == high
     return (lucid.where(flat, low - 0.5, low), lucid.where(flat, high + 0.5, high))
-
-
-def _uniform_edges(lo: float | Tensor, hi: float | Tensor, bins: int, like: Tensor) -> Tensor:
-    """``bins + 1`` equally spaced edges from ``lo`` to ``hi``, both exact."""
-    if isinstance(lo, float) and isinstance(hi, float):
-        return lucid.linspace(lo, hi, bins + 1, dtype=like.dtype, device=like.device)
-    steps = lucid.arange(bins, dtype=like.dtype, device=like.device) / bins
-    inner = lo + (hi - lo) * steps
-    last = (hi + lucid.zeros(1, dtype=like.dtype, device=like.device)).reshape(1)
-    return lucid.cat([inner, last], dim=0)
-
-
-def _uniform_bucket(values: Tensor, edges: Tensor, bins: int) -> Tensor:
-    """The bin of each value on ``bins`` equal bins between ``edges``' ends.
-
-    The position on the grid, ``(v - lo) * bins / (hi - lo)``, rounds: a
-    value on an edge can land one bin off from what the edges say.  So it
-    is checked against the edges either side and moved by one where they
-    disagree, as the reference corrects it — the edges are the truth.
-    """
-    lo, hi = edges[0], edges[-1]
-    scaled = (values - lo) * (bins / (hi - lo))
-    scaled = lucid.where(lucid.isfinite(scaled), scaled, lucid.zeros_like(scaled))
-    bucket = scaled.floor().to(lucid.int64).clamp(0, bins - 1)
-    below = values < edges[bucket]
-    above = (values >= edges[(bucket + 1).clamp(max=bins)]) & (bucket < bins - 1)
-    return bucket - below.to(lucid.int64) + above.to(lucid.int64)
 
 
 def std_mean(input: Tensor, *args: object, **kwargs: object) -> tuple[Tensor, Tensor]:
