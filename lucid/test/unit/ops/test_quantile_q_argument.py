@@ -449,3 +449,17 @@ def test_values_and_q_gradient_match_the_reference(
     expected_values, expected_grad = answer(ref)
     assert values == [pytest.approx(row, abs=1e-5) for row in expected_values]
     assert grad == (None if expected_grad is None else pytest.approx(expected_grad, abs=1e-4))
+
+
+@pytest.mark.parity
+@pytest.mark.parametrize("op", ["quantile", "nanquantile"])
+@pytest.mark.parametrize("interpolation", ["linear", "midpoint"])
+@pytest.mark.parametrize("q", [0.0, 0.2, 0.25, 0.5, 0.75, 1.0])
+def test_an_infinite_sample_mixes_as_the_reference_mixes_it(
+    ref: ModuleType, device: str, op: str, interpolation: str, q: float
+) -> None:
+    inf = float("inf")
+    for data in ([1.0, 2.0, inf], [-inf, 1.0, 2.0], [inf], [1.0, inf, inf], [-inf, 0.0, inf]):
+        mine = getattr(lucid, op)(_of(data, "float32", device), q, interpolation=interpolation)
+        theirs = getattr(ref, op)(_their(ref, data, "float32"), q, interpolation=interpolation)
+        assert mine.item() == pytest.approx(theirs.item(), nan_ok=True), data

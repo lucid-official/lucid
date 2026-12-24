@@ -636,6 +636,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - refuse a bool tensor in logsigmoid under its own name
 
+- mix quantile samples with lerp
+
 ### Added
 
 - `NeuralODEConfig.solver_steps` sets the uniform steps of every solve, training and sampling alike, and `log_prob` / `bits_per_dim` of Flow Matching and Rectified Flow take `steps=`, as `sample` does (LCD-1173)

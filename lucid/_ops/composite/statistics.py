@@ -67,14 +67,16 @@ def _tracked_weights(held: Sequence[_C_engine.TensorImpl]) -> list[Tensor] | Non
 
 
 def _mix(low: Tensor, high: Tensor, frac: Tensor | float) -> Tensor:
-    """``low`` and ``high`` mixed linearly by ``frac``.
+    """``low`` and ``high`` mixed linearly by ``frac``, as :func:`lucid.lerp` mixes them.
 
-    A ``frac`` that tracks gradients (``q`` requires grad) takes none from a NaN sample:
-    the lane is masked by the caller, and ``0 * nan`` would still reach ``q.grad``.
+    The reference mixes with its own ``lerp``, so an infinite sample answers what that does:
+    ``inf - inf``, a NaN, from ``frac = 0.5`` up.  A ``frac`` that tracks gradients (``q``
+    requires grad) takes none from a NaN sample: the lane is masked by the caller, and
+    ``0 * nan`` would still reach ``q.grad``.
     """
     if isinstance(frac, lucid.Tensor) and frac.requires_grad:
         frac = lucid.where(lucid.isnan(low) | lucid.isnan(high), frac.detach(), frac)
-    return low * (1.0 - frac) + high * frac
+    return low.lerp(high, frac)
 
 
 def _quantile_sorted(
@@ -117,7 +119,7 @@ def _quantile_sorted(
         elif interpolation == "higher":
             val = val_hi
         elif interpolation == "midpoint":
-            val = (val_lo + val_hi) * 0.5
+            val = _mix(val_lo, val_hi, 0.5)
         elif interpolation == "nearest":
             val = (
                 sorted_x[round(idx_f)]
@@ -177,7 +179,7 @@ def _nanquantile_along(
         elif interpolation == "higher":
             val = _gather(hi)
         elif interpolation == "midpoint":
-            val = (_gather(lo) + _gather(hi)) * 0.5
+            val = _mix(_gather(lo), _gather(hi), 0.5)
         elif interpolation == "nearest":
             val = _gather(lucid.round(pos))
         else:
