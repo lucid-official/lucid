@@ -604,6 +604,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - reference gradients for complex sgn, angle and x**e (LCD-1163)
 
+- isclose takes the integer gap without wrapping (LCD-1048)
+
 ### Added
 
 - expose Tracer.is_constant for a value kept past the call

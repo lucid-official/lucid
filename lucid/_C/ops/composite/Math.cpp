@@ -67,6 +67,21 @@ cast_operands(const AmpScope& amp, const TensorImplPtr& a, const TensorImplPtr& 
     return {std::move(cast[0]), std::move(cast[1])};
 }
 
+// |a - b| of two integer operands, in float32 and without wrapping.  Taken in
+// int64 from the larger operand to the smaller, the narrower dtypes cannot
+// overflow.  An int64 pair can be up to 2**64 - 1 apart: the difference then
+// reads negative, and is the true gap less 2**64.  The gap is rounded, not the
+// operands (which would merge neighbours above 2**24); Metal has no float64 to
+// keep more of it.
+TensorImplPtr integer_gap(const TensorImplPtr& a, const TensorImplPtr& b) {
+    const auto ai = astype_op(a, Dtype::I64);
+    const auto bi = astype_op(b, Dtype::I64);
+    const auto wrapped = where_op(greater_op(ai, bi), sub_op(ai, bi), sub_op(bi, ai));
+    const auto gap = astype_op(wrapped, Dtype::F32);
+    const auto past_int64 = less_op(wrapped, zeros_like_op(wrapped));
+    return where_op(past_int64, add_op(gap, full_like_op(gap, 0x1p64)), gap);
+}
+
 // ``log1p(x) = log(1 + x)`` — but not by forming ``1 + x`` and taking the
 // log of that, which is where the information goes.  Below the machine
 // epsilon ``1 + x`` rounds to exactly 1 and the answer comes back 0 where
@@ -434,18 +449,9 @@ isclose_op(const TensorImplPtr& a_in, const TensorImplPtr& b_in, double rtol, do
         // The tolerances are fractions.  Built in an integer dtype they
         // truncate to 0 — ``isclose`` quietly became equality — and in bool
         // ``full_like(…, 1e-8)`` is True, so every pair of bools was "close".
-        // Take the difference exactly in an integer type, then compare in
-        // float32 the way a floating input would.
-        auto as_int = [](const TensorImplPtr& t) {
-            return (t->dtype() == Dtype::Bool || t->dtype() == Dtype::I8 ||
-                    t->dtype() == Dtype::I16)
-                       ? astype_op(t, Dtype::I32)
-                       : t;
-        };
-        const auto ai = as_int(a);
-        const auto bi = as_int(b);
-        diff = abs_op(astype_op(sub_op(ai, bi), Dtype::F32));
-        abs_b = abs_op(astype_op(bi, Dtype::F32));
+        // They are compared in float32, as a floating input would be.
+        diff = integer_gap(a, b);
+        abs_b = abs_op(astype_op(b, Dtype::F32));
     } else {
         diff = abs_op(sub_op(a, b));
         abs_b = abs_op(b);
