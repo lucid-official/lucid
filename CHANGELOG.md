@@ -17,6 +17,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `linalg.ldl_solve`, `lu_solve`, `solve`, `solve_ex`, `lstsq` and `multi_dot` refuse a wrong operand with the reference's exception class and wording, in its order of checks. `lu_solve` with a 0-d or 1-D factor no longer raises a raw `IndexError` (LCD-1092, LCD-1093, LCD-1096, LCD-1097).
+
+- `linalg.det`, `slogdet`, `ldl_factor`, `ldl_factor_ex`, `matrix_exp`, `pinv`, `matrix_norm`, `lu`, `lu_factor` and `lu_factor_ex` judge a wrong shape before a wrong dtype; `eig` and `eigvals` judge the dtype first, as the reference does (LCD-1092).
+
+- `linalg.lu`, `lu_factor` and `lu_factor_ex` answer an empty bool or integer matrix, and `multi_dot` answers an empty bool pair (LCD-1117).
+
 - `quantile` and `nanquantile` take the upper sample at the ceiling of the position, computed in the input's precision. With `interpolation="higher"` or `"midpoint"`, a position that lands on a sample answered the next sample, or the mean with it. Infinite samples are mixed as the reference mixes them (LCD-1176).
 
 - `nn.LogSigmoid` stays finite for large negative inputs, where it returned `-inf`. It now calls `F.logsigmoid` (LCD-1176).
@@ -632,7 +638,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - A complex `masked_fill` value tensor, complex bounds of `hardtanh_` and `rrelu`, a complex number scattered through an empty index, and `softplus` on a bool tensor answer or refuse as the reference does (LCD-1174)
 
-- refuse wrong operands as the reference does, in its order
 
 ### Added
 
@@ -849,6 +854,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Behaviour change:** `linalg.ldl_solve`, `lu_solve` (adjoint path) and `lstsq` refuse a right-hand side of another dtype. Some shapes used to be answered (LCD-1096, LCD-1097).
+- **Behaviour change:** `linalg.inv` and `inv_ex` refuse an empty non-square matrix, `multi_dot` refuses operands of more than two dimensions, and `lu_solve` refuses unbatched pivots beside a batched factor on the adjoint path (LCD-1117).
 - **Behaviour change:** `full`, `full_like`, `Tensor.new_full`, `arange` and the `base` of `logspace` raise `TypeError` for a tensor that requires grad. They read it as a number and dropped its gradient without a word (LCD-1176).
 
 - **Behaviour change:** out-of-place `masked_fill` and `index_fill` on an integer or bool tensor raise `RuntimeError` for a value that requires grad while autograd records. The in-place forms still answer (LCD-1176).
@@ -1002,7 +1009,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Behaviour change:** Swin's patch-embedding stem zero-pads right and bottom when height or width is not a multiple of `patch_size`, matching the `transformers` reference instead of silently dropping border pixels; inputs already on the patch grid are bit-identical (LCD-1115).
 - JEPA and CLIP configs use the shared range checks
 - The backward of `linalg.eig` and `eigvals` forms its complex products with one `matmul` each instead of four real products. The whole backward is 6–22% faster on the CPU (n = 2: 332 → 258 µs, n = 64: 1833 → 1725 µs) and 5–12% on Metal (LCD-1079).
-- judge a solver's dtype pair by the pair table
 
 ---
 
