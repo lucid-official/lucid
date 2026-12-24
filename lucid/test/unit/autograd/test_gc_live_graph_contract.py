@@ -25,6 +25,8 @@ import pytest
 
 import lucid
 
+pytestmark = pytest.mark.usefixtures("frozen_gc_heap")
+
 
 def _cycle(*objs: object) -> list[object]:
     """A list holding ``objs`` and itself: garbage once the caller drops it."""

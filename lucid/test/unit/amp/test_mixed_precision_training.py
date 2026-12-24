@@ -42,6 +42,8 @@ from lucid.test._fixtures.devices import metal_available
 from lucid.test._fixtures.memory import live_bytes
 from lucid.test._helpers.compare import assert_close_to_scale
 
+pytestmark = pytest.mark.usefixtures("frozen_gc_heap")
+
 INF = float("inf")
 SEED = 1234
 

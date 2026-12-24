@@ -55,6 +55,7 @@ from lucid.test._fixtures.deadline import (  # noqa: F401
     _native_compile_deadline,
 )
 from lucid.test._fixtures.dtypes import float_dtype, float_dtype_extended, int_dtype  # noqa: F401
+from lucid.test._fixtures.gc_heap import frozen_gc_heap  # noqa: F401
 from lucid.test._fixtures.ref_framework import ref  # noqa: F401
 from lucid.test._fixtures.tensors import tensor_factory  # noqa: F401
 from lucid.test._fixtures.perf import bench  # noqa: F401

@@ -34,6 +34,8 @@ from lucid.utils.data import DataLoader
 
 from lucid.test.unit.utils.data import _worker_datasets as wd
 
+pytestmark = pytest.mark.usefixtures("frozen_gc_heap")
+
 _WORKERS = 2
 # Per test, generous: a worker spawn costs about a second.
 _TEST_LIMIT_S = 120

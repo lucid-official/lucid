@@ -19,6 +19,8 @@ from lucid._C import engine as _C_engine
 from lucid._dispatch import _wrap
 from lucid.test._fixtures.sanitizer import is_sanitized
 
+pytestmark = pytest.mark.usefixtures("frozen_gc_heap")
+
 _SANITIZED = is_sanitized()
 
 

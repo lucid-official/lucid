@@ -27,6 +27,8 @@ import lucid
 import lucid.nn as nn
 from lucid.nn.module import _ModuleBackwardState
 
+pytestmark = pytest.mark.usefixtures("frozen_gc_heap")
+
 # ── harness ────────────────────────────────────────────────────────────────
 
 

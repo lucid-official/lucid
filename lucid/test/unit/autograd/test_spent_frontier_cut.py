@@ -30,6 +30,8 @@ import lucid.nn as nn
 from lucid.test._fixtures.memory import live_bytes
 from lucid.test._fixtures.sanitizer import is_sanitized
 
+pytestmark = pytest.mark.usefixtures("frozen_gc_heap")
+
 Scenario = Callable[[ModuleType, str], object]
 _SANITIZED = is_sanitized()
 

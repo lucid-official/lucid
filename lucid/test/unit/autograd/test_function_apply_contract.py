@@ -30,6 +30,8 @@ from lucid._C import engine as _C_engine
 from lucid.autograd import Function, FunctionCtx
 from lucid.test._fixtures.memory import live_bytes
 
+pytestmark = pytest.mark.usefixtures("frozen_gc_heap")
+
 _ELEMS = 1 << 14  # 64 KiB of float32 per output: far above the noise
 _SIDE = 64
 _CALLS = 8

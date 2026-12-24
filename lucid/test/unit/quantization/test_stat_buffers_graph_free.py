@@ -33,6 +33,8 @@ import lucid.quantization as Q
 from lucid.test._fixtures.memory import live_bytes
 from lucid.test._helpers.compare import assert_close
 
+pytestmark = pytest.mark.usefixtures("frozen_gc_heap")
+
 _STEPS = 20
 _SHAPE = (64, 256)
 
