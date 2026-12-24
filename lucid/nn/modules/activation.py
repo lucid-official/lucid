@@ -19,6 +19,7 @@ from lucid.nn.modules._slope import _SlopeParameters
 from lucid._C import engine as _C_engine
 from lucid._dispatch import _unwrap, _wrap
 from lucid.nn.functional.activations import (
+    logsigmoid,
     relu,
     leaky_relu,
     elu,
@@ -1525,7 +1526,6 @@ class LogSigmoid(Module):
     >>> m(x)
     tensor([-2.127, -1.313, -0.6931, -0.3133, -0.1269])
 
-    >>> # Log-probability output for binary classification
     >>> x = lucid.randn(32, 1)
     >>> log_probs = m(x)   # values in (-inf, 0]
     >>> log_probs.shape
@@ -1546,7 +1546,7 @@ class LogSigmoid(Module):
         Tensor
             Output tensor of the same shape as ``input``.
         """
-        return _wrap(_C_engine.log(_C_engine.sigmoid(_unwrap(input))))
+        return logsigmoid(input)
 
 
 class Softsign(Module):

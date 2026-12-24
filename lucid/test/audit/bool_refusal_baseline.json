@@ -15,11 +15,6 @@
     "devices: omitted when both devices deviate; otherwise the one that does."
   ],
   "deviations": {
-    "F.logsigmoid": {
-      "kind": "class",
-      "owner": "out-of-batch",
-      "reason": "refuses through an inner op (negation raises LucidError); the reference raises NotImplementedError"
-    },
     "F.scaled_dot_product_attention": {
       "kind": "class",
       "owner": "out-of-batch",

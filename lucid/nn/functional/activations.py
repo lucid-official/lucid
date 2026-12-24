@@ -985,7 +985,8 @@ def logsigmoid(input: Tensor) -> Tensor:
     >>> logsigmoid(x)
     tensor([-10., -0.6931, -4.54e-05])
     """
-    # No row, as the reference's log_sigmoid has none; softplus's FP32
+    _refuse("logsigmoid", input)  # ahead of the negation, which refuses bool in its own name
+    # No autocast row, as the reference's log_sigmoid has none; softplus's FP32
     # Metal row must not apply inside it.
     with _autocast_suspended(_unwrap(input).device):
         return -softplus(-input)
