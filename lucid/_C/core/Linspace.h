@@ -15,11 +15,14 @@
 //   float16, bfloat16    after every operation, the index included
 //   complex64, complex128  after every operation, in the component's width
 //   integers             ends truncated, a fused point in double, truncated
+//
+// An end ``dt`` cannot hold is refused by the Python factories.
 
 #pragma once
 
 #include <cmath>
 #include <cstdint>
+#include <limits>
 
 #include "Dtype.h"
 #include "Half.h"
@@ -50,23 +53,37 @@ T rounded_point(T lo, T hi, std::int64_t intervals, std::int64_t i, Round round)
     return round(lower ? lo + offset : hi - offset);
 }
 
+// ``v`` truncated to int64, held inside its range (NaN is 0): converting a
+// double outside it is undefined, and an end of 2^63 is accepted.
+inline std::int64_t saturating_int64(double v) {
+    constexpr double kBound = 0x1p63;
+    if (std::isnan(v))
+        return 0;
+    if (v >= kBound)
+        return std::numeric_limits<std::int64_t>::max();
+    if (v <= -kBound)
+        return std::numeric_limits<std::int64_t>::min();
+    return static_cast<std::int64_t>(v);
+}
+
 // Writes the ``num`` points of a ``dt`` sequence from ``start`` to ``stop``
 // into ``out``.  ``Out`` must hold every value of ``dt``.  A single point is
-// ``start``.  For an integer ``dt`` the caller refuses ends that ``dt``
-// cannot hold, which have no conversion.
+// ``start``.
 template <typename Out>
 void fill(Dtype dt, double start, double stop, std::int64_t num, Out* out) {
-    // ``value(lo, hi, i)`` is point ``i`` between the ends as ``dt`` holds them.
-    const auto run = [&](auto convert, auto value) {
+    // ``value(lo, hi, i)`` is point ``i`` between the ends as ``dt`` holds
+    // them, and ``store`` turns a point into an ``Out``.
+    const auto run = [&](auto convert, auto value, auto store) {
         const auto lo = convert(start);
         if (num == 1) {
-            out[0] = static_cast<Out>(lo);
+            out[0] = store(lo);
             return;
         }
         const auto hi = convert(stop);
         for (std::int64_t i = 0; i < num; ++i)
-            out[i] = static_cast<Out>(value(lo, hi, i));
+            out[i] = store(value(lo, hi, i));
     };
+    const auto plain = [](auto v) { return static_cast<Out>(v); };
     const std::int64_t intervals = num - 1;
     const auto fused = [&](auto lo, auto hi, std::int64_t i) {
         return point(lo, hi, intervals, i);
@@ -87,30 +104,30 @@ void fill(Dtype dt, double start, double stop, std::int64_t num, Out* out) {
     };
     switch (dt) {
     case Dtype::F32:
-        run(to_f32, fused);
+        run(to_f32, fused, plain);
         break;
     case Dtype::F64:
-        run(to_f64, fused);
+        run(to_f64, fused, plain);
         break;
     case Dtype::F16:
         // Rounded from double in one step: through float32 first, an end just
         // past a half-way point rounds to the wrong neighbour.
-        run([](double v) { return static_cast<float>(static_cast<__fp16>(v)); }, each_rounded(f16));
+        run([](double v) { return static_cast<float>(static_cast<__fp16>(v)); }, each_rounded(f16),
+            plain);
         break;
     case Dtype::BF16:
-        run([&](double v) { return bf16(static_cast<float>(v)); }, each_rounded(bf16));
+        run([&](double v) { return bf16(static_cast<float>(v)); }, each_rounded(bf16), plain);
         break;
     case Dtype::C64:
-        run(to_f32, each_rounded(same));
+        run(to_f32, each_rounded(same), plain);
         break;
     case Dtype::C128:
-        run(to_f64, each_rounded(same));
+        run(to_f64, each_rounded(same), plain);
         break;
     default:
         run([](double v) { return std::trunc(v); },
-            [&](double lo, double hi, std::int64_t i) {
-                return static_cast<std::int64_t>(point(lo, hi, intervals, i));
-            });
+            [&](double lo, double hi, std::int64_t i) { return point(lo, hi, intervals, i); },
+            [](double v) { return static_cast<Out>(saturating_int64(v)); });
         break;
     }
 }

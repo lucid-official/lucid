@@ -47,6 +47,13 @@ TEST(Linspace, IntegerEndsAreTruncatedBeforeTheStep) {
     EXPECT_EQ(points(Dtype::I8, 0.85, 3.55, 3), (std::vector<double>{0, 1, 3}));
 }
 
+TEST(Linspace, AnIntegerEndPastInt64Saturates) {
+    std::vector<std::int64_t> out(3);
+    linear_space::fill(Dtype::I64, -0x1p63, 0x1p63, 3, out.data());
+    EXPECT_EQ(out, (std::vector<std::int64_t>{std::numeric_limits<std::int64_t>::min(), 0,
+                                              std::numeric_limits<std::int64_t>::max()}));
+}
+
 TEST(Linspace, OnePointIsTheStart) {
     constexpr double nan = std::numeric_limits<double>::quiet_NaN();
     EXPECT_EQ(points(Dtype::F32, 2.0, nan, 1), std::vector<double>{2.0});

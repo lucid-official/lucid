@@ -35,7 +35,6 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
-#include <limits>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -249,51 +248,6 @@ std::int64_t arange_length(double start, double stop, double step) {
     return static_cast<std::int64_t>(count);
 }
 
-// The largest magnitude ``dt`` holds, and for a signed integer the most
-// negative value below it.
-std::pair<double, double> value_range(Dtype dt) {
-    const auto of = []<typename T>() {
-        return std::pair{static_cast<double>(std::numeric_limits<T>::lowest()),
-                         static_cast<double>(std::numeric_limits<T>::max())};
-    };
-    switch (dt) {
-    case Dtype::I8:
-        return of.operator()<std::int8_t>();
-    case Dtype::I16:
-        return of.operator()<std::int16_t>();
-    case Dtype::I32:
-        return of.operator()<std::int32_t>();
-    case Dtype::I64:
-        return of.operator()<std::int64_t>();
-    case Dtype::F16:
-        return {-65504.0, 65504.0};
-    case Dtype::BF16:
-        return {-0x1.fep127, 0x1.fep127};
-    case Dtype::F32:
-    case Dtype::C64:
-        return of.operator()<float>();
-    default:
-        return of.operator()<double>();
-    }
-}
-
-// An end of a sequence that ``dt`` cannot hold is refused, as the reference
-// refuses it: a finite value past a float's range, and for an integer also
-// inf and NaN, which have no conversion.
-void require_end_fits(const char* op, double value, Dtype dt) {
-    const bool floating = is_floating_point(dt) || dt == Dtype::C64 || dt == Dtype::C128;
-    if (floating && !std::isfinite(value))
-        return;
-    const auto [lowest, highest] = value_range(dt);
-    // The 64-bit maximum is not a double; the one it rounds to is past it.
-    const bool below_top = dt == Dtype::I64 ? value < highest : value <= highest;
-    if (!(value >= lowest && below_top)) {
-        std::ostringstream os;
-        os << value << " cannot be held by " << dtype_name(dt);
-        ErrorBuilder(op).invalid_argument(os.str());
-    }
-}
-
 // A sequence fills a host buffer before it dispatches, which phantom mode
 // does not reach: under it, the sequence's shape and no buffer at all.
 TensorImplPtr phantom_sequence(const Shape& shape, Dtype dt, Device device, bool requires_grad) {
@@ -374,12 +328,6 @@ TensorImplPtr linspace_op(
     auto compute_cpu = [&](auto* p) { linear_space::fill(dt, start, stop, num, p); };
 
     const Dtype fill = sequence_fill_dtype(dt, "linspace", /*complex_ok=*/true);
-    // A single point is a fill of ``start``, which a half dtype takes past
-    // its range.
-    if (num >= 2 || (num == 1 && dt != Dtype::F16 && dt != Dtype::BF16))
-        require_end_fits("linspace", start, dt);
-    if (num >= 2)
-        require_end_fits("linspace", stop, dt);
     if (PhantomMode::is_enabled())
         return phantom_sequence(shape, dt, device, requires_grad);
     auto cpu = allocate_cpu(shape, fill);

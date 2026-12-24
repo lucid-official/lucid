@@ -9,6 +9,7 @@ rounds.
 
 import math
 import random
+from collections.abc import Callable
 from types import ModuleType
 
 import pytest
@@ -117,19 +118,50 @@ def test_zero_and_one_step(dtype: str, device: str) -> None:
 
 
 @pytest.mark.parametrize(
-    ("end", "dtype"),
+    ("end", "dtype", "cpp_type"),
     [
-        (128.0, "int8"),
-        (3e9, "int32"),
-        (math.inf, "int64"),
-        (math.nan, "int64"),
-        (1e6, "float16"),
-        (1e39, "float32"),
+        (128.0, "int8", "int8_t"),
+        (3e9, "int32", "int"),
+        (math.inf, "int64", "int64_t"),
+        (math.nan, "int64", "int64_t"),
+        (2**63, "int64", "int64_t"),  # the int is refused, the float is not
+        (1e6, "float16", "c10::Half"),
+        (1e39, "float32", "float"),
     ],
 )
-def test_an_end_the_dtype_cannot_hold_is_refused(end: float, dtype: str) -> None:
-    with pytest.raises(ValueError, match="cannot be held"):
-        lucid.linspace(0.0, end, 3, dtype=getattr(lucid, dtype))
+@pytest.mark.parametrize("name", ["linspace", "logspace"])
+def test_an_end_the_dtype_cannot_hold_is_refused(
+    name: str, end: float, dtype: str, cpp_type: str
+) -> None:
+    make = getattr(lucid, name)
+    message = f"value cannot be converted to type {cpp_type} without overflow"
+    for start, stop, steps in [(0.0, end, 3), (end, 0.0, 3)]:
+        with pytest.raises(RuntimeError, match=message):
+            make(start, stop, steps, dtype=getattr(lucid, dtype))
+    # No point reads no end, and one point does not read ``end``.
+    assert make(0.0, end, 0, dtype=getattr(lucid, dtype)).tolist() == []
+    make(0.0, end, 1, dtype=getattr(lucid, dtype))
+
+
+@pytest.mark.parametrize(
+    ("dtype", "start", "cpp_type"),
+    [("int8", 128.0, "int8_t"), ("float32", 1e39, "float"), ("int64", math.nan, "int64_t")],
+)
+def test_a_single_point_the_dtype_cannot_hold_is_refused(
+    dtype: str, start: float, cpp_type: str
+) -> None:
+    with pytest.raises(RuntimeError, match=f"type {cpp_type} without"):
+        lucid.linspace(start, 0.0, 1, dtype=getattr(lucid, dtype))
+
+
+@pytest.mark.parametrize("dtype", ["float16", "bfloat16"])
+def test_a_single_half_point_takes_a_start_past_its_range(dtype: str) -> None:
+    assert lucid.linspace(1e39, 0.0, 1, dtype=getattr(lucid, dtype)).tolist() == [math.inf]
+
+
+def test_an_int64_end_of_two_to_the_63_saturates(device: str) -> None:
+    t = lucid.linspace(0.0, 2.0**63, 3, dtype=lucid.int64, device=device)
+    assert t.tolist() == [0, 2**62, 2**63 - 1]
 
 
 def test_logspace_exponents_are_the_linspace_points() -> None:
@@ -199,3 +231,33 @@ def test_float64_logspace_matches_the_reference_bit_for_bit(ref: ModuleType, ste
         lo, hi = start % 3.0, end % 3.0
         want = ref.logspace(lo, hi, steps, dtype=ref.float64).tolist()
         assert lucid.logspace(lo, hi, steps, dtype=lucid.float64).tolist() == want
+
+
+_EDGES = [0.0, 200.0, 1e6, 1e39, -1e39, 2.0**63, 2**63, math.inf, math.nan]
+
+
+def _outcome(call: Callable[[], object]) -> str:
+    """``"ok"``, or the refusal's message."""
+    try:
+        call()
+    except RuntimeError as error:
+        return str(error)
+    return "ok"
+
+
+@pytest.mark.parity
+@pytest.mark.parametrize("dtype", _FLOATS + ["complex128"] + _INTS)
+@pytest.mark.parametrize("name", ["linspace", "logspace"])
+def test_sequence_ends_are_refused_where_the_reference_refuses(
+    ref: ModuleType, name: str, dtype: str
+) -> None:
+    for value in _EDGES:
+        for start, end, steps in [(value, 0.0, 3), (0.0, value, 3), (value, 0.0, 1),
+                                  (0.0, value, 1), (value, value, 0)]:  # fmt: skip
+            want = _outcome(
+                lambda: getattr(ref, name)(start, end, steps, dtype=getattr(ref, dtype))
+            )
+            got = _outcome(
+                lambda: getattr(lucid, name)(start, end, steps, dtype=getattr(lucid, dtype))
+            )
+            assert got == want, (start, end, steps)

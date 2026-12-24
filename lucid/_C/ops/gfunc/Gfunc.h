@@ -248,7 +248,8 @@ LUCID_API TensorImplPtr arange_op(
 // Raises
 // ------
 // LucidError
-//     If ``num < 0``, or an end is one ``dt`` cannot hold.
+//     If ``num < 0``.  An end ``dt`` cannot hold is refused by the Python
+//     factory; here an integer ``dt`` saturates it at the int64 range.
 LUCID_API TensorImplPtr linspace_op(double start,
                                     double stop,
                                     std::int64_t num,

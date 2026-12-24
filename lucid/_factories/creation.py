@@ -2,6 +2,7 @@ r"""
 Tensor creation functions: zeros, ones, empty, full, eye, arange, linspace, *_like.
 """
 
+import math
 import struct
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, SupportsFloat
@@ -9,6 +10,7 @@ from lucid._C import engine as _C_engine
 from lucid._dispatch import _default_dtype_enum_cached, normalize_factory_kwargs, _unwrap, _wrap
 from lucid._factories._build import _fill, _leaf, _python_scalar, _scalar_dtype
 from lucid._scalar_args import _as_int
+from lucid._scalar_cast import ScalarRead, cast_scalar
 from lucid._types import DeviceLike, DTypeLike
 
 if TYPE_CHECKING:
@@ -648,6 +650,29 @@ def arange(
     return _wrap(_leaf(impl, _rg))
 
 
+def _refuse_sequence_ends(
+    dtype: _C_engine.Dtype, start: float, end: float, count: int, base: float | None = None
+) -> None:
+    r"""Refuse the ends of a ``count``-point sequence that ``dtype`` cannot hold.
+
+    Only a check: the engine takes the ends as given and converts them itself
+    (a ``float16`` end is rounded from double in one step).  A single point is
+    assigned, which a half tensor takes past its range; with a ``base``
+    (``logspace``) it is the power, not the exponent, that must fit.
+    """
+    if count >= 2:
+        for value in (start, end):
+            cast_scalar(dtype, _python_scalar(value))
+    elif count == 1:
+        point = _python_scalar(start)
+        if base is not None:
+            try:
+                point = math.pow(base, start)
+            except (OverflowError, ValueError):
+                point = math.inf  # no finite value: only an integer dtype refuses it
+        cast_scalar(dtype, point, read=ScalarRead.ASSIGN)
+
+
 def linspace(
     start: float,
     end: float,
@@ -665,6 +690,10 @@ def linspace(
 
         x_k = \texttt{start} + k \cdot \frac{\texttt{end} - \texttt{start}}{\texttt{steps} - 1},
         \quad k = 0, 1, \ldots, \texttt{steps} - 1
+
+    The lower half counts up from ``start`` and the upper half down from ``end``,
+    the step taken in ``dtype`` and each point rounded as its arithmetic rounds.
+    An integer dtype truncates both ends first and then each point.
 
     Unlike `arange`, the interval is **closed** on both ends: ``start``
     and ``end`` are both included in the output, and the number of
@@ -691,6 +720,12 @@ def linspace(
     -------
     Tensor
         1-D tensor of shape ``(steps,)`` with evenly spaced values.
+
+    Raises
+    ------
+    RuntimeError
+        An end has no value in ``dtype`` (past its range, or inf / NaN for an
+        integer).  A single point reads only ``start``; a half takes any.
 
     Notes
     -----
@@ -734,6 +769,7 @@ def linspace(
     """
     _dt, _dev, _rg = normalize_factory_kwargs(dtype, device, requires_grad)
     count = _as_int("linspace", "steps", steps)
+    _refuse_sequence_ends(_dt, start, end, count)
     return _wrap(_leaf(_C_engine.linspace(start, end, count, _dt, _dev), _rg))
 
 
@@ -1046,11 +1082,9 @@ def logspace(
         \quad y_k = \texttt{start} + k \cdot \frac{\texttt{end} - \texttt{start}}{\texttt{steps} - 1},
         \quad k = 0, 1, \ldots, \texttt{steps} - 1
 
-    Equivalently, the exponents $y_k$ are linearly spaced (as in
-    `linspace`) and then the base is raised to those exponents.  The
-    result spans the range $[\texttt{base}^\texttt{start},\,
-    \texttt{base}^\texttt{end}]$ multiplicatively: consecutive elements
-    satisfy $x_{k+1} / x_k = \text{const}$.
+    The exponents $y_k$ are those of `linspace`.  The result spans
+    $[\texttt{base}^\texttt{start},\, \texttt{base}^\texttt{end}]$ multiplicatively:
+    consecutive elements satisfy $x_{k+1} / x_k = \text{const}$.
 
     Parameters
     ----------
@@ -1080,6 +1114,11 @@ def logspace(
     -------
     Tensor
         1-D tensor of shape ``(steps,)`` with geometrically spaced values.
+
+    Raises
+    ------
+    RuntimeError
+        An end, or a single point's ``base ** start``, has no value in ``dtype``.
 
     Notes
     -----
@@ -1120,5 +1159,6 @@ def logspace(
     """
     _dt, _dev, _rg = normalize_factory_kwargs(dtype, device, requires_grad)
     count = _as_int("logspace", "steps", steps)
+    _refuse_sequence_ends(_dt, start, end, count, base)
     impl = _C_engine.logspace(start, end, count, base, _dt, _dev)
     return _wrap(_leaf(impl, _rg))
