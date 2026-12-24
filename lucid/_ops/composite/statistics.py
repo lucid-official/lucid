@@ -2,6 +2,7 @@
 multinomial, poisson and the histogram family."""
 
 import math
+import struct
 from typing import Sequence, TYPE_CHECKING
 
 import lucid
@@ -32,12 +33,48 @@ from lucid._ops._reduce import (
     _variance_operands,
     _zero_safe_root,
 )
-from lucid._scalar_cast import number_arguments, refuse_tracked_number
+from lucid._scalar_cast import number_arguments
 
 if TYPE_CHECKING:
     from lucid._tensor.tensor import Tensor
 
 # ── quantile helpers ──────────────────────────────────────────────────────────
+
+
+def _to_float32(value: float) -> float:
+    """``value`` rounded to the nearest float32."""
+    return float(struct.unpack("f", struct.pack("f", value))[0])
+
+
+def _position(q: float, n: int, single: bool) -> float:
+    """Where quantile ``q`` falls among ``n`` sorted samples, in the input's precision.
+
+    The reference computes it in the input's dtype, so a ``q`` that lands on a sample in
+    float32 (``single``) is not a hair past it in a double.
+    """
+    return _to_float32(_to_float32(q) * (n - 1)) if single else q * (n - 1)
+
+
+def _tracked_weights(held: Sequence[_C_engine.TensorImpl]) -> list[Tensor] | None:
+    """``q``'s elements as tensors when it requires grad, else ``None``.
+
+    ``held`` is the operands past the input: ``q`` when it is a tensor, after the cast.
+    """
+    if not held or not held[0].requires_grad:
+        return None
+    q = _wrap(held[0])
+    return [q] if q.ndim == 0 else [q[i] for i in range(q.shape[0])]
+
+
+def _mix(low: Tensor, high: Tensor, frac: Tensor | float) -> Tensor:
+    """``low`` and ``high`` mixed linearly by ``frac``.
+
+    A ``frac`` that tracks gradients (``q`` requires grad) takes none from a NaN sample:
+    the lane is masked by the caller, and ``0 * nan`` would still reach ``q.grad``.
+    """
+    if isinstance(frac, lucid.Tensor) and frac.requires_grad:
+        frac = lucid.where(lucid.isnan(low) | lucid.isnan(high), frac.detach(), frac)
+    return low * (1.0 - frac) + high * frac
 
 
 def _quantile_sorted(
@@ -47,14 +84,22 @@ def _quantile_sorted(
     keepdim: bool,
     interpolation: str,
     n: int,
+    weights: Sequence[Tensor] | None = None,
 ) -> list[Tensor]:
-    """Core quantile computation on an already-sorted tensor."""
+    """Core quantile computation on an already-sorted tensor.
+
+    ``weights`` is ``q_list`` as tensors that require grad, when ``q`` does: the linear
+    rule's mixing fraction is then differentiated with respect to them.
+    """
     results = []
-    for qi in q_list:
-        idx_f = qi * (n - 1)
+    for k, qi in enumerate(q_list):
+        idx_f = _position(qi, n, sorted_x.dtype == lucid.float32)
         lo = int(math.floor(idx_f))
-        hi = min(lo + 1, n - 1)
-        frac = idx_f - lo
+        hi = int(math.ceil(idx_f))
+        frac: Tensor | float = idx_f - lo
+        if weights is not None:
+            # The same value, with the slope ``n - 1`` of the position in ``q``.
+            frac = (weights[k] - weights[k].detach()) * (n - 1) + frac
 
         if dim is None:
             val_lo = sorted_x[lo]
@@ -66,7 +111,7 @@ def _quantile_sorted(
             val_hi = sorted_x.index_select(dim, hi_t).squeeze(dim)
 
         if interpolation == "linear":
-            val = val_lo * (1.0 - frac) + val_hi * frac
+            val = _mix(val_lo, val_hi, frac)
         elif interpolation == "lower":
             val = val_lo
         elif interpolation == "higher":
@@ -93,7 +138,7 @@ def _quantile_sorted(
 def _nanquantile_along(
     sorted_x: Tensor,
     counts: Tensor,
-    q_list: Sequence[float],
+    q_list: Sequence[float | Tensor],
     dim: int,
     keepdim: bool,
     interpolation: str,
@@ -123,11 +168,10 @@ def _nanquantile_along(
     for qi in q_list:
         pos = last * qi
         lo = lucid.floor(pos)
-        hi = lucid.minimum(lo + 1.0, last)
+        hi = lucid.ceil(pos)
 
         if interpolation == "linear":
-            frac = pos - lo
-            val = _gather(lo) * (1.0 - frac) + _gather(hi) * frac
+            val = _mix(_gather(lo), _gather(hi), pos - lo)
         elif interpolation == "lower":
             val = _gather(lo)
         elif interpolation == "higher":
@@ -151,8 +195,6 @@ def _read_q(op: str, q: float | Tensor) -> tuple[list[float], bool, bool]:
     (:func:`_require_q_matches`).
     """
     if isinstance(q, lucid.Tensor):
-        # The samples are picked and mixed by ``q``'s value, outside the graph.
-        refuse_tracked_number(q, op, "q")
         if q.ndim > 1:
             raise _C_engine.InvalidArgument("quantile() q must be a scalar or 1D tensor")
         if q.ndim == 0:
@@ -233,7 +275,9 @@ def quantile(
         tensor without the leading quantile axis; a 1-D tensor adds a
         leading axis of length ``len(q)``.  A tensor ``q`` has the dtype and
         device of ``input`` and at most one dimension; a list or tuple is
-        not accepted — pass ``lucid.tensor(q, dtype=input.dtype)``.
+        not accepted — pass ``lucid.tensor(q, dtype=input.dtype)``.  A ``q``
+        that requires grad is differentiated under ``'linear'``; the other
+        rules are piecewise constant in it and leave ``q.grad`` ``None``.
     dim : int, optional
         Axis along which to reduce.  ``None`` (default) reduces over
         the flattened input.
@@ -278,6 +322,7 @@ def quantile(
         # After the cast: the reference widens a half under autocast, and refuses it otherwise.
         refuse_half("quantile", input)
         _require_q_matches(xi, held)
+        weights = _tracked_weights(held)
 
         # A NaN anywhere in the slice poisons its quantile — that is the whole
         # difference from :func:`nanquantile`, and it has to be stated rather
@@ -290,7 +335,9 @@ def quantile(
             flat = input.reshape(-1)
             sorted_x = lucid.sort(flat).values
             n = flat.shape[0]
-            results = _quantile_sorted(sorted_x, q_list, None, keepdim, interpolation, n)
+            results = _quantile_sorted(
+                sorted_x, q_list, None, keepdim, interpolation, n, weights
+            )
             nans = lucid.isnan(flat).sum()
         else:
             if input.ndim == 0:
@@ -299,7 +346,9 @@ def quantile(
                 input, dim, keepdim = input.reshape(1), 0, False
             sorted_x = lucid.sort(input, dim).values
             n = input.shape[dim]
-            results = _quantile_sorted(sorted_x, q_list, dim, keepdim, interpolation, n)
+            results = _quantile_sorted(
+                sorted_x, q_list, dim, keepdim, interpolation, n, weights
+            )
             nans = lucid.isnan(input).sum(dim=dim, keepdim=keepdim)
         results = [lucid.where(nans == 0, r, lucid.full_like(r, math.nan)) for r in results]
 
@@ -390,7 +439,7 @@ def nanquantile(
         results = _nanquantile_along(
             sorted_x,
             non_nan_count,
-            q_list,
+            _tracked_weights(held) or q_list,
             along,
             keepdim and dim is not None and input.ndim > 0,
             interpolation,

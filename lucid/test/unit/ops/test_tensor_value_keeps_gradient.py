@@ -256,12 +256,10 @@ class TestEveryRealArgument:
             lambda x, v: F.pad(x, (1, 1), value=v),
             lambda x, v: lucid.constant_pad_nd(x, (1, 1), v),
             lambda x, v: lucid.linalg.pinv(lucid.eye(2), rtol=v),
-            lambda x, v: lucid.quantile(x, v),
-            lambda x, v: x.quantile(v),
             lambda x, v: lucid.gradient(x, spacing=v),
             lambda x, v: x.renorm(v, 0, 1.0),
         ],
-        ids=["pad", "constant_pad_nd", "pinv", "quantile", "method", "gradient", "renorm"],
+        ids=["pad", "constant_pad_nd", "pinv", "gradient", "renorm"],
     )
     def test_arguments_beside_the_table(self, call: Call) -> None:
         with pytest.raises(TypeError, match="must be Number"):

@@ -13,6 +13,9 @@ every floating tensor an op is handed, so a half ``q`` beside a half input is an
 
 Every case runs through the four spellings, and ``-m parity`` holds the classes and the messages
 to the reference.
+
+A ``q`` that requires grad is differentiated (LCD-1176), and the upper sample of a position is its
+ceiling, so ``'higher'`` and ``'midpoint'`` at a position that lands on a sample answer it.
 """
 
 from collections.abc import Callable
@@ -367,3 +370,82 @@ def test_autocast_casts_both_operands_alike(
         got = getattr(lucid, op)(_of(_VECTOR, x_dtype), _of([0.25, 0.75], q_dtype))
     assert str(want.dtype).endswith(str(got.dtype).removeprefix("lucid."))
     assert got.tolist() == pytest.approx(want.tolist())
+
+
+# ── gradient of q, and the upper sample (LCD-1176) ──────────────────────────────────────────────
+
+
+@pytest.mark.parametrize("op", ["quantile", "nanquantile"])
+def test_the_linear_rule_differentiates_q(device: str, op: str) -> None:
+    x = _of([3.0, 0.0, 2.0, 7.0], "float32", device)
+    q = _of([0.5, 0.0, 1.0], "float32", device)
+    q.requires_grad_(True)
+    out = getattr(lucid, op)(x, q)
+    assert out.tolist() == [2.5, 0.0, 7.0]
+    out.sum().backward()
+    # Samples 2 and 3 bracket the middle; an end of the range is a sample, where the slope is 0.
+    assert q.grad is not None
+    assert q.grad.tolist() == [3.0, 0.0, 0.0]
+
+
+@pytest.mark.parametrize("interpolation", ["lower", "higher", "nearest", "midpoint"])
+def test_a_piecewise_constant_rule_leaves_q_grad_none(interpolation: str) -> None:
+    x = _of(_VECTOR, "float32")
+    x.requires_grad_(True)
+    q = _of(0.5, "float32")
+    q.requires_grad_(True)
+    lucid.quantile(x, q, interpolation=interpolation).backward()
+    assert q.grad is None
+
+
+def test_a_nan_sample_gives_q_no_gradient() -> None:
+    x = _of([[1.0, float("nan"), 4.0], [1.0, 2.0, 4.0]], "float32")
+    q = _of([0.25, 0.6], "float32")
+    q.requires_grad_(True)
+    out = lucid.quantile(x, q, 1)
+    out.nansum().backward()
+    assert q.grad is not None
+    assert q.grad.tolist() == pytest.approx([2.0, 4.0])
+
+
+@pytest.mark.parametrize("op", ["quantile", "nanquantile"])
+@pytest.mark.parametrize(
+    ("data", "q", "interpolation", "expected"),
+    [
+        ([0.0, 1.0, 2.0], 0.5, "higher", 1.0),
+        ([0.0, 1.0, 2.0], 0.0, "midpoint", 0.0),
+        ([0.0, 1.0, float("inf")], 0.5, "linear", 1.0),
+        # 7 / 13 is sample 7 in a double and a hair past it in float32, the input's precision.
+        (list(map(float, range(14))), 7 / 13, "higher", 8.0),
+    ],
+)
+def test_the_position_is_taken_in_the_inputs_precision(
+    op: str, data: list[float], q: float, interpolation: str, expected: float
+) -> None:
+    out = getattr(lucid, op)(_of(data, "float32"), q, interpolation=interpolation)
+    assert out.item() == expected
+
+
+@pytest.mark.parity
+@pytest.mark.parametrize("op", ["quantile", "nanquantile"])
+@pytest.mark.parametrize("interpolation", ["linear", "lower", "higher", "nearest", "midpoint"])
+@pytest.mark.parametrize("dtype", ["float32", "float64"])
+def test_values_and_q_gradient_match_the_reference(
+    ref: ModuleType, op: str, interpolation: str, dtype: str
+) -> None:
+    data = [[3.0, 0.0, 2.0, 7.0, -1.0], [9.0, 4.0, 4.0, 1.0, 5.0]]
+    points = [0.0, 0.2, 0.25, 0.3, 0.6, 0.75, 1.0]
+
+    def answer(fw: ModuleType) -> tuple[list[object], object]:
+        x = fw.tensor(data, dtype=getattr(fw, dtype))
+        q = fw.tensor(points, dtype=getattr(fw, dtype))
+        q.requires_grad_(True)
+        out = getattr(fw, op)(x, q, 1, interpolation=interpolation)
+        if out.requires_grad:
+            out.sum().backward()
+        return out.tolist(), None if q.grad is None else q.grad.tolist()
+
+    values, grad = answer(lucid)
+    expected_values, expected_grad = answer(ref)
+    assert values == [pytest.approx(row, abs=1e-5) for row in expected_values]
+    assert grad == (None if expected_grad is None else pytest.approx(expected_grad, abs=1e-4))
