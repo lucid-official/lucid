@@ -780,3 +780,20 @@ def test_land_leaves_the_landed_worktree_with_no_claims(scratch: Scratch) -> Non
     assert result.returncode == 0, result.stdout + result.stderr
     commit_file(scratch, scratch.main, "c.txt")
     assert claims_of(scratch, scratch.a) == set()
+
+
+def test_a_stale_whitelist_entry_is_reported_before_a_land(tmp_path: Path) -> None:
+    """CI checks the vulture whitelist on main only; `land` asks the same test first."""
+    spec = importlib.util.spec_from_file_location("agent_ws", AGENT_WS)
+    assert spec is not None and spec.loader is not None
+    agent_ws = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(agent_ws)
+    gate = tmp_path / "tools/test_quality_gate.py"
+    touched = {"lucid/a.py"}
+    assert agent_ws.stale_whitelist_entries(tmp_path, sys.executable, touched) == ""  # no gate yet
+    gate.parent.mkdir()
+    gate.write_text("def test_every_whitelist_entry_is_needed():\n    assert 0, 'line 76: gone'\n")
+    assert "line 76: gone" in agent_ws.stale_whitelist_entries(tmp_path, sys.executable, touched)
+    assert agent_ws.stale_whitelist_entries(tmp_path, sys.executable, {"README.md"}) == ""
+    gate.write_text("def test_every_whitelist_entry_is_needed():\n    pass\n")
+    assert agent_ws.stale_whitelist_entries(tmp_path, sys.executable, touched) == ""

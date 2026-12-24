@@ -1117,6 +1117,12 @@ def cmd_land(args: argparse.Namespace) -> int:
         if judge_slop(wt, py, MAIN_BRANCH, args.allow_slop):
             raise WorkspaceError("quality gate refused the land (SLOP DELTA above)", code=SLOP_EXIT)
 
+        # 2b'. Code that starts to read a whitelisted name makes its vulture entry
+        #      stale; --diff does not see that and CI fails on main (LCD-1155, LCD-1080).
+        stale = stale_whitelist_entries(wt, py, touched)
+        if stale:
+            raise WorkspaceError(stale, code=SLOP_EXIT)
+
         # 2c. Changed-line coverage ratchet (LCD-269): fail-closed on missing or
         #     stale coverage data as well as changed-line coverage below 90%.
         cov_rc = judge_coverage(wt, py, MAIN_BRANCH, touched, args.allow_slop)
@@ -1570,6 +1576,24 @@ def audit_baseline_errors(wt: Path, touched: set[str]) -> str:
         check=False,
     )
     return "" if proc.returncode == 0 else (proc.stdout + proc.stderr).strip()
+
+
+def stale_whitelist_entries(wt: Path, py: str, touched: set[str]) -> str:
+    """CI's vulture-whitelist check on *wt* (~12 s); empty when it passes or cannot apply."""
+    test = "tools/test_quality_gate.py"
+    if not any(f.startswith("lucid/") and f.endswith(".py") for f in touched):
+        return ""
+    if not (wt / test).exists():
+        return ""
+    proc = subprocess.run(
+        [py, "-m", "pytest", test, "-k", "every_whitelist", "-q", "-p", "no:cacheprovider"],
+        cwd=wt,
+        env=repo_env(),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return "" if proc.returncode == 0 else (proc.stdout + proc.stderr)[-1500:].strip()
 
 
 def judge_slop(wt: Path, py: str, base: str, allow: str | None) -> int:
