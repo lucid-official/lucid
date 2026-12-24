@@ -2,9 +2,10 @@
 //
 // Implements the LayerNorm and RMSNorm forward and backward passes declared in
 // Norm.h, parallelised across rows via cpu::parallel_for and vectorised with
-// Apple Silicon NEON SIMD accumulators, and the BatchNorm and GroupNorm forward and
+// Apple Silicon NEON SIMD accumulators, the BatchNorm and GroupNorm forward and
 // backward (training and inference), parallelised across channels or groups and
-// vectorised through vDSP.
+// vectorised through vDSP, and the Lp and Global Response normalisations on the same
+// helpers.
 
 #include "Norm.h"
 
@@ -18,6 +19,7 @@
 
 #include "../GradMask.h"
 #include "BatchNormEval.h"
+#include "GlobalResponseNorm.h"
 #include "NullSafeBytes.h"
 #include "Parallel.h"
 #include "Vdsp.h"
@@ -1112,6 +1114,172 @@ void gn_forward_unit(const NormForwardOperands<T>& op,
     }
 }
 
+// ── Lp and Global Response normalisation ─────────────────────────────────
+//
+// Both reduce independent slices (a slice along the axis; a (sample, channel)
+// plane) and then rewrite every element from its slice's numbers.  Slices are
+// units of parallel work whose sums accumulate in a fixed order; the
+// elementwise pass may be cut anywhere.  Neither depends on the core count.
+
+// ``fn(run, begin, end)`` over the flat elements ``[begin, end)`` of run ``run``, the
+// runs being ``len`` contiguous values each, in parallel.  Elementwise work only.
+template <class Fn>
+void for_each_run(std::size_t runs, std::size_t len, const Fn& fn) {
+    parallel_for(runs * len, kPlaneElemGrain, [&](std::size_t lo, std::size_t hi) {
+        for (std::size_t i = lo; i < hi;) {
+            const std::size_t run = i / len;
+            const std::size_t end = std::min(hi, (run + 1) * len);
+            fn(run, i, end);
+            i = end;
+        }
+    });
+}
+
+// ``fn(begin, end, slice_of)`` over contiguous runs of the elements of an ``LpExtent``,
+// ``slice_of(i)`` being the slice of element ``i`` of the run.
+template <class Fn>
+void lp_for_each_run(const LpExtent& e, const Fn& fn) {
+    if (e.inner == 1) {
+        for_each_run(e.outer, e.len, [&](std::size_t o, std::size_t begin, std::size_t end) {
+            fn(begin, end, [o](std::size_t) { return o; });
+        });
+        return;
+    }
+    for_each_run(e.outer * e.len, e.inner,
+                 [&](std::size_t run, std::size_t begin, std::size_t end) {
+                     const std::size_t row = run * e.inner;
+                     const std::size_t first = (run / e.len) * e.inner;
+                     fn(begin, end, [row, first](std::size_t i) { return first + (i - row); });
+                 });
+}
+
+// ``<g, x * inv>`` of every slice into ``proj``.  A cell is a tile of adjacent slices
+// over one block of the axis, its rows added in order; the blocks' partials are then
+// added in order, so the cut depends on the shape alone.
+template <typename T>
+void lp_projections(
+    const T* x, const T* g, const double* inv, const LpExtent& e, std::vector<double>& proj) {
+    const std::size_t block = PNorm<T>::kBlock;
+    const std::size_t blocks = (e.len + block - 1) / block;
+    const std::size_t tile = std::min(e.inner, kColumnTile);
+    const std::size_t tiles = (e.inner + tile - 1) / tile;
+    std::vector<double> part(blocks * e.slices(), 0.0);
+    const std::size_t per_cell = std::max<std::size_t>(1, std::min(e.len, block) * tile);
+    parallel_for(e.outer * tiles * blocks, std::max<std::size_t>(1, kPlaneElemGrain / per_cell),
+                 [&](std::size_t lo, std::size_t hi) {
+                     for (std::size_t cell = lo; cell < hi; ++cell) {
+                         const std::size_t k = cell % blocks;
+                         const std::size_t o = cell / blocks / tiles;
+                         const std::size_t c0 = (cell / blocks - o * tiles) * tile;
+                         const std::size_t m = std::min(tile, e.inner - c0);
+                         const std::size_t s0 = o * e.inner + c0;
+                         const std::size_t end = std::min(e.len, (k + 1) * block);
+                         double acc[kColumnTile] = {};
+                         for (std::size_t a = k * block; a < end; ++a) {
+                             const std::size_t at = o * e.len * e.inner + a * e.inner + c0;
+                             for (std::size_t n = 0; n < m; ++n)
+                                 acc[n] += static_cast<double>(g[at + n]) *
+                                           (static_cast<double>(x[at + n]) * inv[s0 + n]);
+                         }
+                         std::copy_n(acc, m, part.data() + k * e.slices() + s0);
+                     }
+                 });
+    for (std::size_t k = 0; k < blocks; ++k)
+        for (std::size_t s = 0; s < e.slices(); ++s)
+            proj[s] += part[k * e.slices() + s];
+}
+
+// ``sum(x^2)`` of a plane.  The squares are taken in ``T``, so a magnitude whose square
+// leaves ``T`` behaves as it does in the other streams; the block partials add in double.
+template <typename T>
+double plane_sum_squares(const T* x, std::size_t n) {
+    double total = 0.0;
+    for (std::size_t off = 0; off < n; off += kPlaneBlock) {
+        const std::size_t len = std::min(kPlaneBlock, n - off);
+        total += static_cast<double>(PlaneVdsp<T>::dot(x + off, x + off, len));
+    }
+    return total;
+}
+
+// ``G`` of every plane into ``norms`` (batch * channels) and its channel mean into
+// ``means`` (batch).  The forward and the backward both need them.
+template <typename T>
+void grn_global_norms(const T* x,
+                      const NormExtent& shape,
+                      std::vector<T>& norms,
+                      std::vector<T>& means) {
+    const std::size_t planes = shape.batch * shape.channels;
+    norms.assign(planes, T{0});
+    means.assign(shape.batch, T{0});
+    const std::size_t grain =
+        std::max<std::size_t>(1, kPlaneElemGrain / std::max<std::size_t>(1, shape.spatial));
+    parallel_for(planes, grain, [&](std::size_t lo, std::size_t hi) {
+        for (std::size_t bc = lo; bc < hi; ++bc)
+            norms[bc] = static_cast<T>(
+                std::sqrt(plane_sum_squares(offset_or_null(x, bc * shape.spatial), shape.spatial)));
+    });
+    for (std::size_t b = 0; b < shape.batch; ++b) {
+        double sum = 0.0;
+        for (std::size_t c = 0; c < shape.channels; ++c)
+            sum += static_cast<double>(norms[b * shape.channels + c]);
+        means[b] = static_cast<T>(sum / static_cast<double>(shape.channels));
+    }
+}
+
+// ``sum(grad * x)`` of every plane: the whole of dgamma (times Nx), of dbeta, and of the
+// term the dx path starts from.
+template <typename T>
+std::vector<double> grn_plane_dots(const T* x, const T* grad, const NormExtent& shape) {
+    const std::size_t planes = shape.batch * shape.channels;
+    std::vector<double> dots(planes, 0.0);
+    const std::size_t grain =
+        std::max<std::size_t>(1, kPlaneElemGrain / std::max<std::size_t>(1, shape.spatial));
+    parallel_for(planes, grain, [&](std::size_t lo, std::size_t hi) {
+        T scratch[kPlaneBlock];
+        for (std::size_t bc = lo; bc < hi; ++bc) {
+            const std::size_t at = bc * shape.spatial;
+            PlaneSums sums;
+            plane_sums(offset_or_null(x, at), offset_or_null(grad, at), T{0}, shape.spatial,
+                       {false, true}, sums, scratch);
+            dots[bc] = sums.gx;
+        }
+    });
+    return dots;
+}
+
+// dG is the gradient reaching each plane's norm G, through both Nx = G / d and the
+// channel mean inside d; dx then adds the path through G = |x|.
+template <typename T>
+void grn_backward_dx(const GrnBackwardOperands<T>& op,
+                     const NormExtent& shape,
+                     const std::vector<double>& dots,
+                     double eps) {
+    std::vector<T> norms, means;
+    grn_global_norms(op.x, shape, norms, means);
+    std::vector<T> dg(norms.size());
+    for (std::size_t b = 0; b < shape.batch; ++b) {
+        const std::size_t row = b * shape.channels;
+        const double denom = static_cast<double>(means[b] + static_cast<T>(eps));
+        double sum_ag = 0.0;
+        for (std::size_t c = 0; c < shape.channels; ++c)
+            sum_ag += dots[row + c] * static_cast<double>(op.gamma[c]) *
+                      static_cast<double>(norms[row + c]);
+        const double common = -sum_ag / (denom * denom) / static_cast<double>(shape.channels);
+        for (std::size_t c = 0; c < shape.channels; ++c)
+            dg[row + c] =
+                static_cast<T>(dots[row + c] * static_cast<double>(op.gamma[c]) / denom + common);
+    }
+    for_each_run(dg.size(), shape.spatial, [&](std::size_t bc, std::size_t begin, std::size_t end) {
+        const std::size_t c = bc % shape.channels;
+        const T scale = op.gamma[c] * op.nx[bc];
+        const T beta = op.beta[c];
+        const T slope = dg[bc];
+        const T inv_norm = (norms[bc] > T{0}) ? T{1} / norms[bc] : T{0};
+        for (std::size_t i = begin; i < end; ++i)
+            op.dx[i] = scale * op.grad[i] + beta * op.grad[i] + slope * op.x[i] * inv_norm;
+    });
+}
+
 }  // namespace
 
 template <typename T>
@@ -1294,6 +1462,111 @@ void group_norm_backward(const NormBackwardOperands<T>& op, const NormExtent& sh
     gn_reduce_over_batch(op, shape, g_out, gx_out);
 }
 
+template <typename T>
+void lp_normalize_forward_typed(
+    const T* x, T* y, T* norm, const LpExtent& extent, double ord, double eps) {
+    p_norm_typed(x, norm, extent.outer, extent.len, extent.inner, ord);
+    const T floor = static_cast<T>(eps);
+    parallel_for(extent.slices(), kPlaneElemGrain, [&](std::size_t lo, std::size_t hi) {
+        for (std::size_t s = lo; s < hi; ++s) {
+            const T nm = norm[s];
+            // ``max(nm, eps)``, written so a NaN norm survives it: ``nm > eps`` is
+            // false for NaN, and the ternary would otherwise divide the row by eps
+            // (``std::fmax`` returns the non-NaN operand, the same swallowing).
+            const T denom = (nm > floor || nm != nm) ? nm : floor;
+            norm[s] = nm < floor ? -denom : denom;
+        }
+    });
+    lp_for_each_run(extent, [&](std::size_t begin, std::size_t end, auto slice_of) {
+        for (std::size_t i = begin; i < end; ++i)
+            y[i] = x[i] / std::abs(norm[slice_of(i)]);
+    });
+}
+
+template <typename T>
+void lp_normalize_backward_typed(const LpNormalizeBackwardOperands<T>& op,
+                                 const LpExtent& extent,
+                                 double ord) {
+    if (extent.numel() == 0)
+        return;
+    // ``d`` is at least eps, so its inverse is finite for any eps above ~1e-308.
+    std::vector<double> inv(extent.slices());
+    for (std::size_t s = 0; s < inv.size(); ++s)
+        inv[s] = 1.0 / static_cast<double>(std::abs(op.norm[s]));
+    std::vector<double> proj(extent.slices(), 0.0);
+    lp_projections(op.x, op.g, inv.data(), extent, proj);
+    for (std::size_t s = 0; s < proj.size(); ++s)
+        if (op.norm[s] < T{0})
+            proj[s] = 0.0;
+
+    const auto apply = [&](auto weight) {
+        lp_for_each_run(extent, [&](std::size_t begin, std::size_t end, auto slice_of) {
+            for (std::size_t i = begin; i < end; ++i) {
+                const std::size_t s = slice_of(i);
+                const double u = static_cast<double>(op.x[i]) * inv[s];
+                op.dx[i] =
+                    static_cast<T>((static_cast<double>(op.g[i]) - weight(u) * proj[s]) * inv[s]);
+            }
+        });
+    };
+    if (ord == 2.0) {
+        apply([](double u) { return u; });
+        return;
+    }
+    const LpPower power(ord - 1.0);
+    apply([&](double u) {
+        const double sgn = u > 0.0 ? 1.0 : (u < 0.0 ? -1.0 : 0.0);
+        return sgn * power(std::abs(u));
+    });
+}
+
+template <typename T>
+void global_response_norm_forward_typed(const GrnForwardOperands<T>& op,
+                                        const NormExtent& shape,
+                                        double eps) {
+    std::vector<T> norms, means;
+    grn_global_norms(op.x, shape, norms, means);
+    for (std::size_t b = 0; b < shape.batch; ++b) {
+        const T denom = means[b] + static_cast<T>(eps);
+        for (std::size_t c = 0; c < shape.channels; ++c)
+            op.nx[b * shape.channels + c] = norms[b * shape.channels + c] / denom;
+    }
+    for_each_run(norms.size(), shape.spatial,
+                 [&](std::size_t bc, std::size_t begin, std::size_t end) {
+                     const std::size_t c = bc % shape.channels;
+                     const T n = op.nx[bc];
+                     const T gamma = op.gamma[c];
+                     const T beta = op.beta[c];
+                     for (std::size_t i = begin; i < end; ++i)
+                         op.y[i] = gamma * (op.x[i] * n) + beta * op.x[i];
+                 });
+}
+
+template <typename T>
+void global_response_norm_backward_typed(const GrnBackwardOperands<T>& op,
+                                         const NormExtent& shape,
+                                         double eps) {
+    if (none_set(op.dx, op.dgamma, op.dbeta))
+        return;
+    const std::vector<double> dots = grn_plane_dots(op.x, op.grad, shape);
+    for (std::size_t c = 0; c < shape.channels; ++c) {
+        double sum_dot_nx = 0.0;
+        double sum_dot = 0.0;
+        for (std::size_t b = 0; b < shape.batch; ++b) {
+            const std::size_t bc = b * shape.channels + c;
+            if (op.dgamma)
+                sum_dot_nx += dots[bc] * static_cast<double>(op.nx[bc]);
+            sum_dot += dots[bc];
+        }
+        if (op.dgamma)
+            op.dgamma[c] = static_cast<T>(sum_dot_nx);
+        if (op.dbeta)
+            op.dbeta[c] = static_cast<T>(sum_dot);
+    }
+    if (op.dx)
+        grn_backward_dx(op, shape, dots, eps);
+}
+
 template void
 batch_norm_forward<float>(const NormForwardOperands<float>&, const NormExtent&, double);
 template void
@@ -1316,6 +1589,28 @@ template void batch_norm_eval_backward<float>(const BatchNormEvalBackwardOperand
                                               const NormExtent&);
 template void batch_norm_eval_backward<double>(const BatchNormEvalBackwardOperands<double>&,
                                                const NormExtent&);
+template void
+lp_normalize_forward_typed<float>(const float*, float*, float*, const LpExtent&, double, double);
+template void lp_normalize_backward_typed<float>(const LpNormalizeBackwardOperands<float>&,
+                                                 const LpExtent&,
+                                                 double);
+template void global_response_norm_forward_typed<float>(const GrnForwardOperands<float>&,
+                                                        const NormExtent&,
+                                                        double);
+template void global_response_norm_backward_typed<float>(const GrnBackwardOperands<float>&,
+                                                         const NormExtent&,
+                                                         double);
+template void lp_normalize_forward_typed<double>(
+    const double*, double*, double*, const LpExtent&, double, double);
+template void lp_normalize_backward_typed<double>(const LpNormalizeBackwardOperands<double>&,
+                                                  const LpExtent&,
+                                                  double);
+template void global_response_norm_forward_typed<double>(const GrnForwardOperands<double>&,
+                                                         const NormExtent&,
+                                                         double);
+template void global_response_norm_backward_typed<double>(const GrnBackwardOperands<double>&,
+                                                          const NormExtent&,
+                                                          double);
 
 void layer_norm_forward_f32(const float* x,
                             const float* gamma,

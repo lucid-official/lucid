@@ -519,21 +519,14 @@ std::vector<Storage> CpuBackend::lp_normalize_forward(
         return detail::back_to_f16(
             lp_normalize_forward(detail::as_f32(x), x_shape, ord, axis, eps, Dtype::F32), dt);
     const auto& xs = std::get<CpuStorage>(x);
-    const std::size_t numel = shape_numel(x_shape);
-    int outer = 1, inner = 1;
-    const int rank = static_cast<int>(x_shape.size());
-    for (int i = 0; i < axis; ++i)
-        outer *= static_cast<int>(x_shape[i]);
-    for (int i = axis + 1; i < rank; ++i)
-        inner *= static_cast<int>(x_shape[i]);
-    const int axis_len = static_cast<int>(x_shape[axis]);
-    auto y_cpu = alloc_cpu(numel, dt);
-    auto norm_cpu = alloc_cpu(static_cast<std::size_t>(outer) * inner, dt);
+    const cpu::LpExtent extent = cpu::LpExtent::along(x_shape, static_cast<std::size_t>(axis));
+    auto y_cpu = alloc_cpu(shape_numel(x_shape), dt);
+    auto norm_cpu = alloc_cpu(extent.slices(), dt);
     auto run = [&](auto tag) {
         using T = decltype(tag);
-        cpu::lp_normalize_forward_typed(
-            reinterpret_cast<const T*>(xs.ptr.get()), reinterpret_cast<T*>(y_cpu.ptr.get()),
-            reinterpret_cast<T*>(norm_cpu.ptr.get()), outer, axis_len, inner, ord, eps);
+        cpu::lp_normalize_forward_typed(reinterpret_cast<const T*>(xs.ptr.get()),
+                                        reinterpret_cast<T*>(y_cpu.ptr.get()),
+                                        reinterpret_cast<T*>(norm_cpu.ptr.get()), extent, ord, eps);
     };
     if (dt == Dtype::F32)
         run(float{});
@@ -589,21 +582,14 @@ Storage CpuBackend::lp_normalize_backward(const Storage& x,
     const auto& xs = std::get<CpuStorage>(x);
     const auto& ns = std::get<CpuStorage>(saved_norm);
     const auto& gs = std::get<CpuStorage>(grad_out);
-    const std::size_t numel = shape_numel(x_shape);
-    int outer = 1, inner = 1;
-    const int rank = static_cast<int>(x_shape.size());
-    for (int i = 0; i < axis; ++i)
-        outer *= static_cast<int>(x_shape[i]);
-    for (int i = axis + 1; i < rank; ++i)
-        inner *= static_cast<int>(x_shape[i]);
-    const int axis_len = static_cast<int>(x_shape[axis]);
-    auto dx_cpu = alloc_cpu(numel, dt);
+    const cpu::LpExtent extent = cpu::LpExtent::along(x_shape, static_cast<std::size_t>(axis));
+    auto dx_cpu = alloc_cpu(shape_numel(x_shape), dt);
     auto run = [&](auto tag) {
         using T = decltype(tag);
-        cpu::lp_normalize_backward_typed(
+        const cpu::LpNormalizeBackwardOperands<T> op{
             reinterpret_cast<const T*>(xs.ptr.get()), reinterpret_cast<const T*>(ns.ptr.get()),
-            reinterpret_cast<const T*>(gs.ptr.get()), reinterpret_cast<T*>(dx_cpu.ptr.get()), outer,
-            axis_len, inner, ord);
+            reinterpret_cast<const T*>(gs.ptr.get()), reinterpret_cast<T*>(dx_cpu.ptr.get())};
+        cpu::lp_normalize_backward_typed(op, extent, ord);
     };
     if (dt == Dtype::F32)
         run(float{});
@@ -625,19 +611,20 @@ std::vector<Storage> CpuBackend::global_response_norm_forward(const Storage& x,
             global_response_norm_forward(detail::as_f32(x), detail::as_f32(gamma),
                                          detail::as_f32(beta), x_shape, eps, Dtype::F32),
             dt);
-    const int B = static_cast<int>(x_shape[0]);
-    const int C = static_cast<int>(x_shape[1]);
-    const int spatial = static_cast<int>(x_shape[2] * x_shape[3]);
-    auto y_cpu = alloc_cpu(static_cast<std::size_t>(B) * C * spatial, dt);
-    auto nx_cpu = alloc_cpu(static_cast<std::size_t>(B) * C, dt);
+    const cpu::NormExtent extent{static_cast<std::size_t>(x_shape[0]),
+                                 static_cast<std::size_t>(x_shape[1]),
+                                 static_cast<std::size_t>(x_shape[2] * x_shape[3])};
+    auto y_cpu = alloc_cpu(extent.batch * extent.channels * extent.spatial, dt);
+    auto nx_cpu = alloc_cpu(extent.batch * extent.channels, dt);
     auto run = [&](auto tag) {
         using T = decltype(tag);
         auto in = [](const Storage& s) {
             return reinterpret_cast<const T*>(std::get<CpuStorage>(s).ptr.get());
         };
-        cpu::global_response_norm_forward_typed(
-            in(x), in(gamma), in(beta), reinterpret_cast<T*>(y_cpu.ptr.get()),
-            reinterpret_cast<T*>(nx_cpu.ptr.get()), B, C, spatial, eps);
+        const cpu::GrnForwardOperands<T> op{in(x), in(gamma), in(beta),
+                                            reinterpret_cast<T*>(y_cpu.ptr.get()),
+                                            reinterpret_cast<T*>(nx_cpu.ptr.get())};
+        cpu::global_response_norm_forward_typed(op, extent, eps);
     };
     if (dt == Dtype::F32)
         run(float{});
@@ -664,20 +651,21 @@ std::vector<Storage> CpuBackend::global_response_norm_backward(const Storage& x,
                                           detail::as_f32(grad_out), x_shape, eps, Dtype::F32,
                                           grad_mask),
             dt);
-    const int B = static_cast<int>(x_shape[0]);
-    const int C = static_cast<int>(x_shape[1]);
-    const int spatial = static_cast<int>(x_shape[2] * x_shape[3]);
-    const std::size_t channels = static_cast<std::size_t>(C);
-    cpu::GradBuffers<3> grads(grad_mask, dt,
-                              {static_cast<std::size_t>(B) * C * spatial, channels, channels});
+    const cpu::NormExtent extent{static_cast<std::size_t>(x_shape[0]),
+                                 static_cast<std::size_t>(x_shape[1]),
+                                 static_cast<std::size_t>(x_shape[2] * x_shape[3])};
+    cpu::GradBuffers<3> grads(
+        grad_mask, dt,
+        {extent.batch * extent.channels * extent.spatial, extent.channels, extent.channels});
     auto run = [&](auto tag) {
         using T = decltype(tag);
         auto in = [](const Storage& s) {
             return reinterpret_cast<const T*>(std::get<CpuStorage>(s).ptr.get());
         };
-        cpu::global_response_norm_backward_typed(in(x), in(gamma), in(beta), in(saved_Nx),
-                                                 in(grad_out), grads.data<T>(0), grads.data<T>(1),
-                                                 grads.data<T>(2), B, C, spatial, eps);
+        const cpu::GrnBackwardOperands<T> op{
+            in(x),        in(gamma),        in(beta),         in(saved_Nx),
+            in(grad_out), grads.data<T>(0), grads.data<T>(1), grads.data<T>(2)};
+        cpu::global_response_norm_backward_typed(op, extent, eps);
     };
     if (dt == Dtype::F32)
         run(float{});

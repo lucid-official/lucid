@@ -1750,17 +1750,6 @@ private:
                                           int channels,
                                           int spatial);
 
-    // Reductions over a whole normalisation group run to a million elements
-    // at production resolutions, and a serial float sum loses accuracy in
-    // proportion to how many terms it has taken -- roughly 2e-04 over 1M
-    // against 8e-07 over 4k.  MLX does not, so the same model disagrees with
-    // itself across devices and the gap reads as float32 accumulation rather
-    // than as a kernel.  LayerNorm escapes it here only because it reaches
-    // vDSP instead of a hand-written loop.  Widening the accumulator costs
-    // one register and removes the size dependence.
-    template <typename T>
-    using NormAcc = std::conditional_t<std::is_same_v<T, float>, double, T>;
-
     template <typename T>
     static void group_norm_forward_typed(const T* x,
                                          const T* gamma,

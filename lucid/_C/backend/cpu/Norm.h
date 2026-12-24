@@ -20,7 +20,8 @@
 // the forward pass so the backward pass can avoid a redundant division.
 //
 // Lp normalisation (``lp_normalize``): ``y = x / max(||x||_p, eps)`` along one
-// axis, written once over the scalar type at the end of this header.
+// axis, declared at the end of this header and defined in Norm.cpp; the entrywise
+// p-norm it divides by is written below it, once over the scalar type.
 
 #pragma once
 
@@ -470,11 +471,11 @@ LUCID_INTERNAL void group_norm_backward(const NormBackwardOperands<T>& op, const
 // Lp normalisation.  x, y, grad and dx are (outer, axis_len, inner) row-major;
 // the norm is (outer, inner).
 //
-// Everything is taken relative to the slice's largest magnitude or to the
-// denominator itself, so no intermediate leaves the float range the answer is
-// in.  ``sum(|x|^p)`` of a float32 slice near 1e25 is 1e50 and one near 1e-25
-// is 1e-50 with p = 2, although the norm and the normalised row are ordinary
-// floats; BLAS's ``nrm2`` rescales by the largest magnitude for the same
+// Everything is taken relative to the slice's largest magnitude (:class:`PNorm`
+// below) or to the denominator itself, so no intermediate leaves the float range
+// the answer is in.  ``sum(|x|^p)`` of a float32 slice near 1e25 is 1e50 and one
+// near 1e-25 is 1e-50 with p = 2, although the norm and the normalised row are
+// ordinary floats; BLAS's ``nrm2`` rescales by the largest magnitude for the same
 // reason.  The accumulators are double, as the powers are.
 // ---------------------------------------------------------------------------
 
@@ -536,66 +537,47 @@ double lp_slice_top(const T* x, std::size_t len, std::size_t stride) {
     return nan_seen ? std::numeric_limits<double>::quiet_NaN() : top;
 }
 
-// ``(sum |x_a|^p)^(1/p)`` of the ``len`` entries ``x[a * stride]``, ``power``
-// being ``x^p``.  The sum is the plain one in double when no power can leave the
-// double range: an order of at most 1 has no power larger than its base, and a
-// float up to 3.4e38 raised to p <= 6 is below 1e231 (its smallest, 1.4e-45, is
-// above 1e-270).  Otherwise it is
-// ``top * (sum (|x_a| / top)^p)^(1/p)`` with ``top`` the largest magnitude, so
-// every power is in [0, 1]: a NaN anywhere is the answer, an infinity makes it
-// inf, an all-zero slice is 0.
-template <typename T>
-double
-lp_slice_norm(const T* x, std::size_t len, std::size_t stride, double ord, const LpPower& power) {
-    constexpr double kFloatSafeOrder = 6.0;
-    if (!(ord > 1.0) || (sizeof(T) < sizeof(double) && ord <= kFloatSafeOrder)) {
-        double acc = 0.0;
-        for (std::size_t a = 0; a < len; ++a)
-            acc += power(std::abs(static_cast<double>(x[a * stride])));
-        return ord == 2.0 ? std::sqrt(acc) : std::pow(acc, 1.0 / ord);
+// The layout of ``lp_normalize`` along one axis: ``outer * inner`` slices of ``len``
+// entries, ``inner`` apart.
+struct LpExtent {
+    std::size_t outer;
+    std::size_t len;
+    std::size_t inner;
+
+    // ``shape`` cut at ``axis`` (already wrapped into range).
+    static LpExtent along(const Shape& shape, std::size_t axis) {
+        LpExtent e{1, static_cast<std::size_t>(shape[axis]), 1};
+        for (std::size_t d = 0; d < shape.size(); ++d)
+            if (d != axis)
+                (d < axis ? e.outer : e.inner) *= static_cast<std::size_t>(shape[d]);
+        return e;
     }
-    const double top = lp_slice_top(x, len, stride);
-    if (top != top || top == 0.0 || std::isinf(top))
-        return top;
-    double acc = 0.0;
-    // A multiplication is cheaper than a division; ``1 / top`` overflows only for
-    // a subnormal double ``top``, which divides instead.
-    const double inv = 1.0 / top;
-    const bool by_inverse = std::isfinite(inv);
-    for (std::size_t a = 0; a < len; ++a) {
-        const double v = std::abs(static_cast<double>(x[a * stride]));
-        acc += power(by_inverse ? v * inv : v / top);
-    }
-    return top * (ord == 2.0 ? std::sqrt(acc) : std::pow(acc, 1.0 / ord));
-}
+
+    std::size_t slices() const noexcept { return outer * inner; }
+    std::size_t numel() const noexcept { return slices() * len; }
+};
 
 // ``y = x / d`` with ``d = max(||x||_p, eps)``, and ``d`` into ``norm`` — negated
 // for a slice whose norm is below eps.  Under the floor ``d`` is the constant eps,
 // so the backward's second term (the dependence of ``d`` on ``x``) is absent; the
 // sign is how the backward, which has no eps and only ``d``, tells ``||x|| < eps``
 // from ``||x|| == eps`` (a tie keeps its derivative).  ``lp_normalize_backward_typed``
-// reads it, as does ``GpuBackend::lp_normalize_backward``.
+// reads it, as does ``GpuBackend::lp_normalize_backward``.  The norm is
+// :func:`p_norm_typed`'s (any finite ``p``), so it is range-safe and the same bits at
+// any core count; the division is elementwise.
 template <typename T>
-void lp_normalize_forward_typed(
-    const T* x, T* y, T* norm, int outer, int axis_len, int inner, double ord, double eps) {
-    const T floor = static_cast<T>(eps);
-    const LpPower power(ord);
-    for (int o = 0; o < outer; ++o)
-        for (int n = 0; n < inner; ++n) {
-            const std::size_t base = static_cast<std::size_t>(o) * axis_len * inner + n;
-            const T nm =
-                static_cast<T>(lp_slice_norm(offset_or_null(x, base), axis_len, inner, ord, power));
-            // ``max(nm, eps)``, written so a NaN norm survives it: ``nm > eps`` is
-            // false for NaN, and the ternary would otherwise divide the row by eps
-            // (``std::fmax`` returns the non-NaN operand, the same swallowing).
-            const T denom = (nm > floor || nm != nm) ? nm : floor;
-            norm[static_cast<std::size_t>(o) * inner + n] = nm < floor ? -denom : denom;
-            for (int a = 0; a < axis_len; ++a) {
-                const std::size_t idx = base + static_cast<std::size_t>(a) * inner;
-                y[idx] = x[idx] / denom;
-            }
-        }
-}
+LUCID_INTERNAL void lp_normalize_forward_typed(
+    const T* x, T* y, T* norm, const LpExtent& extent, double ord, double eps);
+
+// The operands of the Lp normalisation backward: the forward input, the saved (signed)
+// denominators ``(outer, inner)``, the upstream gradient, and ``dx``, which is overwritten.
+template <typename T>
+struct LpNormalizeBackwardOperands {
+    const T* x;
+    const T* norm;
+    const T* g;
+    T* dx;
+};
 
 // ``dx = (g - sgn(u) |u|^(p-1) <g, u>) / d`` with ``u = x / d`` — the usual
 // ``g/d - sgn(x) |x|^(p-1) <g, x> / d^(p+1)`` after factoring out ``d``.  ``u`` is
@@ -604,43 +586,19 @@ void lp_normalize_forward_typed(
 // float range for a norm outside roughly 1e-13 .. 1e13 (``d^3``).  For p = 2 the
 // factor ``sgn(u) |u|`` is ``u``.  A slice the forward floored (``norm`` negative,
 // see ``lp_normalize_forward_typed``) divides by the constant eps: no second term.
+// ``<g, u>`` is summed in double in row order over fixed blocks of the axis, so it
+// does not depend on the core count.
 template <typename T>
-void lp_normalize_backward_typed(
-    const T* x, const T* norm, const T* g, T* dx, int outer, int axis_len, int inner, double ord) {
-    const bool two = ord == 2.0;
-    const LpPower power(ord - 1.0);
-    auto weight = [&](double u) {
-        if (two)
-            return u;
-        const double sgn = u > 0.0 ? 1.0 : (u < 0.0 ? -1.0 : 0.0);
-        return sgn * power(std::abs(u));
-    };
-    for (int o = 0; o < outer; ++o)
-        for (int n = 0; n < inner; ++n) {
-            const std::size_t base = static_cast<std::size_t>(o) * axis_len * inner + n;
-            const T saved = norm[static_cast<std::size_t>(o) * inner + n];
-            const bool floored = saved < T{0};
-            // ``d`` is at least eps, so its inverse is finite for any eps above ~1e-308.
-            const double inv = 1.0 / static_cast<double>(floored ? -saved : saved);
-            double proj = 0.0;
-            for (int a = 0; a < axis_len && !floored; ++a) {
-                const std::size_t idx = base + static_cast<std::size_t>(a) * inner;
-                proj += static_cast<double>(g[idx]) * (static_cast<double>(x[idx]) * inv);
-            }
-            for (int a = 0; a < axis_len; ++a) {
-                const std::size_t idx = base + static_cast<std::size_t>(a) * inner;
-                const double u = static_cast<double>(x[idx]) * inv;
-                dx[idx] = static_cast<T>((static_cast<double>(g[idx]) - weight(u) * proj) * inv);
-            }
-        }
-}
+LUCID_INTERNAL void lp_normalize_backward_typed(const LpNormalizeBackwardOperands<T>& op,
+                                                const LpExtent& extent,
+                                                double ord);
 
 // ---------------------------------------------------------------------------
 // Entrywise p-norm over any set of axes (``CpuBackend::p_norm_forward``), any finite p > 0.
 //
-// The same range-safe value as :func:`lp_slice_norm` — the sum in double when no float
-// power can leave it, relative to the largest magnitude otherwise — computed to be as
-// fast as the plain float graph it replaces:
+// A range-safe value — the sum in double when no float power can leave it, relative to the
+// largest magnitude otherwise — computed to be as fast as the plain float graph it
+// replaces:
 //   * the orders a norm is taken at most (1/2, 3/2, 2, 3, 4) are a square root and straight
 //     multiplications;
 //   * a sum is four independent partial sums: one running sum is a chain of dependent
@@ -795,9 +753,9 @@ double lp_double_power_sum(const T* x, std::size_t len, std::size_t stride, doub
     return acc;
 }
 
-// One order's ``(sum |x_a|^p)^(1/p)`` for a finite p > 0, the value of :func:`lp_slice_norm`
-// (NaN, infinity and all-zero slices included), summed over fixed blocks of ``kBlock`` entries
-// that are added in order: a block may run on any core, the total does not change.
+// One order's ``(sum |x_a|^p)^(1/p)`` for a finite p (NaN, infinity and all-zero slices
+// included), summed over fixed blocks of ``kBlock`` entries that are added in order: a block
+// may run on any core, the total does not change.
 //
 // Three ways to sum:
 //   * plain: the powers of the raw magnitudes, in double, for the orders with a cheap functor
