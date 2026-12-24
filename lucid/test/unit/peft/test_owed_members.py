@@ -5,6 +5,7 @@ against another path of this library, never against a recorded reference run.
 """
 
 import math
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -17,6 +18,7 @@ from lucid.peft import (
     CartridgeConfig,
     CartridgeEncoder,
     CPTConfig,
+    LoraConfig,
     PeftModel,
     get_peft_model,
     get_peft_model_state_dict,
@@ -177,3 +179,50 @@ class TestAdaLoraResizeStateDict:
             peft.base_model.resize_state_dict_by_rank_pattern(
                 {"0.lora_E": [True, False]}, state, "default"
             )
+
+
+class TestSubtractMutatedInit:
+    @staticmethod
+    def _net() -> nn.Module:
+        lucid.manual_seed(0)
+        return nn.Sequential(nn.Linear(8, 8))
+
+    @pytest.mark.parametrize("start", ["pissa", "olora"])
+    def test_the_result_adds_to_the_pristine_base(self, tmp_path: Path, start: str) -> None:
+        config = LoraConfig(r=2, target_modules=["0"], init_lora_weights=start)
+        peft = get_peft_model(self._net(), config)
+        peft.save_pretrained(tmp_path)
+        layer = peft.base_model.model[0]
+        with lucid.no_grad():
+            layer.lora_B["default"].weight.add_(0.1)  # "training"
+        state = get_peft_model_state_dict(peft)
+        kept = {k: v.clone() for k, v in state.items()}
+        plain = peft.base_model.subtract_mutated_init(
+            state, "default", {"path_initial_model_for_weight_conversion": tmp_path}
+        )
+        a = plain["base_model.model.0.lora_A.weight"]
+        b = plain["base_model.model.0.lora_B.weight"]
+        assert tuple(a.shape) == (4, 8)
+        # lora_alpha doubles with r, so the scaling stays lora_alpha / r.
+        weight = self._net()[0].weight + (config.lora_alpha / config.r) * (b @ a)
+        x = lucid.randn(3, 8)
+        expected = peft.eval()(x)
+        assert bool(lucid.allclose(F.linear(x, weight, layer.base_layer.bias), expected, atol=1e-4))
+        assert all(bool(lucid.allclose(state[k], v)) for k, v in kept.items())
+        assert peft.peft_config["default"].r == 2  # the live config is not rewritten
+
+    def test_a_base_rewriting_start_needs_the_directory(self) -> None:
+        config = LoraConfig(r=2, target_modules=["0"], init_lora_weights="pissa")
+        peft = get_peft_model(self._net(), config)
+        state = get_peft_model_state_dict(peft)
+        with pytest.raises(ValueError, match="path_initial_model_for_weight_conversion"):
+            peft.base_model.subtract_mutated_init(state, "default")
+        with pytest.raises(ValueError, match="not found"):
+            peft.base_model.subtract_mutated_init(state, "other")
+
+    def test_an_adalora_adapter_has_nothing_to_subtract(self) -> None:
+        config = AdaLoraConfig(init_r=4, target_r=2, total_step=10, target_modules=["0"])
+        peft = get_peft_model(self._net(), config)
+        state = get_peft_model_state_dict(peft)
+        plain = peft.base_model.subtract_mutated_init(state, "default")
+        assert plain is not state and plain.keys() == state.keys()

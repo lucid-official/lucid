@@ -2,7 +2,8 @@
 
 from lucid._tensor.tensor import Tensor
 from lucid.peft._config import _adapter_directory
-from lucid.peft._peft_model import _adapter_weights, _remapped
+from lucid.peft._adapter_reading import _adapter_weights
+from lucid.peft._peft_model import _remapped
 from lucid.peft._refusals import NO_HUB, refuse_kwargs
 
 

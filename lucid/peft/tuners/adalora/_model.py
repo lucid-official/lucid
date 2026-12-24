@@ -28,6 +28,7 @@ from lucid.peft.tuners.adalora._checks import _check_rank_pattern
 from lucid.peft.tuners.adalora._config import AdaLoraConfig
 from lucid.peft.tuners.adalora._defaults import ADALORA_DEFAULT_TARGET_MODULES
 from lucid.peft.tuners.adalora._layer import AdaLoraLayer
+from lucid.peft.tuners.lora._mutated_init import _SubtractsInit
 
 _E: str = "lora_E"
 _A: str = "lora_A"
@@ -80,7 +81,7 @@ def _cut_triplets(state: dict[str, Tensor], keys: tuple[str, str, str], flags: l
         state[key] = state[key].index_select(axis, index)
 
 
-class AdaLoraModel(_FileFormat, _BaseTuner, peft_type=PeftType.ADALORA, mixed=True):
+class AdaLoraModel(_SubtractsInit, _FileFormat, _BaseTuner, peft_type=PeftType.ADALORA, mixed=True):
     r"""A model with AdaLoRA layers put into it, the rank allocation and the tools to take them out.
 
     Construction replaces each module ``config`` selects with an AdaLoRA layer

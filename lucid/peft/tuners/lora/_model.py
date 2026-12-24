@@ -32,6 +32,7 @@ from lucid.peft.tuners.lora._layer import (
     QuantizedLinear,
 )
 from lucid.peft.tuners.lora._mixed import _MixedBatch
+from lucid.peft.tuners.lora._mutated_init import _SubtractsInit
 from lucid.peft.tuners.lora._merging import _Combination, _CombinationType, _MergeOptions
 from lucid.peft.tuners.lora._parameter import ParamWrapper
 from lucid.peft.tuners.lora._subconfigs import ArrowConfig
@@ -124,7 +125,7 @@ def _layer_arguments(config: LoraConfig, key: str) -> _LayerArguments:
     )
 
 
-class LoraModel(_BaseTuner, peft_type=PeftType.LORA, mixed=True):
+class LoraModel(_SubtractsInit, _BaseTuner, peft_type=PeftType.LORA, mixed=True):
     r"""A model with LoRA layers put into it, and the tools to take them out.
 
     Construction replaces each module ``config`` selects with a LoRA layer
