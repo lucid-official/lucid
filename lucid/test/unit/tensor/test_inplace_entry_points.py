@@ -526,6 +526,9 @@ def test_float_power_inplace_requires_float64(ref: ModuleType, device: str) -> N
 def test_lerp_into_an_integer_self_is_refused_as_lerp_refuses_it(device: str) -> None:
     a = lucid.tensor([0, 1]).to(device)
     with pytest.raises(NotImplementedError, match="floating-point"):
+        a.lerp_(lucid.tensor([1, 2]).to(device), 0.5)
+    # Ends of two dtypes are refused for that first, as the reference refuses them.
+    with pytest.raises(RuntimeError, match="expected int64, got float32"):
         a.lerp_(lucid.tensor([1.0, 2.0]).to(device), 0.5)
     assert a.tolist() == [0, 1]
 
