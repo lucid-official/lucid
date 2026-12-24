@@ -622,6 +622,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - a fixed-step flow solve needs a step count (LCD-1173)
 
+- score Rectified Flow with steps= too (LCD-1173)
+
 ### Added
 
 - `lucid.diffeq.canonical_method(method, *, fixed_step=False)` returns the registered spelling of an ODE method name (case, `_` and `-` ignored) and refuses an unknown one, or an adaptive one with `fixed_step=True`; `odeint` and the other entry points read names through it (LCD-1168)

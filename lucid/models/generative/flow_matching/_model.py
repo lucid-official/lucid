@@ -17,9 +17,8 @@ lines in :func:`_path_coefficients`, not a new model.
 """
 
 import math
-from collections.abc import Callable
 from functools import partial
-from typing import ClassVar, TypeVar, final, override
+from typing import ClassVar, final, override
 
 import lucid
 import lucid.autograd
@@ -35,7 +34,7 @@ from lucid.models._utils._generative import (
     check_image_shape,
     cnf_gaussian_log_prob,
     generative_activation,
-    odeint_endpoint,
+    FlowSolveMixin,
     budget_endpoint,
     resolve_generation_device,
     start_noise,
@@ -46,7 +45,6 @@ from lucid.models.generative.flow_matching._config import FlowMatchingConfig
 
 # What ``lucid.diffeq`` calls a state: one tensor, or a tuple of them when
 # more than one quantity is integrated at once.
-_StateT = TypeVar("_StateT", Tensor, tuple[Tensor, Tensor])
 
 # The sinusoidal embedding was designed for the 0…1000 integer grid that
 # discrete-time diffusion models step over.  Flow Matching's time is
@@ -443,7 +441,7 @@ _LikelihoodDynamics = LikelihoodDynamics
 # ─────────────────────────────────────────────────────────────────────────────
 
 
-class FlowMatchingModel(PretrainedModel):
+class FlowMatchingModel(FlowSolveMixin, PretrainedModel):
     r"""Velocity field trained by Conditional Flow Matching.
 
     ``forward(sample, t)`` evaluates :math:`v_t(x; \theta)`.  The pieces
@@ -702,25 +700,6 @@ class FlowMatchingModel(PretrainedModel):
         prediction = self.field(x_t, t)
         loss = ((prediction - target) ** 2).mean()
         return loss, prediction, target
-
-    def _integrate(
-        self,
-        func: Callable[..., object],
-        state: _StateT,
-        t0: float,
-        t1: float,
-        steps: int | None = None,
-    ) -> _StateT:
-        """One solve, endpoint only."""
-        return odeint_endpoint(
-            func,
-            state,
-            (t0, t1),
-            solver=self._solver,
-            steps=steps,
-            rtol=self._rtol,
-            atol=self._atol,
-        )
 
     @lucid.no_grad()
     def sample(

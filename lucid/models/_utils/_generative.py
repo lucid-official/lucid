@@ -61,6 +61,7 @@ __all__ = [
     "odeint_endpoint",
     "budget_endpoint",
     "solver_grid",
+    "FlowSolveMixin",
     "LikelihoodDynamics",
     "cnf_gaussian_log_prob",
 ]
@@ -1247,8 +1248,7 @@ def solver_grid(
 
     :func:`lucid.diffeq.odeint` takes its grid from the caller, so a fixed-step
     method handed only the two end points crosses the whole flow in one step.
-    A continuous-flow solve therefore needs a step count for such a method, and
-    one that has none is refused.
+    Such a method therefore needs a step count here.
 
     Parameters
     ----------
@@ -1270,9 +1270,8 @@ def solver_grid(
     Raises
     ------
     ValueError
-        If ``solver`` is unknown, takes a fixed step and ``steps`` is ``None``,
-        or is adaptive, not the default, and ``steps`` is given; or if
-        ``steps`` is not positive.
+        For an unknown ``solver``, a ``steps`` it cannot take or lacks, or
+        ``steps`` below 1.
     """
     name = canonical_method(solver)
     if steps is None:
@@ -1290,7 +1289,8 @@ def solver_grid(
     if name == DOPRI5.name:
         name = EULER.name
     name = canonical_method(name, fixed_step=True)
-    return name, [t0 + index * (t1 - t0) / steps for index in range(steps + 1)]
+    interior = [t0 + index * (t1 - t0) / steps for index in range(steps)]
+    return name, [*interior, t1]  # t1 itself: the sum above can round off it
 
 
 @overload
@@ -1390,6 +1390,28 @@ def budget_endpoint(
         return velocity(s * span + clock_start, y)
 
     return odeint_endpoint(warped, x, (0.0, 1.0), solver=solver, steps=steps)
+
+
+class FlowSolveMixin:
+    """The single solve of a flow whose config names a ``solver``, ``rtol`` and ``atol``."""
+
+    _solver: str
+    _rtol: float
+    _atol: float
+
+    def _integrate[S: (Tensor, tuple[Tensor, Tensor])](
+        self, func: Callable[..., object], state: S, t0: float, t1: float, steps: int | None = None
+    ) -> S:
+        """One solve, endpoint only."""
+        return odeint_endpoint(
+            func,
+            state,
+            (t0, t1),
+            solver=self._solver,
+            steps=steps,
+            rtol=self._rtol,
+            atol=self._atol,
+        )
 
 
 @final

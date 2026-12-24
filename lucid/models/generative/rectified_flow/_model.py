@@ -28,8 +28,8 @@ or generated.
 """
 
 import math
-from collections.abc import Callable
-from typing import ClassVar, TypeVar, final, override
+from functools import partial
+from typing import ClassVar, final, override
 
 import lucid
 import lucid.diffeq
@@ -45,7 +45,7 @@ from lucid.models._utils._generative import (
     check_image_shape,
     cnf_gaussian_log_prob,
     generative_activation,
-    odeint_endpoint,
+    FlowSolveMixin,
     budget_endpoint,
     resolve_generation_device,
     start_noise,
@@ -58,7 +58,6 @@ from lucid.models.generative.rectified_flow._config import (
 
 # What ``lucid.diffeq`` calls a state: one tensor, or a tuple of them when
 # more than one quantity is integrated at once.
-_StateT = TypeVar("_StateT", Tensor, tuple[Tensor, Tensor])
 
 # The time embedding was designed for the integer step index of a
 # discrete-time diffusion model.  The reference implementation feeds it
@@ -695,7 +694,7 @@ _LikelihoodDynamics = LikelihoodDynamics
 # ─────────────────────────────────────────────────────────────────────────────
 
 
-class RectifiedFlowModel(PretrainedModel):
+class RectifiedFlowModel(FlowSolveMixin, PretrainedModel):
     r"""Velocity field trained to transport along straight paths.
 
     ``forward(sample, t)`` evaluates :math:`v(x, t; \theta)`.  Everything
@@ -1071,14 +1070,6 @@ class RectifiedFlowModel(PretrainedModel):
     def _config_distils(self) -> bool:
         return self._t_schedule != "uniform"
 
-    def _integrate(
-        self, func: Callable[..., object], state: _StateT, t0: float, t1: float
-    ) -> _StateT:
-        """One adaptive solve, endpoint only."""
-        return odeint_endpoint(
-            func, state, (t0, t1), solver=self._solver, rtol=self._rtol, atol=self._atol
-        )
-
     @lucid.no_grad()
     def sample(
         self,
@@ -1387,7 +1378,7 @@ class RectifiedFlowModel(PretrainedModel):
             total = total + (chord - v) ** 2
         return (total / steps).mean()
 
-    def log_prob(self, x: Tensor) -> Tensor:
+    def log_prob(self, x: Tensor, *, steps: int | None = None) -> Tensor:
         r"""Per-sample :math:`\log p_1(x)` in nats.
 
         Integrates the field from ``t = 1`` back to ``t = time_eps``
@@ -1397,17 +1388,20 @@ class RectifiedFlowModel(PretrainedModel):
         Parameters
         ----------
         x : Tensor
-            ``(B, C, H, W)`` data samples.
+            Data to score, ``(B, C, H, W)``.
+        steps : int, optional
+            Step budget; a fixed-step ``config.solver`` cannot score without
+            one.  Under it the default ``"dopri5"`` means Euler.
 
         Returns
         -------
         Tensor
-            ``(B,)`` log-likelihood.
+            One value per sample, ``(B,)``.
 
         Raises
         ------
         ValueError
-            If ``config.solver`` takes a fixed step: this solve is adaptive.
+            For ``steps`` the solver cannot take, as in :meth:`sample`.
 
         Notes
         -----
@@ -1446,15 +1440,15 @@ class RectifiedFlowModel(PretrainedModel):
         return cnf_gaussian_log_prob(
             self.dynamics,
             x,
-            integrate=self._integrate,
+            integrate=partial(self._integrate, steps=steps),
             trace_method=self._trace_method,
             input_dim=self._input_dim,
             t0=self._time_eps,
         )
 
-    def bits_per_dim(self, x: Tensor) -> Tensor:
-        """Per-sample negative log-likelihood in bits per dimension."""
-        return -self.log_prob(x) / (self._input_dim * math.log(2.0))
+    def bits_per_dim(self, x: Tensor, *, steps: int | None = None) -> Tensor:
+        """:meth:`log_prob`, with its ``steps``, as bits per dimension."""
+        return -self.log_prob(x, steps=steps) / (self._input_dim * math.log(2.0))
 
     @override
     def forward(self, sample: Tensor, t: Tensor) -> DiffusionModelOutput:

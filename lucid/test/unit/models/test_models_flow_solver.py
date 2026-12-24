@@ -23,6 +23,7 @@ from lucid.models import (
     RectifiedFlowConfig,
     RectifiedFlowModel,
 )
+from lucid.models._utils._generative import solver_grid
 
 _FIXED = (
     "euler",
@@ -205,10 +206,10 @@ def test_the_adaptive_default_needs_no_steps(family: str) -> None:
     assert model.sample(noise=_noise()).reshape(1, -1).tolist() == path[-1].tolist()
 
 
+@pytest.mark.parametrize("family", _FAMILIES)
 @pytest.mark.parametrize("solver", _STAGES)
-def test_flow_matching_likelihood_spends_steps_times_stages(solver: str) -> None:
-    model = _build("flow_matching", solver=solver)
-    assert isinstance(model, FlowMatchingModel)
+def test_likelihood_spends_steps_times_stages(family: str, solver: str) -> None:
+    model = _build(family, solver=solver)
     lucid.manual_seed(2)
     log_p = model.log_prob(_noise(), steps=_STEPS)
     assert model.nfe == _STEPS * _STAGES[solver]
@@ -217,11 +218,20 @@ def test_flow_matching_likelihood_spends_steps_times_stages(solver: str) -> None
     assert _close(bits, -log_p / (model.input_dim * math.log(2.0)))
 
 
-def test_flow_matching_likelihood_under_the_default_and_a_budget_is_euler() -> None:
-    model = _build("flow_matching")
-    assert isinstance(model, FlowMatchingModel)
+@pytest.mark.parametrize("family", _FAMILIES)
+def test_likelihood_under_the_default_and_a_budget_is_euler(family: str) -> None:
+    model = _build(family)
     model.log_prob(_noise(), steps=_STEPS)
     assert model.nfe == _STEPS
+
+
+@pytest.mark.parametrize("steps", [1, 3, 6, 7, 10, 49])
+@pytest.mark.parametrize(("t0", "t1"), [(0.1, 0.7), (0.7, 0.1)])
+def test_a_grid_ends_exactly_where_it_is_told(t0: float, t1: float, steps: int) -> None:
+    _, grid = solver_grid("euler", t0, t1, steps)
+    assert len(grid) == steps + 1
+    assert grid[0] == t0 and grid[-1] == t1
+    assert grid[:-1] == [t0 + i * (t1 - t0) / steps for i in range(steps)]
 
 
 def _neural_ode(**overrides: object) -> NeuralODEConfig:
