@@ -712,7 +712,8 @@ def _base_axis(steps: int, align_corners: bool, like: Tensor) -> Tensor:
     if steps <= 1:
         return _lucid.zeros(steps, dtype=like.dtype, device=like.device)
     axis = _lucid.linspace(-1.0, 1.0, steps, dtype=like.dtype, device=like.device)
-    return axis if align_corners else axis * ((steps - 1) / steps)
+    # Multiplied then divided, in that order: scaling by the quotient moves last bits.
+    return axis if align_corners else axis * (steps - 1) / steps
 
 
 def affine_grid_3d(theta: Tensor, size: list[int], align_corners: bool) -> Tensor:
