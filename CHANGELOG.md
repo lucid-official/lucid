@@ -594,7 +594,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - The value sets are single sources (a module-level `Literal` alias, `NCSNBackbone`, `InputReorder`, `PredictionType`, `ActionSpace`, `ReconLoss`, `TraceMethod`, `TraceNoise`, read by both the config check and the annotation, or the dispatch table the model reads). A new class-wide test (`test_models_config_choices.py`) walks every concrete config under `lucid.models`, so a field added later is held without being listed: each refuses an unknown value at config time, each listed value builds unless the family says why not, and each accepted value reaches a different model branch.
   - Left as free text: `solver` (`FlowMatchingConfig`, `NeuralODEConfig`, `RectifiedFlowConfig`; `lucid.diffeq` refuses an unknown method at the first solve) and the informational `variant` label of CoAtNet / CvT / PVT.
 
-- run_all --check reports uncovered metrics, add --strict
+- `python -m lucid.benchmarks.run_all --check` counts the current metrics that have no baseline entry and names the suites with none at all, instead of skipping them silently; `--strict` exits 3 when anything went uncompared (LCD-1160)
 
 ### Added
 
