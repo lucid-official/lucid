@@ -128,9 +128,7 @@ class TestMaskedFillValue:
             assert fn(x, _value(lucid, device, data)).tolist() == [data, 1.0, data]
 
     @pytest.mark.parametrize("shape", [(1,), (0,), (1, 1)])
-    def test_value_with_dimensions_is_refused(
-        self, device: str, shape: tuple[int, ...]
-    ) -> None:
+    def test_value_with_dimensions_is_refused(self, device: str, shape: tuple[int, ...]) -> None:
         x = lucid.ones(3, device=device)
         with pytest.raises(RuntimeError, match="only supports a 0-dimensional"):
             x.masked_fill(_mask(lucid, x), lucid.zeros(*shape, device=device))
@@ -217,18 +215,11 @@ _READ_AS_THE_REFERENCE_DOES = frozenset(
         "signal.windows.exponential:center",
     }
 )
-#: Held in ``_factories/creation.py``, which LCD-1172's branch owns.
-_NOT_YET_REFUSED = frozenset(
-    {"lucid.arange:start", "lucid.arange:end", "lucid.arange:step", "lucid.logspace:base", "Tensor.new_full:fill_value"}
-)
 
 
 def _real_cases() -> list[object]:
-    pending = pytest.mark.xfail(strict=True, reason="LCD-1174: creation.py takes the tensor")
     return [
-        pytest.param(p, id=p.key, marks=[pending] if p.key in _NOT_YET_REFUSED else [])
-        for p in REAL_PAIRS
-        if p.key not in _READ_AS_THE_REFERENCE_DOES
+        pytest.param(p, id=p.key) for p in REAL_PAIRS if p.key not in _READ_AS_THE_REFERENCE_DOES
     ]
 
 
@@ -276,13 +267,42 @@ class TestEveryRealArgument:
         with pytest.raises(TypeError, match="must be Number"):
             call(lucid.ones(3), lucid.tensor(0.5, requires_grad=True))
 
-    @pytest.mark.parametrize("name", ["full", "full_like"])
-    @pytest.mark.xfail(strict=True, reason="LCD-1174: creation.py takes the tensor")
-    def test_factory_fill_value(self, name: str) -> None:
-        v = lucid.tensor(0.5, requires_grad=True)
-        head: object = (2,) if name == "full" else lucid.ones(2)
-        with pytest.raises(TypeError):
-            getattr(lucid, name)(head, v)
+    @pytest.mark.parametrize(
+        "call",
+        [
+            lambda v: lucid.full((2,), v),
+            lambda v: lucid.full_like(lucid.ones(2), v),
+            lambda v: lucid.ones(2).new_full((2,), v),
+            lambda v: lucid.arange(v),
+            lambda v: lucid.arange(v, 4.0),
+            lambda v: lucid.arange(0, v),
+            lambda v: lucid.arange(0, 4, v),
+            lambda v: lucid.logspace(0.0, 1.0, 3, v),
+            lambda v: lucid.logspace(0.0, 1.0, 3, base=v),
+        ],
+        ids=[
+            "full",
+            "full_like",
+            "new_full",
+            "arange_n",
+            "arange_start",
+            "arange_end",
+            "arange_step",
+            "logspace_base",
+            "logspace_base_kw",
+        ],
+    )
+    def test_factories(self, call: Callable[[lucid.Tensor], object]) -> None:
+        value = lucid.tensor(2.0, requires_grad=True)
+        with pytest.raises(TypeError, match="must be Number"):
+            call(value)
+        with lucid.no_grad(), pytest.raises(TypeError, match="must be Number"):
+            call(value)
+
+    def test_factories_read_an_untracked_tensor(self) -> None:
+        two = lucid.tensor(2.0)
+        assert lucid.full((2,), two).tolist() == [2.0, 2.0]
+        assert lucid.arange(lucid.tensor(3)).tolist() == [0, 1, 2]
 
 
 @pytest.mark.parametrize("device", _DEVICES)

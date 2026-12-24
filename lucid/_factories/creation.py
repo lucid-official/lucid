@@ -11,7 +11,12 @@ from lucid._C import engine as _C_engine
 from lucid._dispatch import _default_dtype_enum_cached, normalize_factory_kwargs, _unwrap, _wrap
 from lucid._factories._build import _fill, _leaf, _python_scalar, _scalar_dtype
 from lucid._scalar_args import _as_int
-from lucid._scalar_cast import ScalarRead, cast_scalar
+from lucid._scalar_cast import (
+    ScalarRead,
+    cast_scalar,
+    number_arguments,
+    refuse_tracked_number,
+)
 from lucid._types import DeviceLike, DTypeLike
 
 if TYPE_CHECKING:
@@ -309,6 +314,7 @@ def empty_strided(
     return out
 
 
+@number_arguments("fill_value")
 def full(
     size: int | list[int] | tuple[int, ...],
     fill_value: complex,
@@ -357,6 +363,12 @@ def full(
     -------
     Tensor
         Constant tensor of shape ``size`` filled with ``fill_value``.
+
+    Raises
+    ------
+    TypeError
+        ``fill_value`` is a tensor that requires grad (it would be read as a
+        number and its gradient lost).
 
     Examples
     --------
@@ -492,14 +504,17 @@ _INT64_MAX = 2**63 - 1
 _MAX_HOST_ARANGE = 1 << 27
 
 
-def _arange_number(value: SupportsFloat) -> int | float:
+def _arange_number(name: str, value: SupportsFloat) -> int | float:
     r"""One ``arange`` argument as a Python number, keeping its integer-ness.
 
     ``arange`` picks its dtype by whether its arguments are integers, and
     the engine takes only doubles, so the question is answered here.
     ``bool`` and other libraries' integer scalars count as integers; a
-    single-element tensor counts as whatever its element is.
+    single-element tensor counts as whatever its element is, unless it
+    requires grad.
     """
+    if type(value) is not int:
+        refuse_tracked_number(value, "arange", name)
     v = _python_scalar(value)
     if isinstance(v, complex):
         raise TypeError(f"arange: expected a real number, got {v!r}")
@@ -606,13 +621,10 @@ def arange(
         Spacing between consecutive values.  May be negative (producing
         a decreasing sequence) provided ``start > end``.  Default: ``1``.
     dtype : lucid.dtype, optional
-        Scalar data type of the output.  If ``None``, inferred from
-        ``start``, ``end`` and ``step``: when every one of them is an
-        integer the result is ``int64``, and a single float among them
-        makes it the global default float dtype (`get_default_dtype`).
-        A ``bool``, another library's integer scalar and a
-        single-element integer tensor all count as integers.  An explicit
-        ``dtype`` always wins.
+        Output dtype.  If ``None``, ``int64`` when ``start``, ``end`` and
+        ``step`` are all integers (a ``bool``, another library's integer
+        scalar and a one-element integer tensor count), else the global
+        default float dtype (`get_default_dtype`).
     device : str or lucid.device, optional
         Target device — ``"cpu"`` or ``"metal"``.
     requires_grad : bool, optional
@@ -626,6 +638,8 @@ def arange(
 
     Raises
     ------
+    TypeError
+        ``start``, ``end`` or ``step`` is a tensor that requires grad.
     RuntimeError
         ``step`` is 0 or NaN or points away from ``end``, an end is not finite,
         or an argument has no value in the type the sequence is computed in.
@@ -658,9 +672,9 @@ def arange(
     """
     if end is None:
         start, end = 0, start
-    first = _arange_number(start)
-    stop = _arange_number(end)
-    stride = _arange_number(step)
+    first = _arange_number("start", start)
+    stop = _arange_number("end", end)
+    stride = _arange_number("step", step)
     _dt, _dev, _rg = normalize_factory_kwargs(dtype, device, requires_grad)
     # Nothing refuses int64 integers that count up to ``end``.
     plain = type(first) is type(stop) is type(stride) is int and (
@@ -1013,6 +1027,7 @@ def empty_like(
     return _wrap(_leaf(out, _rg))
 
 
+@number_arguments("fill_value")
 def full_like(
     input: Tensor,
     fill_value: complex,
@@ -1056,6 +1071,11 @@ def full_like(
     Tensor
         Constant tensor shaped like ``input``.
 
+    Raises
+    ------
+    TypeError
+        ``fill_value`` is a tensor that requires grad.
+
     Notes
     -----
     A canonical application is initialising the **attention bias mask**
@@ -1094,6 +1114,7 @@ def full_like(
     return _wrap(_leaf(_fill(list(input.shape), fill_value, _dt, _dev), _rg))
 
 
+@number_arguments("base")
 def logspace(
     start: float,
     end: float,
@@ -1139,8 +1160,7 @@ def logspace(
     device : str or lucid.device, optional
         Target device — ``"cpu"`` or ``"metal"``.
     requires_grad : bool, optional
-        If ``True``, a loss built from the result fills its ``.grad`` on
-        ``backward()`` — it is returned as a leaf.  Default: ``False``.
+        If ``True``, the result is a leaf autograd records.  Default: ``False``.
 
     Returns
     -------
@@ -1151,6 +1171,8 @@ def logspace(
     ------
     RuntimeError
         An end, or a single point's ``base ** start``, has no value in ``dtype``.
+    TypeError
+        ``start``, ``end`` or ``base`` is a tensor that requires grad.
 
     Notes
     -----
@@ -1162,8 +1184,7 @@ def logspace(
       near the upper bound as linear spacing would.
     * **Frequency analysis** — the mel and bark scales approximate
       human auditory perception and are nearly logarithmic in Hz.
-    * **Sinusoidal position encodings** (Vaswani et al., 2017) use
-      $\omega_k = 10000^{-2k/d}$, which is a logspace on base $10000$.
+    * **Sinusoidal position encodings** use $\omega_k = 10000^{-2k/d}$.
 
     The ratio between adjacent elements is constant:
 

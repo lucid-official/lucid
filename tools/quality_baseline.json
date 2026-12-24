@@ -1941,7 +1941,7 @@
     "lucid/_C/ops/einops/Einsum.cpp": 186,
     "lucid/_C/ops/gfunc/Gfunc.cpp": 35,
     "lucid/_C/utils/tokenizer/Unigram.cpp": 46,
-    "lucid/_factories/creation.py": 14,
+    "lucid/_factories/creation.py": 13,
     "lucid/_tensor/_indexing.py": 122,
     "lucid/_tensor/tensor.py": 23,
     "lucid/autograd/_backward.py": 80,
