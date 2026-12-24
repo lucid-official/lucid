@@ -770,7 +770,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Metal: `lucid.scatter_reduce(..., reduce="prod")` on a complex64 tensor no longer raises "GPU scatter does not yet support complex64". The product runs in a deterministic kernel that folds the updates in index order, so duplicate indices, `include_self` and inf/NaN products match the CPU result and the reference. The other complex scatter modes (`scatter`, `scatter_add`, `index_add`) already answered on Metal; `amax`/`amin` stay refused for complex on every device, as in the reference. (LCD-1138)
 
-- take complex tensors and weights in lerp
+- `lucid.lerp`, `Tensor.lerp` and `lerp_` take complex tensors, on CPU and Metal, with a real or complex number as the weight or a complex weight tensor. The form is chosen by the weight's magnitude, and the gradient conjugates the coefficient (LCD-1079).
 
 ### Performance
 
@@ -844,6 +844,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The zoo's accept-side config guard (`test_the_zoo_matrix_shrunken_config_is_not_refused`) replays the compile-matrix shrink over every registered default in every domain, not only vision (LCD-1113).
 
 ### Changed
+
+- **Behaviour change:** `lerp` of two ends with different dtypes raises `DtypeMismatch` (a `RuntimeError`), as the reference does. An integer end beside a floating one raised `NotImplementedError`; two integer ends still do (LCD-1079).
 
 - **Behaviour change:** a tensor that requires grad raises `TypeError` where an op takes a plain number: activation slopes and thresholds, dropout probabilities, normalisation `eps` / `momentum`, loss margins, `linalg` norm orders and tolerances, `isclose` tolerances, the `histc` range, window shapes, `nn.init` arguments, `pad` values, `quantile`'s `q` and the like. The tensor used to be read as a number and its gradient dropped in silence. One that does not require grad is still read (LCD-1174)
 
@@ -989,7 +991,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `is_model` takes `name: object` (it answers `False` for anything that is not a registered name); a `pathlib.Path` given to `from_pretrained` now reaches the directory branch (LCD-1111).
 - **Behaviour change:** Swin's patch-embedding stem zero-pads right and bottom when height or width is not a multiple of `patch_size`, matching the `transformers` reference instead of silently dropping border pixels; inputs already on the patch grid are bit-identical (LCD-1115).
 - JEPA and CLIP configs use the shared range checks
-- use matmul for the eig backward's complex products
+- The backward of `linalg.eig` and `eigvals` forms its complex products with one `matmul` each instead of four real products. The whole backward is 6–22% faster on the CPU (n = 2: 332 → 258 µs, n = 64: 1833 → 1725 µs) and 5–12% on Metal (LCD-1079).
 
 ---
 
