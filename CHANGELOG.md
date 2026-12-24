@@ -620,7 +620,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `histogramdd`, `histogram`, `histogram2d` and `histc` place a sample that lies on a bin edge as the reference does. Uniform edges are rounded once each, the lower half counted up from the low end and the upper half down from the high end; `histc` computes `(v - min) * bins / (max - min)` in the input's dtype. `histogramdd([[0.1, 0.2], [0.4, 0.8], [0.9, 0.5]], bins=[2, 2])` counted 0.5 in the lower bin. `histogram` also counts exactly past 2**24 samples in one bin, where it stopped at 16777216. Checking the edges costs `histogram2d` about 2x at a million samples (2.8 to 5.3 ms on an M4 Max CPU) (LCD-1133)
 
-- read a complex fill value as the reference does
 
 ### Added
 
@@ -829,6 +828,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The zoo's accept-side config guard (`test_the_zoo_matrix_shrunken_config_is_not_refused`) replays the compile-matrix shrink over every registered default in every domain, not only vision (LCD-1113).
 
 ### Changed
+
+- **Behaviour change:** a complex Python scalar handed to an op that stores or compares it follows the reference, on CPU and Metal (LCD-1080).
+  - Stored into a tensor (`full`, `full_like`, `new_full`, `masked_fill`, `fill_`, `nn.init.constant_`, `scatter` with a number, `pad_packed_sequence(padding_value=)`, item assignment, and the in-place forms): `0j` is stored as zero, and a value with an imaginary part raises `RuntimeError` on a real tensor (it was a `TypeError`). A complex tensor now takes one in `fill_`, `scatter` and `pad_packed_sequence` too.
+  - `index_fill` on a real tensor raises `RuntimeError` for any complex value, `0j` included. `F.pad(value=)` and `pad_sequence(padding_value=)` still raise `TypeError`, now naming the argument.
+  - `clamp` / `clip` on a floating tensor, `leaky_relu`, `elu`, `celu`, `softplus`, `hardshrink`, `softshrink` and `threshold` read `0j` as `0.0` and raise `RuntimeError` for `1j`. `clamp` on other dtypes, `clamp_min` and `clamp_max` keep refusing a complex bound with `NotImplementedError`.
 
 - **Behaviour change:** a continuous flow with a fixed-step `solver` (`"euler"`, `"rk4"`, ...) and no step count raises `ValueError`. It used to cross the whole flow in one step, in sampling, likelihood and Neural ODE training. Pass `steps=` to `sample` / `generate` / `reflow_pairs` / `log_prob` / `bits_per_dim` of Flow Matching and Rectified Flow, or set `solver_steps` in `NeuralODEConfig`; a saved Neural ODE `config.json` with a fixed-step solver needs it too. `steps=1` still gives the one-step sample (LCD-1173)
 
