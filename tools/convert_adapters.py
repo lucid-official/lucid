@@ -25,7 +25,7 @@ from collections.abc import Sequence
 
 from lucid.peft._config import PeftConfig, _output_directory
 from lucid.peft._convert import AdapterConverter, AdapterFile, ConversionContext, convert_adapter
-from lucid.peft._peft_model import _WEIGHTS_NAME, _adapter_weights
+from lucid.peft._adapter_reading import _WEIGHTS_NAME, _adapter_weights
 from lucid.serialization import save_safetensors
 
 
