@@ -439,9 +439,6 @@ _OWED_MEMBERS: dict[str, Owed] = {
     "BaseTuner.supports_lora_conversion": Owed(_HERE, _SHADOW, ("ShadowModel",)),
     "BaseTuner.unload": Owed(_HERE, _SHADOW, ("ShadowModel",)),
     "BaseTuner.unmerge_adapter": Owed(_HERE, _SHADOW, ("ShadowModel",)),
-    "CartridgeEncoder.embedding": Owed(
-        _HERE, "not ported: the reference's proxy giving the cache as embedding.weight"
-    ),
     "LoraModel.subtract_mutated_init": Owed(
         _HERE,
         "not ported: save_pretrained's path_initial_model_for_weight_conversion converts PiSSA and OLoRA",

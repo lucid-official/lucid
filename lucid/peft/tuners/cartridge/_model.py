@@ -120,6 +120,43 @@ class CartridgeEncoder(_PromptEncoder):
         ids = lucid.arange(self.num_embeddings, device=self.trainable_embedding.device.type)
         return ids.long().reshape(1, self.num_embeddings)
 
+    def _as_table(self) -> nn.Embedding:
+        """The cache as a token table: ``embedding.weight`` is the whole cache, ``embedding(ids)`` its rows.
+
+        The reference reads a prompt's rows as ``embedding.weight``, so a cache answers there
+        too.  With no frozen token the table's weight is ``trainable_embedding`` itself.  With
+        frozen tokens it is a frozen copy of the two parameters joined, built on each access: a
+        write through it is lost, so fill the cache with :meth:`load_prompt_embeddings`.
+
+        Examples
+        --------
+        >>> from lucid.peft import CartridgeConfig, CartridgeEncoder
+        >>> config = CartridgeConfig(num_virtual_tokens=3, num_frozen_tokens=0, num_layers=1,
+        ...                          token_dim=4)
+        >>> encoder = CartridgeEncoder(config)
+        >>> encoder.embedding.weight is encoder.trainable_embedding
+        True
+        """
+        cache = self.weight
+        table = nn.Embedding.from_pretrained(cache.detach())
+        if self.frozen_embedding is None:
+            table.weight = self.trainable_embedding
+        return table
+
+    def _refuse_table(self, table: nn.Embedding) -> None:
+        """Refused, by ``__setattr__``: the cache is the two parameters."""
+        self.__setattr__("embedding", table)
+
+    # ``property(...)`` rather than the decorator: the base declares a plain attribute.
+    embedding = property(_as_table, _refuse_table)
+
+    @override
+    def __setattr__(self, name: str, value: object) -> None:
+        # ``nn.Module`` files a module under its name before a property setter is reached.
+        if name == "embedding":
+            raise AttributeError("a cartridge holds no table; use load_prompt_embeddings")
+        super().__setattr__(name, value)
+
     @property
     def weight(self) -> Tensor:
         """The whole cache ``(num_virtual_tokens, hidden)``: the frozen rows, then the trained ones."""

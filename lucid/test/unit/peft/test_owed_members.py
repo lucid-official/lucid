@@ -12,7 +12,7 @@ import pytest
 import lucid
 import lucid.nn as nn
 import lucid.nn.functional as F
-from lucid.peft import CPTConfig
+from lucid.peft import CartridgeConfig, CartridgeEncoder, CPTConfig
 from lucid.peft.tuners.cpt import CPTEmbedding
 
 
@@ -82,3 +82,37 @@ class TestCPTEmbedding:
         with pytest.raises(ValueError, match="positions"):
             output = SimpleNamespace(logits=lucid.zeros(1, 4, 2))
             CPTEmbedding.calculate_loss(output, labels, labels, config)
+
+
+class TestCartridgeEmbedding:
+    def test_without_frozen_tokens_it_is_the_trained_rows(self, device: str) -> None:
+        config = CartridgeConfig(
+            num_virtual_tokens=3, num_frozen_tokens=0, num_layers=1, token_dim=4
+        )
+        encoder = CartridgeEncoder(config).to(device)
+        assert encoder.embedding.weight is encoder.trainable_embedding
+        ids = encoder.indices()
+        assert bool(lucid.allclose(encoder.embedding(ids)[0], encoder.trainable_embedding))
+
+    def test_with_frozen_tokens_it_is_the_joined_cache(self, device: str) -> None:
+        config = CartridgeConfig(
+            num_virtual_tokens=4, num_frozen_tokens=2, num_layers=1, token_dim=4
+        )
+        encoder = CartridgeEncoder(config).to(device)
+        table = encoder.embedding
+        assert bool(lucid.allclose(table.weight, encoder.weight))
+        assert not table.weight.requires_grad
+        assert [n for n, _ in encoder.named_parameters()] == [
+            "frozen_embedding",
+            "trainable_embedding",
+        ]
+
+    def test_reading_it_draws_nothing_and_it_cannot_be_replaced(self) -> None:
+        encoder = CartridgeEncoder(CartridgeConfig(num_virtual_tokens=2, num_layers=1, token_dim=4))
+        lucid.manual_seed(3)
+        first = lucid.randn(3)
+        lucid.manual_seed(3)
+        _ = encoder.embedding
+        assert bool(lucid.allclose(lucid.randn(3), first))
+        with pytest.raises(AttributeError, match="load_prompt_embeddings"):
+            encoder.embedding = nn.Embedding(2, 8)
