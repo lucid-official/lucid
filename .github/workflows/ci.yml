@@ -42,8 +42,9 @@ jobs:
     runs-on: macos-26
     # Without a cap a hung run burns GitHub's 6-hour default before anyone
     # finds out — one sat at 94 minutes here before it was noticed, and
-    # only because someone was watching.  Every part is well under this.
-    timeout-minutes: 60
+    # only because someone was watching.  core:rest takes 37 to 52 minutes and a
+    # slow runner took it past 60 at 97% (2026-12-25).
+    timeout-minutes: 80
     strategy:
       fail-fast: false
       matrix:
