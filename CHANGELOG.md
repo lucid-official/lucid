@@ -598,19 +598,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `python -m lucid.benchmarks.run_all --check` exits 2 when nothing could be compared (it said "No regressions detected" for an empty run), and reports the baseline entries of the selected suites that the run did not produce; `--strict` fails on those too (LCD-1169)
 
-- complex sqrt follows the reference algorithm (LCD-1163)
+- CPU complex `sqrt` and `rsqrt` match the reference bit for bit: `sqrt(-2+0j)` is `0+1.414j` (it was `1.07e-07+1.414j`, the C++ library's polar form) (LCD-1163)
 
-- complex VJPs in the reference's operation order (LCD-1163)
+- complex gradients of `sin`, `cos`, `tan`, `sinh`, `cosh`, `tanh`, `asin`, `acos`, `atan`, `log2`, `rsqrt` and `square` agree with the reference at zeros, infinities and NaN on the CPU; on Metal they agree wherever the forward does. Ordinary values are unchanged to rounding (LCD-1163)
 
-- reference gradients for complex sgn, angle and x**e (LCD-1163)
+- `sgn` (value and gradient), `angle` and `x ** e` for `e` in 0, 1, 2, 3, -1, -2, 0.5, -0.5 (gradient) of a complex tensor follow the reference at zeros, infinities and NaN (LCD-1163)
 
-- isclose takes the integer gap without wrapping (LCD-1048)
+- `isclose` / `allclose` on `int32` and `int64` no longer wrap the difference: `2**31 - 1` and `-2**31` counted as close within `atol=1` (LCD-1048)
 
-- DDPMScheduler supports v_prediction (LCD-1166)
+- `DDPMScheduler` samples with `prediction_type="v_prediction"`, which the config already listed and the scheduler refused, and `DDPMScheduler.get_velocity` builds the training target (LCD-1166)
 
-- honour or refuse generative act_fn (LCD-1166)
+- DDPM, NCSN (`ddpm_unet`), Score SDE and Flow Matching apply `act_fn` at every site of the U-Net, the timestep MLP included; they built SiLU whatever was asked for. `VQVAEConfig.act_fn` lists `"elu"`, which its model already built (LCD-1166)
 
-- refuse a 2-D, mistyped or list q in quantile (LCD-1135)
+- `quantile` / `nanquantile` read `q` as the reference does: a number, or a 0-d or 1-D tensor of the input's dtype and device (LCD-1135)
 
 ### Added
 
@@ -814,6 +814,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The zoo's accept-side config guard (`test_the_zoo_matrix_shrunken_config_is_not_refused`) replays the compile-matrix shrink over every registered default in every domain, not only vision (LCD-1113).
 
 ### Changed
+
+- **Behaviour change:** `quantile` / `nanquantile` (and the Tensor methods) refuse a list or tuple `q` (TypeError), and a `q` tensor with more than one dimension or with another dtype or device than the input (RuntimeError). Write `q=lucid.tensor([0.25, 0.75], dtype=x.dtype)` in place of `q=[0.25, 0.75]` (LCD-1135).
+
+- **Behaviour change:** a generative config refuses a value its network would ignore. DiT, DIAMOND, Drifting, MeanFlow, TVM and Stable Diffusion accept `act_fn` `"silu"` / `"swish"` only; DiT and Stable Diffusion accept `prediction_type="epsilon"` only; `NCSNConfig(backbone="refinenet")` needs `act_fn="elu"`, the activation it has always built. A DDPM, NCSN (`ddpm_unet`), Score SDE or Flow Matching config that names another activation now builds it: weights trained under such a config were trained with SiLU, so load them with `act_fn="silu"`. Every registered factory keeps its parameter names, shapes and dtypes (81 compared) (LCD-1166).
 
 - **Behaviour change:** `NCSNConfig(backbone="refinnet")` used to build the DDPM U-Net (the model reads `if backbone == "refinenet" ... else`); it is refused with `NCSNConfig: backbone must be one of ('ddpm_unet', 'refinenet'), got 'refinnet'`. The same refusal now covers every other mode field below. No registered factory sets a value outside its set, and each factory keeps its `state_dict` keys, shapes, dtypes and parameter count bit for bit (502 factories compared before and after) (LCD-1165).
 
