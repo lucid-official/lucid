@@ -75,38 +75,13 @@ std::vector<Storage> CpuBackend::max_pool_nd_forward(const Storage& x,
     const auto& xc = std::get<CpuStorage>(x);
     auto y_cpu = alloc_cpu(static_cast<std::size_t>(B) * C * O_total, dt);
     auto am_cpu = alloc_cpu(static_cast<std::size_t>(B) * C * O_total, Dtype::I32);
+    const cpu::PoolExtents extents = cpu::pool_extents(N, S, O, opts.K, opts.stride, opts.pad);
     auto dispatch = [&](auto tag) {
         using T = decltype(tag);
-        const T* xp = reinterpret_cast<const T*>(xc.ptr.get());
-        T* yp = reinterpret_cast<T*>(y_cpu.ptr.get());
-        auto* ap = reinterpret_cast<std::int32_t*>(am_cpu.ptr.get());
-        if constexpr (std::is_same_v<T, float>) {
-            if (N == 1)
-                cpu::max_pool1d_forward_f32(xp, yp, ap, B, C, S[0], opts.K[0], O[0], opts.stride[0],
-                                            opts.pad[0]);
-            else if (N == 2)
-                cpu::max_pool2d_forward_f32(xp, yp, ap, B, C, S[0], S[1], opts.K[0], opts.K[1],
-                                            O[0], O[1], opts.stride[0], opts.stride[1], opts.pad[0],
-                                            opts.pad[1]);
-            else
-                cpu::max_pool3d_forward_f32(xp, yp, ap, B, C, S[0], S[1], S[2], opts.K[0],
-                                            opts.K[1], opts.K[2], O[0], O[1], O[2], opts.stride[0],
-                                            opts.stride[1], opts.stride[2], opts.pad[0],
-                                            opts.pad[1], opts.pad[2]);
-        } else {
-            if (N == 1)
-                cpu::max_pool1d_forward_f64(xp, yp, ap, B, C, S[0], opts.K[0], O[0], opts.stride[0],
-                                            opts.pad[0]);
-            else if (N == 2)
-                cpu::max_pool2d_forward_f64(xp, yp, ap, B, C, S[0], S[1], opts.K[0], opts.K[1],
-                                            O[0], O[1], opts.stride[0], opts.stride[1], opts.pad[0],
-                                            opts.pad[1]);
-            else
-                cpu::max_pool3d_forward_f64(xp, yp, ap, B, C, S[0], S[1], S[2], opts.K[0],
-                                            opts.K[1], opts.K[2], O[0], O[1], O[2], opts.stride[0],
-                                            opts.stride[1], opts.stride[2], opts.pad[0],
-                                            opts.pad[1], opts.pad[2]);
-        }
+        cpu::max_pool_forward(reinterpret_cast<const T*>(xc.ptr.get()),
+                              reinterpret_cast<T*>(y_cpu.ptr.get()),
+                              reinterpret_cast<std::int32_t*>(am_cpu.ptr.get()),
+                              static_cast<std::size_t>(B) * C, extents);
     };
     if (dt == Dtype::F32)
         dispatch(float{});
@@ -204,37 +179,12 @@ Storage CpuBackend::avg_pool_nd_forward(const Storage& x,
             detail::IntRounding::TowardZero);
     const auto& xc = std::get<CpuStorage>(x);
     auto y_cpu = alloc_cpu(static_cast<std::size_t>(B) * C * O_total, dt);
+    const cpu::PoolExtents extents = cpu::pool_extents(N, S, O, opts.K, opts.stride, opts.pad);
     auto dispatch = [&](auto tag) {
         using T = decltype(tag);
-        const T* xp = reinterpret_cast<const T*>(xc.ptr.get());
-        T* yp = reinterpret_cast<T*>(y_cpu.ptr.get());
-        if constexpr (std::is_same_v<T, float>) {
-            if (N == 1)
-                cpu::avg_pool1d_forward_f32(xp, yp, B, C, S[0], opts.K[0], O[0], opts.stride[0],
-                                            opts.pad[0], opts.count_include_pad);
-            else if (N == 2)
-                cpu::avg_pool2d_forward_f32(xp, yp, B, C, S[0], S[1], opts.K[0], opts.K[1], O[0],
-                                            O[1], opts.stride[0], opts.stride[1], opts.pad[0],
-                                            opts.pad[1], opts.count_include_pad);
-            else
-                cpu::avg_pool3d_forward_f32(xp, yp, B, C, S[0], S[1], S[2], opts.K[0], opts.K[1],
-                                            opts.K[2], O[0], O[1], O[2], opts.stride[0],
-                                            opts.stride[1], opts.stride[2], opts.pad[0],
-                                            opts.pad[1], opts.pad[2], opts.count_include_pad);
-        } else {
-            if (N == 1)
-                cpu::avg_pool1d_forward_f64(xp, yp, B, C, S[0], opts.K[0], O[0], opts.stride[0],
-                                            opts.pad[0], opts.count_include_pad);
-            else if (N == 2)
-                cpu::avg_pool2d_forward_f64(xp, yp, B, C, S[0], S[1], opts.K[0], opts.K[1], O[0],
-                                            O[1], opts.stride[0], opts.stride[1], opts.pad[0],
-                                            opts.pad[1], opts.count_include_pad);
-            else
-                cpu::avg_pool3d_forward_f64(xp, yp, B, C, S[0], S[1], S[2], opts.K[0], opts.K[1],
-                                            opts.K[2], O[0], O[1], O[2], opts.stride[0],
-                                            opts.stride[1], opts.stride[2], opts.pad[0],
-                                            opts.pad[1], opts.pad[2], opts.count_include_pad);
-        }
+        cpu::avg_pool_forward(reinterpret_cast<const T*>(xc.ptr.get()),
+                              reinterpret_cast<T*>(y_cpu.ptr.get()),
+                              static_cast<std::size_t>(B) * C, extents, opts.count_include_pad);
     };
     if (dt == Dtype::F32)
         dispatch(float{});
