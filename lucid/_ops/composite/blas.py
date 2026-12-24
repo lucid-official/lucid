@@ -441,11 +441,6 @@ def _kept(tensor: Tensor, impl: _C_engine.TensorImpl) -> Tensor:
     return tensor if _unwrap(tensor) is impl else _wrap(impl)
 
 
-def _is_real_float(dtype: _C_engine.Dtype) -> bool:
-    """Whether ``dtype`` is float16, bfloat16, float32 or float64."""
-    return not (_promotion.is_integral(dtype) or _promotion.is_complex(dtype))
-
-
 def _check_lerp_ends(input: Tensor, end: Tensor) -> _C_engine.Dtype:
     """The dtype ``input`` and ``end`` share, or the refusal of what ``lerp`` takes.
 
@@ -454,14 +449,13 @@ def _check_lerp_ends(input: Tensor, end: Tensor) -> _C_engine.Dtype:
     """
     input_impl, end_impl = _unwrap(input), _unwrap(end)
     dtype = input_impl.dtype
-    if not (_is_real_float(dtype) and _is_real_float(end_impl.dtype)):
-        raise _C_engine.NotImplementedError(
-            f"lerp expects floating-point tensors, got {input.dtype} and "
-            f"{end.dtype} — cast them first"
-        )
     if end_impl.dtype != dtype:
         raise _C_engine.DtypeMismatch(
             f"DtypeMismatch (lerp: input/end): expected {input.dtype._name}, got {end.dtype._name}"
+        )
+    if _promotion.is_integral(dtype):
+        raise _C_engine.NotImplementedError(
+            f"lerp expects floating-point or complex tensors, got {input.dtype} — cast it first"
         )
     if input_impl.device != end_impl.device and not _can_mix_devices(input, end):
         raise _C_engine.DeviceMismatch(
@@ -497,7 +491,7 @@ def _lerp_by_tensor(input: Tensor, end: Tensor, weight: Tensor) -> Tensor:
 def _lerp(input: Tensor, end: Tensor, weight: float | complex | Tensor) -> Tensor:
     """Linearly interpolate ``input`` and ``end`` by ``weight``.
 
-    ``input`` and ``end`` are floating and share a dtype, and so does a ``weight``
+    ``input`` and ``end`` are floating or complex, share a dtype, and so does a ``weight``
     tensor with a dimension.  A 0-d ``weight`` ranks below them as in
     ``input * weight``: it may differ, and the three compute at the dtype they
     promote to (``lerp(f16[2], f16[2], f32_0d)`` is float16).  A weight that is not a

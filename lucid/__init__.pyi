@@ -6315,7 +6315,9 @@ def lerp(input: Tensor, end: Tensor, weight: _float | Tensor) -> Tensor:
         \;=\; (1 - w) \cdot x + w \cdot \text{end} ,
     
     where :math:`w` is the interpolation weight.  ``weight`` may be a
-    scalar or a tensor broadcastable to ``input``.
+    scalar or a tensor broadcastable to ``input``.  The operands are floating
+    or complex; an imaginary part of ``weight`` needs complex ones or a complex
+    tensor weight.
     
     Parameters
     ----------

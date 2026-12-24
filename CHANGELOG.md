@@ -770,6 +770,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Metal: `lucid.scatter_reduce(..., reduce="prod")` on a complex64 tensor no longer raises "GPU scatter does not yet support complex64". The product runs in a deterministic kernel that folds the updates in index order, so duplicate indices, `include_self` and inf/NaN products match the CPU result and the reference. The other complex scatter modes (`scatter`, `scatter_add`, `index_add`) already answered on Metal; `amax`/`amin` stay refused for complex on every device, as in the reference. (LCD-1138)
 
+- take complex tensors and weights in lerp
+
 ### Performance
 
 - Drop the redundant Python `contiguous` call in `Tensor.copy_` so non-contiguous views pack straight into dense destinations (64 MiB `x.copy_(y.t())` peak rise drops from 64.16 MB to 0.11 MB on Mac Studio, and broadcast `x.copy_(y)` from 128.16 MB to 64.14 MB), while hardening overlapping CPU strided copies, `memmove` self-copies, Metal `SharedStorage` isolation, `write_into_shared` packing, and `assign_from` leaf tracking, and correcting six stale GPU-private engine comments (LCD-1016).

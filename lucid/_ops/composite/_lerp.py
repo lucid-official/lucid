@@ -8,7 +8,8 @@ reference's is ``NaN``.  The reference's kernel picks the form by the weight::
     |weight| <  0.5:  start + weight * (end - start)
     |weight| >= 0.5:  end - (end - start) * (1 - weight)
 
-so ``lerp(a, b, 1) == b`` and ``lerp(a, b, 0) == a`` hold exactly for finite operands, a
+A complex weight is compared by its magnitude, so ``0.3 + 0.4j`` takes the second form.
+The split makes ``lerp(a, b, 1) == b`` and ``lerp(a, b, 0) == a`` hold exactly for finite operands, a
 ``NaN`` weight takes the second form (``NaN < 0.5`` is false), and an infinite operand
 gives what the form it falls in gives (``inf - inf`` for ``lerp(0, inf, 0.5)``).
 
@@ -37,6 +38,7 @@ from typing import final, override
 
 from lucid._C import engine as _C_engine
 from lucid._dispatch import _unwrap, _wrap
+from lucid._promotion import is_complex
 from lucid._scalar_cast import ScalarRead, cast_scalar
 from lucid._tensor.tensor import Tensor
 from lucid.autograd.function import Function, FunctionCtx
@@ -47,12 +49,13 @@ from lucid.autograd.function import Function, FunctionCtx
 _SMALL_WEIGHT = 0.5
 
 
-def _step(dtype: _C_engine.Dtype, weight: float | complex) -> float:
+def _step(dtype: _C_engine.Dtype, weight: float | complex) -> float | complex:
     """``weight`` as the kernel reads it: rounded to the operands' opmath dtype.
 
-    ``lerp`` takes floating tensors only, so the weight read for one is real.
+    Complex operands keep the imaginary part; a real floating tensor refuses one.
     """
-    return float(cast_scalar(dtype, weight, read=ScalarRead.OP_MATH).real)
+    step = cast_scalar(dtype, weight, read=ScalarRead.OP_MATH)
+    return complex(step) if is_complex(dtype) else float(step.real)
 
 
 def _conj(t: Tensor) -> Tensor:
@@ -60,9 +63,16 @@ def _conj(t: Tensor) -> Tensor:
     return t.conj() if t.is_complex() else t
 
 
-def _constant(value: float, like: _C_engine.TensorImpl) -> _C_engine.TensorImpl:
+def _constant(value: float | complex, like: _C_engine.TensorImpl) -> _C_engine.TensorImpl:
     """``value`` as a 0-d tensor of ``like``'s dtype, on its device."""
-    return _C_engine.full([], value, like.dtype, like.device)
+    if not isinstance(value, complex):
+        return _C_engine.full([], value, like.dtype, like.device)
+    # ``full`` takes a real fill value only.
+    part = _C_engine.Dtype.F64 if like.dtype == _C_engine.Dtype.C128 else _C_engine.Dtype.F32
+    return _C_engine.complex(
+        _C_engine.full([], value.real, part, like.device),
+        _C_engine.full([], value.imag, part, like.device),
+    )
 
 
 def _value(
@@ -90,8 +100,8 @@ def _value(
 def _lerp_value(start: Tensor, end: Tensor, weight: Tensor | float | complex) -> Tensor:
     """``lerp(start, end, weight)`` from differentiable ops, split on ``|weight| < 0.5``.
 
-    ``start`` and ``end`` share a floating dtype and a tensor ``weight`` is at it
-    too, as :func:`lucid._ops.composite.blas._lerp` leaves them.  A ``lucid.compile``
+    ``start`` and ``end`` share a floating or complex dtype and a tensor ``weight``
+    is at it too, as :func:`lucid._ops.composite.blas._lerp` leaves them.  A ``lucid.compile``
     recording takes this form in place of the node (:attr:`_Lerp._trace_form`).
     """
     return _wrap(
@@ -106,22 +116,25 @@ class _Lerp(Function):
     """``lerp`` with the reference's two-sided value and its one-sided derivative.
 
     A number ``weight`` is kept as it was given, not as the kernel reads it: the
-    reference's ``1 - weight`` is taken from it.  A tensor ``weight`` is saved for the
-    ``start`` and ``end`` gradients and ``start`` and ``end`` for the ``weight`` one.
+    reference's ``1 - weight`` is taken from it.  A real ``start`` keeps its real part.
+    A tensor ``weight`` is saved for the ``start`` and ``end`` gradients and ``start``
+    and ``end`` for the ``weight`` one.
     """
 
     _trace_form = staticmethod(_lerp_value)
 
     @override
     @staticmethod
-    def forward(ctx: FunctionCtx, start: Tensor, end: Tensor, weight: Tensor | float) -> Tensor:
+    def forward(
+        ctx: FunctionCtx, start: Tensor, end: Tensor, weight: Tensor | float | complex
+    ) -> Tensor:
         needs_start, needs_end, needs_weight = ctx.needs_input_grad
         ctx.number = None
         if isinstance(weight, Tensor):
             saved = [weight] if needs_start or needs_end else []
             ctx.save_for_backward(*saved, *([start, end] if needs_weight else []))
         else:
-            ctx.number = float(complex(weight).real)
+            ctx.number = complex(weight) if start.is_complex() else float(complex(weight).real)
         return _lerp_value(start, end, weight)
 
     @override
@@ -131,10 +144,10 @@ class _Lerp(Function):
     ) -> tuple[Tensor | None, Tensor | None, Tensor | None]:
         needs_start, needs_end, needs_weight = ctx.needs_input_grad
         number = ctx.number
-        if isinstance(number, float):
+        if isinstance(number, float | complex):
             return (
-                grad * (1 - number) if needs_start else None,
-                grad * number if needs_end else None,
+                grad * (1 - number).conjugate() if needs_start else None,
+                grad * number.conjugate() if needs_end else None,
                 None,
             )
         saved = list(ctx.saved_tensors)
@@ -147,7 +160,7 @@ class _Lerp(Function):
 
 
 def _apply_lerp(start: Tensor, end: Tensor, weight: Tensor | float | complex) -> Tensor:
-    """``lerp`` of tensors of one floating dtype: the node when a gradient is wanted.
+    """``lerp`` of tensors of one dtype: the node when a gradient is wanted.
 
     Nothing records without one, and the node's bookkeeping is most of the time a small
     tensor's ``lerp`` takes, so the value alone is returned then.
