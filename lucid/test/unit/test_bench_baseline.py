@@ -8,7 +8,9 @@ temporary file: nothing is timed and the committed ``baseline.json`` is never wr
 * a partial save replaces its own suite and keeps the rest and their provenance;
 * a full save replaces the file; a run that cannot be merged leaves the file as it was;
 * notes: a partial save drops what it resolved, ``--check`` prints them before the regressions;
-* the round trip through ``main`` shows the kept suites are still guarded.
+* the round trip through ``main`` shows the kept suites are still guarded;
+* ``--check`` counts the current metrics and suites the baseline has no entry for, and ``--strict``
+  turns that into a failure (LCD-1160).
 """
 
 import json
@@ -102,6 +104,18 @@ def seed(path: Path, payload: dict[str, object]) -> bytes:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
     return path.read_bytes()
+
+
+def main_exit(monkeypatch: pytest.MonkeyPatch, *args: str) -> int | None:
+    """The exit code of ``run_all.main()`` for ``args``; None when it returns normally."""
+    monkeypatch.setattr(sys, "argv", ["run_all", *args])
+    try:
+        run_all.main()
+    except SystemExit as exit_info:
+        code = exit_info.code
+        assert code is None or isinstance(code, int)
+        return code
+    return None
 
 
 class TestPartialSave:
@@ -396,14 +410,7 @@ class TestRoundTrip:
 
     @staticmethod
     def check(monkeypatch: pytest.MonkeyPatch, suite: str) -> int | None:
-        monkeypatch.setattr(sys, "argv", ["run_all", "--suite", suite, "--check", "--quiet"])
-        try:
-            run_all.main()
-        except SystemExit as exit_info:
-            code = exit_info.code
-            assert code is None or isinstance(code, int)
-            return code
-        return None
+        return main_exit(monkeypatch, "--suite", suite, "--check", "--quiet")
 
     @staticmethod
     def save(monkeypatch: pytest.MonkeyPatch, suite: str) -> None:
@@ -457,6 +464,175 @@ class TestRoundTrip:
         capsys.readouterr()
         assert self.check(monkeypatch, "ops") is None
         assert "[models] models are stale" in capsys.readouterr().out
+
+
+class TestCoverage:
+    """``--check`` only compares keys the baseline has; the rest is counted, not skipped silently."""
+
+    BASE: dict[str, object] = {"ops/add/cpu_median_us": 10.0, "ops/mul/cpu_median_us": 20.0}
+
+    def test_an_uncovered_metric_is_counted_and_named(
+        self, baseline: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        seed(baseline, {"commit": "c0", "results": self.BASE})
+        current = {**self.BASE, "ops/sub/cpu_median_us": 30.0}
+        coverage = run_all.check_coverage(current, self.BASE)
+        assert coverage.metrics == ("ops/sub/cpu_median_us",)
+        assert coverage.suites == ()
+        assert not coverage.complete
+
+        run_all._run_check(current, 15.0)  # no --strict: still returns, exit code unchanged
+        out = capsys.readouterr().out
+        assert "1 current metric(s) have no baseline entry" in out
+        assert "- ops/sub/cpu_median_us" in out
+        assert "Suites with no baseline entries" not in out
+
+    def test_a_whole_uncovered_suite_is_named(
+        self, baseline: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        seed(baseline, {"commit": "c0", "results": self.BASE})
+        current = {
+            **self.BASE,
+            "train/bs64/cpu/forward_samples_sec": 100.0,
+            "train/bs64/metal/full_step_median_ms": 8.0,
+        }
+        coverage = run_all.check_coverage(current, self.BASE)
+        assert coverage.suites == ("train",)
+
+        run_all._run_check(current, 15.0)
+        out = capsys.readouterr().out
+        assert "2 current metric(s) have no baseline entry" in out
+        assert "Suites with no baseline entries at all" in out
+        assert "- train (2 metric(s))" in out
+        assert "train/bs64/cpu/forward_samples_sec" not in out  # the suite line covers them
+
+    def test_a_suite_with_some_entries_is_not_a_missing_suite(self) -> None:
+        coverage = run_all.check_coverage(
+            {**self.BASE, "ops/sub/cpu_median_us": 30.0}, {"ops/add/cpu_median_us": 10.0}
+        )
+        assert coverage.suites == ()
+        assert coverage.metrics == ("ops/mul/cpu_median_us", "ops/sub/cpu_median_us")
+
+    def test_everything_covered(self, baseline: Path, capsys: pytest.CaptureFixture[str]) -> None:
+        seed(baseline, {"commit": "c0", "results": self.BASE})
+        assert run_all.check_coverage(self.BASE, self.BASE).complete
+
+        run_all._run_check(dict(self.BASE), 15.0, strict=True)  # nothing to refuse
+        out = capsys.readouterr().out
+        assert "All 2 current metric(s) have a baseline entry." in out
+        assert "have no baseline entry" not in out
+
+    def test_the_report_names_what_check_regressions_skips(self) -> None:
+        """One key set: a key is compared if and only if the coverage report does not list it."""
+        current: dict[str, object] = {
+            **self.BASE,
+            "ops/sub/cpu_median_us": 1000.0,
+            "train/bs64/cpu/forward_samples_sec": 0.001,
+        }
+        baseline = {key: 1.0 for key in self.BASE}
+        coverage = run_all.check_coverage(current, baseline)
+        flagged = run_all.check_regressions({key: 1000.0 for key in current}, baseline, 15.0)
+        compared = {line.split(":")[0].split()[-1] for line in flagged}
+        assert compared == set(current) - set(coverage.metrics) == set(self.BASE)
+
+    def test_a_long_list_is_cut_and_says_how_many_are_left_out(
+        self, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        extra = {f"ops/extra{i:02d}/cpu_median_us": 1.0 for i in range(25)}
+        coverage = run_all.check_coverage({**self.BASE, **extra}, self.BASE)
+        run_all.print_coverage(coverage, len(self.BASE) + len(extra))
+        out = capsys.readouterr().out
+        assert "25 current metric(s) have no baseline entry" in out
+        assert out.count("    - ops/extra") == run_all._COVERAGE_LIST_LIMIT
+        assert f"... and {25 - run_all._COVERAGE_LIST_LIMIT} more not listed" in out
+
+
+class TestStrict:
+    """``--strict`` fails a check that left something uncompared; without it nothing changes."""
+
+    BASE: dict[str, object] = {"ops/add/cpu_median_us": 10.0}
+
+    def exit_of(self, current: dict[str, object], strict: bool) -> int | None:
+        try:
+            run_all._run_check(current, 15.0, strict=strict)
+        except SystemExit as exit_info:
+            code = exit_info.code
+            assert code is None or isinstance(code, int)
+            return code
+        return None
+
+    @pytest.fixture(autouse=True)
+    def seeded(self, baseline: Path) -> None:
+        seed(baseline, {"commit": "c0", "results": self.BASE})
+
+    def test_strict_fails_on_an_uncovered_metric(self, capsys: pytest.CaptureFixture[str]) -> None:
+        current = {**self.BASE, "ops/sub/cpu_median_us": 30.0}
+        assert self.exit_of(current, strict=True) == run_all._EXIT_UNCOVERED
+        assert "--strict: 1 metric(s) were not compared" in capsys.readouterr().out
+
+    def test_strict_fails_on_an_uncovered_suite(self) -> None:
+        current = {**self.BASE, "models/gpt2/metal/decode_tok_s": 400.0}
+        assert self.exit_of(current, strict=True) == run_all._EXIT_UNCOVERED
+
+    def test_strict_passes_when_everything_is_covered(self) -> None:
+        assert self.exit_of(dict(self.BASE), strict=True) is None
+
+    def test_without_strict_the_exit_code_is_what_it_was(self) -> None:
+        uncovered = {**self.BASE, "ops/sub/cpu_median_us": 30.0}
+        assert self.exit_of(uncovered, strict=False) is None
+        assert self.exit_of({"ops/add/cpu_median_us": 50.0}, strict=False) == 1
+        assert self.exit_of({**uncovered, "ops/add/cpu_median_us": 50.0}, strict=False) == 1
+
+    def test_a_regression_outranks_the_coverage_failure(self) -> None:
+        current = {"ops/add/cpu_median_us": 50.0, "ops/sub/cpu_median_us": 30.0}
+        assert self.exit_of(current, strict=True) == 1
+
+    def test_no_baseline_is_still_exit_2(self, baseline: Path) -> None:
+        baseline.unlink()
+        assert self.exit_of(dict(self.BASE), strict=True) == 2
+
+    def test_main_passes_the_flag_through(
+        self,
+        suites: dict[str, FakeSuite],
+        baseline: Path,
+        commit: list[str],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        main_exit(monkeypatch, "--save", "--quiet")
+        check = ("--check", "--quiet")
+        suites["ops"].results = {**suites["ops"].results, "ops/new/cpu_median_us": 1.0}
+        assert main_exit(monkeypatch, *check) is None
+        assert main_exit(monkeypatch, *check, "--strict") == run_all._EXIT_UNCOVERED
+
+    def test_main_catches_a_suite_that_lost_its_baseline(
+        self,
+        suites: dict[str, FakeSuite],
+        baseline: Path,
+        commit: list[str],
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        """The LCD-1159 loss: ``--check`` of a suite whose entries are gone used to pass quietly."""
+        main_exit(monkeypatch, "--save", "--quiet")
+        payload = load(baseline)
+        payload["results"] = {
+            k: v for k, v in entries(payload).items() if run_all._suite_of(k) != "train"
+        }
+        seed(baseline, payload)
+        capsys.readouterr()
+
+        check = ("--suite", "train", "--check", "--quiet")
+        assert main_exit(monkeypatch, *check) is None  # unchanged without --strict ...
+        assert "Suites with no baseline entries at all:\n    - train (2 metric(s))" in (
+            capsys.readouterr().out
+        )  # ... but it now says so
+        assert main_exit(monkeypatch, *check, "--strict") == run_all._EXIT_UNCOVERED
+
+    def test_strict_without_check_is_refused_before_anything_runs(
+        self, suites: dict[str, FakeSuite], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        assert main_exit(monkeypatch, "--strict", "--quiet") == 2
+        assert all(fake.runs == 0 for fake in suites.values())
 
 
 class TestSuiteTable:

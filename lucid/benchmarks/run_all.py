@@ -16,6 +16,9 @@ Usage:
     # Compare current results against saved baseline (fail if > threshold%):
     python -m lucid.benchmarks.run_all --check [--threshold 15]
 
+    # ...and fail as well when some metric or suite has no baseline entry to be compared with:
+    python -m lucid.benchmarks.run_all --check --strict
+
 Baseline file (``baseline/baseline.json``)::
 
     {
@@ -39,6 +42,10 @@ Baseline file (``baseline/baseline.json``)::
   the whole file and survives a partial save, or ``{"suites": [...], "text": "..."}``, which
   names the suites it is about: a partial save of ``X`` removes ``X`` from that list and drops
   the note once the list is empty.  ``--check`` prints every note before the comparison.
+* ``--check`` compares only the keys both sides have.  A current metric the baseline has no entry
+  for is never compared, so ``--check`` counts those (and names the suites with none at all) after
+  the comparison; ``--strict`` turns that gap into a failure.  Exit codes of ``--check``: 0 clean,
+  1 regressions, 2 no usable baseline, 3 ``--strict`` and something went uncompared.
 """
 
 import argparse
@@ -49,6 +56,7 @@ import subprocess
 import sys
 import time
 from collections.abc import Mapping
+from dataclasses import dataclass
 from typing import Protocol
 
 from lucid.benchmarks import bench_models, bench_ops, bench_train, bench_transfer
@@ -56,6 +64,8 @@ from lucid.benchmarks import bench_models, bench_ops, bench_train, bench_transfe
 _BASELINE_DIR = os.path.join(os.path.dirname(__file__), "baseline")
 _BASELINE_PATH = os.path.join(_BASELINE_DIR, "baseline.json")
 _DEFAULT_THRESHOLD = 15.0  # percent
+_COVERAGE_LIST_LIMIT = 20  # uncovered metrics named in the report; the rest are only counted
+_EXIT_UNCOVERED = 3  # --strict, and a current metric had no baseline entry
 
 
 class BaselineError(ValueError):
@@ -302,15 +312,28 @@ def _regression_pct(
     return None
 
 
+def _partition(
+    current: Mapping[str, object], baseline: Mapping[str, object]
+) -> tuple[list[str], list[str]]:
+    """Split ``current``'s keys into those ``baseline`` has an entry for and those it has none for.
+
+    The one place that decides what is compared: the regression check and the comparison table
+    walk the first list, the coverage report names the second.
+    """
+    covered: list[str] = []
+    uncovered: list[str] = []
+    for key in current:
+        (covered if key in baseline else uncovered).append(key)
+    return covered, uncovered
+
+
 def check_regressions(
     current: dict[str, object], baseline: dict[str, object], threshold_pct: float
 ) -> list[str]:
     """Return a list of human-readable regression strings (empty = no regressions)."""
     regressions: list[str] = []
-    for key, cur_val in current.items():
-        if key not in baseline:
-            continue
-        stat = _regression_pct(key, cur_val, baseline[key])
+    for key in _partition(current, baseline)[0]:
+        stat = _regression_pct(key, current[key], baseline[key])
         if stat is not None and stat[2] > threshold_pct:
             base_f, cur_f, _, pct_str = stat
             regressions.append(
@@ -319,15 +342,55 @@ def check_regressions(
     return regressions
 
 
+@dataclass(frozen=True)
+class Coverage:
+    """What a check could not compare: the current metrics the baseline has no entry for."""
+
+    metrics: tuple[str, ...]  # every such metric, in run order
+    suites: tuple[str, ...]  # suites the run measured and the baseline has no entry of at all
+
+    @property
+    def complete(self) -> bool:
+        return not self.metrics
+
+
+def check_coverage(current: Mapping[str, object], baseline: Mapping[str, object]) -> Coverage:
+    """The part of ``current`` that ``check_regressions`` skips for want of a baseline entry."""
+    _, uncovered = _partition(current, baseline)
+    recorded = set(_suites_in(baseline))
+    bare = tuple(name for name in _suites_in(current) if name not in recorded)
+    return Coverage(tuple(uncovered), bare)
+
+
+def print_coverage(coverage: Coverage, total: int) -> None:
+    """Say how many of the ``total`` current metrics went uncompared, and which."""
+    print("\n── Coverage vs baseline ────────────────────────────")
+    if coverage.complete:
+        print(f"  All {total} current metric(s) have a baseline entry.")
+        return
+    print(f"  ⚠️  {len(coverage.metrics)} current metric(s) have no baseline entry (not compared).")
+    if coverage.suites:
+        print("  Suites with no baseline entries at all:")
+        for name in coverage.suites:
+            count = sum(1 for key in coverage.metrics if _suite_of(key) == name)
+            print(f"    - {name} ({count} metric(s))")
+    rest = [key for key in coverage.metrics if _suite_of(key) not in coverage.suites]
+    if rest:
+        print("  Metrics with no baseline entry:")
+        for key in rest[:_COVERAGE_LIST_LIMIT]:
+            print(f"    - {key}")
+        if len(rest) > _COVERAGE_LIST_LIMIT:
+            print(f"    ... and {len(rest) - _COVERAGE_LIST_LIMIT} more not listed")
+    print("  Record them with --save (or --suite <name> --save).")
+
+
 def print_comparison(
     current: dict[str, object], baseline: dict[str, object], threshold_pct: float
 ) -> list[str]:
     regressions = check_regressions(current, baseline, threshold_pct)
     improvements: list[str] = []
-    for key, cur_val in current.items():
-        if key not in baseline:
-            continue
-        stat = _regression_pct(key, cur_val, baseline[key])
+    for key in _partition(current, baseline)[0]:
+        stat = _regression_pct(key, current[key], baseline[key])
         if stat is not None and stat[2] < -threshold_pct:
             base_f, cur_f, _, pct_str = stat
             improvements.append(f"  ✅  {key}: {base_f:.2f} → {cur_f:.2f} ({pct_str})")
@@ -371,6 +434,14 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Compare results against the saved baseline and report regressions",
     )
     parser.add_argument(
+        "--strict",
+        action="store_true",
+        help=(
+            "With --check: also exit non-zero when a current metric or suite has no baseline "
+            f"entry, so was not compared (exit code {_EXIT_UNCOVERED})"
+        ),
+    )
+    parser.add_argument(
         "--threshold",
         type=float,
         default=_DEFAULT_THRESHOLD,
@@ -390,7 +461,7 @@ def _build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _run_check(results: dict[str, object], threshold: float) -> None:
+def _run_check(results: dict[str, object], threshold: float, strict: bool = False) -> None:
     payload = _load_baseline(_BASELINE_PATH)
     if payload is None:
         print(f"\n⚠️  Baseline not found: {_BASELINE_PATH}")
@@ -404,15 +475,24 @@ def _run_check(results: dict[str, object], threshold: float) -> None:
         print("\n   Baseline notes (read these before trusting a regression):")
         for note in notes:
             print(f"   - {_format_note(note)}")
-    regressions = print_comparison(results, _results_of(payload), threshold)
+    baseline = _results_of(payload)
+    regressions = print_comparison(results, baseline, threshold)
+    coverage = check_coverage(results, baseline)
+    print_coverage(coverage, len(results))
     if regressions:
         print(f"\n💥 {len(regressions)} regression(s) detected.")
         sys.exit(1)
+    if strict and not coverage.complete:
+        print(f"\n💥 --strict: {len(coverage.metrics)} metric(s) were not compared.")
+        sys.exit(_EXIT_UNCOVERED)
     print("\n✅ No regressions detected.")
 
 
 def main() -> None:
-    args = _build_parser().parse_args()
+    parser = _build_parser()
+    args = parser.parse_args()
+    if args.strict and not args.check:
+        parser.error("--strict only applies to --check")
     verbose = not args.quiet
 
     print(f"\n{'='*62}")
@@ -427,7 +507,7 @@ def main() -> None:
             save_baseline(results, args.suite)
             return
         if args.check:
-            _run_check(results, args.threshold)
+            _run_check(results, args.threshold, strict=args.strict)
             return
     except (BaselineError, json.JSONDecodeError) as exc:  # say so; the file is untouched
         print(f"\n⚠️  {exc}")
