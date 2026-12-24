@@ -6304,7 +6304,7 @@ def gather(input: Tensor, dim: _int, index: Tensor, *, sparse_grad: _bool = Fals
     tensor([[1, 3], [5, 5]], dtype=lucid.int64)
     """
     ...
-def lerp(input: Tensor, end: Tensor, weight: _float | Tensor) -> Tensor:
+def lerp(input: Tensor, end: Tensor, weight: _float | _complex | Tensor) -> Tensor:
     r"""    Linearly interpolate between ``input`` and an endpoint with a weight.
     
     Computes the affine combination

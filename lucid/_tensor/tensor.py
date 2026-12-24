@@ -3508,7 +3508,7 @@ class Tensor:
         """
         return self.to(*_type_target(other.type()))
 
-    def lerp(self, end: Tensor, weight: float | Tensor) -> Tensor:
+    def lerp(self, end: Tensor, weight: float | complex | Tensor) -> Tensor:
         r"""Linearly interpolate between ``self`` and ``end``.
 
         Computes
@@ -3525,10 +3525,10 @@ class Tensor:
         ----------
         end : Tensor
             Target tensor. Must broadcast against ``self``.
-        weight : float or Tensor
-            Interpolation coefficient. A float scales the whole
-            difference as a scalar; a tensor broadcasts against it and is
-            used as-is, element by element.
+        weight : float, complex or Tensor
+            Interpolation coefficient. A number scales the whole difference;
+            a tensor broadcasts against it element by element. An imaginary
+            part needs a complex ``self`` or a complex tensor weight.
 
         Returns
         -------
@@ -3538,16 +3538,16 @@ class Tensor:
 
         Raises
         ------
+        RuntimeError
+            If ``self`` and ``end`` have different dtypes.
         NotImplementedError
-            If ``self`` or ``end`` is not floating point.  The weight is a
-            fraction, and building it in an integer dtype truncated it to
-            zero, so an integer ``lerp`` used to return ``self`` unchanged.
+            If both are integer or bool: they cannot hold a fraction.
 
         Notes
         -----
         Linear interpolation is affine: ``lerp(a, b, t)`` lies on the segment
         from ``a`` to ``b``. The value is ``self + weight * (end - self)`` for
-        ``|weight| < 0.5`` and ``end - (end - self) * (1 - weight)`` otherwise
+        ``abs(weight) < 0.5`` and ``end - (end - self) * (1 - weight)`` otherwise
         (as the reference does), so ``weight = 1`` gives ``end`` exactly.
 
         Examples

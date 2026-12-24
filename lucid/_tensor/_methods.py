@@ -662,11 +662,11 @@ def _bitwise_not_(self: Tensor) -> Tensor:
     return _write(self, "bitwise_not_", lambda base: base.bitwise_not())
 
 
-def _lerp_(self: Tensor, end: Tensor, weight: float | Tensor) -> Tensor:
+def _lerp_(self: Tensor, end: Tensor, weight: float | complex | Tensor) -> Tensor:
     """In-place :meth:`lerp`: ``self`` becomes ``self.lerp(end, weight)``.
 
-    The value takes the two-sided form :meth:`lerp` does, by the weight.  A
-    non-float ``self`` or ``end`` raises the ``NotImplementedError`` :meth:`lerp`
+    The value takes the two-sided form :meth:`lerp` does, by the weight.  An
+    integer or bool ``self`` or ``end`` raises the ``NotImplementedError`` :meth:`lerp`
     raises, before anything is written.
 
     >>> import lucid
