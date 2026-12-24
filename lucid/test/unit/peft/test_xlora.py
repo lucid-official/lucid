@@ -369,12 +369,24 @@ class TestTuner:
         assert losses[-1] < losses[0], losses
         assert all(_same(p, frozen[n]) for n, p in peft.named_parameters() if n in frozen)
 
-    def test_generate_runs_without_a_cache_and_refuses_one(self, tmp_path: Path) -> None:
+    def test_generate_runs_without_a_cache_whatever_was_asked(
+        self, tmp_path: Path, device: str
+    ) -> None:
+        peft = _xlora(tmp_path, device).eval()
+        ids = _ids(device)
+        expected = ids
+        for _ in range(3):  # greedy, re-reading the whole sequence at every step
+            step = peft(expected).logits[:, -1].argmax(dim=-1).reshape(-1, 1)
+            expected = lucid.cat([expected, step.long()], dim=1)
+        for call in (peft.generate, peft.base_model.generate):
+            for asked in ({}, {"use_cache": True}, {"use_cache": False}):
+                out = call(ids, max_new_tokens=3, do_sample=False, **asked)
+                assert out.tolist() == expected.tolist()
+
+    def test_the_bare_model_still_refuses_a_cache(self, tmp_path: Path) -> None:
         peft = _xlora(tmp_path).eval()
-        out = peft.generate(_ids(), max_new_tokens=3, do_sample=False, use_cache=False)
-        assert tuple(out.shape) == (2, 9)
         with pytest.raises(ValueError, match="use_cache=False"):
-            peft.generate(_ids(), max_new_tokens=3, do_sample=False)
+            peft.get_base_model().generate(_ids(), max_new_tokens=3, do_sample=False)
 
     def test_unload_gives_the_model_back(self, tmp_path: Path) -> None:
         base = _lm()

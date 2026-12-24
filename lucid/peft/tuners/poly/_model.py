@@ -8,7 +8,7 @@ from lucid._tensor.tensor import Tensor
 from lucid.nn.hooks import RemovableHandle
 from lucid.peft._config import PeftType, _TargetedConfig
 from lucid.peft.tuners._layer import _tuner_layers
-from lucid.peft.tuners._support import _ConfigTuner
+from lucid.peft.tuners._support import _ConfigTuner, _own_generate
 from lucid.peft.tuners.poly._config import PolyConfig
 from lucid.peft.tuners.poly._layer import PolyLayer
 
@@ -95,3 +95,46 @@ class PolyModel(_ConfigTuner, peft_type=PeftType.POLY):
             raise TypeError(f"task_ids must be a Tensor, got {type(task_ids).__name__}")
         with self._task_scope(task_ids):
             return self.model(*args, **kwargs)
+
+    def generate(self, *args: object, task_ids: Tensor | None = None, **kwargs: object) -> object:
+        r"""The model's ``generate``, with ``task_ids`` given to every Poly layer at each step.
+
+        Parameters
+        ----------
+        *args : object
+            Positional arguments of the model's ``generate``.
+        task_ids : Tensor, optional
+            The task of each prompt, ``(batch,)`` integers.
+        **kwargs : object
+            Keyword arguments of the model's ``generate``.
+
+        Returns
+        -------
+        object
+            What the model's ``generate`` returns.
+
+        Raises
+        ------
+        AttributeError
+            The adapted model has no ``generate``.
+        TypeError
+            ``task_ids`` is not a Tensor.
+
+        Examples
+        --------
+        >>> import lucid
+        >>> from lucid.models import create_model
+        >>> from lucid.peft import PolyConfig, PolyModel
+        >>> lm = create_model("gpt2_small_lm", vocab_size=32, hidden_size=16, num_hidden_layers=1,
+        ...                   num_attention_heads=2, intermediate_size=32,
+        ...                   max_position_embeddings=16, bos_token_id=None, eos_token_id=None)
+        >>> poly = PolyModel(lm, PolyConfig(r=2, n_tasks=2, target_modules=["c_attn"]), "default")
+        >>> ids = lucid.randint(0, 32, (2, 3))
+        >>> poly.eval().generate(ids, max_new_tokens=2, task_ids=lucid.tensor([0, 1])).shape
+        (2, 5)
+        """
+        if task_ids is not None and not isinstance(task_ids, Tensor):
+            raise TypeError(f"task_ids must be a Tensor, got {type(task_ids).__name__}")
+        generate = _own_generate(self.model)
+        with self._task_scope(task_ids):
+            return generate(*args, **kwargs)

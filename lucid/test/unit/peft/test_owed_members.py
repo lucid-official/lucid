@@ -20,6 +20,7 @@ from lucid.peft import (
     CPTConfig,
     LoraConfig,
     PeftModel,
+    PolyConfig,
     get_peft_model,
     get_peft_model_state_dict,
     set_peft_model_state_dict,
@@ -226,3 +227,55 @@ class TestSubtractMutatedInit:
         state = get_peft_model_state_dict(peft)
         plain = peft.base_model.subtract_mutated_init(state, "default")
         assert plain is not state and plain.keys() == state.keys()
+
+
+def _lm() -> nn.Module:
+    from lucid.models import create_model
+
+    lucid.manual_seed(0)
+    return create_model(
+        "gpt2_small_lm",
+        vocab_size=32,
+        hidden_size=16,
+        num_hidden_layers=1,
+        num_attention_heads=2,
+        intermediate_size=32,
+        max_position_embeddings=16,
+        bos_token_id=None,
+        eos_token_id=None,
+    )
+
+
+class TestPolyGenerate:
+    def test_every_step_gets_the_task_ids(self, device: str) -> None:
+        peft = get_peft_model(
+            _lm(), PolyConfig(r=2, n_tasks=2, target_modules=["c_attn"], task_type="CAUSAL_LM")
+        )
+        peft.to(device).eval()
+        tuner = peft.base_model
+        ids = lucid.tensor([[1, 2, 3], [1, 2, 3]], dtype=lucid.int64, device=device)
+        tasks = lucid.tensor([0, 1], dtype=lucid.int64, device=device)
+        with lucid.no_grad():  # make the two tasks differ
+            for name, p in peft.named_parameters():
+                if "module_logits" in name:
+                    p[1].add_(2.0)
+                if "lora_B" in name:
+                    p.copy_(lucid.randn_like(p))
+        expected = ids
+        for _ in range(3):
+            step = tuner(expected, task_ids=tasks).logits[:, -1].argmax(dim=-1).reshape(-1, 1)
+            expected = lucid.cat([expected, step.long()], dim=1)
+        for call in (tuner.generate, peft.generate):
+            out = call(input_ids=ids, max_new_tokens=3, do_sample=False, task_ids=tasks)
+            assert out.tolist() == expected.tolist()
+        assert not any(m._forward_pre_hooks for m in peft.modules())
+
+    def test_it_refuses_what_is_not_a_tensor_and_a_model_that_cannot_generate(self) -> None:
+        peft = get_peft_model(_lm(), PolyConfig(r=2, n_tasks=2, target_modules=["c_attn"]))
+        with pytest.raises(TypeError, match="task_ids"):
+            peft.base_model.generate(lucid.zeros(1, 2).long(), task_ids=[0])
+        bare = get_peft_model(
+            nn.Sequential(nn.Linear(8, 8)), PolyConfig(r=2, n_tasks=2, target_modules=["0"])
+        )
+        with pytest.raises(AttributeError, match="no generate"):
+            bare.base_model.generate()

@@ -421,7 +421,6 @@ class Owed:
 #: directions: a member Lucid lacks and this table does not list, or one listed that Lucid now has
 #: (or on a class it is not lacking on), fails.  A row leaves the table in the commit that adds it.
 _SHADOW = "SHADOW is refused, so its model class is a stand-in with no tuner behaviour"
-_GENERATE = "not ported: PeftModel.generate routes the batch; the tuner has none of its own"
 _HERE = "LCD-968"
 
 _OWED_MEMBERS: dict[str, Owed] = {
@@ -442,13 +441,11 @@ _OWED_MEMBERS: dict[str, Owed] = {
     "PeftModelForSeq2SeqLM.prepare_inputs_for_generation": Owed(
         _HERE, "no meaning here: the prompt is applied by hooks inside the model's own generate"
     ),
-    "PolyModel.generate": Owed(_HERE, _GENERATE),
     "ShadowModel.delete_adapter": Owed(_HERE, _SHADOW),
     "ShadowModel.forward": Owed(_HERE, _SHADOW),
     "ShadowModel.set_adapter": Owed(_HERE, _SHADOW),
     "ShadowModel.shadow_auxiliary_loss": Owed(_HERE, _SHADOW),
     "ShadowModel.unload_shadow": Owed(_HERE, _SHADOW),
-    "XLoraModel.generate": Owed(_HERE, _GENERATE),
 }
 
 

@@ -2,7 +2,7 @@
 
 import warnings
 from abc import abstractmethod
-from collections.abc import Mapping, MutableMapping
+from collections.abc import Callable, Mapping, MutableMapping
 from types import MappingProxyType
 from typing import ClassVar, Protocol, Self, overload, override
 
@@ -14,6 +14,15 @@ from lucid.peft.tuners._layer import _adapter_dtype as _adapter_dtype  # the fam
 from lucid.peft.tuners._layer import _BaseTunerLayer, _check_adapter_name
 from lucid.peft.tuners._plan import _NO_PARAMETERS, _Target
 from lucid.peft.tuners._tuner import _BaseTuner
+
+
+def _own_generate(model: nn.Module) -> Callable[..., object]:
+    """``model.generate``, or ``AttributeError`` naming the model's type."""
+    generate = getattr(model, "generate", None)
+    if generate is None:
+        raise AttributeError(f"{type(model).__name__} has no generate() to call")
+    found: Callable[..., object] = generate
+    return found
 
 
 class _Specced(Protocol):

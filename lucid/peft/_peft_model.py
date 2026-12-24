@@ -40,6 +40,7 @@ from lucid.peft._state_dict import get_peft_model_state_dict, set_peft_model_sta
 from lucid.peft._targeting import _config_for_model, _with_heads
 from lucid.peft.tuners._host import _AdapterHost, _tuner_for
 from lucid.peft.tuners._prompt._tuner import _PromptLearningTuner
+from lucid.peft.tuners._support import _own_generate
 from lucid.utils.cache import Cache
 from lucid.serialization import save_safetensors
 
@@ -857,10 +858,10 @@ class PeftModel(_AdaptedModel):
         """
         adapter_names = _names_or_none(kwargs.pop("adapter_names", None))
         task_ids = _tensor_or_none(kwargs.pop("task_ids", None))
-        model = self.get_base_model()
-        generate = getattr(model, "generate", None)
-        if generate is None:
-            raise AttributeError(f"{type(model).__name__} has no generate() to call")
+        # A method whose generation differs from the model's (Poly, X-LoRA) has its own.
+        tuner = self.base_model
+        owner = tuner if hasattr(type(tuner), "generate") else self.get_base_model()
+        generate = _own_generate(owner)
         beams = kwargs.get("num_beams")
         routed = self._routed(adapter_names, beams if isinstance(beams, int) and beams > 1 else 1)
         with routed, self._tasked(task_ids):
