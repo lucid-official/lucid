@@ -17,6 +17,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `quantile` and `nanquantile` take the upper sample at the ceiling of the position, computed in the input's precision. With `interpolation="higher"` or `"midpoint"`, a position that lands on a sample answered the next sample, or the mean with it. Infinite samples are mixed as the reference mixes them (LCD-1176).
+
+- `nn.LogSigmoid` stays finite for large negative inputs, where it returned `-inf`. It now calls `F.logsigmoid` (LCD-1176).
+
 - Pop pending unwired trace nodes when an `OpScopeFull` unwinds on an exception before `on_op_io` (such as shape-mismatched `cat`, invalid `gather`, or refused `dropout_stateful`), so refused ops leave `Tracer.op_count()` unchanged and `lucid.compile` callers that catch the refusal compile without falling back to eager; forbid bare `GradMode::set_enabled(`, `set_inference_enabled(`, and `set_current_tracer(` calls outside their guard owners and bindings in `tools/check_cpp_layers.py` (LCD-1045).
 - Coerce single-element integer tensor count, bound, and dimension arguments through a single-owner `_as_int` helper across tensor and random factories (`randperm`, `randint`, `randint_like`, `eye`, `empty_strided`, `linspace`, `logspace`, `zeros`, `ones`, `empty`, `full`, `rand`, `randn`, `normal`, and `Tensor.new_*`), preventing narrow-width integer tensors (`int8`/`int16`/`int32`) from wrapping 64-bit bounds checks and refusing bool tensors with `InvalidArgument` (`RuntimeError`) and float/complex/multi-element tensors with `TypeError` (LCD-1064).
 - `multinomial(input, num_samples)` reads a tensor `num_samples` as the integer it holds, through the same `_as_int` helper as the factories. Before, the bounds check ran in the tensor's own width, so an int8, int16 or int32 0-d `num_samples` wrapped the category count (200 categories read as -56 in int8). A bool or float tensor leaked a `TypeError` from an internal `reshape`, and a multi-element tensor leaked `RuntimeError: Boolean value of Tensor ... is ambiguous`. Now a bool raises `InvalidArgument` and a float or multi-element value raises `TypeError`, as the reference does (LCD-1121).
@@ -628,17 +632,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - A complex `masked_fill` value tensor, complex bounds of `hardtanh_` and `rrelu`, a complex number scattered through an empty index, and `softplus` on a bool tensor answer or refuse as the reference does (LCD-1174)
 
-- refuse a tracked tensor where a factory takes a number
-
-- differentiate q in quantile and take the ceiling sample
-
-- refuse a tracked value filled into an integer or bool tensor
-
-- refuse a bool tensor in logsigmoid under its own name
-
-- mix quantile samples with lerp
-
 ### Added
+
+- `quantile` and `nanquantile` differentiate a `q` tensor that requires grad. Only `"linear"` depends on it; the other rules leave `q.grad` as `None` (LCD-1176).
 
 - `NeuralODEConfig.solver_steps` sets the uniform steps of every solve, training and sampling alike, and `log_prob` / `bits_per_dim` of Flow Matching and Rectified Flow take `steps=`, as `sample` does (LCD-1173)
 
@@ -775,8 +771,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `lucid.lerp`, `Tensor.lerp` and `lerp_` take complex tensors, on CPU and Metal, with a real or complex number as the weight or a complex weight tensor. The form is chosen by the weight's magnitude, and the gradient conjugates the coefficient (LCD-1079).
 
-- declare lerp's complex weight
-
 ### Performance
 
 - Drop the redundant Python `contiguous` call in `Tensor.copy_` so non-contiguous views pack straight into dense destinations (64 MiB `x.copy_(y.t())` peak rise drops from 64.16 MB to 0.11 MB on Mac Studio, and broadcast `x.copy_(y)` from 128.16 MB to 64.14 MB), while hardening overlapping CPU strided copies, `memmove` self-copies, Metal `SharedStorage` isolation, `write_into_shared` packing, and `assign_from` leaf tracking, and correcting six stale GPU-private engine comments (LCD-1016).
@@ -849,6 +843,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The zoo's accept-side config guard (`test_the_zoo_matrix_shrunken_config_is_not_refused`) replays the compile-matrix shrink over every registered default in every domain, not only vision (LCD-1113).
 
 ### Changed
+
+- **Behaviour change:** `full`, `full_like`, `Tensor.new_full`, `arange` and the `base` of `logspace` raise `TypeError` for a tensor that requires grad. They read it as a number and dropped its gradient without a word (LCD-1176).
+
+- **Behaviour change:** out-of-place `masked_fill` and `index_fill` on an integer or bool tensor raise `RuntimeError` for a value that requires grad while autograd records. The in-place forms still answer (LCD-1176).
+
+- **Behaviour change:** `nn.LogSigmoid` refuses bool and integer inputs, as `F.logsigmoid` does; it answered in float32. `F.logsigmoid` names itself in the refusal of a bool tensor (LCD-1176).
 
 - **Behaviour change:** `lerp` of two ends with different dtypes raises `DtypeMismatch` (a `RuntimeError`), as the reference does. An integer end beside a floating one raised `NotImplementedError`; two integer ends still do (LCD-1079).
 
