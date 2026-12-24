@@ -18,6 +18,7 @@
 #include <vector>
 
 #include "../../core/Dtype.h"
+#include "../ComplexOperands.h"
 #include "../OpEmitters/_SignedZero.h"
 #include "../RankCanon.h"
 #include "VjpEmitter.h"
@@ -192,6 +193,11 @@ bool bind_vjp_region_cotangents(MPSGraph* graph,
     return true;
 }
 
+// A custom backward's ops are forward lowerings, held to the same complex rule.
+bool emit_region_op(OpEmitter& em, BuilderContext& fctx, const OpNode& node) {
+    return complex_refusal(fctx, node).empty() && em.emit(fctx, node);
+}
+
 bool emit_vjp_region_ops(MPSGraph* graph,
                          BuilderContext& fctx,
                          const VjpRegion& region,
@@ -205,7 +211,7 @@ bool emit_vjp_region_ops(MPSGraph* graph,
                 *error_msg = "manual_vjp: custom backward op '" + bwd_node.name + "' failed";
             return false;
         }
-        if (!em->emit(fctx, bwd_node)) {
+        if (!emit_region_op(*em, fctx, bwd_node)) {
             if (error_msg)
                 *error_msg = "manual_vjp: custom backward op '" + bwd_node.name + "' failed";
             return false;
@@ -513,6 +519,19 @@ void* BackwardContext::unreduce(void* grad,
 
 namespace {
 
+// The VJP that differentiates ``node``, or nullptr with the reason in ``gap``.
+// None is declared for a complex operand (ComplexOperands.h).
+VjpEmitter* vjp_for(const BuilderContext& ctx, const OpNode& node, std::string& gap) {
+    if (touches_complex(ctx, node)) {
+        gap = "no VJP of '" + node.name + "' takes a complex operand";
+        return nullptr;
+    }
+    VjpEmitter* vjp = find_vjp_emitter(node.name);
+    if (vjp == nullptr)
+        gap = "no VJP emitter for op '" + node.name + "'";
+    return vjp;
+}
+
 bool emit_backward_node(MPSGraph* graph,
                         BackwardContext& bctx,
                         const TraceGraph& trace,
@@ -544,12 +563,13 @@ bool emit_backward_node(MPSGraph* graph,
     if (!any_demand || stops_gradient(node) || !carries_gradient(node))
         return true;
 
-    VjpEmitter* vjp = find_vjp_emitter(node.name);
+    std::string gap;
+    VjpEmitter* vjp = vjp_for(bctx.forward_ctx(), node, gap);
     if (vjp == nullptr) {
         std::string sig = format_node_signature(trace, node);
-        debug_log_failure("no VJP emitter for op '" + node.name + "'", sig);
+        debug_log_failure(gap, sig);
         if (error_msg)
-            *error_msg = "manual_vjp: no VJP emitter for op '" + node.name + "' (" + sig + ")";
+            *error_msg = "manual_vjp: " + gap + " (" + sig + ")";
         return false;
     }
     if (!vjp->emit(bctx, node, grad_outs)) {

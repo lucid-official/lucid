@@ -25,6 +25,7 @@
 #include "../core/Determinism.h"
 #include "../core/Storage.h"
 #include "../core/TensorImpl.h"
+#include "ComplexOperands.h"
 #include "MpsBuilder.h"
 #include "MpsDtype.h"
 #include "OpEmitters/OpEmitter.h"
@@ -81,6 +82,8 @@ bound_shape_mismatch(MPSGraphTensor* bound, const OpNode& node, const TensorMeta
 // hand the next op a value of another width.  Returns the reason the build
 // fails, or an empty string.
 std::string emit_node(OpEmitter& emitter, BuilderContext& ctx, const OpNode& node) {
+    if (std::string why = complex_refusal(ctx, node); !why.empty())
+        return why;
     if (!emitter.emit(ctx, node))
         return "emitter for op '" + node.name + "' returned false (unsupported variant)";
     MPSGraph* g = (__bridge MPSGraph*)ctx.graph();
@@ -322,12 +325,15 @@ static const std::unordered_set<std::string_view> kAutodiffSafeOps{
     "zeros",
 };
 
-inline std::string first_op_unsafe_for_autodiff(const TraceGraph& graph) {
+inline std::string first_op_unsafe_for_autodiff(const TraceGraph& graph,
+                                                const BuilderContext& ctx) {
     if (!graph.vjp_regions.empty())
         return "custom_vjp";
     for (const auto& node : graph.ops) {
         if (kAutodiffSafeOps.find(node.name) == kAutodiffSafeOps.end())
             return node.name;
+        if (touches_complex(ctx, node))
+            return node.name + " with a complex operand";
         // MPSGraph differentiates whatever it is handed.
         if (node.attrs.count(kGradOffAttr) != 0)
             return node.name + " under no_grad";
@@ -338,10 +344,11 @@ inline std::string first_op_unsafe_for_autodiff(const TraceGraph& graph) {
 // Whether MPSGraph's autodiff may stand in for the manual VJP that failed with
 // ``vjp_err``.  When not, ``error_msg`` says so for ``entry``.
 inline bool autodiff_may_stand_in(const TraceGraph& graph,
+                                  const BuilderContext& ctx,
                                   std::string_view entry,
                                   const std::string& vjp_err,
                                   std::string* error_msg) {
-    const std::string bad = first_op_unsafe_for_autodiff(graph);
+    const std::string bad = first_op_unsafe_for_autodiff(graph, ctx);
     if (bad.empty())
         return true;
     if (error_msg)
@@ -1475,7 +1482,7 @@ MpsBuilder::compile_trace_with_backward(TensorId loss_id,
         }
 
         if (!grads_done) {
-            if (const std::string bad = first_op_unsafe_for_autodiff(graph); !bad.empty())
+            if (const std::string bad = first_op_unsafe_for_autodiff(graph, ctx); !bad.empty())
                 return fail("compile_trace_with_backward: " + vjp_err + "; op '" + bad +
                             "' rules out MPSGraph's autodiff as the fallback");
             // Ask only for the parameters the loss depends on — MPSGraph
@@ -1909,7 +1916,7 @@ CompiledExecutable* MpsBuilder::compile_fused_training_step(
             }
         }
         if (!grads_done) {
-            if (const std::string bad = first_op_unsafe_for_autodiff(graph); !bad.empty())
+            if (const std::string bad = first_op_unsafe_for_autodiff(graph, ctx); !bad.empty())
                 return fail("compile_fused_training_step: " + vjp_err + "; op '" + bad +
                             "' rules out MPSGraph's autodiff as the fallback");
             NSDictionary<MPSGraphTensor*, MPSGraphTensor*>* grad_map =
@@ -2250,8 +2257,8 @@ MpsBuilder::compile_generic_fused_step(TensorId loss_id,
                     break;
                 }
             }
-
-            if (!autodiff_may_stand_in(graph, "compile_generic_fused_step", vjp_err, error_msg))
+            if (!autodiff_may_stand_in(graph, ctx, "compile_generic_fused_step", vjp_err,
+                                       error_msg))
                 return false;
             NSDictionary<MPSGraphTensor*, MPSGraphTensor*>* grad_map =
                 [graph_obj gradientForPrimaryTensor:autodiff_primary(graph_obj, loss_t)
@@ -2646,7 +2653,7 @@ CompiledExecutable* MpsBuilder::compile_generic_fused_step_with_vars(
                 }
             }
 
-            if (!autodiff_may_stand_in(graph, "compile_generic_fused_step_with_vars", vjp_err,
+            if (!autodiff_may_stand_in(graph, ctx, "compile_generic_fused_step_with_vars", vjp_err,
                                        error_msg))
                 return false;
             NSDictionary<MPSGraphTensor*, MPSGraphTensor*>* grad_map =
