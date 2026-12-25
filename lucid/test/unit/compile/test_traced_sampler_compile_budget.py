@@ -36,6 +36,7 @@ from typing import IO
 import pytest
 
 import lucid
+from lucid.compile._core.trace_context import recording
 from lucid.test._fixtures.devices import metal_available
 from lucid.test.unit.compile import _sampler_probes as probes
 from lucid.test.unit.compile.test_function_compile_classes import TRACED_BACKWARD
@@ -135,7 +136,16 @@ def _run_children(targets: list[str]) -> dict[str, _Outcome]:
 def outcomes() -> dict[str, _Outcome]:
     if not metal_available():
         pytest.skip("Metal device not available on this host")
-    return _run_children(_targets())
+    first = _run_children(_targets())
+    # A hosted runner can stall a second-long compile past the budget once
+    # (10.9 s for a target that takes 1.1 s).  A target that is slow by its
+    # shape is over the budget again, alone in a fresh process.
+    over = [
+        name
+        for name, outcome in first.items()
+        if outcome.seconds is not None and outcome.seconds > _SLOW_TODAY.get(name, _BUDGET_S)
+    ]
+    return first | _run_children(over) if over else first
 
 
 @pytest.mark.parametrize("target", _targets())
@@ -156,6 +166,21 @@ def test_first_compile_is_within_budget(target: str, outcomes: dict[str, _Outcom
         f"{target}: compiled={outcome.compiled}; the guard only means something for a target "
         "that reaches the graph compiler (update _EAGER_BY_DESIGN if that changed on purpose)"
     )
+
+
+@pytest.mark.parametrize("name", ["Poisson.sample", "Binomial.sample", "NegativeBinomial.sample"])
+def test_a_count_draw_records_no_backward(name: str, device_gpu_only: str) -> None:
+    """A draw has no gradient, and a recorded one is compiled all the same.
+
+    With ``ln Gamma``'s slope beside each of its reads, the Binomial draw took
+    7.4 s to compile instead of 1.8 s (LCD-1211).
+    """
+    weight = lucid.ones((), device=device_gpu_only, requires_grad=True)
+    draw = probes.draw_for(f"random:{name}")
+    with recording(watch=(weight,)) as tracer:
+        draw(weight)
+    assert len(tracer.graph.ops) > 0
+    assert not tracer.graph.vjp_regions
 
 
 # The enumeration itself, which needs no GPU.

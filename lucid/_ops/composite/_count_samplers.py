@@ -30,7 +30,7 @@ from typing import TYPE_CHECKING
 import lucid
 from lucid._C import engine as _C_engine
 from lucid._types import DTypeLike
-from lucid._ops.composite._gamma import _lgamma_positive
+from lucid._ops.composite._gamma import _lgamma
 
 if TYPE_CHECKING:
     from lucid._tensor.tensor import Tensor
@@ -47,6 +47,16 @@ _TRACED_ROUNDS = 16
 # worked through in chunks.
 _TABLE_ELEMENTS = 1 << 21
 _HALF_LOG_2PI = 0.5 * math.log(2.0 * math.pi)
+
+
+def _ln_gamma(x: Tensor) -> Tensor:
+    """``ln Gamma(x)`` for ``x > 0``, the value alone.
+
+    A draw has no gradient.  The differentiable form records its slope beside
+    the value in a trace, which made a compiled Binomial draw four times slower
+    to build.
+    """
+    return _lgamma(x, True)
 
 
 def _work_dtype(device_type: str) -> DTypeLike:
@@ -142,7 +152,7 @@ def _poisson_log_pmf(k: Tensor, lam: Tensor, log_lam: Tensor) -> Tensor:
     ``d = (k - lam) / lam`` and ``h(d) = (1 + d) ln(1 + d) - d``: both are of
     order ``lam ln lam``, and their difference is of order ``1``.
     """
-    plain = -lam + k * log_lam - _lgamma_positive(k + 1.0)
+    plain = -lam + k * log_lam - _ln_gamma(k + 1.0)
     big = k.clip(10.0, float("inf"))
     d = (big - lam) / lam
     h = (1.0 + d) * d.log1p() - d
@@ -234,7 +244,7 @@ def _stirling_tail(k: Tensor) -> Tensor:
     x = k + 1.0
     inv2 = 1.0 / (x * x)
     series = (1.0 / 12.0 - (1.0 / 360.0 - (1.0 / 1260.0) * inv2) * inv2) / x
-    small = _lgamma_positive(x) - ((k + 0.5) * x.log() - x + _HALF_LOG_2PI)
+    small = _ln_gamma(x) - ((k + 0.5) * x.log() - x + _HALF_LOG_2PI)
     return lucid.where(k <= 9.0, small, series)
 
 
