@@ -30,17 +30,8 @@ TRACE_FORM: frozenset[str] = frozenset(
         "_Overwritten",
         "_TruncQuotient",
         "_RoundDecimals",
-        "_Erfcx",
-        # Inverse hyperbolics with a range-safe slope (LCD-1028)
-        "_Asinh",
-        "_Acosh",
-        "_Atanh",
         # Special edge-value backwards (LCD-772)
-        "_Entr",
-        "_HalfLineEdge",
-        "_I0",
         "_LogGamma",
-        "_Ndtri",
         "_Polygamma",
         # Exact slopes of the gamma-family densities' primitives (LCD-1050)
         "_Bd0",
@@ -78,6 +69,15 @@ TRACED_BACKWARD: frozenset[str] = frozenset(
         "_Eigh",
         "_SlogdetFromLU",
         "_Erfc",
+        # Slopes that differ from the forward's own at NaN, poles and domain ends (LCD-1197, LCD-1211)
+        "_Asinh",
+        "_Acosh",
+        "_Atanh",
+        "_Entr",
+        "_Erfcx",
+        "_HalfLineEdge",
+        "_I0",
+        "_Ndtri",
     }
 )
 

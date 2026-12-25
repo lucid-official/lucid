@@ -175,9 +175,14 @@ def test_every_rsample_distribution_can_be_probed(name: str) -> None:
 
 def test_every_traced_backward_function_has_a_probe() -> None:
     assert set(probes.FUNCTION_ENTRY) == set(TRACED_BACKWARD)
+    known = {
+        "dist": set(probes.distribution_names()),
+        "special": set(probes.special_names()),
+        "fn": set(probes.FUNCTIONS),
+    }
     for entry in probes.FUNCTION_ENTRY.values():
         kind, _, key = entry.partition(":")
-        assert key in (probes.distribution_names() if kind == "dist" else probes.FUNCTIONS)
+        assert key in known[kind]
 
 
 def test_every_random_op_has_a_probe() -> None:

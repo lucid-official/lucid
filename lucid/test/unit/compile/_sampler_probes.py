@@ -57,6 +57,14 @@ FUNCTION_ENTRY: dict[str, str] = {
     "_SlopeFromOne": "fn:gamma_density",
     "_ValueAndSlopes": "fn:beta_density",
     "_Erfc": "fn:erfc",
+    "_Asinh": "fn:asinh",
+    "_Acosh": "fn:acosh",
+    "_Atanh": "fn:atanh",
+    "_Entr": "special:entr",
+    "_Erfcx": "special:erfcx",
+    "_HalfLineEdge": "special:bessel_y0",
+    "_I0": "special:modified_bessel_i0",
+    "_Ndtri": "special:ndtri",
 }
 
 
@@ -88,6 +96,9 @@ FUNCTIONS: dict[str, Draw] = {
     "gamma_density": lambda w: _density(D.Gamma(_concentration() * w, 1.0), 2.0),
     "beta_density": lambda w: _density(D.Beta(_concentration() * w, _concentration()), 0.5),
     "erfc": lambda w: lucid.erfc(lucid.linspace(-2.0, 6.0, 9, device=DEVICE) * w),
+    "asinh": lambda w: lucid.asinh(_concentration() * w),
+    "acosh": lambda w: lucid.acosh(_concentration() * w),
+    "atanh": lambda w: lucid.atanh(w / _concentration()),
 }
 
 # ── top-level random ops ─────────────────────────────────────────────────────
