@@ -183,8 +183,10 @@ def _train_batch(family: _Family, size: int) -> Callable[[nn.Module], lucid.Tens
     classes = int(family.base["num_classes"])  # type: ignore[call-overload]
 
     def maskformer_loss(model: nn.Module) -> lucid.Tensor:
-        labels = (lucid.rand((1, size, size)) * classes).long()
-        return model(lucid.randn((1, 3, size, size)), targets={"masks": labels}).loss
+        masks = (lucid.rand((2, size, size)) > 0.5).to(lucid.float32)
+        labels = (lucid.rand((2,)) * classes).long()
+        targets = [{"labels": labels, "masks": masks}]
+        return model(lucid.randn((1, 3, size, size)), targets=targets).loss
 
     def mask2former_loss(model: nn.Module) -> lucid.Tensor:
         masks = (lucid.rand((2, size, size)) > 0.5).to(lucid.float32)

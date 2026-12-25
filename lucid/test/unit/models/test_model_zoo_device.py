@@ -1155,8 +1155,18 @@ def _set_targets(family, device):
             {"boxes": lucid.tensor(b).to(device), "labels": lucid.tensor(lb).long().to(device)}
             for b, lb in zip(boxes, labels)
         ]
-    masks = np.random.default_rng(3).integers(0, 4, (2, 64, 64))
-    return {"masks": lucid.tensor(masks.astype(np.int64)).to(device)}
+    maps = np.random.default_rng(3).integers(0, 4, (2, 64, 64))
+    targets = []
+    for image in maps:
+        ids = np.unique(image)
+        masks = np.stack([image == c for c in ids]).astype(np.float32)
+        targets.append(
+            {
+                "labels": lucid.tensor(ids.astype(np.int64)).to(device),
+                "masks": lucid.tensor(masks).to(device),
+            }
+        )
+    return targets
 
 
 def _set_images(seed=2):
@@ -1277,8 +1287,8 @@ def test_detr_image_without_boxes_trains_on_device(device):
 
 
 @pytest.mark.parametrize("device", DEVICES)
-def test_maskformer_ignore_only_batch_gives_scalar_loss_on_device(device):
-    """No valid class anywhere: only the class term, and still a scalar.
+def test_maskformer_images_without_segments_give_a_scalar_loss_on_device(device):
+    """No segment anywhere: only the class term, and still a scalar.
 
     The mask-term fallback used to be a ``(1,)`` CPU zero, so this batch
     produced a ``(1,)`` loss on the CPU and a ``DeviceMismatch`` on Metal.
@@ -1287,8 +1297,11 @@ def test_maskformer_ignore_only_batch_gives_scalar_loss_on_device(device):
     lucid.manual_seed(0)
     model = M.create_model(factory, **overrides).to(device)
     model.train()
-    ignore = lucid.full((2, 64, 64), 255, device=device).long()
-    loss = model(_set_images().to(device), targets={"masks": ignore}).loss
+    empty = {
+        "labels": lucid.zeros((0,), device=device).long(),
+        "masks": lucid.zeros((0, 64, 64), device=device),
+    }
+    loss = model(_set_images().to(device), targets=[empty, empty]).loss
     assert loss.ndim == 0, f"loss has shape {loss.shape}"
     assert str(loss.device) == f"device('{device}')"
     loss.backward()

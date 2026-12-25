@@ -27,7 +27,7 @@ class _Case:
     last: int
     side: int = 64
     overrides: dict[str, object] = dataclasses.field(default_factory=dict)
-    kind: str = "boxes"  # "boxes", "segments" or "class-map"
+    kind: str = "boxes"  # "boxes" or "segments"
     normalised: bool = False
     proposals: bool = False
     masks: bool = False
@@ -100,7 +100,7 @@ _CASES = [
         "maskformer_resnet50",
         0,
         2,
-        kind="class-map",
+        kind="segments",
         overrides={
             "backbone_layers": (1, 1, 1, 1),
             "n_head": 2,
@@ -139,17 +139,11 @@ def _box(case: _Case) -> list[float]:
 
 def _target(case: _Case, ids: list[int], boxes: list[list[float]] | None = None) -> object:
     labels = lucid.tensor(ids).long() if ids else lucid.zeros(0).long()
-    half = case.side // 2
     masks = (
         lucid.ones(len(ids), case.side, case.side) if ids else lucid.zeros(0, case.side, case.side)
     )
     if case.kind == "segments":
         return {"labels": labels, "masks": masks}
-    if case.kind == "class-map":
-        out = lucid.full((case.side, case.side), -1).long()
-        for row, value in enumerate(ids):
-            out[row * half : (row + 1) * half] = value
-        return out
     if boxes is None:
         boxes = [_box(case)] * len(ids)
     target = {"boxes": lucid.tensor(boxes) if boxes else lucid.zeros(0, 4), "labels": labels}
@@ -160,8 +154,6 @@ def _target(case: _Case, ids: list[int], boxes: list[list[float]] | None = None)
 
 def _call(case: _Case, model: nn.Module, targets: list[object]) -> object:
     x = lucid.randn(len(targets), 3, case.side, case.side)
-    if case.kind == "class-map":
-        return model(x, targets={"masks": lucid.stack(targets, dim=0)})
     if case.proposals:
         scale = float(case.side)
         box = [0.25 * scale, 0.25 * scale, 0.75 * scale, 0.75 * scale]
@@ -203,8 +195,6 @@ def test_the_ends_of_the_class_range_are_accepted(
 def test_a_class_id_outside_the_range_is_refused(
     case: _Case, outside: str, models: dict[str, nn.Module]
 ) -> None:
-    if case.kind == "class-map" and outside == "below":
-        pytest.skip("a negative pixel id is an ignore value")
     bad = case.first - 1 if outside == "below" else case.last + 1
     model = _model(case, models)
     good = _target(case, [case.first])
@@ -240,3 +230,14 @@ def test_a_bad_box_target_is_refused_before_any_state_changes(
             _call(case, model, [good, target])
     for name, value in model.named_buffers():
         assert bool((value == buffers[name]).all().item()), name
+
+
+@pytest.mark.parametrize("case", _params([c for c in _CASES if c.kind == "segments"]))
+def test_one_mapping_instead_of_a_list_is_refused(
+    case: _Case, models: dict[str, nn.Module]
+) -> None:
+    """The class map MaskFormer once took, as a dict, names the list it wants."""
+    model = _model(case, models)
+    x = lucid.randn(1, 3, case.side, case.side)
+    with pytest.raises(ValueError, match="a list of one mapping per image"):
+        model(x, targets={"masks": lucid.zeros(1, case.side, case.side).long()})

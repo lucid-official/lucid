@@ -22,7 +22,7 @@ from lucid.models._utils._common import host_floats, host_rows
 from lucid.models._utils._detection_results import check_per_image
 from lucid.nn.functional._index_checks import _host_read
 
-__all__ = ["check_box_targets", "check_mask_targets", "check_class_map"]
+__all__ = ["check_box_targets", "check_mask_targets"]
 
 
 def _name(owner: object) -> str:
@@ -32,6 +32,17 @@ def _name(owner: object) -> str:
 def _refused(owner: object, problem: str) -> ValueError:
     """The one exception a bad target raises, of whatever kind the fault is."""
     return ValueError(f"{_name(owner)}: {problem}")
+
+
+def _check_list(
+    owner: object, batch: int, targets: Sequence[object] | None, proposals: Sized | None = None
+) -> None:
+    """``targets`` is a sequence with one entry per image, as ``proposals`` is."""
+    if isinstance(targets, Mapping):
+        raise _refused(
+            owner, "targets must be a list of one mapping per image, got a single mapping"
+        )
+    check_per_image(_name(owner), batch, proposals=proposals, targets=targets)
 
 
 def _mapping(owner: object, index: int, target: object) -> Mapping[object, object]:
@@ -151,7 +162,7 @@ def check_box_targets(
         ...
     ValueError: detector: targets[0]['labels'] holds class id 2; valid ids are 0 to 1
     """
-    check_per_image(_name(owner), batch, proposals=proposals, targets=targets)
+    _check_list(owner, batch, targets, proposals)
     if targets is None:
         return
     blocks: list[Tensor] = []
@@ -204,7 +215,7 @@ def check_mask_targets(
     >>> target = {"labels": lucid.tensor([0]), "masks": lucid.ones(1, 4, 4)}
     >>> check_mask_targets("segmenter", 1, [target], range(2))
     """
-    check_per_image(_name(owner), batch, targets=targets)
+    _check_list(owner, batch, targets)
     if targets is None:
         return
     blocks: list[Tensor] = []
@@ -222,58 +233,3 @@ def check_mask_targets(
     stacked = _stack(blocks)
     for i, label in zip(owners, _host_read(lambda: host_floats(stacked)), strict=True):
         _check_id(owner, i, int(label), ids)
-
-
-def check_class_map(owner: object, masks: object, *, batch: int, num_classes: int) -> None:
-    """Refuse a ``(B, H, W)`` class map that names a class the model lacks.
-
-    Ids run from 0 to ``num_classes - 1``.  A pixel is ignored when its id
-    is negative, or is 255 and 255 is not itself a class.
-
-    Parameters
-    ----------
-    owner : object
-        The model, or its name, for the message.
-    masks : object
-        The integer class map.
-    batch : int
-        Number of images in the input batch.
-    num_classes : int
-        Number of foreground classes.
-
-    Raises
-    ------
-    ValueError
-        For a map of the wrong kind, shape or dtype, or an id outside the
-        range that is not an ignore value.
-
-    Examples
-    --------
-    >>> import lucid
-    >>> from lucid.models._utils._targets import check_class_map
-    >>> check_class_map("segmenter", lucid.tensor([[[0, 1], [255, -1]]]), batch=1, num_classes=2)
-    """
-    if not isinstance(masks, Tensor):
-        raise _refused(owner, f"targets['masks'] must be a Tensor, got {type(masks).__name__}")
-    shaped = masks.ndim == 3 and int(masks.shape[0]) == batch
-    if not (shaped and _promotion.is_integer(masks._impl.dtype)):
-        raise _refused(
-            owner,
-            f"targets['masks'] must be an integer tensor of shape ({batch}, H, W), "
-            f"got shape {tuple(masks.shape)} of {masks.dtype}",
-        )
-    if masks._impl.is_phantom:
-        return
-    wrong = masks >= num_classes
-    if num_classes <= 255:
-        wrong = wrong & (masks != 255)
-    if not _host_read(lambda: bool(wrong.any().item())):
-        return
-    # The refusal reads again to name the image and the id.
-    values = _host_read(lambda: host_floats((masks * wrong).reshape(batch, -1).max(dim=1).values))
-    image = next(i for i, value in enumerate(values) if value > 0)
-    raise _refused(
-        owner,
-        f"targets['masks'][{image}] holds class id {int(values[image])}; "
-        f"valid ids are 0 to {num_classes - 1} (negative or 255 is ignored)",
-    )

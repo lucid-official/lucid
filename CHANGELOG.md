@@ -744,6 +744,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The `cdf` of `Gamma`, `InverseGamma`, `Kumaraswamy`, `LogNormal` and `Pareto` has slope 0 below the support when validation is off, where several gave NaN (LCD-1212).
 
+- give MaskFormer the Mask2Former target format (LCD-1206)
+
 ### Added
 
 - `multi_margin_loss` and `multilabel_margin_loss` take a 0-d input, one sample of one class. `poisson_nll_loss(full=True)` takes a complex input beside a real target (LCD-1184).

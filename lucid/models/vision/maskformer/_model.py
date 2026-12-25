@@ -54,7 +54,7 @@ from lucid.models._output import SemanticSegmentationOutput
 from lucid.models.vision._common._mask_pixel_decoder import PIXEL_DECODER_NORM_GROUPS
 from lucid.models.vision._common._position import SinePositionEmbedding
 from lucid.models.vision.maskformer._config import MaskFormerConfig
-from lucid.models._utils._targets import check_class_map
+from lucid.models._utils._targets import check_mask_targets
 
 # Relative weight of the "no object" class in the classification loss —
 # paper §4.1 (following DETR), and ``NO_OBJECT_WEIGHT: 0.1`` in the official
@@ -853,16 +853,17 @@ class MaskFormerForSemanticSegmentation(SemanticSegmentationModel):
 
     @override
     def forward(
-        self, x: Tensor, targets: dict[str, Tensor] | None = None
+        self, x: Tensor, targets: list[dict[str, Tensor]] | None = None
     ) -> SemanticSegmentationOutput:
         """Run MaskFormer.
 
         Args:
             x:       (B, C, H, W) image batch.
-            targets: Optional dict with ``"masks"`` (B, H, W) integer masks
-                     of 0-based class ids, ``0`` to ``num_classes - 1``.  A
-                     negative id, or 255 when it is not a class, is ignored;
-                     any other raises ``ValueError``.
+            targets: Optional per-image ``{"labels": (M,) 0-based class ids,
+                     ``0`` to ``num_classes - 1``, "masks": (M, H, W)
+                     binary}``, one mapping per image — the format
+                     Mask2Former takes.  A pixel in no mask is background
+                     for every query; a bad target raises ``ValueError``.
 
         Returns:
             ``SemanticSegmentationOutput``:
@@ -874,13 +875,7 @@ class MaskFormerForSemanticSegmentation(SemanticSegmentationModel):
         B = int(x.shape[0])
         iH = int(x.shape[2])
         iW = int(x.shape[3])
-        if targets is not None:
-            check_class_map(
-                type(self).__name__,
-                targets.get("masks"),
-                batch=B,
-                num_classes=self._cfg.num_classes,
-            )
+        check_mask_targets(self, B, targets, range(self._cfg.num_classes))
 
         # 1. Pixel-level module → (C5 feature, per-pixel mask embedding)
         image_features, pixel_embeddings = self.pixel_level_module(x)
@@ -946,7 +941,7 @@ class MaskFormerForSemanticSegmentation(SemanticSegmentationModel):
         self,
         class_logits: Tensor,  # (B, N, K+1)
         mask_logits: Tensor,  # (B, N, H/4, W/4)
-        targets: dict[str, Tensor],
+        targets: list[dict[str, Tensor]],
         feat_size: tuple[int, int],
     ) -> Tensor:
         """Compute Hungarian-matched mask + class loss across batch.
@@ -955,8 +950,8 @@ class MaskFormerForSemanticSegmentation(SemanticSegmentationModel):
         class weight, match indices, the zero fallback — is created on the
         predictions' device and, if floating, in their dtype: a CPU one
         raised ``DeviceMismatch`` against Metal logits, a float32 one widened
-        a half loss.  ``targets["masks"]`` must already be on that device, as
-        the predictions are.
+        a half loss.  Each image's ``"masks"`` must already be on that device,
+        as the predictions are.
         """
         B = int(class_logits.shape[0])
         N = int(class_logits.shape[1])
@@ -964,46 +959,25 @@ class MaskFormerForSemanticSegmentation(SemanticSegmentationModel):
         fH, fW = feat_size
         dev = class_logits.device.type
 
-        gt_masks_full: Tensor = targets["masks"]  # (B, H, W) integer
-
         cls_losses: list[Tensor] = []
         mask_losses: list[Tensor] = []
 
         for b in range(B):
             cl_b: Tensor = class_logits[b]  # (N, K+1)
             ml_b: Tensor = mask_logits[b]  # (N, H/4, W/4)
-            seg_b: Tensor = gt_masks_full[b]  # (H, W) integer
-            seg_H = int(seg_b.shape[0])
-            seg_W = int(seg_b.shape[1])
-
-            # One-hot the label map against the K valid class ids in a single
-            # broadcast compare.  Enumerating the distinct values with a
-            # per-pixel .item() scan cost H*W device syncs — 260k for a
-            # 512x512 crop, which made the training path unusable — and it
-            # also admitted labels that are not classes at all: the standard
-            # 255 "ignore" value became a GT segment and then indexed the
-            # (K+1)-wide class head out of bounds.  Comparing against
-            # arange(K) drops ignore and any other out-of-range label for
-            # free.
-            class_ids: Tensor = lucid.arange(K, device=seg_b.device.type).long()
-            onehot: Tensor = (seg_b.reshape(1, seg_H, seg_W) == class_ids.reshape(K, 1, 1)).to(
-                ml_b.dtype
-            )
-            counts: list[float] = cast(list[float], onehot.sum(dim=(1, 2)).tolist())
-            unique_classes: list[int] = [c for c in range(K) if counts[c] > 0.0]
-
-            M = len(unique_classes)
+            gt_masks_t: Tensor = targets[b]["masks"].to(ml_b.dtype)  # (M, H, W)
+            gt_labels_t: Tensor = targets[b]["labels"].to(device=dev).long()  # (M,)
+            classes: list[int] = [int(c) for c in cast(list[int], gt_labels_t.tolist())]
+            M = len(classes)
+            seg_H = int(gt_masks_t.shape[1])
+            seg_W = int(gt_masks_t.shape[2])
 
             if M == 0:
-                # Nothing but background / ignore.
+                # An image with no segment.
                 bg_tgt_data: list[int] = [K] * N  # "no-object" class index = K
                 bg_tgt: Tensor = lucid.tensor(bg_tgt_data, device=dev)
                 cls_losses.append(F.cross_entropy(cl_b, bg_tgt, reduction="mean"))
                 continue
-
-            sel: Tensor = lucid.tensor(unique_classes, device=seg_b.device.type).long()
-            gt_labels_t: Tensor = sel  # (M,)
-            gt_masks_t: Tensor = onehot.index_select(0, sel)  # (M, H, W)
 
             # Downsample GT masks to feature resolution for matching
             gt_masks_small: Tensor = F.interpolate(
@@ -1025,7 +999,7 @@ class MaskFormerForSemanticSegmentation(SemanticSegmentationModel):
             # segments) dominate the term and push every query to no-object.
             cls_tgt_data: list[int] = [K] * N
             for pi, gi in zip(pred_idx, gt_idx, strict=True):
-                cls_tgt_data[pi] = unique_classes[gi]
+                cls_tgt_data[pi] = classes[gi]
             cls_tgt: Tensor = lucid.tensor(cls_tgt_data, device=dev)
             cls_weight: Tensor = lucid.tensor(
                 [1.0] * K + [_NO_OBJECT_WEIGHT], dtype=cl_b.dtype, device=cl_b.device

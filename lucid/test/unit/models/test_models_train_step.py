@@ -298,13 +298,19 @@ def _class_map(side: int, channels: int = 3) -> Callable[[], Inputs]:
     return make
 
 
-def _mask_map(side: int) -> Callable[[], Inputs]:
-    """MaskFormer's targets: a mapping holding the ``(B, H, W)`` class map."""
+def _segment_list(side: int) -> Callable[[], Inputs]:
+    """MaskFormer's targets: per image, ``(M,)`` labels and ``(M, side, side)`` masks."""
 
     def make() -> Inputs:
         x = lucid.randn(_BATCH, 3, side, side)
-        masks = lucid.randint(0, _CLASSES, (_BATCH, side, side))
-        return (x,), {"targets": {"masks": masks}}
+        targets = [
+            {
+                "labels": lucid.randint(0, _CLASSES, (2,)),
+                "masks": (lucid.rand(2, side, side) > 0.5).to(lucid.float32),
+            }
+            for _ in range(_BATCH)
+        ]
+        return (x,), {"targets": targets}
 
     return make
 
@@ -361,7 +367,7 @@ CASES += [
             "num_queries": 4,
             "fpn_out_channels": 32,
         },
-        _mask_map(64),
+        _segment_list(64),
     ),
 ]
 
