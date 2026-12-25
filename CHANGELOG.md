@@ -744,9 +744,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The `cdf` of `Gamma`, `InverseGamma`, `Kumaraswamy`, `LogNormal` and `Pareto` has slope 0 below the support when validation is off, where several gave NaN (LCD-1212).
 
-- give MaskFormer the Mask2Former target format (LCD-1206)
+- Attention U-Net 3-D accepts an odd side on every axis; its decoder padded height and width only (LCD-1206).
 
-- refuse off-size inputs by name (LCD-1206)
+- A zoo model given an image size it cannot take raises a `ValueError` that names the model, the size and what it accepts, instead of failing inside a convolution, a pooling layer or a concatenation. This covers the CNN classifiers with a smallest side, U-Net and Attention U-Net, YOLO v1 to v3-tiny, Fast R-CNN, the diffusion and flow U-Nets, NCSN, Stable Diffusion, VQ-VAE, Dreamer v1 to v3, PlaNet and DIAMOND. Sizes that worked still work (LCD-1206).
 
 ### Added
 
@@ -989,6 +989,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The zoo's accept-side config guard (`test_the_zoo_matrix_shrunken_config_is_not_refused`) replays the compile-matrix shrink over every registered default in every domain, not only vision (LCD-1113).
 
 ### Changed
+
+- **Behaviour change:** `MaskFormerForSemanticSegmentation` takes `targets` as a list with one `{"labels": (M,), "masks": (M, H, W)}` per image, the format Mask2Former takes, instead of `{"masks": (B, H, W)}`. Convert a class map into one mask per class present; an ignored pixel is a pixel in no mask. Loss and gradients are unchanged (LCD-1206).
+
+- **Behaviour change:** the `VQVAEModel` and `VQVAEForImageGeneration` forward refuses sides that are not a multiple of `2 ** num_downsample_layers`, where `VQVAEModel` returned a reconstruction smaller than its input (LCD-1206).
 
 - **Behaviour change:** `lucid.utils.rollout.rollout` now stores each reward, action and discount with the observation it arrives with, and keeps the final observation: an episode of `n` environment steps has `n + 1` entries, the first with a zero action, reward `0` and discount `1` (`rewards[t]` was the reward of the step taken from `observations[t]`). `Episode.num_steps`, `SequenceReplay` capacity and `steps` count these entries; `max_steps` still counts environment steps. Code that feeds an `Episode` to `DIAMONDForWorldModeling.reward_end_loss` must now pass `actions[:, 1:]` and `rewards[:, 1:]`. (LCD-951)
 
