@@ -491,7 +491,9 @@ class _Bd0(Function):
             slope = lucid.where(
                 near,
                 lucid.log1p(lucid.where(near, t, 0.0)),
-                lucid.log(lucid.where(near, 1.0, x / m)),
+                # ``x / m`` itself underflows for a tiny ``x``, and ``log(0) = -inf`` under a
+                # lane's zero cotangent is NaN.
+                _log_quotient(lucid.where(near, 1.0, x), lucid.where(near, 1.0, m)),
             )
         return (None if slope is None else grad * slope, -(grad * t) if need_m else None)
 
@@ -557,20 +559,19 @@ def _dominant(a: Tensor) -> Tensor:
     return hit == hit.amax(dim=0)
 
 
-def _log_shares(
-    a: Tensor, s: Tensor, dominant: Tensor | None = None, *, wide: bool = False
-) -> Tensor:
+def _log_shares(a: Tensor, s: Tensor, dominant: Tensor | None = None) -> Tensor:
     """``log(a_i / s)`` for components ``(K, *batch)``; the largest (the first of equals) is ``log1p(-rest / s)``.
 
     ``a_i / s`` rounds to a relative ``eps``, which is an absolute ``eps`` in its logarithm; times
     ``a_i`` it is ``eps * s`` for the one share near 1.  ``rest``, the sum of the others, is
-    exact where ``s - a_i`` is not.  ``wide`` also covers a share below the dtype's range.
+    exact where ``s - a_i`` is not.  A share below the dtype's range (``1e-30 / 1e30``) is read as
+    the difference of the two logarithms: ``log(0)`` there made ``log B``, and with it a density,
+    ``-inf + inf``.
     """
     if dominant is None:
         dominant = _dominant(a)
     rest = lucid.where(dominant, 0.0, a).sum(dim=0)
-    others = _log_quotient(a, s) if wide else lucid.log(a / s)
-    return lucid.where(dominant, lucid.log1p(-rest / s), others)
+    return lucid.where(dominant, lucid.log1p(-rest / s), _log_quotient(a, s))
 
 
 def _stirling_small(lg: Tensor, z: Tensor) -> Tensor:
@@ -612,7 +613,7 @@ class _Stirling:
         self.s: Tensor = self.a.sum(dim=0)
         #: The largest of the held components (``a``'s own where ``large``).
         self.dom: Tensor = _dominant(self.a)
-        self.shares: Tensor = _log_shares(self.a, self.s, self.dom, wide=wide)
+        self.shares: Tensor = _log_shares(self.a, self.s, self.dom)
         self._lgamma: Tensor | None = None
         self._tail: Tensor | None = None
 
