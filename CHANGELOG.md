@@ -654,37 +654,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The type stub of the engine names every class at the path the built engine has it. `engine.compile` and `engine.coreml` classes are real types to a type checker, and `inspect.signature` and `typing.get_type_hints` work across `lucid.compile` and `lucid.coreml` (LCD-1186).
 
-- keep close-law Beta/Dirichlet/Gamma KL accurate
+- `kl_divergence` between two close Beta, Dirichlet or Gamma laws keeps its digits at large parameters, in float32 and float64, with accurate gradients. It could be off by more than its own size, and even negative (LCD-1051).
 
-- pad a complex tensor that requires a gradient (LCD-1188)
+- `F.pad` with `mode="reflect"` or `"replicate"` takes a complex tensor that requires a gradient, on the CPU and Metal (LCD-1188).
 
-- keep float64 erfc to a few ulp on [0.5, 3) (LCD-1032)
+- `lucid.erfc` in float64 is accurate to a few ulp over its whole range, and `special.erfcx` below 2 with it. It was off by up to about 25,000 ulp just below 3 (LCD-1032).
 
-- round windows once; linspace takes complex ends (LCD-1177)
+- The window functions (`lucid.signal.windows`, `lucid.*_window`) compute in float64 and round once, so each sample is within 0.5 ulp of the exact value. Samples can differ from earlier releases in the last bits (LCD-1177).
 
-- global_response_norm of a tiny input (LCD-1179)
+- Global response normalisation of a very small input (around 1e-20 with a tiny `eps`) no longer answers half the value and a NaN gradient on Metal, eager or compiled (LCD-1179).
 
-- int64 scatter_reduce amax, amin and prod on Metal (LCD-1185)
+- `scatter_reduce` with `amax`, `amin` or `prod` takes an int64 tensor on Metal and matches the CPU (LCD-1185).
 
-- constant pad of complex tensors (LCD-1127)
+- `F.pad` on the CPU takes a complex tensor with a nonzero `value`, and keeps the sign of `value=-0.0`, as Metal does (LCD-1127).
 
-- take the int64 extremum through the guarded scatters (LCD-1185)
+- An op refused inside a trace after it recorded itself, such as one that saves an inference tensor for backward, no longer leaves its node in the trace (LCD-1134).
 
-- record complex atan2 and lower complex exp (LCD-1182)
-
-- pop a refused op's trace node even once wired (LCD-1134)
-
-- refuse a complex operand of atan2 (LCD-1182)
-
-- keep small and saturated activation answers (LCD-1031)
-
-- round each affine_grid base coordinate once (LCD-1177)
-
-- keep mish away from MPSGraph's autodiff (LCD-1031)
-
-- keep elu on Metal and compiled mish accurate (LCD-1031)
+- `elu`, `selu` and `celu` keep small negative inputs, eager and compiled; `elu(-1e-8)` answered 0. The second derivative of `softplus` and `logsigmoid` is no longer 0 where the sigmoid had rounded to 1, from 17 on in float32. Compiled `softplus`, `logsigmoid` and `mish` no longer answer 0 or infinity at arguments where eager is finite and nonzero (LCD-1031).
 
 ### Added
+
+- `lucid.linspace` takes complex ends and answers a complex tensor (LCD-1177).
 
 - `sigmoid` and `silu` take complex64 and complex128 (Metal: complex64), with gradients. `sigmoid` stays finite for a large real part of either sign (LCD-1150).
 
@@ -899,10 +889,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Metal `max_pool1d/2d/3d` and `avg_pool1d/2d/3d` forward is one kernel per op instead of a materialised `as_strided` window tensor reduced by MLX (and, for max, a nine-slice `where` chain over it to find each winner's index). The ResNet-18 stem max pool forward (`[16, 64, 112, 112]`, 3x3 stride 2 pad 1) was 11.0 ms on the Mac Studio against the reference's 0.34 ms, and the 2x2 tiling pool 2.8 ms against 0.35; they are now 0.52 ms and 0.44 ms (at the reference), the stem avg pool 0.88 → 0.38 ms, and a ResNet-18 batch-16 training step 50.1 → 39.0 ms (1.58× → 1.25× the reference, Mac Studio M4 Max, load 3.5) (LCD-1161). Values are bit-identical (a maximum is one of the inputs), ties still go to the first maximum in row-major window order, a NaN still beats every number and the first NaN wins, padding is skipped, and `ceil_mode`, `count_include_pad` and half-precision accumulation (float32 window sums) are unchanged. Empty tensors, windows of more than 256 elements and dtypes other than float16/bfloat16/float32 (max also int8..int64) keep the previous formulation.
 
-- lift the response norm only beside an eps below 1e-6 (LCD-1179)
-
-- skip the response norm's backward lift at an ordinary eps
-
 ### Tooling
 
 - The commit gate checks nine more rules: H2, H8, H9, S7, S8, S9, strict `xfail` pins, out-of-scope names, and the docs site's wording. H6 also sees the other GPU vendor's name inside an identifier. Sites that predate a check are dated exemptions, and one that no longer matches anything fails. H2 has none left: every engine import is bound as `_C_{name}` (LCD-841).
@@ -917,6 +903,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The zoo's accept-side config guard (`test_the_zoo_matrix_shrunken_config_is_not_refused`) replays the compile-matrix shrink over every registered default in every domain, not only vision (LCD-1113).
 
 ### Changed
+
+- **Behaviour change:** `atan2` of a complex operand raises `NotImplementedError`, as in the reference. It returned meaningless values (LCD-1182).
+
+- **Behaviour change:** `kl_divergence` of a Dirichlet of event size 1 against one of size K reads it as K equal components. It answered a negative KL, as the reference does (LCD-1051).
+
+- `exp` of a complex64 tensor compiles, with eager Metal's values, instead of falling back to eager (LCD-1182).
+
+- `kl_divergence` of Beta, Dirichlet and Gamma laws costs about 1.7 to 2.6 times as much per call in float32, and up to 4.7 times in float64 on the CPU, for the accuracy above. Dirichlet laws of mixed float dtypes are computed in the promoted dtype throughout (LCD-1051).
+
+- `logsigmoid` no longer turns linear below -20, so its second derivative there is the true one. The base coordinates of a 2-D `affine_grid` are the exact values rounded once on the CPU, on Metal and compiled (LCD-1031, LCD-1177).
 
 - **Behaviour change:** `isclose` and `allclose` raise `RuntimeError` for a negative or NaN `rtol` or `atol` (LCD-1170).
 - **Behaviour change:** a Python int outside `[-2**63, 2**64)` used as a scalar operand, fill value or bound raises `OverflowError`; it was read as a float (LCD-1086).
