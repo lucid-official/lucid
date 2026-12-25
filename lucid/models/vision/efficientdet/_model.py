@@ -455,6 +455,15 @@ def _smooth_l1(x: Tensor, beta: float = 0.1) -> Tensor:
     return lucid.where(cond, 0.5 * x * x, beta * abs_x - 0.5 * beta * beta)
 
 
+def _box_huber_sum(pred: Tensor, target: Tensor) -> Tensor:
+    """Huber loss of the box deltas, summed over the coordinates it supervises.
+
+    The reference weights it with ``not_equal(box_targets, 0.0)``, so a
+    coordinate its anchor already has exactly right is left alone.
+    """
+    return (_smooth_l1(pred - target) * (target != 0.0)).sum()
+
+
 def _focal_loss(
     logits: Tensor,
     targets: Tensor,
@@ -913,21 +922,18 @@ class EfficientDetForObjectDetection(ObjectDetectionModel):
                 anc_pos = all_anchors[pos_t]  # (P, 4)
                 tgt_d = encode_boxes(gt_boxes_pos, anc_pos)
                 pred_d = all_deltas[b][pos_t]  # (P, 4)
-                reg_sums.append(_smooth_l1(pred_d - tgt_d).sum())
+                reg_sums.append(_box_huber_sum(pred_d, tgt_d))
 
-        # ``num_positives_sum = num_positives.sum() + 1.0`` in the reference
-        # loss: the positives of the whole batch, so an object weighs the same
-        # however many share its image.  Both terms divide by it.
+        # ``num_positives_sum`` of the reference: the whole batch's positives
+        # plus one, so an object weighs the same however crowded its image.
         norm = float(n_positive) + 1.0
         cls_l = lucid.cat([l.reshape(1) for l in cls_sums]).sum() / norm
         reg_l = (
-            lucid.cat([l.reshape(1) for l in reg_sums]).sum() / norm
+            lucid.cat([l.reshape(1) for l in reg_sums]).sum() / (norm * 4.0)  # per coord.
             if reg_sums
             else all_logits.new_zeros()
         )
-        # ``total_loss = cls_loss + box_loss_weight * box_loss`` — the box term
-        # is boosted 50x precisely because both terms share the same
-        # positive-anchor normaliser.
+        # ``total_loss = cls_loss + box_loss_weight * box_loss`` (50 by default).
         return cls_l + self._cfg.box_loss_weight * reg_l
 
     # ------------------------------------------------------------------

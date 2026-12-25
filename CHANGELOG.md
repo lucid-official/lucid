@@ -798,6 +798,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - build the panoptic result through the shared result owner (LCD-1227)
 
+- EfficientDet box term per coordinate, YOLOv4 loss per image (LCD-1224)
+
 ### Added
 
 - `lucid.repeat_interleave(repeats)` with one 1-D `int32` or `int64` tensor repeats each index `i` `repeats[i]` times (`[1, 2, 3]` gives `[0, 1, 1, 2, 2, 2]`), with `output_size`, as the reference framework does (LCD-1215).

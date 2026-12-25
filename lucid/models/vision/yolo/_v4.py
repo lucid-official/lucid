@@ -852,7 +852,7 @@ def _yolov4_loss(
 
     if not total_loss:
         return raw_preds[0].new_zeros(1)
-    return lucid.cat(total_loss).sum()
+    return lucid.cat(total_loss).sum() / B  # darknet steps by deltas / batch
 
 
 # ---------------------------------------------------------------------------
