@@ -97867,7 +97867,7 @@
               },
               {
                 "name": "attn",
-                "type": "_Attention",
+                "type": "RotaryAttention",
                 "params": 2362496,
                 "own_params": 0,
                 "children": [
@@ -98062,7 +98062,7 @@
                   },
                   {
                     "name": "attn",
-                    "type": "_Attention",
+                    "type": "RotaryAttention",
                     "params": 2362496,
                     "own_params": 0,
                     "children": [
@@ -98259,7 +98259,7 @@
               },
               {
                 "name": "attn",
-                "type": "_Attention",
+                "type": "RotaryAttention",
                 "params": 2362496,
                 "own_params": 0,
                 "children": [
@@ -98460,7 +98460,7 @@
                   },
                   {
                     "name": "attn",
-                    "type": "_Attention",
+                    "type": "RotaryAttention",
                     "params": 2362496,
                     "own_params": 0,
                     "children": [
@@ -98657,7 +98657,7 @@
               },
               {
                 "name": "attn",
-                "type": "_Attention",
+                "type": "RotaryAttention",
                 "params": 4198528,
                 "own_params": 0,
                 "children": [
@@ -98858,7 +98858,7 @@
                   },
                   {
                     "name": "attn",
-                    "type": "_Attention",
+                    "type": "RotaryAttention",
                     "params": 4198528,
                     "own_params": 0,
                     "children": [
@@ -99055,7 +99055,7 @@
               },
               {
                 "name": "attn",
-                "type": "_Attention",
+                "type": "RotaryAttention",
                 "params": 4198528,
                 "own_params": 0,
                 "children": [
@@ -99256,7 +99256,7 @@
                   },
                   {
                     "name": "attn",
-                    "type": "_Attention",
+                    "type": "RotaryAttention",
                     "params": 4198528,
                     "own_params": 0,
                     "children": [
@@ -176747,6 +176747,3948 @@
         "params": 1537000,
         "own_params": 1537000,
         "children": []
+      }
+    ]
+  },
+  "jit_base_16": {
+    "name": "JiTModel",
+    "type": "JiTModel",
+    "params": 131123712,
+    "own_params": 24576,
+    "children": [
+      {
+        "name": "patch_embed",
+        "type": "_BottleneckPatchEmbed",
+        "params": 197376,
+        "own_params": 0,
+        "children": [
+          {
+            "name": "proj1",
+            "type": "Conv2d",
+            "params": 98304,
+            "own_params": 98304,
+            "children": []
+          },
+          {
+            "name": "proj2",
+            "type": "Conv2d",
+            "params": 99072,
+            "own_params": 99072,
+            "children": []
+          }
+        ]
+      },
+      {
+        "name": "time_mlp",
+        "type": "Sequential",
+        "params": 787968,
+        "own_params": 0,
+        "children": [
+          {
+            "name": "0",
+            "type": "Linear",
+            "params": 197376,
+            "own_params": 197376,
+            "children": []
+          },
+          {
+            "name": "1",
+            "type": "SiLU",
+            "params": 0,
+            "own_params": 0,
+            "children": []
+          },
+          {
+            "name": "2",
+            "type": "Linear",
+            "params": 590592,
+            "own_params": 590592,
+            "children": []
+          }
+        ]
+      },
+      {
+        "name": "label_embed",
+        "type": "Embedding",
+        "params": 768768,
+        "own_params": 768768,
+        "children": []
+      },
+      {
+        "name": "blocks",
+        "type": "ModuleList",
+        "params": 127572480,
+        "own_params": 0,
+        "children": [
+          {
+            "name": "0",
+            "type": "_JiTBlock",
+            "params": 10631040,
+            "own_params": 0,
+            "children": [
+              {
+                "name": "norm1",
+                "type": "RMSNorm",
+                "params": 768,
+                "own_params": 768,
+                "children": []
+              },
+              {
+                "name": "attn",
+                "type": "RotaryAttention",
+                "params": 2362496,
+                "own_params": 0,
+                "children": [
+                  {
+                    "name": "qkv",
+                    "type": "Linear",
+                    "params": 1771776,
+                    "own_params": 1771776,
+                    "children": []
+                  },
+                  {
+                    "name": "q_norm",
+                    "type": "RMSNorm",
+                    "params": 64,
+                    "own_params": 64,
+                    "children": [],
+                    "repeat": 2
+                  },
+                  {
+                    "name": "proj",
+                    "type": "Linear",
+                    "params": 590592,
+                    "own_params": 590592,
+                    "children": []
+                  }
+                ]
+              },
+              {
+                "name": "norm2",
+                "type": "RMSNorm",
+                "params": 768,
+                "own_params": 768,
+                "children": []
+              },
+              {
+                "name": "mlp",
+                "type": "_SwiGLU",
+                "params": 4723456,
+                "own_params": 0,
+                "children": [
+                  {
+                    "name": "w12",
+                    "type": "Linear",
+                    "params": 3149824,
+                    "own_params": 3149824,
+                    "children": []
+                  },
+                  {
+                    "name": "w3",
+                    "type": "Linear",
+                    "params": 1573632,
+                    "own_params": 1573632,
+                    "children": []
+                  }
+                ]
+              },
+              {
+                "name": "ada_ln",
+                "type": "Sequential",
+                "params": 3543552,
+                "own_params": 0,
+                "children": [
+                  {
+                    "name": "0",
+                    "type": "SiLU",
+                    "params": 0,
+                    "own_params": 0,
+                    "children": []
+                  },
+                  {
+                    "name": "1",
+                    "type": "Linear",
+                    "params": 3543552,
+                    "own_params": 3543552,
+                    "children": []
+                  }
+                ]
+              }
+            ],
+            "repeat": 12
+          }
+        ]
+      },
+      {
+        "name": "final",
+        "type": "_FinalLayer",
+        "params": 1772544,
+        "own_params": 0,
+        "children": [
+          {
+            "name": "norm",
+            "type": "RMSNorm",
+            "params": 768,
+            "own_params": 768,
+            "children": []
+          },
+          {
+            "name": "ada_ln",
+            "type": "Sequential",
+            "params": 1181184,
+            "own_params": 0,
+            "children": [
+              {
+                "name": "0",
+                "type": "SiLU",
+                "params": 0,
+                "own_params": 0,
+                "children": []
+              },
+              {
+                "name": "1",
+                "type": "Linear",
+                "params": 1181184,
+                "own_params": 1181184,
+                "children": []
+              }
+            ]
+          },
+          {
+            "name": "proj",
+            "type": "Linear",
+            "params": 590592,
+            "own_params": 590592,
+            "children": []
+          }
+        ]
+      }
+    ]
+  },
+  "jit_base_16_gen": {
+    "name": "JiTForImageGeneration",
+    "type": "JiTForImageGeneration",
+    "params": 131123712,
+    "own_params": 0,
+    "children": [
+      {
+        "name": "jit",
+        "type": "JiTModel",
+        "params": 131123712,
+        "own_params": 24576,
+        "children": [
+          {
+            "name": "patch_embed",
+            "type": "_BottleneckPatchEmbed",
+            "params": 197376,
+            "own_params": 0,
+            "children": [
+              {
+                "name": "proj1",
+                "type": "Conv2d",
+                "params": 98304,
+                "own_params": 98304,
+                "children": []
+              },
+              {
+                "name": "proj2",
+                "type": "Conv2d",
+                "params": 99072,
+                "own_params": 99072,
+                "children": []
+              }
+            ]
+          },
+          {
+            "name": "time_mlp",
+            "type": "Sequential",
+            "params": 787968,
+            "own_params": 0,
+            "children": [
+              {
+                "name": "0",
+                "type": "Linear",
+                "params": 197376,
+                "own_params": 197376,
+                "children": []
+              },
+              {
+                "name": "1",
+                "type": "SiLU",
+                "params": 0,
+                "own_params": 0,
+                "children": []
+              },
+              {
+                "name": "2",
+                "type": "Linear",
+                "params": 590592,
+                "own_params": 590592,
+                "children": []
+              }
+            ]
+          },
+          {
+            "name": "label_embed",
+            "type": "Embedding",
+            "params": 768768,
+            "own_params": 768768,
+            "children": []
+          },
+          {
+            "name": "blocks",
+            "type": "ModuleList",
+            "params": 127572480,
+            "own_params": 0,
+            "children": [
+              {
+                "name": "0",
+                "type": "_JiTBlock",
+                "params": 10631040,
+                "own_params": 0,
+                "children": [
+                  {
+                    "name": "norm1",
+                    "type": "RMSNorm",
+                    "params": 768,
+                    "own_params": 768,
+                    "children": []
+                  },
+                  {
+                    "name": "attn",
+                    "type": "RotaryAttention",
+                    "params": 2362496,
+                    "own_params": 0,
+                    "children": [
+                      {
+                        "name": "qkv",
+                        "type": "Linear",
+                        "params": 1771776,
+                        "own_params": 1771776,
+                        "children": []
+                      },
+                      {
+                        "name": "q_norm",
+                        "type": "RMSNorm",
+                        "params": 64,
+                        "own_params": 64,
+                        "children": [],
+                        "repeat": 2
+                      },
+                      {
+                        "name": "proj",
+                        "type": "Linear",
+                        "params": 590592,
+                        "own_params": 590592,
+                        "children": []
+                      }
+                    ]
+                  },
+                  {
+                    "name": "norm2",
+                    "type": "RMSNorm",
+                    "params": 768,
+                    "own_params": 768,
+                    "children": []
+                  },
+                  {
+                    "name": "mlp",
+                    "type": "_SwiGLU",
+                    "params": 4723456,
+                    "own_params": 0,
+                    "children": [
+                      {
+                        "name": "w12",
+                        "type": "Linear",
+                        "params": 3149824,
+                        "own_params": 3149824,
+                        "children": []
+                      },
+                      {
+                        "name": "w3",
+                        "type": "Linear",
+                        "params": 1573632,
+                        "own_params": 1573632,
+                        "children": []
+                      }
+                    ]
+                  },
+                  {
+                    "name": "ada_ln",
+                    "type": "Sequential",
+                    "params": 3543552,
+                    "own_params": 0,
+                    "children": [
+                      {
+                        "name": "0",
+                        "type": "SiLU",
+                        "params": 0,
+                        "own_params": 0,
+                        "children": []
+                      },
+                      {
+                        "name": "1",
+                        "type": "Linear",
+                        "params": 3543552,
+                        "own_params": 3543552,
+                        "children": []
+                      }
+                    ]
+                  }
+                ],
+                "repeat": 12
+              }
+            ]
+          },
+          {
+            "name": "final",
+            "type": "_FinalLayer",
+            "params": 1772544,
+            "own_params": 0,
+            "children": [
+              {
+                "name": "norm",
+                "type": "RMSNorm",
+                "params": 768,
+                "own_params": 768,
+                "children": []
+              },
+              {
+                "name": "ada_ln",
+                "type": "Sequential",
+                "params": 1181184,
+                "own_params": 0,
+                "children": [
+                  {
+                    "name": "0",
+                    "type": "SiLU",
+                    "params": 0,
+                    "own_params": 0,
+                    "children": []
+                  },
+                  {
+                    "name": "1",
+                    "type": "Linear",
+                    "params": 1181184,
+                    "own_params": 1181184,
+                    "children": []
+                  }
+                ]
+              },
+              {
+                "name": "proj",
+                "type": "Linear",
+                "params": 590592,
+                "own_params": 590592,
+                "children": []
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "jit_base_32": {
+    "name": "JiTModel",
+    "type": "JiTModel",
+    "params": 133190400,
+    "own_params": 24576,
+    "children": [
+      {
+        "name": "patch_embed",
+        "type": "_BottleneckPatchEmbed",
+        "params": 492288,
+        "own_params": 0,
+        "children": [
+          {
+            "name": "proj1",
+            "type": "Conv2d",
+            "params": 393216,
+            "own_params": 393216,
+            "children": []
+          },
+          {
+            "name": "proj2",
+            "type": "Conv2d",
+            "params": 99072,
+            "own_params": 99072,
+            "children": []
+          }
+        ]
+      },
+      {
+        "name": "time_mlp",
+        "type": "Sequential",
+        "params": 787968,
+        "own_params": 0,
+        "children": [
+          {
+            "name": "0",
+            "type": "Linear",
+            "params": 197376,
+            "own_params": 197376,
+            "children": []
+          },
+          {
+            "name": "1",
+            "type": "SiLU",
+            "params": 0,
+            "own_params": 0,
+            "children": []
+          },
+          {
+            "name": "2",
+            "type": "Linear",
+            "params": 590592,
+            "own_params": 590592,
+            "children": []
+          }
+        ]
+      },
+      {
+        "name": "label_embed",
+        "type": "Embedding",
+        "params": 768768,
+        "own_params": 768768,
+        "children": []
+      },
+      {
+        "name": "blocks",
+        "type": "ModuleList",
+        "params": 127572480,
+        "own_params": 0,
+        "children": [
+          {
+            "name": "0",
+            "type": "_JiTBlock",
+            "params": 10631040,
+            "own_params": 0,
+            "children": [
+              {
+                "name": "norm1",
+                "type": "RMSNorm",
+                "params": 768,
+                "own_params": 768,
+                "children": []
+              },
+              {
+                "name": "attn",
+                "type": "RotaryAttention",
+                "params": 2362496,
+                "own_params": 0,
+                "children": [
+                  {
+                    "name": "qkv",
+                    "type": "Linear",
+                    "params": 1771776,
+                    "own_params": 1771776,
+                    "children": []
+                  },
+                  {
+                    "name": "q_norm",
+                    "type": "RMSNorm",
+                    "params": 64,
+                    "own_params": 64,
+                    "children": [],
+                    "repeat": 2
+                  },
+                  {
+                    "name": "proj",
+                    "type": "Linear",
+                    "params": 590592,
+                    "own_params": 590592,
+                    "children": []
+                  }
+                ]
+              },
+              {
+                "name": "norm2",
+                "type": "RMSNorm",
+                "params": 768,
+                "own_params": 768,
+                "children": []
+              },
+              {
+                "name": "mlp",
+                "type": "_SwiGLU",
+                "params": 4723456,
+                "own_params": 0,
+                "children": [
+                  {
+                    "name": "w12",
+                    "type": "Linear",
+                    "params": 3149824,
+                    "own_params": 3149824,
+                    "children": []
+                  },
+                  {
+                    "name": "w3",
+                    "type": "Linear",
+                    "params": 1573632,
+                    "own_params": 1573632,
+                    "children": []
+                  }
+                ]
+              },
+              {
+                "name": "ada_ln",
+                "type": "Sequential",
+                "params": 3543552,
+                "own_params": 0,
+                "children": [
+                  {
+                    "name": "0",
+                    "type": "SiLU",
+                    "params": 0,
+                    "own_params": 0,
+                    "children": []
+                  },
+                  {
+                    "name": "1",
+                    "type": "Linear",
+                    "params": 3543552,
+                    "own_params": 3543552,
+                    "children": []
+                  }
+                ]
+              }
+            ],
+            "repeat": 12
+          }
+        ]
+      },
+      {
+        "name": "final",
+        "type": "_FinalLayer",
+        "params": 3544320,
+        "own_params": 0,
+        "children": [
+          {
+            "name": "norm",
+            "type": "RMSNorm",
+            "params": 768,
+            "own_params": 768,
+            "children": []
+          },
+          {
+            "name": "ada_ln",
+            "type": "Sequential",
+            "params": 1181184,
+            "own_params": 0,
+            "children": [
+              {
+                "name": "0",
+                "type": "SiLU",
+                "params": 0,
+                "own_params": 0,
+                "children": []
+              },
+              {
+                "name": "1",
+                "type": "Linear",
+                "params": 1181184,
+                "own_params": 1181184,
+                "children": []
+              }
+            ]
+          },
+          {
+            "name": "proj",
+            "type": "Linear",
+            "params": 2362368,
+            "own_params": 2362368,
+            "children": []
+          }
+        ]
+      }
+    ]
+  },
+  "jit_base_32_gen": {
+    "name": "JiTForImageGeneration",
+    "type": "JiTForImageGeneration",
+    "params": 133190400,
+    "own_params": 0,
+    "children": [
+      {
+        "name": "jit",
+        "type": "JiTModel",
+        "params": 133190400,
+        "own_params": 24576,
+        "children": [
+          {
+            "name": "patch_embed",
+            "type": "_BottleneckPatchEmbed",
+            "params": 492288,
+            "own_params": 0,
+            "children": [
+              {
+                "name": "proj1",
+                "type": "Conv2d",
+                "params": 393216,
+                "own_params": 393216,
+                "children": []
+              },
+              {
+                "name": "proj2",
+                "type": "Conv2d",
+                "params": 99072,
+                "own_params": 99072,
+                "children": []
+              }
+            ]
+          },
+          {
+            "name": "time_mlp",
+            "type": "Sequential",
+            "params": 787968,
+            "own_params": 0,
+            "children": [
+              {
+                "name": "0",
+                "type": "Linear",
+                "params": 197376,
+                "own_params": 197376,
+                "children": []
+              },
+              {
+                "name": "1",
+                "type": "SiLU",
+                "params": 0,
+                "own_params": 0,
+                "children": []
+              },
+              {
+                "name": "2",
+                "type": "Linear",
+                "params": 590592,
+                "own_params": 590592,
+                "children": []
+              }
+            ]
+          },
+          {
+            "name": "label_embed",
+            "type": "Embedding",
+            "params": 768768,
+            "own_params": 768768,
+            "children": []
+          },
+          {
+            "name": "blocks",
+            "type": "ModuleList",
+            "params": 127572480,
+            "own_params": 0,
+            "children": [
+              {
+                "name": "0",
+                "type": "_JiTBlock",
+                "params": 10631040,
+                "own_params": 0,
+                "children": [
+                  {
+                    "name": "norm1",
+                    "type": "RMSNorm",
+                    "params": 768,
+                    "own_params": 768,
+                    "children": []
+                  },
+                  {
+                    "name": "attn",
+                    "type": "RotaryAttention",
+                    "params": 2362496,
+                    "own_params": 0,
+                    "children": [
+                      {
+                        "name": "qkv",
+                        "type": "Linear",
+                        "params": 1771776,
+                        "own_params": 1771776,
+                        "children": []
+                      },
+                      {
+                        "name": "q_norm",
+                        "type": "RMSNorm",
+                        "params": 64,
+                        "own_params": 64,
+                        "children": [],
+                        "repeat": 2
+                      },
+                      {
+                        "name": "proj",
+                        "type": "Linear",
+                        "params": 590592,
+                        "own_params": 590592,
+                        "children": []
+                      }
+                    ]
+                  },
+                  {
+                    "name": "norm2",
+                    "type": "RMSNorm",
+                    "params": 768,
+                    "own_params": 768,
+                    "children": []
+                  },
+                  {
+                    "name": "mlp",
+                    "type": "_SwiGLU",
+                    "params": 4723456,
+                    "own_params": 0,
+                    "children": [
+                      {
+                        "name": "w12",
+                        "type": "Linear",
+                        "params": 3149824,
+                        "own_params": 3149824,
+                        "children": []
+                      },
+                      {
+                        "name": "w3",
+                        "type": "Linear",
+                        "params": 1573632,
+                        "own_params": 1573632,
+                        "children": []
+                      }
+                    ]
+                  },
+                  {
+                    "name": "ada_ln",
+                    "type": "Sequential",
+                    "params": 3543552,
+                    "own_params": 0,
+                    "children": [
+                      {
+                        "name": "0",
+                        "type": "SiLU",
+                        "params": 0,
+                        "own_params": 0,
+                        "children": []
+                      },
+                      {
+                        "name": "1",
+                        "type": "Linear",
+                        "params": 3543552,
+                        "own_params": 3543552,
+                        "children": []
+                      }
+                    ]
+                  }
+                ],
+                "repeat": 12
+              }
+            ]
+          },
+          {
+            "name": "final",
+            "type": "_FinalLayer",
+            "params": 3544320,
+            "own_params": 0,
+            "children": [
+              {
+                "name": "norm",
+                "type": "RMSNorm",
+                "params": 768,
+                "own_params": 768,
+                "children": []
+              },
+              {
+                "name": "ada_ln",
+                "type": "Sequential",
+                "params": 1181184,
+                "own_params": 0,
+                "children": [
+                  {
+                    "name": "0",
+                    "type": "SiLU",
+                    "params": 0,
+                    "own_params": 0,
+                    "children": []
+                  },
+                  {
+                    "name": "1",
+                    "type": "Linear",
+                    "params": 1181184,
+                    "own_params": 1181184,
+                    "children": []
+                  }
+                ]
+              },
+              {
+                "name": "proj",
+                "type": "Linear",
+                "params": 2362368,
+                "own_params": 2362368,
+                "children": []
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "jit_base_64": {
+    "name": "JiTModel",
+    "type": "JiTModel",
+    "params": 141457152,
+    "own_params": 24576,
+    "children": [
+      {
+        "name": "patch_embed",
+        "type": "_BottleneckPatchEmbed",
+        "params": 1671936,
+        "own_params": 0,
+        "children": [
+          {
+            "name": "proj1",
+            "type": "Conv2d",
+            "params": 1572864,
+            "own_params": 1572864,
+            "children": []
+          },
+          {
+            "name": "proj2",
+            "type": "Conv2d",
+            "params": 99072,
+            "own_params": 99072,
+            "children": []
+          }
+        ]
+      },
+      {
+        "name": "time_mlp",
+        "type": "Sequential",
+        "params": 787968,
+        "own_params": 0,
+        "children": [
+          {
+            "name": "0",
+            "type": "Linear",
+            "params": 197376,
+            "own_params": 197376,
+            "children": []
+          },
+          {
+            "name": "1",
+            "type": "SiLU",
+            "params": 0,
+            "own_params": 0,
+            "children": []
+          },
+          {
+            "name": "2",
+            "type": "Linear",
+            "params": 590592,
+            "own_params": 590592,
+            "children": []
+          }
+        ]
+      },
+      {
+        "name": "label_embed",
+        "type": "Embedding",
+        "params": 768768,
+        "own_params": 768768,
+        "children": []
+      },
+      {
+        "name": "blocks",
+        "type": "ModuleList",
+        "params": 127572480,
+        "own_params": 0,
+        "children": [
+          {
+            "name": "0",
+            "type": "_JiTBlock",
+            "params": 10631040,
+            "own_params": 0,
+            "children": [
+              {
+                "name": "norm1",
+                "type": "RMSNorm",
+                "params": 768,
+                "own_params": 768,
+                "children": []
+              },
+              {
+                "name": "attn",
+                "type": "RotaryAttention",
+                "params": 2362496,
+                "own_params": 0,
+                "children": [
+                  {
+                    "name": "qkv",
+                    "type": "Linear",
+                    "params": 1771776,
+                    "own_params": 1771776,
+                    "children": []
+                  },
+                  {
+                    "name": "q_norm",
+                    "type": "RMSNorm",
+                    "params": 64,
+                    "own_params": 64,
+                    "children": [],
+                    "repeat": 2
+                  },
+                  {
+                    "name": "proj",
+                    "type": "Linear",
+                    "params": 590592,
+                    "own_params": 590592,
+                    "children": []
+                  }
+                ]
+              },
+              {
+                "name": "norm2",
+                "type": "RMSNorm",
+                "params": 768,
+                "own_params": 768,
+                "children": []
+              },
+              {
+                "name": "mlp",
+                "type": "_SwiGLU",
+                "params": 4723456,
+                "own_params": 0,
+                "children": [
+                  {
+                    "name": "w12",
+                    "type": "Linear",
+                    "params": 3149824,
+                    "own_params": 3149824,
+                    "children": []
+                  },
+                  {
+                    "name": "w3",
+                    "type": "Linear",
+                    "params": 1573632,
+                    "own_params": 1573632,
+                    "children": []
+                  }
+                ]
+              },
+              {
+                "name": "ada_ln",
+                "type": "Sequential",
+                "params": 3543552,
+                "own_params": 0,
+                "children": [
+                  {
+                    "name": "0",
+                    "type": "SiLU",
+                    "params": 0,
+                    "own_params": 0,
+                    "children": []
+                  },
+                  {
+                    "name": "1",
+                    "type": "Linear",
+                    "params": 3543552,
+                    "own_params": 3543552,
+                    "children": []
+                  }
+                ]
+              }
+            ],
+            "repeat": 12
+          }
+        ]
+      },
+      {
+        "name": "final",
+        "type": "_FinalLayer",
+        "params": 10631424,
+        "own_params": 0,
+        "children": [
+          {
+            "name": "norm",
+            "type": "RMSNorm",
+            "params": 768,
+            "own_params": 768,
+            "children": []
+          },
+          {
+            "name": "ada_ln",
+            "type": "Sequential",
+            "params": 1181184,
+            "own_params": 0,
+            "children": [
+              {
+                "name": "0",
+                "type": "SiLU",
+                "params": 0,
+                "own_params": 0,
+                "children": []
+              },
+              {
+                "name": "1",
+                "type": "Linear",
+                "params": 1181184,
+                "own_params": 1181184,
+                "children": []
+              }
+            ]
+          },
+          {
+            "name": "proj",
+            "type": "Linear",
+            "params": 9449472,
+            "own_params": 9449472,
+            "children": []
+          }
+        ]
+      }
+    ]
+  },
+  "jit_base_64_gen": {
+    "name": "JiTForImageGeneration",
+    "type": "JiTForImageGeneration",
+    "params": 141457152,
+    "own_params": 0,
+    "children": [
+      {
+        "name": "jit",
+        "type": "JiTModel",
+        "params": 141457152,
+        "own_params": 24576,
+        "children": [
+          {
+            "name": "patch_embed",
+            "type": "_BottleneckPatchEmbed",
+            "params": 1671936,
+            "own_params": 0,
+            "children": [
+              {
+                "name": "proj1",
+                "type": "Conv2d",
+                "params": 1572864,
+                "own_params": 1572864,
+                "children": []
+              },
+              {
+                "name": "proj2",
+                "type": "Conv2d",
+                "params": 99072,
+                "own_params": 99072,
+                "children": []
+              }
+            ]
+          },
+          {
+            "name": "time_mlp",
+            "type": "Sequential",
+            "params": 787968,
+            "own_params": 0,
+            "children": [
+              {
+                "name": "0",
+                "type": "Linear",
+                "params": 197376,
+                "own_params": 197376,
+                "children": []
+              },
+              {
+                "name": "1",
+                "type": "SiLU",
+                "params": 0,
+                "own_params": 0,
+                "children": []
+              },
+              {
+                "name": "2",
+                "type": "Linear",
+                "params": 590592,
+                "own_params": 590592,
+                "children": []
+              }
+            ]
+          },
+          {
+            "name": "label_embed",
+            "type": "Embedding",
+            "params": 768768,
+            "own_params": 768768,
+            "children": []
+          },
+          {
+            "name": "blocks",
+            "type": "ModuleList",
+            "params": 127572480,
+            "own_params": 0,
+            "children": [
+              {
+                "name": "0",
+                "type": "_JiTBlock",
+                "params": 10631040,
+                "own_params": 0,
+                "children": [
+                  {
+                    "name": "norm1",
+                    "type": "RMSNorm",
+                    "params": 768,
+                    "own_params": 768,
+                    "children": []
+                  },
+                  {
+                    "name": "attn",
+                    "type": "RotaryAttention",
+                    "params": 2362496,
+                    "own_params": 0,
+                    "children": [
+                      {
+                        "name": "qkv",
+                        "type": "Linear",
+                        "params": 1771776,
+                        "own_params": 1771776,
+                        "children": []
+                      },
+                      {
+                        "name": "q_norm",
+                        "type": "RMSNorm",
+                        "params": 64,
+                        "own_params": 64,
+                        "children": [],
+                        "repeat": 2
+                      },
+                      {
+                        "name": "proj",
+                        "type": "Linear",
+                        "params": 590592,
+                        "own_params": 590592,
+                        "children": []
+                      }
+                    ]
+                  },
+                  {
+                    "name": "norm2",
+                    "type": "RMSNorm",
+                    "params": 768,
+                    "own_params": 768,
+                    "children": []
+                  },
+                  {
+                    "name": "mlp",
+                    "type": "_SwiGLU",
+                    "params": 4723456,
+                    "own_params": 0,
+                    "children": [
+                      {
+                        "name": "w12",
+                        "type": "Linear",
+                        "params": 3149824,
+                        "own_params": 3149824,
+                        "children": []
+                      },
+                      {
+                        "name": "w3",
+                        "type": "Linear",
+                        "params": 1573632,
+                        "own_params": 1573632,
+                        "children": []
+                      }
+                    ]
+                  },
+                  {
+                    "name": "ada_ln",
+                    "type": "Sequential",
+                    "params": 3543552,
+                    "own_params": 0,
+                    "children": [
+                      {
+                        "name": "0",
+                        "type": "SiLU",
+                        "params": 0,
+                        "own_params": 0,
+                        "children": []
+                      },
+                      {
+                        "name": "1",
+                        "type": "Linear",
+                        "params": 3543552,
+                        "own_params": 3543552,
+                        "children": []
+                      }
+                    ]
+                  }
+                ],
+                "repeat": 12
+              }
+            ]
+          },
+          {
+            "name": "final",
+            "type": "_FinalLayer",
+            "params": 10631424,
+            "own_params": 0,
+            "children": [
+              {
+                "name": "norm",
+                "type": "RMSNorm",
+                "params": 768,
+                "own_params": 768,
+                "children": []
+              },
+              {
+                "name": "ada_ln",
+                "type": "Sequential",
+                "params": 1181184,
+                "own_params": 0,
+                "children": [
+                  {
+                    "name": "0",
+                    "type": "SiLU",
+                    "params": 0,
+                    "own_params": 0,
+                    "children": []
+                  },
+                  {
+                    "name": "1",
+                    "type": "Linear",
+                    "params": 1181184,
+                    "own_params": 1181184,
+                    "children": []
+                  }
+                ]
+              },
+              {
+                "name": "proj",
+                "type": "Linear",
+                "params": 9449472,
+                "own_params": 9449472,
+                "children": []
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "jit_giant_16": {
+    "name": "JiTModel",
+    "type": "JiTModel",
+    "params": 2007130000,
+    "own_params": 53248,
+    "children": [
+      {
+        "name": "patch_embed",
+        "type": "_BottleneckPatchEmbed",
+        "params": 624256,
+        "own_params": 0,
+        "children": [
+          {
+            "name": "proj1",
+            "type": "Conv2d",
+            "params": 196608,
+            "own_params": 196608,
+            "children": []
+          },
+          {
+            "name": "proj2",
+            "type": "Conv2d",
+            "params": 427648,
+            "own_params": 427648,
+            "children": []
+          }
+        ]
+      },
+      {
+        "name": "time_mlp",
+        "type": "Sequential",
+        "params": 3198208,
+        "own_params": 0,
+        "children": [
+          {
+            "name": "0",
+            "type": "Linear",
+            "params": 427648,
+            "own_params": 427648,
+            "children": []
+          },
+          {
+            "name": "1",
+            "type": "SiLU",
+            "params": 0,
+            "own_params": 0,
+            "children": []
+          },
+          {
+            "name": "2",
+            "type": "Linear",
+            "params": 2770560,
+            "own_params": 2770560,
+            "children": []
+          }
+        ]
+      },
+      {
+        "name": "label_embed",
+        "type": "Embedding",
+        "params": 1665664,
+        "own_params": 1665664,
+        "children": []
+      },
+      {
+        "name": "blocks",
+        "type": "ModuleList",
+        "params": 1994767120,
+        "own_params": 0,
+        "children": [
+          {
+            "name": "0",
+            "type": "_JiTBlock",
+            "params": 49869178,
+            "own_params": 0,
+            "children": [
+              {
+                "name": "norm1",
+                "type": "RMSNorm",
+                "params": 1664,
+                "own_params": 1664,
+                "children": []
+              },
+              {
+                "name": "attn",
+                "type": "RotaryAttention",
+                "params": 11082448,
+                "own_params": 0,
+                "children": [
+                  {
+                    "name": "qkv",
+                    "type": "Linear",
+                    "params": 8311680,
+                    "own_params": 8311680,
+                    "children": []
+                  },
+                  {
+                    "name": "q_norm",
+                    "type": "RMSNorm",
+                    "params": 104,
+                    "own_params": 104,
+                    "children": [],
+                    "repeat": 2
+                  },
+                  {
+                    "name": "proj",
+                    "type": "Linear",
+                    "params": 2770560,
+                    "own_params": 2770560,
+                    "children": []
+                  }
+                ]
+              },
+              {
+                "name": "norm2",
+                "type": "RMSNorm",
+                "params": 1664,
+                "own_params": 1664,
+                "children": []
+              },
+              {
+                "name": "mlp",
+                "type": "_SwiGLU",
+                "params": 22160042,
+                "own_params": 0,
+                "children": [
+                  {
+                    "name": "w12",
+                    "type": "Linear",
+                    "params": 14775210,
+                    "own_params": 14775210,
+                    "children": []
+                  },
+                  {
+                    "name": "w3",
+                    "type": "Linear",
+                    "params": 7384832,
+                    "own_params": 7384832,
+                    "children": []
+                  }
+                ]
+              },
+              {
+                "name": "ada_ln",
+                "type": "Sequential",
+                "params": 16623360,
+                "own_params": 0,
+                "children": [
+                  {
+                    "name": "0",
+                    "type": "SiLU",
+                    "params": 0,
+                    "own_params": 0,
+                    "children": []
+                  },
+                  {
+                    "name": "1",
+                    "type": "Linear",
+                    "params": 16623360,
+                    "own_params": 16623360,
+                    "children": []
+                  }
+                ]
+              }
+            ],
+            "repeat": 40
+          }
+        ]
+      },
+      {
+        "name": "final",
+        "type": "_FinalLayer",
+        "params": 6821504,
+        "own_params": 0,
+        "children": [
+          {
+            "name": "norm",
+            "type": "RMSNorm",
+            "params": 1664,
+            "own_params": 1664,
+            "children": []
+          },
+          {
+            "name": "ada_ln",
+            "type": "Sequential",
+            "params": 5541120,
+            "own_params": 0,
+            "children": [
+              {
+                "name": "0",
+                "type": "SiLU",
+                "params": 0,
+                "own_params": 0,
+                "children": []
+              },
+              {
+                "name": "1",
+                "type": "Linear",
+                "params": 5541120,
+                "own_params": 5541120,
+                "children": []
+              }
+            ]
+          },
+          {
+            "name": "proj",
+            "type": "Linear",
+            "params": 1278720,
+            "own_params": 1278720,
+            "children": []
+          }
+        ]
+      }
+    ]
+  },
+  "jit_giant_16_gen": {
+    "name": "JiTForImageGeneration",
+    "type": "JiTForImageGeneration",
+    "params": 2007130000,
+    "own_params": 0,
+    "children": [
+      {
+        "name": "jit",
+        "type": "JiTModel",
+        "params": 2007130000,
+        "own_params": 53248,
+        "children": [
+          {
+            "name": "patch_embed",
+            "type": "_BottleneckPatchEmbed",
+            "params": 624256,
+            "own_params": 0,
+            "children": [
+              {
+                "name": "proj1",
+                "type": "Conv2d",
+                "params": 196608,
+                "own_params": 196608,
+                "children": []
+              },
+              {
+                "name": "proj2",
+                "type": "Conv2d",
+                "params": 427648,
+                "own_params": 427648,
+                "children": []
+              }
+            ]
+          },
+          {
+            "name": "time_mlp",
+            "type": "Sequential",
+            "params": 3198208,
+            "own_params": 0,
+            "children": [
+              {
+                "name": "0",
+                "type": "Linear",
+                "params": 427648,
+                "own_params": 427648,
+                "children": []
+              },
+              {
+                "name": "1",
+                "type": "SiLU",
+                "params": 0,
+                "own_params": 0,
+                "children": []
+              },
+              {
+                "name": "2",
+                "type": "Linear",
+                "params": 2770560,
+                "own_params": 2770560,
+                "children": []
+              }
+            ]
+          },
+          {
+            "name": "label_embed",
+            "type": "Embedding",
+            "params": 1665664,
+            "own_params": 1665664,
+            "children": []
+          },
+          {
+            "name": "blocks",
+            "type": "ModuleList",
+            "params": 1994767120,
+            "own_params": 0,
+            "children": [
+              {
+                "name": "0",
+                "type": "_JiTBlock",
+                "params": 49869178,
+                "own_params": 0,
+                "children": [
+                  {
+                    "name": "norm1",
+                    "type": "RMSNorm",
+                    "params": 1664,
+                    "own_params": 1664,
+                    "children": []
+                  },
+                  {
+                    "name": "attn",
+                    "type": "RotaryAttention",
+                    "params": 11082448,
+                    "own_params": 0,
+                    "children": [
+                      {
+                        "name": "qkv",
+                        "type": "Linear",
+                        "params": 8311680,
+                        "own_params": 8311680,
+                        "children": []
+                      },
+                      {
+                        "name": "q_norm",
+                        "type": "RMSNorm",
+                        "params": 104,
+                        "own_params": 104,
+                        "children": [],
+                        "repeat": 2
+                      },
+                      {
+                        "name": "proj",
+                        "type": "Linear",
+                        "params": 2770560,
+                        "own_params": 2770560,
+                        "children": []
+                      }
+                    ]
+                  },
+                  {
+                    "name": "norm2",
+                    "type": "RMSNorm",
+                    "params": 1664,
+                    "own_params": 1664,
+                    "children": []
+                  },
+                  {
+                    "name": "mlp",
+                    "type": "_SwiGLU",
+                    "params": 22160042,
+                    "own_params": 0,
+                    "children": [
+                      {
+                        "name": "w12",
+                        "type": "Linear",
+                        "params": 14775210,
+                        "own_params": 14775210,
+                        "children": []
+                      },
+                      {
+                        "name": "w3",
+                        "type": "Linear",
+                        "params": 7384832,
+                        "own_params": 7384832,
+                        "children": []
+                      }
+                    ]
+                  },
+                  {
+                    "name": "ada_ln",
+                    "type": "Sequential",
+                    "params": 16623360,
+                    "own_params": 0,
+                    "children": [
+                      {
+                        "name": "0",
+                        "type": "SiLU",
+                        "params": 0,
+                        "own_params": 0,
+                        "children": []
+                      },
+                      {
+                        "name": "1",
+                        "type": "Linear",
+                        "params": 16623360,
+                        "own_params": 16623360,
+                        "children": []
+                      }
+                    ]
+                  }
+                ],
+                "repeat": 40
+              }
+            ]
+          },
+          {
+            "name": "final",
+            "type": "_FinalLayer",
+            "params": 6821504,
+            "own_params": 0,
+            "children": [
+              {
+                "name": "norm",
+                "type": "RMSNorm",
+                "params": 1664,
+                "own_params": 1664,
+                "children": []
+              },
+              {
+                "name": "ada_ln",
+                "type": "Sequential",
+                "params": 5541120,
+                "own_params": 0,
+                "children": [
+                  {
+                    "name": "0",
+                    "type": "SiLU",
+                    "params": 0,
+                    "own_params": 0,
+                    "children": []
+                  },
+                  {
+                    "name": "1",
+                    "type": "Linear",
+                    "params": 5541120,
+                    "own_params": 5541120,
+                    "children": []
+                  }
+                ]
+              },
+              {
+                "name": "proj",
+                "type": "Linear",
+                "params": 1278720,
+                "own_params": 1278720,
+                "children": []
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "jit_giant_32": {
+    "name": "JiTModel",
+    "type": "JiTModel",
+    "params": 2011555984,
+    "own_params": 53248,
+    "children": [
+      {
+        "name": "patch_embed",
+        "type": "_BottleneckPatchEmbed",
+        "params": 1214080,
+        "own_params": 0,
+        "children": [
+          {
+            "name": "proj1",
+            "type": "Conv2d",
+            "params": 786432,
+            "own_params": 786432,
+            "children": []
+          },
+          {
+            "name": "proj2",
+            "type": "Conv2d",
+            "params": 427648,
+            "own_params": 427648,
+            "children": []
+          }
+        ]
+      },
+      {
+        "name": "time_mlp",
+        "type": "Sequential",
+        "params": 3198208,
+        "own_params": 0,
+        "children": [
+          {
+            "name": "0",
+            "type": "Linear",
+            "params": 427648,
+            "own_params": 427648,
+            "children": []
+          },
+          {
+            "name": "1",
+            "type": "SiLU",
+            "params": 0,
+            "own_params": 0,
+            "children": []
+          },
+          {
+            "name": "2",
+            "type": "Linear",
+            "params": 2770560,
+            "own_params": 2770560,
+            "children": []
+          }
+        ]
+      },
+      {
+        "name": "label_embed",
+        "type": "Embedding",
+        "params": 1665664,
+        "own_params": 1665664,
+        "children": []
+      },
+      {
+        "name": "blocks",
+        "type": "ModuleList",
+        "params": 1994767120,
+        "own_params": 0,
+        "children": [
+          {
+            "name": "0",
+            "type": "_JiTBlock",
+            "params": 49869178,
+            "own_params": 0,
+            "children": [
+              {
+                "name": "norm1",
+                "type": "RMSNorm",
+                "params": 1664,
+                "own_params": 1664,
+                "children": []
+              },
+              {
+                "name": "attn",
+                "type": "RotaryAttention",
+                "params": 11082448,
+                "own_params": 0,
+                "children": [
+                  {
+                    "name": "qkv",
+                    "type": "Linear",
+                    "params": 8311680,
+                    "own_params": 8311680,
+                    "children": []
+                  },
+                  {
+                    "name": "q_norm",
+                    "type": "RMSNorm",
+                    "params": 104,
+                    "own_params": 104,
+                    "children": [],
+                    "repeat": 2
+                  },
+                  {
+                    "name": "proj",
+                    "type": "Linear",
+                    "params": 2770560,
+                    "own_params": 2770560,
+                    "children": []
+                  }
+                ]
+              },
+              {
+                "name": "norm2",
+                "type": "RMSNorm",
+                "params": 1664,
+                "own_params": 1664,
+                "children": []
+              },
+              {
+                "name": "mlp",
+                "type": "_SwiGLU",
+                "params": 22160042,
+                "own_params": 0,
+                "children": [
+                  {
+                    "name": "w12",
+                    "type": "Linear",
+                    "params": 14775210,
+                    "own_params": 14775210,
+                    "children": []
+                  },
+                  {
+                    "name": "w3",
+                    "type": "Linear",
+                    "params": 7384832,
+                    "own_params": 7384832,
+                    "children": []
+                  }
+                ]
+              },
+              {
+                "name": "ada_ln",
+                "type": "Sequential",
+                "params": 16623360,
+                "own_params": 0,
+                "children": [
+                  {
+                    "name": "0",
+                    "type": "SiLU",
+                    "params": 0,
+                    "own_params": 0,
+                    "children": []
+                  },
+                  {
+                    "name": "1",
+                    "type": "Linear",
+                    "params": 16623360,
+                    "own_params": 16623360,
+                    "children": []
+                  }
+                ]
+              }
+            ],
+            "repeat": 40
+          }
+        ]
+      },
+      {
+        "name": "final",
+        "type": "_FinalLayer",
+        "params": 10657664,
+        "own_params": 0,
+        "children": [
+          {
+            "name": "norm",
+            "type": "RMSNorm",
+            "params": 1664,
+            "own_params": 1664,
+            "children": []
+          },
+          {
+            "name": "ada_ln",
+            "type": "Sequential",
+            "params": 5541120,
+            "own_params": 0,
+            "children": [
+              {
+                "name": "0",
+                "type": "SiLU",
+                "params": 0,
+                "own_params": 0,
+                "children": []
+              },
+              {
+                "name": "1",
+                "type": "Linear",
+                "params": 5541120,
+                "own_params": 5541120,
+                "children": []
+              }
+            ]
+          },
+          {
+            "name": "proj",
+            "type": "Linear",
+            "params": 5114880,
+            "own_params": 5114880,
+            "children": []
+          }
+        ]
+      }
+    ]
+  },
+  "jit_giant_32_gen": {
+    "name": "JiTForImageGeneration",
+    "type": "JiTForImageGeneration",
+    "params": 2011555984,
+    "own_params": 0,
+    "children": [
+      {
+        "name": "jit",
+        "type": "JiTModel",
+        "params": 2011555984,
+        "own_params": 53248,
+        "children": [
+          {
+            "name": "patch_embed",
+            "type": "_BottleneckPatchEmbed",
+            "params": 1214080,
+            "own_params": 0,
+            "children": [
+              {
+                "name": "proj1",
+                "type": "Conv2d",
+                "params": 786432,
+                "own_params": 786432,
+                "children": []
+              },
+              {
+                "name": "proj2",
+                "type": "Conv2d",
+                "params": 427648,
+                "own_params": 427648,
+                "children": []
+              }
+            ]
+          },
+          {
+            "name": "time_mlp",
+            "type": "Sequential",
+            "params": 3198208,
+            "own_params": 0,
+            "children": [
+              {
+                "name": "0",
+                "type": "Linear",
+                "params": 427648,
+                "own_params": 427648,
+                "children": []
+              },
+              {
+                "name": "1",
+                "type": "SiLU",
+                "params": 0,
+                "own_params": 0,
+                "children": []
+              },
+              {
+                "name": "2",
+                "type": "Linear",
+                "params": 2770560,
+                "own_params": 2770560,
+                "children": []
+              }
+            ]
+          },
+          {
+            "name": "label_embed",
+            "type": "Embedding",
+            "params": 1665664,
+            "own_params": 1665664,
+            "children": []
+          },
+          {
+            "name": "blocks",
+            "type": "ModuleList",
+            "params": 1994767120,
+            "own_params": 0,
+            "children": [
+              {
+                "name": "0",
+                "type": "_JiTBlock",
+                "params": 49869178,
+                "own_params": 0,
+                "children": [
+                  {
+                    "name": "norm1",
+                    "type": "RMSNorm",
+                    "params": 1664,
+                    "own_params": 1664,
+                    "children": []
+                  },
+                  {
+                    "name": "attn",
+                    "type": "RotaryAttention",
+                    "params": 11082448,
+                    "own_params": 0,
+                    "children": [
+                      {
+                        "name": "qkv",
+                        "type": "Linear",
+                        "params": 8311680,
+                        "own_params": 8311680,
+                        "children": []
+                      },
+                      {
+                        "name": "q_norm",
+                        "type": "RMSNorm",
+                        "params": 104,
+                        "own_params": 104,
+                        "children": [],
+                        "repeat": 2
+                      },
+                      {
+                        "name": "proj",
+                        "type": "Linear",
+                        "params": 2770560,
+                        "own_params": 2770560,
+                        "children": []
+                      }
+                    ]
+                  },
+                  {
+                    "name": "norm2",
+                    "type": "RMSNorm",
+                    "params": 1664,
+                    "own_params": 1664,
+                    "children": []
+                  },
+                  {
+                    "name": "mlp",
+                    "type": "_SwiGLU",
+                    "params": 22160042,
+                    "own_params": 0,
+                    "children": [
+                      {
+                        "name": "w12",
+                        "type": "Linear",
+                        "params": 14775210,
+                        "own_params": 14775210,
+                        "children": []
+                      },
+                      {
+                        "name": "w3",
+                        "type": "Linear",
+                        "params": 7384832,
+                        "own_params": 7384832,
+                        "children": []
+                      }
+                    ]
+                  },
+                  {
+                    "name": "ada_ln",
+                    "type": "Sequential",
+                    "params": 16623360,
+                    "own_params": 0,
+                    "children": [
+                      {
+                        "name": "0",
+                        "type": "SiLU",
+                        "params": 0,
+                        "own_params": 0,
+                        "children": []
+                      },
+                      {
+                        "name": "1",
+                        "type": "Linear",
+                        "params": 16623360,
+                        "own_params": 16623360,
+                        "children": []
+                      }
+                    ]
+                  }
+                ],
+                "repeat": 40
+              }
+            ]
+          },
+          {
+            "name": "final",
+            "type": "_FinalLayer",
+            "params": 10657664,
+            "own_params": 0,
+            "children": [
+              {
+                "name": "norm",
+                "type": "RMSNorm",
+                "params": 1664,
+                "own_params": 1664,
+                "children": []
+              },
+              {
+                "name": "ada_ln",
+                "type": "Sequential",
+                "params": 5541120,
+                "own_params": 0,
+                "children": [
+                  {
+                    "name": "0",
+                    "type": "SiLU",
+                    "params": 0,
+                    "own_params": 0,
+                    "children": []
+                  },
+                  {
+                    "name": "1",
+                    "type": "Linear",
+                    "params": 5541120,
+                    "own_params": 5541120,
+                    "children": []
+                  }
+                ]
+              },
+              {
+                "name": "proj",
+                "type": "Linear",
+                "params": 5114880,
+                "own_params": 5114880,
+                "children": []
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "jit_huge_16": {
+    "name": "JiTModel",
+    "type": "JiTModel",
+    "params": 952514368,
+    "own_params": 40960,
+    "children": [
+      {
+        "name": "patch_embed",
+        "type": "_BottleneckPatchEmbed",
+        "params": 525568,
+        "own_params": 0,
+        "children": [
+          {
+            "name": "proj1",
+            "type": "Conv2d",
+            "params": 196608,
+            "own_params": 196608,
+            "children": []
+          },
+          {
+            "name": "proj2",
+            "type": "Conv2d",
+            "params": 328960,
+            "own_params": 328960,
+            "children": []
+          }
+        ]
+      },
+      {
+        "name": "time_mlp",
+        "type": "Sequential",
+        "params": 1968640,
+        "own_params": 0,
+        "children": [
+          {
+            "name": "0",
+            "type": "Linear",
+            "params": 328960,
+            "own_params": 328960,
+            "children": []
+          },
+          {
+            "name": "1",
+            "type": "SiLU",
+            "params": 0,
+            "own_params": 0,
+            "children": []
+          },
+          {
+            "name": "2",
+            "type": "Linear",
+            "params": 1639680,
+            "own_params": 1639680,
+            "children": []
+          }
+        ]
+      },
+      {
+        "name": "label_embed",
+        "type": "Embedding",
+        "params": 1281280,
+        "own_params": 1281280,
+        "children": []
+      },
+      {
+        "name": "blocks",
+        "type": "ModuleList",
+        "params": 944433472,
+        "own_params": 0,
+        "children": [
+          {
+            "name": "0",
+            "type": "_JiTBlock",
+            "params": 29513546,
+            "own_params": 0,
+            "children": [
+              {
+                "name": "norm1",
+                "type": "RMSNorm",
+                "params": 1280,
+                "own_params": 1280,
+                "children": []
+              },
+              {
+                "name": "attn",
+                "type": "RotaryAttention",
+                "params": 6558880,
+                "own_params": 0,
+                "children": [
+                  {
+                    "name": "qkv",
+                    "type": "Linear",
+                    "params": 4919040,
+                    "own_params": 4919040,
+                    "children": []
+                  },
+                  {
+                    "name": "q_norm",
+                    "type": "RMSNorm",
+                    "params": 80,
+                    "own_params": 80,
+                    "children": [],
+                    "repeat": 2
+                  },
+                  {
+                    "name": "proj",
+                    "type": "Linear",
+                    "params": 1639680,
+                    "own_params": 1639680,
+                    "children": []
+                  }
+                ]
+              },
+              {
+                "name": "norm2",
+                "type": "RMSNorm",
+                "params": 1280,
+                "own_params": 1280,
+                "children": []
+              },
+              {
+                "name": "mlp",
+                "type": "_SwiGLU",
+                "params": 13114026,
+                "own_params": 0,
+                "children": [
+                  {
+                    "name": "w12",
+                    "type": "Linear",
+                    "params": 8744106,
+                    "own_params": 8744106,
+                    "children": []
+                  },
+                  {
+                    "name": "w3",
+                    "type": "Linear",
+                    "params": 4369920,
+                    "own_params": 4369920,
+                    "children": []
+                  }
+                ]
+              },
+              {
+                "name": "ada_ln",
+                "type": "Sequential",
+                "params": 9838080,
+                "own_params": 0,
+                "children": [
+                  {
+                    "name": "0",
+                    "type": "SiLU",
+                    "params": 0,
+                    "own_params": 0,
+                    "children": []
+                  },
+                  {
+                    "name": "1",
+                    "type": "Linear",
+                    "params": 9838080,
+                    "own_params": 9838080,
+                    "children": []
+                  }
+                ]
+              }
+            ],
+            "repeat": 32
+          }
+        ]
+      },
+      {
+        "name": "final",
+        "type": "_FinalLayer",
+        "params": 4264448,
+        "own_params": 0,
+        "children": [
+          {
+            "name": "norm",
+            "type": "RMSNorm",
+            "params": 1280,
+            "own_params": 1280,
+            "children": []
+          },
+          {
+            "name": "ada_ln",
+            "type": "Sequential",
+            "params": 3279360,
+            "own_params": 0,
+            "children": [
+              {
+                "name": "0",
+                "type": "SiLU",
+                "params": 0,
+                "own_params": 0,
+                "children": []
+              },
+              {
+                "name": "1",
+                "type": "Linear",
+                "params": 3279360,
+                "own_params": 3279360,
+                "children": []
+              }
+            ]
+          },
+          {
+            "name": "proj",
+            "type": "Linear",
+            "params": 983808,
+            "own_params": 983808,
+            "children": []
+          }
+        ]
+      }
+    ]
+  },
+  "jit_huge_16_gen": {
+    "name": "JiTForImageGeneration",
+    "type": "JiTForImageGeneration",
+    "params": 952514368,
+    "own_params": 0,
+    "children": [
+      {
+        "name": "jit",
+        "type": "JiTModel",
+        "params": 952514368,
+        "own_params": 40960,
+        "children": [
+          {
+            "name": "patch_embed",
+            "type": "_BottleneckPatchEmbed",
+            "params": 525568,
+            "own_params": 0,
+            "children": [
+              {
+                "name": "proj1",
+                "type": "Conv2d",
+                "params": 196608,
+                "own_params": 196608,
+                "children": []
+              },
+              {
+                "name": "proj2",
+                "type": "Conv2d",
+                "params": 328960,
+                "own_params": 328960,
+                "children": []
+              }
+            ]
+          },
+          {
+            "name": "time_mlp",
+            "type": "Sequential",
+            "params": 1968640,
+            "own_params": 0,
+            "children": [
+              {
+                "name": "0",
+                "type": "Linear",
+                "params": 328960,
+                "own_params": 328960,
+                "children": []
+              },
+              {
+                "name": "1",
+                "type": "SiLU",
+                "params": 0,
+                "own_params": 0,
+                "children": []
+              },
+              {
+                "name": "2",
+                "type": "Linear",
+                "params": 1639680,
+                "own_params": 1639680,
+                "children": []
+              }
+            ]
+          },
+          {
+            "name": "label_embed",
+            "type": "Embedding",
+            "params": 1281280,
+            "own_params": 1281280,
+            "children": []
+          },
+          {
+            "name": "blocks",
+            "type": "ModuleList",
+            "params": 944433472,
+            "own_params": 0,
+            "children": [
+              {
+                "name": "0",
+                "type": "_JiTBlock",
+                "params": 29513546,
+                "own_params": 0,
+                "children": [
+                  {
+                    "name": "norm1",
+                    "type": "RMSNorm",
+                    "params": 1280,
+                    "own_params": 1280,
+                    "children": []
+                  },
+                  {
+                    "name": "attn",
+                    "type": "RotaryAttention",
+                    "params": 6558880,
+                    "own_params": 0,
+                    "children": [
+                      {
+                        "name": "qkv",
+                        "type": "Linear",
+                        "params": 4919040,
+                        "own_params": 4919040,
+                        "children": []
+                      },
+                      {
+                        "name": "q_norm",
+                        "type": "RMSNorm",
+                        "params": 80,
+                        "own_params": 80,
+                        "children": [],
+                        "repeat": 2
+                      },
+                      {
+                        "name": "proj",
+                        "type": "Linear",
+                        "params": 1639680,
+                        "own_params": 1639680,
+                        "children": []
+                      }
+                    ]
+                  },
+                  {
+                    "name": "norm2",
+                    "type": "RMSNorm",
+                    "params": 1280,
+                    "own_params": 1280,
+                    "children": []
+                  },
+                  {
+                    "name": "mlp",
+                    "type": "_SwiGLU",
+                    "params": 13114026,
+                    "own_params": 0,
+                    "children": [
+                      {
+                        "name": "w12",
+                        "type": "Linear",
+                        "params": 8744106,
+                        "own_params": 8744106,
+                        "children": []
+                      },
+                      {
+                        "name": "w3",
+                        "type": "Linear",
+                        "params": 4369920,
+                        "own_params": 4369920,
+                        "children": []
+                      }
+                    ]
+                  },
+                  {
+                    "name": "ada_ln",
+                    "type": "Sequential",
+                    "params": 9838080,
+                    "own_params": 0,
+                    "children": [
+                      {
+                        "name": "0",
+                        "type": "SiLU",
+                        "params": 0,
+                        "own_params": 0,
+                        "children": []
+                      },
+                      {
+                        "name": "1",
+                        "type": "Linear",
+                        "params": 9838080,
+                        "own_params": 9838080,
+                        "children": []
+                      }
+                    ]
+                  }
+                ],
+                "repeat": 32
+              }
+            ]
+          },
+          {
+            "name": "final",
+            "type": "_FinalLayer",
+            "params": 4264448,
+            "own_params": 0,
+            "children": [
+              {
+                "name": "norm",
+                "type": "RMSNorm",
+                "params": 1280,
+                "own_params": 1280,
+                "children": []
+              },
+              {
+                "name": "ada_ln",
+                "type": "Sequential",
+                "params": 3279360,
+                "own_params": 0,
+                "children": [
+                  {
+                    "name": "0",
+                    "type": "SiLU",
+                    "params": 0,
+                    "own_params": 0,
+                    "children": []
+                  },
+                  {
+                    "name": "1",
+                    "type": "Linear",
+                    "params": 3279360,
+                    "own_params": 3279360,
+                    "children": []
+                  }
+                ]
+              },
+              {
+                "name": "proj",
+                "type": "Linear",
+                "params": 983808,
+                "own_params": 983808,
+                "children": []
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "jit_huge_32": {
+    "name": "JiTModel",
+    "type": "JiTModel",
+    "params": 956055616,
+    "own_params": 40960,
+    "children": [
+      {
+        "name": "patch_embed",
+        "type": "_BottleneckPatchEmbed",
+        "params": 1115392,
+        "own_params": 0,
+        "children": [
+          {
+            "name": "proj1",
+            "type": "Conv2d",
+            "params": 786432,
+            "own_params": 786432,
+            "children": []
+          },
+          {
+            "name": "proj2",
+            "type": "Conv2d",
+            "params": 328960,
+            "own_params": 328960,
+            "children": []
+          }
+        ]
+      },
+      {
+        "name": "time_mlp",
+        "type": "Sequential",
+        "params": 1968640,
+        "own_params": 0,
+        "children": [
+          {
+            "name": "0",
+            "type": "Linear",
+            "params": 328960,
+            "own_params": 328960,
+            "children": []
+          },
+          {
+            "name": "1",
+            "type": "SiLU",
+            "params": 0,
+            "own_params": 0,
+            "children": []
+          },
+          {
+            "name": "2",
+            "type": "Linear",
+            "params": 1639680,
+            "own_params": 1639680,
+            "children": []
+          }
+        ]
+      },
+      {
+        "name": "label_embed",
+        "type": "Embedding",
+        "params": 1281280,
+        "own_params": 1281280,
+        "children": []
+      },
+      {
+        "name": "blocks",
+        "type": "ModuleList",
+        "params": 944433472,
+        "own_params": 0,
+        "children": [
+          {
+            "name": "0",
+            "type": "_JiTBlock",
+            "params": 29513546,
+            "own_params": 0,
+            "children": [
+              {
+                "name": "norm1",
+                "type": "RMSNorm",
+                "params": 1280,
+                "own_params": 1280,
+                "children": []
+              },
+              {
+                "name": "attn",
+                "type": "RotaryAttention",
+                "params": 6558880,
+                "own_params": 0,
+                "children": [
+                  {
+                    "name": "qkv",
+                    "type": "Linear",
+                    "params": 4919040,
+                    "own_params": 4919040,
+                    "children": []
+                  },
+                  {
+                    "name": "q_norm",
+                    "type": "RMSNorm",
+                    "params": 80,
+                    "own_params": 80,
+                    "children": [],
+                    "repeat": 2
+                  },
+                  {
+                    "name": "proj",
+                    "type": "Linear",
+                    "params": 1639680,
+                    "own_params": 1639680,
+                    "children": []
+                  }
+                ]
+              },
+              {
+                "name": "norm2",
+                "type": "RMSNorm",
+                "params": 1280,
+                "own_params": 1280,
+                "children": []
+              },
+              {
+                "name": "mlp",
+                "type": "_SwiGLU",
+                "params": 13114026,
+                "own_params": 0,
+                "children": [
+                  {
+                    "name": "w12",
+                    "type": "Linear",
+                    "params": 8744106,
+                    "own_params": 8744106,
+                    "children": []
+                  },
+                  {
+                    "name": "w3",
+                    "type": "Linear",
+                    "params": 4369920,
+                    "own_params": 4369920,
+                    "children": []
+                  }
+                ]
+              },
+              {
+                "name": "ada_ln",
+                "type": "Sequential",
+                "params": 9838080,
+                "own_params": 0,
+                "children": [
+                  {
+                    "name": "0",
+                    "type": "SiLU",
+                    "params": 0,
+                    "own_params": 0,
+                    "children": []
+                  },
+                  {
+                    "name": "1",
+                    "type": "Linear",
+                    "params": 9838080,
+                    "own_params": 9838080,
+                    "children": []
+                  }
+                ]
+              }
+            ],
+            "repeat": 32
+          }
+        ]
+      },
+      {
+        "name": "final",
+        "type": "_FinalLayer",
+        "params": 7215872,
+        "own_params": 0,
+        "children": [
+          {
+            "name": "norm",
+            "type": "RMSNorm",
+            "params": 1280,
+            "own_params": 1280,
+            "children": []
+          },
+          {
+            "name": "ada_ln",
+            "type": "Sequential",
+            "params": 3279360,
+            "own_params": 0,
+            "children": [
+              {
+                "name": "0",
+                "type": "SiLU",
+                "params": 0,
+                "own_params": 0,
+                "children": []
+              },
+              {
+                "name": "1",
+                "type": "Linear",
+                "params": 3279360,
+                "own_params": 3279360,
+                "children": []
+              }
+            ]
+          },
+          {
+            "name": "proj",
+            "type": "Linear",
+            "params": 3935232,
+            "own_params": 3935232,
+            "children": []
+          }
+        ]
+      }
+    ]
+  },
+  "jit_huge_32_gen": {
+    "name": "JiTForImageGeneration",
+    "type": "JiTForImageGeneration",
+    "params": 956055616,
+    "own_params": 0,
+    "children": [
+      {
+        "name": "jit",
+        "type": "JiTModel",
+        "params": 956055616,
+        "own_params": 40960,
+        "children": [
+          {
+            "name": "patch_embed",
+            "type": "_BottleneckPatchEmbed",
+            "params": 1115392,
+            "own_params": 0,
+            "children": [
+              {
+                "name": "proj1",
+                "type": "Conv2d",
+                "params": 786432,
+                "own_params": 786432,
+                "children": []
+              },
+              {
+                "name": "proj2",
+                "type": "Conv2d",
+                "params": 328960,
+                "own_params": 328960,
+                "children": []
+              }
+            ]
+          },
+          {
+            "name": "time_mlp",
+            "type": "Sequential",
+            "params": 1968640,
+            "own_params": 0,
+            "children": [
+              {
+                "name": "0",
+                "type": "Linear",
+                "params": 328960,
+                "own_params": 328960,
+                "children": []
+              },
+              {
+                "name": "1",
+                "type": "SiLU",
+                "params": 0,
+                "own_params": 0,
+                "children": []
+              },
+              {
+                "name": "2",
+                "type": "Linear",
+                "params": 1639680,
+                "own_params": 1639680,
+                "children": []
+              }
+            ]
+          },
+          {
+            "name": "label_embed",
+            "type": "Embedding",
+            "params": 1281280,
+            "own_params": 1281280,
+            "children": []
+          },
+          {
+            "name": "blocks",
+            "type": "ModuleList",
+            "params": 944433472,
+            "own_params": 0,
+            "children": [
+              {
+                "name": "0",
+                "type": "_JiTBlock",
+                "params": 29513546,
+                "own_params": 0,
+                "children": [
+                  {
+                    "name": "norm1",
+                    "type": "RMSNorm",
+                    "params": 1280,
+                    "own_params": 1280,
+                    "children": []
+                  },
+                  {
+                    "name": "attn",
+                    "type": "RotaryAttention",
+                    "params": 6558880,
+                    "own_params": 0,
+                    "children": [
+                      {
+                        "name": "qkv",
+                        "type": "Linear",
+                        "params": 4919040,
+                        "own_params": 4919040,
+                        "children": []
+                      },
+                      {
+                        "name": "q_norm",
+                        "type": "RMSNorm",
+                        "params": 80,
+                        "own_params": 80,
+                        "children": [],
+                        "repeat": 2
+                      },
+                      {
+                        "name": "proj",
+                        "type": "Linear",
+                        "params": 1639680,
+                        "own_params": 1639680,
+                        "children": []
+                      }
+                    ]
+                  },
+                  {
+                    "name": "norm2",
+                    "type": "RMSNorm",
+                    "params": 1280,
+                    "own_params": 1280,
+                    "children": []
+                  },
+                  {
+                    "name": "mlp",
+                    "type": "_SwiGLU",
+                    "params": 13114026,
+                    "own_params": 0,
+                    "children": [
+                      {
+                        "name": "w12",
+                        "type": "Linear",
+                        "params": 8744106,
+                        "own_params": 8744106,
+                        "children": []
+                      },
+                      {
+                        "name": "w3",
+                        "type": "Linear",
+                        "params": 4369920,
+                        "own_params": 4369920,
+                        "children": []
+                      }
+                    ]
+                  },
+                  {
+                    "name": "ada_ln",
+                    "type": "Sequential",
+                    "params": 9838080,
+                    "own_params": 0,
+                    "children": [
+                      {
+                        "name": "0",
+                        "type": "SiLU",
+                        "params": 0,
+                        "own_params": 0,
+                        "children": []
+                      },
+                      {
+                        "name": "1",
+                        "type": "Linear",
+                        "params": 9838080,
+                        "own_params": 9838080,
+                        "children": []
+                      }
+                    ]
+                  }
+                ],
+                "repeat": 32
+              }
+            ]
+          },
+          {
+            "name": "final",
+            "type": "_FinalLayer",
+            "params": 7215872,
+            "own_params": 0,
+            "children": [
+              {
+                "name": "norm",
+                "type": "RMSNorm",
+                "params": 1280,
+                "own_params": 1280,
+                "children": []
+              },
+              {
+                "name": "ada_ln",
+                "type": "Sequential",
+                "params": 3279360,
+                "own_params": 0,
+                "children": [
+                  {
+                    "name": "0",
+                    "type": "SiLU",
+                    "params": 0,
+                    "own_params": 0,
+                    "children": []
+                  },
+                  {
+                    "name": "1",
+                    "type": "Linear",
+                    "params": 3279360,
+                    "own_params": 3279360,
+                    "children": []
+                  }
+                ]
+              },
+              {
+                "name": "proj",
+                "type": "Linear",
+                "params": 3935232,
+                "own_params": 3935232,
+                "children": []
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "jit_large_16": {
+    "name": "JiTModel",
+    "type": "JiTModel",
+    "params": 458877664,
+    "own_params": 32768,
+    "children": [
+      {
+        "name": "patch_embed",
+        "type": "_BottleneckPatchEmbed",
+        "params": 230400,
+        "own_params": 0,
+        "children": [
+          {
+            "name": "proj1",
+            "type": "Conv2d",
+            "params": 98304,
+            "own_params": 98304,
+            "children": []
+          },
+          {
+            "name": "proj2",
+            "type": "Conv2d",
+            "params": 132096,
+            "own_params": 132096,
+            "children": []
+          }
+        ]
+      },
+      {
+        "name": "time_mlp",
+        "type": "Sequential",
+        "params": 1312768,
+        "own_params": 0,
+        "children": [
+          {
+            "name": "0",
+            "type": "Linear",
+            "params": 263168,
+            "own_params": 263168,
+            "children": []
+          },
+          {
+            "name": "1",
+            "type": "SiLU",
+            "params": 0,
+            "own_params": 0,
+            "children": []
+          },
+          {
+            "name": "2",
+            "type": "Linear",
+            "params": 1049600,
+            "own_params": 1049600,
+            "children": []
+          }
+        ]
+      },
+      {
+        "name": "label_embed",
+        "type": "Embedding",
+        "params": 1025024,
+        "own_params": 1025024,
+        "children": []
+      },
+      {
+        "name": "blocks",
+        "type": "ModuleList",
+        "params": 453389280,
+        "own_params": 0,
+        "children": [
+          {
+            "name": "0",
+            "type": "_JiTBlock",
+            "params": 18891220,
+            "own_params": 0,
+            "children": [
+              {
+                "name": "norm1",
+                "type": "RMSNorm",
+                "params": 1024,
+                "own_params": 1024,
+                "children": []
+              },
+              {
+                "name": "attn",
+                "type": "RotaryAttention",
+                "params": 4198528,
+                "own_params": 0,
+                "children": [
+                  {
+                    "name": "qkv",
+                    "type": "Linear",
+                    "params": 3148800,
+                    "own_params": 3148800,
+                    "children": []
+                  },
+                  {
+                    "name": "q_norm",
+                    "type": "RMSNorm",
+                    "params": 64,
+                    "own_params": 64,
+                    "children": [],
+                    "repeat": 2
+                  },
+                  {
+                    "name": "proj",
+                    "type": "Linear",
+                    "params": 1049600,
+                    "own_params": 1049600,
+                    "children": []
+                  }
+                ]
+              },
+              {
+                "name": "norm2",
+                "type": "RMSNorm",
+                "params": 1024,
+                "own_params": 1024,
+                "children": []
+              },
+              {
+                "name": "mlp",
+                "type": "_SwiGLU",
+                "params": 8393044,
+                "own_params": 0,
+                "children": [
+                  {
+                    "name": "w12",
+                    "type": "Linear",
+                    "params": 5596500,
+                    "own_params": 5596500,
+                    "children": []
+                  },
+                  {
+                    "name": "w3",
+                    "type": "Linear",
+                    "params": 2796544,
+                    "own_params": 2796544,
+                    "children": []
+                  }
+                ]
+              },
+              {
+                "name": "ada_ln",
+                "type": "Sequential",
+                "params": 6297600,
+                "own_params": 0,
+                "children": [
+                  {
+                    "name": "0",
+                    "type": "SiLU",
+                    "params": 0,
+                    "own_params": 0,
+                    "children": []
+                  },
+                  {
+                    "name": "1",
+                    "type": "Linear",
+                    "params": 6297600,
+                    "own_params": 6297600,
+                    "children": []
+                  }
+                ]
+              }
+            ],
+            "repeat": 24
+          }
+        ]
+      },
+      {
+        "name": "final",
+        "type": "_FinalLayer",
+        "params": 2887424,
+        "own_params": 0,
+        "children": [
+          {
+            "name": "norm",
+            "type": "RMSNorm",
+            "params": 1024,
+            "own_params": 1024,
+            "children": []
+          },
+          {
+            "name": "ada_ln",
+            "type": "Sequential",
+            "params": 2099200,
+            "own_params": 0,
+            "children": [
+              {
+                "name": "0",
+                "type": "SiLU",
+                "params": 0,
+                "own_params": 0,
+                "children": []
+              },
+              {
+                "name": "1",
+                "type": "Linear",
+                "params": 2099200,
+                "own_params": 2099200,
+                "children": []
+              }
+            ]
+          },
+          {
+            "name": "proj",
+            "type": "Linear",
+            "params": 787200,
+            "own_params": 787200,
+            "children": []
+          }
+        ]
+      }
+    ]
+  },
+  "jit_large_16_gen": {
+    "name": "JiTForImageGeneration",
+    "type": "JiTForImageGeneration",
+    "params": 458877664,
+    "own_params": 0,
+    "children": [
+      {
+        "name": "jit",
+        "type": "JiTModel",
+        "params": 458877664,
+        "own_params": 32768,
+        "children": [
+          {
+            "name": "patch_embed",
+            "type": "_BottleneckPatchEmbed",
+            "params": 230400,
+            "own_params": 0,
+            "children": [
+              {
+                "name": "proj1",
+                "type": "Conv2d",
+                "params": 98304,
+                "own_params": 98304,
+                "children": []
+              },
+              {
+                "name": "proj2",
+                "type": "Conv2d",
+                "params": 132096,
+                "own_params": 132096,
+                "children": []
+              }
+            ]
+          },
+          {
+            "name": "time_mlp",
+            "type": "Sequential",
+            "params": 1312768,
+            "own_params": 0,
+            "children": [
+              {
+                "name": "0",
+                "type": "Linear",
+                "params": 263168,
+                "own_params": 263168,
+                "children": []
+              },
+              {
+                "name": "1",
+                "type": "SiLU",
+                "params": 0,
+                "own_params": 0,
+                "children": []
+              },
+              {
+                "name": "2",
+                "type": "Linear",
+                "params": 1049600,
+                "own_params": 1049600,
+                "children": []
+              }
+            ]
+          },
+          {
+            "name": "label_embed",
+            "type": "Embedding",
+            "params": 1025024,
+            "own_params": 1025024,
+            "children": []
+          },
+          {
+            "name": "blocks",
+            "type": "ModuleList",
+            "params": 453389280,
+            "own_params": 0,
+            "children": [
+              {
+                "name": "0",
+                "type": "_JiTBlock",
+                "params": 18891220,
+                "own_params": 0,
+                "children": [
+                  {
+                    "name": "norm1",
+                    "type": "RMSNorm",
+                    "params": 1024,
+                    "own_params": 1024,
+                    "children": []
+                  },
+                  {
+                    "name": "attn",
+                    "type": "RotaryAttention",
+                    "params": 4198528,
+                    "own_params": 0,
+                    "children": [
+                      {
+                        "name": "qkv",
+                        "type": "Linear",
+                        "params": 3148800,
+                        "own_params": 3148800,
+                        "children": []
+                      },
+                      {
+                        "name": "q_norm",
+                        "type": "RMSNorm",
+                        "params": 64,
+                        "own_params": 64,
+                        "children": [],
+                        "repeat": 2
+                      },
+                      {
+                        "name": "proj",
+                        "type": "Linear",
+                        "params": 1049600,
+                        "own_params": 1049600,
+                        "children": []
+                      }
+                    ]
+                  },
+                  {
+                    "name": "norm2",
+                    "type": "RMSNorm",
+                    "params": 1024,
+                    "own_params": 1024,
+                    "children": []
+                  },
+                  {
+                    "name": "mlp",
+                    "type": "_SwiGLU",
+                    "params": 8393044,
+                    "own_params": 0,
+                    "children": [
+                      {
+                        "name": "w12",
+                        "type": "Linear",
+                        "params": 5596500,
+                        "own_params": 5596500,
+                        "children": []
+                      },
+                      {
+                        "name": "w3",
+                        "type": "Linear",
+                        "params": 2796544,
+                        "own_params": 2796544,
+                        "children": []
+                      }
+                    ]
+                  },
+                  {
+                    "name": "ada_ln",
+                    "type": "Sequential",
+                    "params": 6297600,
+                    "own_params": 0,
+                    "children": [
+                      {
+                        "name": "0",
+                        "type": "SiLU",
+                        "params": 0,
+                        "own_params": 0,
+                        "children": []
+                      },
+                      {
+                        "name": "1",
+                        "type": "Linear",
+                        "params": 6297600,
+                        "own_params": 6297600,
+                        "children": []
+                      }
+                    ]
+                  }
+                ],
+                "repeat": 24
+              }
+            ]
+          },
+          {
+            "name": "final",
+            "type": "_FinalLayer",
+            "params": 2887424,
+            "own_params": 0,
+            "children": [
+              {
+                "name": "norm",
+                "type": "RMSNorm",
+                "params": 1024,
+                "own_params": 1024,
+                "children": []
+              },
+              {
+                "name": "ada_ln",
+                "type": "Sequential",
+                "params": 2099200,
+                "own_params": 0,
+                "children": [
+                  {
+                    "name": "0",
+                    "type": "SiLU",
+                    "params": 0,
+                    "own_params": 0,
+                    "children": []
+                  },
+                  {
+                    "name": "1",
+                    "type": "Linear",
+                    "params": 2099200,
+                    "own_params": 2099200,
+                    "children": []
+                  }
+                ]
+              },
+              {
+                "name": "proj",
+                "type": "Linear",
+                "params": 787200,
+                "own_params": 787200,
+                "children": []
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "jit_large_32": {
+    "name": "JiTModel",
+    "type": "JiTModel",
+    "params": 461534176,
+    "own_params": 32768,
+    "children": [
+      {
+        "name": "patch_embed",
+        "type": "_BottleneckPatchEmbed",
+        "params": 525312,
+        "own_params": 0,
+        "children": [
+          {
+            "name": "proj1",
+            "type": "Conv2d",
+            "params": 393216,
+            "own_params": 393216,
+            "children": []
+          },
+          {
+            "name": "proj2",
+            "type": "Conv2d",
+            "params": 132096,
+            "own_params": 132096,
+            "children": []
+          }
+        ]
+      },
+      {
+        "name": "time_mlp",
+        "type": "Sequential",
+        "params": 1312768,
+        "own_params": 0,
+        "children": [
+          {
+            "name": "0",
+            "type": "Linear",
+            "params": 263168,
+            "own_params": 263168,
+            "children": []
+          },
+          {
+            "name": "1",
+            "type": "SiLU",
+            "params": 0,
+            "own_params": 0,
+            "children": []
+          },
+          {
+            "name": "2",
+            "type": "Linear",
+            "params": 1049600,
+            "own_params": 1049600,
+            "children": []
+          }
+        ]
+      },
+      {
+        "name": "label_embed",
+        "type": "Embedding",
+        "params": 1025024,
+        "own_params": 1025024,
+        "children": []
+      },
+      {
+        "name": "blocks",
+        "type": "ModuleList",
+        "params": 453389280,
+        "own_params": 0,
+        "children": [
+          {
+            "name": "0",
+            "type": "_JiTBlock",
+            "params": 18891220,
+            "own_params": 0,
+            "children": [
+              {
+                "name": "norm1",
+                "type": "RMSNorm",
+                "params": 1024,
+                "own_params": 1024,
+                "children": []
+              },
+              {
+                "name": "attn",
+                "type": "RotaryAttention",
+                "params": 4198528,
+                "own_params": 0,
+                "children": [
+                  {
+                    "name": "qkv",
+                    "type": "Linear",
+                    "params": 3148800,
+                    "own_params": 3148800,
+                    "children": []
+                  },
+                  {
+                    "name": "q_norm",
+                    "type": "RMSNorm",
+                    "params": 64,
+                    "own_params": 64,
+                    "children": [],
+                    "repeat": 2
+                  },
+                  {
+                    "name": "proj",
+                    "type": "Linear",
+                    "params": 1049600,
+                    "own_params": 1049600,
+                    "children": []
+                  }
+                ]
+              },
+              {
+                "name": "norm2",
+                "type": "RMSNorm",
+                "params": 1024,
+                "own_params": 1024,
+                "children": []
+              },
+              {
+                "name": "mlp",
+                "type": "_SwiGLU",
+                "params": 8393044,
+                "own_params": 0,
+                "children": [
+                  {
+                    "name": "w12",
+                    "type": "Linear",
+                    "params": 5596500,
+                    "own_params": 5596500,
+                    "children": []
+                  },
+                  {
+                    "name": "w3",
+                    "type": "Linear",
+                    "params": 2796544,
+                    "own_params": 2796544,
+                    "children": []
+                  }
+                ]
+              },
+              {
+                "name": "ada_ln",
+                "type": "Sequential",
+                "params": 6297600,
+                "own_params": 0,
+                "children": [
+                  {
+                    "name": "0",
+                    "type": "SiLU",
+                    "params": 0,
+                    "own_params": 0,
+                    "children": []
+                  },
+                  {
+                    "name": "1",
+                    "type": "Linear",
+                    "params": 6297600,
+                    "own_params": 6297600,
+                    "children": []
+                  }
+                ]
+              }
+            ],
+            "repeat": 24
+          }
+        ]
+      },
+      {
+        "name": "final",
+        "type": "_FinalLayer",
+        "params": 5249024,
+        "own_params": 0,
+        "children": [
+          {
+            "name": "norm",
+            "type": "RMSNorm",
+            "params": 1024,
+            "own_params": 1024,
+            "children": []
+          },
+          {
+            "name": "ada_ln",
+            "type": "Sequential",
+            "params": 2099200,
+            "own_params": 0,
+            "children": [
+              {
+                "name": "0",
+                "type": "SiLU",
+                "params": 0,
+                "own_params": 0,
+                "children": []
+              },
+              {
+                "name": "1",
+                "type": "Linear",
+                "params": 2099200,
+                "own_params": 2099200,
+                "children": []
+              }
+            ]
+          },
+          {
+            "name": "proj",
+            "type": "Linear",
+            "params": 3148800,
+            "own_params": 3148800,
+            "children": []
+          }
+        ]
+      }
+    ]
+  },
+  "jit_large_32_gen": {
+    "name": "JiTForImageGeneration",
+    "type": "JiTForImageGeneration",
+    "params": 461534176,
+    "own_params": 0,
+    "children": [
+      {
+        "name": "jit",
+        "type": "JiTModel",
+        "params": 461534176,
+        "own_params": 32768,
+        "children": [
+          {
+            "name": "patch_embed",
+            "type": "_BottleneckPatchEmbed",
+            "params": 525312,
+            "own_params": 0,
+            "children": [
+              {
+                "name": "proj1",
+                "type": "Conv2d",
+                "params": 393216,
+                "own_params": 393216,
+                "children": []
+              },
+              {
+                "name": "proj2",
+                "type": "Conv2d",
+                "params": 132096,
+                "own_params": 132096,
+                "children": []
+              }
+            ]
+          },
+          {
+            "name": "time_mlp",
+            "type": "Sequential",
+            "params": 1312768,
+            "own_params": 0,
+            "children": [
+              {
+                "name": "0",
+                "type": "Linear",
+                "params": 263168,
+                "own_params": 263168,
+                "children": []
+              },
+              {
+                "name": "1",
+                "type": "SiLU",
+                "params": 0,
+                "own_params": 0,
+                "children": []
+              },
+              {
+                "name": "2",
+                "type": "Linear",
+                "params": 1049600,
+                "own_params": 1049600,
+                "children": []
+              }
+            ]
+          },
+          {
+            "name": "label_embed",
+            "type": "Embedding",
+            "params": 1025024,
+            "own_params": 1025024,
+            "children": []
+          },
+          {
+            "name": "blocks",
+            "type": "ModuleList",
+            "params": 453389280,
+            "own_params": 0,
+            "children": [
+              {
+                "name": "0",
+                "type": "_JiTBlock",
+                "params": 18891220,
+                "own_params": 0,
+                "children": [
+                  {
+                    "name": "norm1",
+                    "type": "RMSNorm",
+                    "params": 1024,
+                    "own_params": 1024,
+                    "children": []
+                  },
+                  {
+                    "name": "attn",
+                    "type": "RotaryAttention",
+                    "params": 4198528,
+                    "own_params": 0,
+                    "children": [
+                      {
+                        "name": "qkv",
+                        "type": "Linear",
+                        "params": 3148800,
+                        "own_params": 3148800,
+                        "children": []
+                      },
+                      {
+                        "name": "q_norm",
+                        "type": "RMSNorm",
+                        "params": 64,
+                        "own_params": 64,
+                        "children": [],
+                        "repeat": 2
+                      },
+                      {
+                        "name": "proj",
+                        "type": "Linear",
+                        "params": 1049600,
+                        "own_params": 1049600,
+                        "children": []
+                      }
+                    ]
+                  },
+                  {
+                    "name": "norm2",
+                    "type": "RMSNorm",
+                    "params": 1024,
+                    "own_params": 1024,
+                    "children": []
+                  },
+                  {
+                    "name": "mlp",
+                    "type": "_SwiGLU",
+                    "params": 8393044,
+                    "own_params": 0,
+                    "children": [
+                      {
+                        "name": "w12",
+                        "type": "Linear",
+                        "params": 5596500,
+                        "own_params": 5596500,
+                        "children": []
+                      },
+                      {
+                        "name": "w3",
+                        "type": "Linear",
+                        "params": 2796544,
+                        "own_params": 2796544,
+                        "children": []
+                      }
+                    ]
+                  },
+                  {
+                    "name": "ada_ln",
+                    "type": "Sequential",
+                    "params": 6297600,
+                    "own_params": 0,
+                    "children": [
+                      {
+                        "name": "0",
+                        "type": "SiLU",
+                        "params": 0,
+                        "own_params": 0,
+                        "children": []
+                      },
+                      {
+                        "name": "1",
+                        "type": "Linear",
+                        "params": 6297600,
+                        "own_params": 6297600,
+                        "children": []
+                      }
+                    ]
+                  }
+                ],
+                "repeat": 24
+              }
+            ]
+          },
+          {
+            "name": "final",
+            "type": "_FinalLayer",
+            "params": 5249024,
+            "own_params": 0,
+            "children": [
+              {
+                "name": "norm",
+                "type": "RMSNorm",
+                "params": 1024,
+                "own_params": 1024,
+                "children": []
+              },
+              {
+                "name": "ada_ln",
+                "type": "Sequential",
+                "params": 2099200,
+                "own_params": 0,
+                "children": [
+                  {
+                    "name": "0",
+                    "type": "SiLU",
+                    "params": 0,
+                    "own_params": 0,
+                    "children": []
+                  },
+                  {
+                    "name": "1",
+                    "type": "Linear",
+                    "params": 2099200,
+                    "own_params": 2099200,
+                    "children": []
+                  }
+                ]
+              },
+              {
+                "name": "proj",
+                "type": "Linear",
+                "params": 3148800,
+                "own_params": 3148800,
+                "children": []
+              }
+            ]
+          }
+        ]
       }
     ]
   },
