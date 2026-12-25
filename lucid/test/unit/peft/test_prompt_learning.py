@@ -423,7 +423,7 @@ class TestFile:
         saved = load_safetensors(str(tmp_path / "adapter_model.safetensors"))
         assert set(saved) == {"prompt_embeddings", "base_model.classifier.weight"}
         loaded = PeftModel.from_pretrained(_classifier("gpt2_small_cls", device), tmp_path)
-        ids = _ids(device, (2, 5))
+        ids = _ids(device, (1, 5))  # a batch needs a mask or a pad id
         assert bool(lucid.allclose(loaded(ids).logits, peft(ids).logits, atol=1e-5))
 
 

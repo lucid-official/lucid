@@ -82,9 +82,9 @@ def _masks() -> dict[str, Tensor]:
     return {"fixed": fixed, "random": _random_mask(8, seed=3)}
 
 
-def _model(name: str, device: str) -> nn.Module:
+def _model(name: str, device: str, **overrides: int) -> nn.Module:
     lucid.manual_seed(0)
-    return M.create_model(name, **TINY).eval().to(device)
+    return M.create_model(name, **TINY, **overrides).eval().to(device)
 
 
 def _ids_and_mask(name: str, mask: Tensor, device: str) -> tuple[Tensor, Tensor]:
@@ -129,7 +129,10 @@ def test_pooled_token_matches_the_host_read_selection(name: str, masks: str, dev
 @pytest.mark.parametrize("device", DEVICES)
 @pytest.mark.parametrize("name", HEADS)
 def test_no_mask_still_pools_the_last_position(name: str, device: str) -> None:
-    model = _model(name, device)
+    # Without a mask the GPT heads need a padding id to tell a batch's last
+    # tokens apart; 200 is outside the ids drawn here, so nothing is padding.
+    extra = {} if name.startswith("roformer") else {"pad_token_id": 200}
+    model = _model(name, device, **extra)
     ids, _mask = _ids_and_mask(name, _masks()["fixed"], device)
     new = model(ids).logits
     old = _old_logits(model, name, ids, None)

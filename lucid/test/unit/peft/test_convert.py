@@ -720,7 +720,7 @@ def test_gpt2_sequence_classification_score_is_the_zoo_classifier(tmp_path: Path
     assert _same(get_peft_model_state_dict(loaded)[f"{_PREFIX}classifier.weight"], score)
     assert loaded.peft_config["default"].modules_to_save == ["classifier"]
     lucid.manual_seed(4)
-    ids = lucid.randint(0, 64, (3, 10))
+    ids = lucid.randint(0, 64, (1, 10))  # a batch needs a mask or a pad id
     with lucid.no_grad():
         assert _same(loaded(ids).logits, expected(ids).logits)
 

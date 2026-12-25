@@ -596,8 +596,8 @@ _RUNTIME_PROBES: list[tuple[str, dict[str, object], tuple[int, ...]]] = [
     ("inception_v4_cls", {"num_classes": 4}, (1, 3, 75, 75)),
     ("inception_resnet_v2_cls", {"num_classes": 4}, (1, 3, 75, 75)),
     ("xception_cls", {"num_classes": 4}, (1, 3, 71, 71)),
-    ("gpt_cls", _SMALL_TEXT, (2, 5)),
-    ("gpt2_small_cls", _SMALL_TEXT, (2, 5)),
+    ("gpt_cls", {**_SMALL_TEXT, "pad_token_id": 0}, (2, 5)),
+    ("gpt2_small_cls", {**_SMALL_TEXT, "pad_token_id": 0}, (2, 5)),
     ("transformer_base_cls", _SMALL_TEXT, (2, 5)),
     ("transformer_base_token_cls", _SMALL_TEXT, (2, 5)),
 ]

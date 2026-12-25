@@ -44,7 +44,7 @@ from lucid.models._output import (
 from lucid.models._utils._text import (
     extended_attention_mask,
     init_text_weights as _init_weights,
-    last_kept_token,
+    last_real_token,
     embed_tokens,
     resolve_causal_positions,
     score_double_heads,
@@ -503,7 +503,11 @@ class GPT2ForSequenceClassification(SequenceClassificationModel):
 
     Pooling picks index :math:`t^\star = \max\{t : \mathrm{mask}_t = 1\}`
     (the rightmost real token, so left padding pools correctly; 0 for an
-    all-pad row) per row, then computes
+    all-pad row).  Without ``attention_mask``, :math:`t^\star` is the
+    rightmost token that differs from ``config.pad_token_id``; pad tokens
+    then still take part in attention, so pass the mask for left padding.
+    A batch of more than one row with neither raises ``ValueError``.  The
+    index is picked per row, then computes
 
     .. math::
 
@@ -544,7 +548,13 @@ class GPT2ForSequenceClassification(SequenceClassificationModel):
         self, input_ids: Tensor, attention_mask: Tensor | None = None, labels: Tensor | None = None
     ) -> SequenceClassificationOutput:
         outputs = self.transformer(input_ids, attention_mask=attention_mask)
-        pooled = last_kept_token(outputs.last_hidden_state, attention_mask)
+        pooled = last_real_token(
+            type(self).__name__,
+            outputs.last_hidden_state,
+            input_ids,
+            attention_mask,
+            self.config.pad_token_id,
+        )
         pooled = self.dropout(pooled)
         logits = self.classifier(pooled)
 

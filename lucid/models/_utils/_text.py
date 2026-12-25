@@ -26,6 +26,7 @@ __all__ = [
     "extended_attention_mask",
     "token_at",
     "last_kept_token",
+    "last_real_token",
     "init_text_module_weights",
     "init_text_weights",
     "update_causal_kv_and_bias",
@@ -210,6 +211,63 @@ def last_kept_token(hidden: Tensor, attention_mask: Tensor | None) -> Tensor:
     positions = lucid.arange(T, device=attention_mask.device)
     # Unkept slots score 0, so an all-pad row lands on position 0.
     return token_at(hidden, (kept * positions).max(dim=-1).values)
+
+
+def last_real_token(
+    owner: str,
+    hidden: Tensor,
+    input_ids: Tensor,
+    attention_mask: Tensor | None,
+    pad_token_id: int | None,
+) -> Tensor:
+    """The pooled state of a causal classifier: each row's last real token.
+
+    With ``attention_mask`` the mask decides (:func:`last_kept_token`).
+    Without one, the rightmost token that differs from ``pad_token_id``,
+    which is right for padding on either side.  The pad tokens still take
+    part in attention, so only right padding leaves the result identical to
+    the unpadded row; pass ``attention_mask`` for left-padded batches.
+
+    Args:
+        owner:          Class name, for the error message.
+        hidden:         ``(B, T, H)`` hidden states; extra leading rows are
+                        a prompt's virtual positions.
+        input_ids:      ``(B, T)`` token ids.
+        attention_mask: ``(B, T)`` padding mask or ``None``.
+        pad_token_id:   The config's padding id or ``None``.
+
+    Returns:
+        ``(B, H)``.  An all-pad row pools position 0.
+
+    Raises:
+        ValueError: A batch of more than one row with neither
+            ``attention_mask`` nor ``pad_token_id``, where the last real
+            token cannot be told from padding.
+
+    Examples
+    --------
+    >>> import lucid
+    >>> from lucid.models._utils._text import last_real_token
+    >>> hidden = lucid.arange(8).reshape(2, 4, 1).float()
+    >>> ids = lucid.tensor([[5, 7, 0, 0], [0, 0, 5, 7]])
+    >>> last_real_token("Model", hidden, ids, None, 0).tolist()
+    [[1.0], [7.0]]
+    """
+    if attention_mask is not None:
+        return last_kept_token(hidden, attention_mask)
+    if pad_token_id is None:
+        if int(input_ids.shape[0]) != 1:
+            raise ValueError(
+                f"{owner}: a batch of {int(input_ids.shape[0])} rows needs "
+                "attention_mask or config.pad_token_id to find each row's last token"
+            )
+        return hidden[:, -1, :]
+    # ``hidden`` is longer than ``input_ids`` when a prompt adapter put virtual
+    # rows in front of the embeddings; the ids then start that far in.
+    T = int(input_ids.shape[-1])
+    positions = lucid.arange(T, device=input_ids.device)
+    last = ((input_ids != pad_token_id).long() * positions).max(dim=-1).values
+    return token_at(hidden, last + (int(hidden.shape[1]) - T))
 
 
 def init_text_module_weights(
