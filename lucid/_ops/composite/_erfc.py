@@ -17,17 +17,21 @@ from lucid.autograd.function import Function, FunctionCtx
 _SLOPE_AT_ZERO = -2.0 / math.sqrt(math.pi)
 
 
-def _exp_neg_square(s: Tensor, steps: float) -> tuple[Tensor, Tensor]:
+def _exp_neg_square(s: Tensor, steps: float, at: Tensor | None = None) -> tuple[Tensor, Tensor]:
     """``exp(-s²)`` as the pair ``(exp(-hi²), exp(hi² - s²))``, to a few ulp.
 
     ``hi`` is ``s`` cut to a multiple of ``1 / steps``, so ``hi²`` is exact while
     ``|s|`` is within the dtype's bound below, which the caller clamps to:
     beyond it the product is 0, and the clamp keeps ``inf - inf`` out.  The
     factors are handed back apart so that a small third one can be multiplied
-    in before the first underflows.
+    in before the first underflows.  ``at`` is ``s`` unclamped on the lanes
+    that are infinite, for the second factor alone.
     """
     hi = lucid.floor(s * steps) * (1.0 / steps)
-    return lucid.exp(-hi * hi), lucid.exp((hi - s) * (hi + s))
+    if at is None:
+        return lucid.exp(-hi * hi), lucid.exp((hi - s) * (hi + s))
+    rest = lucid.where(lucid.isinf(at), -(at * at), (hi - s) * (hi + s))
+    return lucid.exp(-hi * hi), lucid.exp(rest)
 
 
 # float32: erfc(10.1) is below the smallest subnormal, and ``hi`` has at most
@@ -146,7 +150,10 @@ def _erfc_slope(x: Tensor) -> Tensor:
     double = x.dtype == lucid.float64
     bound = _DOUBLE_BOUND if double else _SINGLE_BOUND
     steps = _DOUBLE_STEPS if double else _SINGLE_STEPS
-    head, rest = _exp_neg_square(lucid.clamp(x, min=-bound, max=bound), steps)
+    s = lucid.clamp(x, min=-bound, max=bound)
+    # At ±inf the second factor is ``exp(-x²)`` itself: the value is the same 0, and the next
+    # derivative is the reference's ``inf * 0``, which the clamp's zero slope would answer 0.
+    head, rest = _exp_neg_square(s, steps, at=lucid.where(lucid.isinf(x), x, s))
     return head * (rest * _SLOPE_AT_ZERO)
 
 
