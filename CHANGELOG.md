@@ -748,17 +748,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - A zoo model given an image size it cannot take raises a `ValueError` that names the model, the size and what it accepts, instead of failing inside a convolution, a pooling layer or a concatenation. This covers the CNN classifiers with a smallest side, U-Net and Attention U-Net, YOLO v1 to v3-tiny, Fast R-CNN, the diffusion and flow U-Nets, NCSN, Stable Diffusion, VQ-VAE, Dreamer v1 to v3, PlaNet and DIAMOND. Sizes that worked still work (LCD-1206).
 
-- refuse the defaults and types the reference refuses (LCD-1200)
+- `nn.functional.prelu` and `nn.PReLU` pass the weight as the input's slope where the input is exactly 0 or NaN; they passed half of it at 0 and `1 + weight` at NaN. An infinite weight beside a positive input no longer gives NaN (LCD-1213).
 
-- require col for tril_indices and triu_indices (LCD-1200)
+- `margin_ranking_loss` passes the gradient of a pair that sits exactly on the margin, which it dropped, and none at a NaN input (LCD-1213).
 
-- refuse a bool mean in scatter_reduce; record the contract (LCD-1200)
+- A compiled training step gives eager's gradient for `lgamma`, `digamma` and `special.polygamma` at their poles, and for the Beta, Gamma and related densities where a share underflows, where it gave 0 or NaN. A compiled `digamma` step on Metal takes about 1.1 times as long; `lgamma`, `polygamma`, Gamma and Beta steps are faster (LCD-1211).
 
-- take the reference's side of a kink in prelu and hinges (LCD-1213)
+- The gradient of a float16 `digamma` just above -1 is `-inf`, where it was -1.002 (LCD-1211).
 
-- compiled gamma-family slopes match eager (LCD-1211)
-
-- float64 polygamma of order 2 and up to 3 eps (LCD-1210)
+- `special.polygamma` of order 2 and above is accurate to about 3 float64 eps on [0.05, 12], where it was 22 to 29 eps off (LCD-1210).
 
 ### Added
 
@@ -1001,6 +999,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The zoo's accept-side config guard (`test_the_zoo_matrix_shrunken_config_is_not_refused`) replays the compile-matrix shrink over every registered default in every domain, not only vision (LCD-1113).
 
 ### Changed
+
+- **Behaviour change:** `lucid.transpose(x)` and `x.transpose()` raise `TypeError`. Write `x.T` to reverse every axis, or name two: `x.transpose(0, 1)` (LCD-1200).
+
+- **Behaviour change:** `scatter_reduce` and `scatter_reduce_` require `reduce`; write `reduce="sum"` for the old default. `reduce="mean"` on a bool tensor raises `NotImplementedError`; reduce `x.int()` instead (LCD-1200).
+
+- **Behaviour change:** `tril_indices` and `triu_indices` require `col` (`tril_indices(n, n)` for a square matrix), and `histogramdd` requires `bins` (`bins=10` for the old default) (LCD-1200).
+
+- **Behaviour change:** assigning a list, tuple, range or array by index (`x[0:2] = [1, 2]`) raises `TypeError`; write `x[0:2] = lucid.tensor([1, 2])`. An int8 tensor took `[128, 128]` and wrapped it (LCD-1200).
+
+- **Behaviour change:** a complex or bool `dx` in `trapezoid` / `cumulative_trapezoid` and a complex input to `frexp` raise `RuntimeError`, and a complex `eps` in `pairwise_distance` raises `TypeError` (LCD-1200).
+
+- **Behaviour change:** `polar` of float16 and `linalg.householder_product` of float16 or bfloat16 raise `NotImplementedError` outside autocast; cast with `x.float()` (LCD-1200).
+
+- **Behaviour change:** `arange` raises `RuntimeError` (was `TypeError`) for an argument with an imaginary part, and reads one whose imaginary part is 0 as a float (LCD-1200).
+
+- **Behaviour change:** `multi_margin_loss` and `multilabel_margin_loss` count a hinge only when it compares above 0, as the reference does, so a NaN score adds nothing where the loss was NaN. Check the input with `lucid.isnan` to catch one (LCD-1213).
+
+- **Behaviour change:** `soft_margin_loss` raises `RuntimeError` for a complex target beside a real input (was `NotImplementedError`) (LCD-1213).
 
 - **Behaviour change:** `MaskFormerForSemanticSegmentation` takes `targets` as a list with one `{"labels": (M,), "masks": (M, H, W)}` per image, the format Mask2Former takes, instead of `{"masks": (B, H, W)}`. Convert a class map into one mask per class present; an ignored pixel is a pixel in no mask. Loss and gradients are unchanged (LCD-1206).
 
