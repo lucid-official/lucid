@@ -772,6 +772,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - define Score SDE's last mean before the loop (LCD-1223)
 
+- counts below support and kumaraswamy cdf top (LCD-1214)
+
 ### Added
 
 - `engine.compile.live_executable_count()` answers how many compiled graph executables the process holds. (LCD-1114)

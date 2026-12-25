@@ -14,6 +14,7 @@ from lucid._ops.composite._gamma import _lgamma_positive
 from lucid._tensor.tensor import Tensor
 from lucid.distributions._stirling_math import (
     _binomial_pmf_centred,
+    _count_lgamma,
     _log_comb,
     _negative_binomial_pmf_centred,
     _poisson_log_prob,
@@ -204,7 +205,7 @@ class Poisson(ExponentialFamily):
         Tensor
             Log-probability values of the same shape as ``value``.
         """
-        return _poisson_log_prob(self.rate, value)
+        return _poisson_log_prob(self.rate, value, unchecked=not self._validate_args)
 
     @override
     def entropy(self) -> Tensor:
@@ -495,7 +496,7 @@ class Binomial(_CountTrialDistribution):
         # A caller may score counts held as integers; everything below is
         # float arithmetic, so the counts join the parameters.
         k: Tensor = value.to(self._logits.dtype)
-        coefficient: Tensor = _log_comb(n, k)
+        coefficient: Tensor = _log_comb(n, k, unchecked=not self._validate_args)
         # Stable form via logits: k·l − n·softplus(l).
         l: Tensor = self._logits
 
@@ -831,16 +832,16 @@ class NegativeBinomial(_CountTrialDistribution):
         empty: Tensor = (k + r) == 0
         k_plus_r: Tensor = lucid.where(empty, 1.0, k + r)
         r_safe: Tensor = lucid.where(empty, 1.0, r)
-        # A count below 0 is outside the support (a log-mass of -inf), and ``k + r`` there can be
-        # below 0 too, which the positive-domain ``lgamma`` is not asked about.
-        plain: Tensor = lucid.where(
-            k < 0.0,
-            -float("inf"),
-            _lgamma_positive(k_plus_r)
+        # One below 0 is where an unvalidated count may still land, and the empty swap holds its
+        # ``lgamma(k + 1)`` at log 1 too, as the reference framework's masked normaliser does.
+        unchecked = not self._validate_args
+        k_one: Tensor = lucid.where(empty, 1.0, k + 1.0)
+        plain: Tensor = (
+            _count_lgamma(k_plus_r, unchecked)
             - _lgamma_positive(r_safe)
-            - _lgamma_positive(k + 1.0)
+            - _count_lgamma(k_one, unchecked)
             - r * neg_log_q
-            - k * neg_log_p,
+            - k * neg_log_p
         )
         # ``k + r >= 10`` with ``k, r > 0`` takes the saddle-point form (see :class:`Binomial`): the
         # three ``lgamma`` and ``r log q + k log p`` are numbers of size ``k + r`` that cancel to

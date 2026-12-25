@@ -726,17 +726,17 @@ def _log_beta(a: Tensor, b: Tensor) -> Tensor:
     return _in_float32(_log_beta_impl, a, b)
 
 
-def _at_the_pole(count: Tensor) -> Tensor:
-    """A ``count + 1`` below 0, outside the support, held at ``lgamma``'s pole.
+def _count_lgamma(x: Tensor, unchecked: bool) -> Tensor:
+    """``lgamma`` of a ``count + 1``: the whole line where the count was not held to the support.
 
-    The value there is ``+inf``, so a log-mass of ``-inf``, and the slope is
-    ``0 * inf = nan``, the reference's at a negative integer.  A product,
-    not a clamp: a clamp selects 0 for the slope.
+    With argument validation on, a count below 0 never gets here, and the positive-domain entry is
+    the cheaper one.  With it off the law scores what the formula says there, as the reference
+    framework does.
     """
-    return lucid.where(count < 0.0, count * 0.0, count)
+    return lucid.lgamma(x) if unchecked else _lgamma_positive(x)
 
 
-def _log_comb(n: Tensor, k: Tensor) -> Tensor:
+def _log_comb(n: Tensor, k: Tensor, unchecked: bool = False) -> Tensor:
     r"""``lgamma(n + 1) - lgamma(k + 1) - lgamma(n - k + 1)``, from ``n >= 8`` through the log-beta.
 
     :math:`\log\binom{n}{k} = -\log(n + 1) - \log B(k + 1, n - k + 1)`.  The ends ``k = 0`` and
@@ -752,10 +752,9 @@ def _log_comb(n: Tensor, k: Tensor) -> Tensor:
     nc, kc, mc = (lucid.where(big, t, zero) for t in (n, k, m))
     centred = -lucid.log1p(nc) - _log_beta(kc + 1.0, mc + 1.0)
     one = lucid.ones_like(n)
-    # One pass over the three counts.  A count + 1 below 0 is outside the support: its ``lgamma`` is
-    # held at the pole (:func:`_at_the_pole`).
+    # One pass over the three counts (:func:`_count_lgamma`).
     held = lucid.stack([lucid.where(big, one, t) + 1.0 for t in (n, k, m)], dim=0)
-    lg = _lgamma_positive(_at_the_pole(held))
+    lg = _count_lgamma(held, unchecked)
     plain = lg[0] - lg[1] - lg[2]
     # The ends are exactly 0 in value (as ``lgamma(n + 1) - lgamma(1) - lgamma(n + 1)`` is) and keep the
     # slope of the function: ``centred - centred.detach()`` is 0.0 with the gradient of ``centred``.
@@ -952,7 +951,7 @@ def _f_log_prob(d1: Tensor, d2: Tensor, x: Tensor) -> Tensor:
     return _in_float32(_f_log_prob_impl, d1, d2, x)
 
 
-def _log_multinomial_coeff(counts: Tensor) -> Tensor:
+def _log_multinomial_coeff(counts: Tensor, unchecked: bool = False) -> Tensor:
     r"""``lgamma(n + 1) - sum_i lgamma(k_i + 1)`` along the last axis, ``n = sum k_i``.
 
     :math:`-\log B(k + 1) - \sum_{j=1}^{K-1}\log(n + j)` once ``n + K >= 10``; below, the plain
@@ -970,9 +969,8 @@ def _log_multinomial_coeff(counts: Tensor) -> Tensor:
         steps = lucid.arange(1, k, dtype=counts.dtype, device=counts.device)
         centred = centred - lucid.log(nc.unsqueeze(-1) + steps).sum(dim=-1)
     plain_counts = lucid.where(big.unsqueeze(-1), lucid.zeros_like(counts), counts)
-    # As in :func:`_log_comb`.
-    whole = _lgamma_positive(_at_the_pole(plain_counts.sum(dim=-1) + 1.0))
-    parts = _lgamma_positive(_at_the_pole(plain_counts + 1.0)).sum(dim=-1)
+    whole = _count_lgamma(plain_counts.sum(dim=-1) + 1.0, unchecked)
+    parts = _count_lgamma(plain_counts + 1.0, unchecked).sum(dim=-1)
     plain = whole - parts
     return lucid.where(big, centred, plain)
 
@@ -1110,8 +1108,8 @@ def _inverse_gamma_log_prob(alpha: Tensor, rate: Tensor, x: Tensor) -> Tensor:
     return _in_float32(_inverse_gamma_log_prob_impl, alpha, rate, x)
 
 
-def _poisson_log_prob_impl(rate: Tensor, k: Tensor) -> Tensor:
-    plain = lucid.xlogy(k, rate) - rate - _lgamma_positive(_at_the_pole(k + 1.0))
+def _poisson_log_prob_impl(rate: Tensor, k: Tensor, unchecked: bool) -> Tensor:
+    plain = lucid.xlogy(k, rate) - rate - _count_lgamma(k + 1.0, unchecked)
     inside = (k >= _CENTRED_FROM) & lucid.isfinite(k) & (rate > 0.0) & lucid.isfinite(rate)
     base = lucid.full_like(k, _CENTRED_FROM)
     kc = lucid.where(inside, k, base)
@@ -1120,11 +1118,11 @@ def _poisson_log_prob_impl(rate: Tensor, k: Tensor) -> Tensor:
     return lucid.where(inside, centred, plain)
 
 
-def _poisson_log_prob(rate: Tensor, k: Tensor) -> Tensor:
+def _poisson_log_prob(rate: Tensor, k: Tensor, unchecked: bool = False) -> Tensor:
     r"""``k log(rate) - rate - lgamma(k + 1)``: for ``k >= 10`` it is :math:`-\mathrm{bd0}(k, \lambda)
     - \tfrac12\log(2\pi k) - S(k)`, with no term of size ``k log k``."""
     rate, k = _common(rate, k)
-    return _in_float32(_poisson_log_prob_impl, rate, k)
+    return _in_float32(lambda r, c: _poisson_log_prob_impl(r, c, unchecked), rate, k)
 
 
 def _inverse_gamma_entropy_impl(alpha: Tensor, rate: Tensor) -> Tensor:

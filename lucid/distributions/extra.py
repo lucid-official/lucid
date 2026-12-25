@@ -652,7 +652,14 @@ class Kumaraswamy(Distribution):
         tensor(0.25)
         """
         x = _clamp_keeping_nan(value, min=0.0, max=1.0)
-        return -lucid.expm1(self.concentration0 * (-(x**self.concentration1)).log1p())
+        a, b = self.concentration1, self.concentration0
+        powered = x**a
+        # ``x^a = 1`` is the top of the support, where ``log1p(-x^a)`` has an infinite slope that
+        # meets the flat ``expm1`` as ``0 * inf``.  There the plain power gives the slope
+        # ``a b 0^(b - 1)``; each form is held off the other's lane.
+        top = powered >= 1.0
+        inner = -lucid.expm1(b * (-lucid.where(top, 0.5, powered)).log1p())
+        return lucid.where(top, 1.0 - (1.0 - lucid.where(top, powered, 0.5)) ** b, inner)
 
     @override
     def icdf(self, value: Tensor) -> Tensor:
@@ -932,7 +939,7 @@ class Multinomial(Distribution):
         :math:`p_i = 0` (a zero in ``probs`` or a logit of ``-inf``), rather
         than ``0 · (-inf) = NaN``.
         """
-        log_coeff: Tensor = _log_multinomial_coeff(value)
+        log_coeff: Tensor = _log_multinomial_coeff(value, unchecked=not self._validate_args)
         if self._is_logits:
             log_p: Tensor = self.logits
             # ``log_softmax`` differentiates without dividing by p, so the
