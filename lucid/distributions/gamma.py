@@ -23,6 +23,7 @@ import lucid
 from lucid._C import engine as _C_engine
 from lucid._dtype import finfo
 from lucid._ops.composite._gamma import _digamma_positive, _lgamma_positive
+from lucid._ops.composite._opmath import _clamp_keeping_nan
 from lucid._tensor.tensor import Tensor
 from lucid.autograd.function import Function, FunctionCtx
 from lucid.distributions._stirling_math import (
@@ -637,7 +638,7 @@ class Gamma(ExponentialFamily):
         """
         # Clamped: P is NaN for a negative limit, and a CDF is 0 left of
         # its support.
-        return gammainc(self.concentration, self.rate * value.clamp(min=0.0))
+        return gammainc(self.concentration, self.rate * _clamp_keeping_nan(value, min=0.0))
 
     @override
     def entropy(self) -> Tensor:

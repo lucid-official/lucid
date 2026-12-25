@@ -32,10 +32,10 @@
 #include "../../core/TensorImpl.h"
 #include "../../core/Validate.h"
 #include "../../kernel/NaryKernel.h"
-#include "../bfunc/Mul.h"
 #include "../bfunc/_BinaryOp.h"
 #include "../gfunc/Gfunc.h"
 #include "../utils/Layout.h"
+#include "../utils/Select.h"
 #include "Astype.h"
 #include "Reductions.h"
 #include "_Detail.h"
@@ -64,12 +64,12 @@ public:
                                                                         dtype_)};
     }
 
-    // g on the diagonal, zero elsewhere — g times the identity — recorded.
+    // g on the diagonal, zero elsewhere — selected by the identity — recorded.
     std::vector<TensorImplPtr> apply_for_graph(const TensorImplPtr& grad_out) override {
         const std::int64_t rows = input_shape_[0];
         const std::int64_t cols = input_shape_[1];
-        return {mul_op(broadcast_to_op(grad_out, input_shape_),
-                       eye_op(rows, cols, 0, dtype_, device_))};
+        return {select_grad_op(eye_op(rows, cols, 0, dtype_, device_),
+                               broadcast_to_op(grad_out, input_shape_))};
     }
 };
 

@@ -154,6 +154,17 @@ def _in_float32(fn: Callable[..., Tensor], *operands: Tensor) -> Tensor:
     return _in_float32_as(_promotion.result_type(*(_unwrap(t) for t in operands)), fn, *operands)
 
 
+def _clamp_keeping_nan(x: Tensor, min: float | None = None, max: float | None = None) -> Tensor:
+    """``x.clamp(min, max)`` whose slope passes a ``nan`` element through.
+
+    A clamp drops the gradient at ``nan``, which lies on neither side of a
+    bound, so a function built on one would answer a finite slope where its
+    value is ``nan``.  The ``nan`` element takes the other branch here, and
+    what comes back to it goes to ``x``.
+    """
+    return lucid.where(lucid.isnan(x), x, x.clamp(min, max))
+
+
 def _nan_quiet_pick(input: Tensor, other: Tensor, take_first: Tensor, is_max: bool) -> Tensor:
     """``where(take_first | isnan(other), input, other)`` with the signed-zero rule.
 

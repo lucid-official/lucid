@@ -5,6 +5,7 @@ from collections.abc import Sequence
 from typing import Self, override
 
 import lucid
+from lucid._ops.composite._opmath import _clamp_keeping_nan
 from lucid._tensor.tensor import Tensor
 from lucid.distributions.constraints import Constraint, positive, real
 from lucid.distributions.distribution import Distribution, ExponentialFamily
@@ -565,7 +566,7 @@ class LogNormal(Distribution):
         """
         # ``log`` of a clamped value: a negative one scores ``log 0 = -inf``
         # and so 0, rather than NaN, when validation is off.
-        return _image_cdf(self._base, value.clamp(min=0.0).log())
+        return _image_cdf(self._base, _clamp_keeping_nan(value, min=0.0).log())
 
     @override
     def icdf(self, value: Tensor) -> Tensor:

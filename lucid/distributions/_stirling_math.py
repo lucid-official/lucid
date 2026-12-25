@@ -77,7 +77,7 @@ from typing import final, override
 
 import lucid
 from lucid._ops.composite._gamma import _digamma_positive, _horner_float, _lgamma_positive
-from lucid._ops.composite._opmath import _in_float32
+from lucid._ops.composite._opmath import _clamp_keeping_nan, _in_float32
 from lucid._tensor.tensor import Tensor
 from lucid.autograd.function import Function, FunctionCtx
 from lucid.distributions._util import _align_device
@@ -744,7 +744,7 @@ def _log_comb(n: Tensor, k: Tensor) -> Tensor:
     # One pass over the three counts.  A count + 1 below 0 is outside the support: the clamp keeps
     # its ``lgamma`` at the pole (+inf, so a log-mass of -inf) as the plain ``lgamma`` had it.
     held = lucid.stack([lucid.where(big, one, t) + 1.0 for t in (n, k, m)], dim=0)
-    lg = _lgamma_positive(lucid.clamp(held, min=0.0))
+    lg = _lgamma_positive(_clamp_keeping_nan(held, min=0.0))
     plain = lg[0] - lg[1] - lg[2]
     # The ends are exactly 0 in value (as ``lgamma(n + 1) - lgamma(1) - lgamma(n + 1)`` is) and keep the
     # slope of the function: ``centred - centred.detach()`` is 0.0 with the gradient of ``centred``.
@@ -960,8 +960,8 @@ def _log_multinomial_coeff(counts: Tensor) -> Tensor:
         centred = centred - lucid.log(nc.unsqueeze(-1) + steps).sum(dim=-1)
     plain_counts = lucid.where(big.unsqueeze(-1), lucid.zeros_like(counts), counts)
     # A count + 1 below 0 stays at the pole (clamp), as in :func:`_log_comb`.
-    whole = _lgamma_positive(lucid.clamp(plain_counts.sum(dim=-1) + 1.0, min=0.0))
-    parts = _lgamma_positive(lucid.clamp(plain_counts + 1.0, min=0.0)).sum(dim=-1)
+    whole = _lgamma_positive(_clamp_keeping_nan(plain_counts.sum(dim=-1) + 1.0, min=0.0))
+    parts = _lgamma_positive(_clamp_keeping_nan(plain_counts + 1.0, min=0.0)).sum(dim=-1)
     plain = whole - parts
     return lucid.where(big, centred, plain)
 
@@ -1100,7 +1100,7 @@ def _inverse_gamma_log_prob(alpha: Tensor, rate: Tensor, x: Tensor) -> Tensor:
 
 
 def _poisson_log_prob_impl(rate: Tensor, k: Tensor) -> Tensor:
-    plain = lucid.xlogy(k, rate) - rate - _lgamma_positive(lucid.clamp(k + 1.0, min=0.0))
+    plain = lucid.xlogy(k, rate) - rate - _lgamma_positive(_clamp_keeping_nan(k + 1.0, min=0.0))
     inside = (k >= _CENTRED_FROM) & lucid.isfinite(k) & (rate > 0.0) & lucid.isfinite(rate)
     base = lucid.full_like(k, _CENTRED_FROM)
     kc = lucid.where(inside, k, base)

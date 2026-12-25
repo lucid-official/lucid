@@ -40,7 +40,7 @@ from lucid._ops.composite import _bessel
 from lucid._ops.composite._bessel import _half_line_split
 from lucid._ops.composite._gamma import _polygamma, gammainc, gammaincc
 from lucid._scalar_args import _as_int
-from lucid._ops.composite._opmath import _in_float32, _real
+from lucid._ops.composite._opmath import _clamp_keeping_nan, _in_float32, _real
 from lucid._ops.composite._zeta import zeta
 from lucid._ops.composite.elementwise import _x_times_log
 from lucid._types import TensorOrScalar
@@ -186,7 +186,7 @@ def _i0e_as_fit(x: Tensor) -> Tensor:
     ax = lucid.abs(x)
     xs = lucid.clamp(ax, max=3.75)
     small = lucid.exp(-xs) * lucid.i0(lucid.clip(x, -3.75, 3.75))
-    big = lucid.clamp(ax, min=3.75)
+    big = _clamp_keeping_nan(ax, min=3.75)
     y = 3.75 / big
     poly = lucid.full_like(x, _bessel._AS_I0_LARGE[0])
     y_pow = lucid.ones_like(x)
@@ -270,7 +270,7 @@ def i1(input: Tensor) -> Tensor:
 
 def _i1_as_fit(x: Tensor) -> Tensor:
     ax = lucid.abs(x)
-    ax_safe = lucid.clamp(ax, min=3.75)
+    ax_safe = _clamp_keeping_nan(ax, min=3.75)
     xs = lucid.clip(x, -3.75, 3.75)
     t_small = (xs * (1.0 / 3.75)) ** 2
     val_small = lucid.full_like(x, _I1_SMALL_COEFFS[0])
@@ -338,7 +338,7 @@ def i1e(input: Tensor) -> Tensor:
 def _i1e_as_fit(x: Tensor) -> Tensor:
     ax = lucid.abs(x)
     small = lucid.exp(-lucid.clamp(ax, max=3.75)) * _i1_as_fit(lucid.clip(x, -3.75, 3.75))
-    big = lucid.clamp(ax, min=3.75)
+    big = _clamp_keeping_nan(ax, min=3.75)
     y = 3.75 / big
     poly = lucid.full_like(x, _I1_LARGE_COEFFS[0])
     y_pow = lucid.ones_like(x)
@@ -468,7 +468,7 @@ def log_ndtr(input: Tensor) -> Tensor:
     # Each branch sees only its own stretch of the line: ``where``
     # evaluates all three, and a -inf in a branch that loses is a NaN in
     # the gradient.
-    direct = lucid.log(ndtr(lucid.clip(x, -1.0, _LOG_NDTR_UPPER)))
+    direct = lucid.log(ndtr(_clamp_keeping_nan(x, -1.0, _LOG_NDTR_UPPER)))
     t = -lucid.clamp(x, max=-1.0) * _INV_SQRT2
     tail = lucid.log(0.5 * _erfcx_stable(t)) - t * t
     # Capped as well: at +inf the exp(-x^2/2) factor meets its own slope as
@@ -914,7 +914,7 @@ def _bessel_j0_small(x: Tensor) -> Tensor:
 
 def _bessel_j0_large(x: Tensor) -> Tensor:
     # A&S 9.4.3 on |x| > 3; clamped, as ``_split`` runs it at 0 too (3/0: NaN grad).
-    ax = lucid.clamp(lucid.abs(x), min=3.0)
+    ax = _clamp_keeping_nan(lucid.abs(x), min=3.0)
     z = 3.0 / ax
     f0 = (
         0.79788456
@@ -1004,7 +1004,7 @@ def _bessel_j1_small(x: Tensor) -> Tensor:
 
 
 def _bessel_j1_large(x: Tensor) -> Tensor:
-    ax = lucid.clamp(lucid.abs(x), min=3.0)  # see _bessel_j0_large
+    ax = _clamp_keeping_nan(lucid.abs(x), min=3.0)  # see _bessel_j0_large
     z = 3.0 / ax
     f1 = (
         0.79788456

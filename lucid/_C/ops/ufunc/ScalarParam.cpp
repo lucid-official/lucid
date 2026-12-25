@@ -154,7 +154,7 @@ Storage ClipBackward::grad_formula(const Storage& g) {
     // Inclusive: the reference's ``clamp`` backward passes the gradient at
     // the bound, and ``grad_formula_impl`` below matches it.
     Storage mask = in_range_mask_storage(saved_inputs_[0], min_, max_, n, dtype_, device_, true);
-    return multiply_storages(g, mask, n, dtype_, device_);
+    return select_grad_storage(g, mask, n, dtype_, device_);
 }
 
 // Capture both bounds on the backward node before wiring autograd.
@@ -208,7 +208,7 @@ TensorImplPtr ClipBackward::grad_formula_impl(const TensorImplPtr& g,
     auto slope = where_op(above_low, where_op(below_high, ones_like_op(x), zero), zero);
     // Kept in the graph with derivative zero: ``hardtanh`` is this op, and
     // the reference's hardtanh backward is an op of ``x``.
-    return zero_derivative_through(mul_op(g, slope), x);
+    return zero_derivative_through(select_grad_op(slope, g), x);
 }
 
 TensorImplPtr clip_op(const TensorImplPtr& a, double min_v, double max_v) {
@@ -249,7 +249,9 @@ Storage NanToNumBackward::grad_formula(const Storage& g) {
 TensorImplPtr NanToNumBackward::grad_formula_impl(const TensorImplPtr& g,
                                                   const TensorImplPtr& x,
                                                   const TensorImplPtr&) {
-    return where_op(isfinite_op(x), g, zeros_like_op(g));
+    // A product, as the eager kernel and the reference form it: a replaced
+    // element under an infinite gradient is NaN at either order.
+    return mul_op(g, astype_op(isfinite_op(x), g->dtype()));
 }
 
 LUCID_REGISTER_OP(NanToNumBackward)

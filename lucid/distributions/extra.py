@@ -13,6 +13,7 @@ from typing import Self, override
 import lucid
 from lucid._dtype import finfo
 from lucid._ops.composite._gamma import _digamma_positive, _lgamma_positive
+from lucid._ops.composite._opmath import _clamp_keeping_nan
 from lucid._tensor.tensor import Tensor
 from lucid.distributions._stirling_math import (
     _inverse_gamma_entropy,
@@ -434,7 +435,7 @@ class InverseGamma(Distribution):
         """
         # beta / 0 = inf, where Q is 0: the clamp makes a negative value
         # score 0 as well, rather than NaN.
-        return gammaincc(self.concentration, self.rate / value.clamp(min=0.0))
+        return gammaincc(self.concentration, self.rate / _clamp_keeping_nan(value, min=0.0))
 
 
 # ── Kumaraswamy ───────────────────────────────────────────────────────────────
@@ -650,7 +651,7 @@ class Kumaraswamy(Distribution):
         >>> Kumaraswamy(1.0, 1.0).cdf(lucid.tensor(0.25))  # Uniform(0, 1)
         tensor(0.25)
         """
-        x = value.clamp(min=0.0, max=1.0)
+        x = _clamp_keeping_nan(value, min=0.0, max=1.0)
         return -lucid.expm1(self.concentration0 * (-(x**self.concentration1)).log1p())
 
     @override

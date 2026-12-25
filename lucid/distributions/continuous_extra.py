@@ -13,6 +13,7 @@ from typing import Self, override
 import lucid
 from lucid._dtype import finfo
 from lucid._ops.composite._gamma import _lgamma_positive
+from lucid._ops.composite._opmath import _clamp_keeping_nan
 from lucid._tensor.tensor import Tensor
 from lucid.distributions._stirling_math import _f_log_prob
 from lucid.distributions._util import _as_tensor, _broadcast_params
@@ -260,7 +261,7 @@ class Pareto(Distribution):
         """
         # Clamped first, so a negative value scores 0 rather than NaN when
         # validation is off.
-        return _image_cdf(self._base, (value.clamp(min=0.0) / self.scale).log())
+        return _image_cdf(self._base, (_clamp_keeping_nan(value, min=0.0) / self.scale).log())
 
     @override
     def icdf(self, value: Tensor) -> Tensor:
@@ -542,7 +543,7 @@ class Weibull(Distribution):
         tensor(0.6321)
         """
         # Clamped first: a fractional power of a negative value is NaN.
-        z = (value.clamp(min=0.0) / self.scale) ** self.concentration
+        z = (_clamp_keeping_nan(value, min=0.0) / self.scale) ** self.concentration
         return _image_cdf(self._base, z)
 
     @override
