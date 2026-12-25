@@ -791,6 +791,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `lucid.lerp`, `Tensor.lerp` and `lerp_` take complex tensors, on CPU and Metal, with a real or complex number as the weight or a complex weight tensor. The form is chosen by the weight's magnitude, and the gradient conjugates the coefficient (LCD-1079).
 
+- check H2, H8, H9, S7-S9, T-XFAIL and more (LCD-841-B1)
+
 ### Performance
 
 - `max_pool{1,2,3}d` with a dilation or `return_indices=True` runs in one engine kernel instead of a composite of windows. On an M4 Max the forward of a dilated 2-D pool goes from 36.7 to 0.37 ms on Metal and from 35.6 to 1.4 ms on the CPU; with indices the CPU goes from 55.6 to 3.1 ms (LCD-1164).
@@ -1032,6 +1034,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Behaviour change:** Swin's patch-embedding stem zero-pads right and bottom when height or width is not a multiple of `patch_size`, matching the `transformers` reference instead of silently dropping border pixels; inputs already on the patch grid are bit-identical (LCD-1115).
 - JEPA and CLIP configs use the shared range checks
 - The backward of `linalg.eig` and `eigvals` forms its complex products with one `matmul` each instead of four real products. The whole backward is 6–22% faster on the CPU (n = 2: 332 → 258 µs, n = 64: 1833 → 1725 µs) and 5–12% on Metal (LCD-1079).
+
 ---
 
 ## [3.16.4] — 2026-11-07

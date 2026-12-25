@@ -3,11 +3,45 @@
 # What pre-commit calls: the staged blobs, on the commit's own index.
 [check.source-rules-staged]
 run = ["{py}", "tools/check_source_rules.py", "--staged"]
-trigger = ["lucid/**", "tools/**"]
+trigger = ["lucid/**", "tools/**", "web/src/**", "web/content/**"]
 
 [check.source-rules]
 run = ["{py}", "tools/check_source_rules.py", "{changed}"]
-trigger = ["lucid/**", "tools/**"]
+trigger = ["lucid/**", "tools/**", "web/src/**", "web/content/**"]
+
+# The names rules that compare files (H8, S7, S9).  Reads the working copy, under a second.
+[check.api-surface]
+run = ["{py}", "tools/check_api_surface.py"]
+trigger = [
+    "lucid/__init__.py",
+    "lucid/__init__.pyi",
+    "lucid/_tensor/tensor.pyi",
+    "lucid/linalg/__init__.py",
+    "lucid/einops/__init__.py",
+    "lucid/nn/__init__.py",
+    "lucid/nn/modules/__init__.py",
+    "lucid/optim/__init__.py",
+    "lucid/utils/data/__init__.py",
+    "tools/check_api_surface.py",
+    "tools/check_source_rules.py",
+]
+
+[check.test-api-surface]
+kind = "pytest"
+nodes = ["lucid/test/unit/test_api_surface.py::test_the_tree_has_no_unexempted_violation"]
+trigger = [
+    "lucid/__init__.py",
+    "lucid/__init__.pyi",
+    "lucid/_tensor/tensor.pyi",
+    "lucid/linalg/__init__.py",
+    "lucid/einops/__init__.py",
+    "lucid/nn/__init__.py",
+    "lucid/nn/modules/__init__.py",
+    "lucid/optim/__init__.py",
+    "lucid/utils/data/__init__.py",
+    "tools/check_api_surface.py",
+    "tools/check_source_rules.py",
+]
 
 [check.test-h1]
 kind = "pytest"
@@ -26,6 +60,44 @@ trigger = ["lucid/**", "tools/**"]
 kind = "pytest"
 nodes = ["lucid/test/unit/test_source_rules.py::test_h7_no_annotation_is_a_string"]
 trigger = ["lucid/**", "tools/**"]
+
+[check.test-h2]
+kind = "pytest"
+nodes = ["lucid/test/unit/test_source_rules.py::test_the_tree_holds[engine-alias]"]
+trigger = ["lucid/**", "tools/**"]
+
+[check.test-h9]
+kind = "pytest"
+nodes = ["lucid/test/unit/test_source_rules.py::test_the_tree_holds[variadic-stub]"]
+trigger = ["lucid/**", "tools/**"]
+
+[check.test-s8]
+kind = "pytest"
+nodes = ["lucid/test/unit/test_source_rules.py::test_the_tree_holds[private-example]"]
+trigger = ["lucid/**", "tools/**"]
+
+[check.test-t-xfail]
+kind = "pytest"
+nodes = ["lucid/test/unit/test_source_rules.py::test_the_tree_holds[xfail-pin]"]
+trigger = ["lucid/**", "tools/**"]
+
+[check.test-out-of-scope]
+kind = "pytest"
+nodes = ["lucid/test/unit/test_source_rules.py::test_the_tree_holds[out-of-scope]"]
+trigger = ["lucid/**", "tools/**"]
+
+[check.test-h6]
+kind = "pytest"
+nodes = ["lucid/test/unit/test_source_rules.py::test_h6_no_other_gpu_api_is_named"]
+trigger = ["lucid/**", "tools/**"]
+
+[check.test-web-words]
+kind = "pytest"
+nodes = [
+    "lucid/test/unit/test_source_rules.py::test_h5_the_reference_framework_is_named_in_one_file",
+    "lucid/test/unit/test_source_rules.py::test_h6_no_other_gpu_api_is_named",
+]
+trigger = ["lucid/**", "tools/**", "web/src/**", "web/content/**"]
 
 # Goes red if the whole-tree read comes back empty, which would leave test-h1, test-h5
 # and test-h7 passing on nothing.
@@ -286,3 +358,479 @@ path = "web/scripts/_seed.py"
 clean = "x = 1\n"
 text = "x = 1 \n"
 expect = 'W291'
+
+# Card LCD-841-B1.  A site that already broke a rule is a dated entry in the tool's EXEMPTIONS.
+[[rule]]
+id = "H2"
+statement = """
+Whatever is imported from lucid._C is bound with an explicit `_C_{name}` alias."""
+why = "A bare engine name cannot be told from a Python one by a reader."
+scope = [
+    "lucid/**",
+    "tools/**",
+]
+doc = "python"
+gap = """
+Import statements only: `importlib.import_module("lucid._C.engine")` is not read."""
+enforce = [
+    { level = "commit", check = "source-rules-staged" },
+    { level = "push", check = "source-rules" },
+    { level = "test", check = "test-h2" },
+]
+
+[rule.allowlist]
+source = "tools.check_source_rules:EXEMPTIONS"
+match = "rule='engine-alias'"
+ceiling = 44
+
+[[rule.control]]
+kind = "seed"
+check = ["source-rules-staged", "source-rules"]
+tree = ["lucid/test/_fixtures/ref_framework.py"]
+path = "lucid/nn/_seed.py"
+clean = "from lucid._C import engine as _C_engine\n"
+text = "from lucid._C import engine\n"
+expect = '\[engine-alias\]'
+
+[[rule.control]]
+kind = "seed"
+check = ["source-rules-staged", "source-rules"]
+tree = ["lucid/test/_fixtures/ref_framework.py"]
+path = "tools/_seed.py"
+clean = "import lucid._C.engine as _C_engine\n"
+text = "from lucid._C.engine import TensorImpl\n"
+expect = '\[engine-alias\]'
+
+[[rule.control]]
+kind = "pytest"
+check = ["test-h2"]
+nodes = [
+    "lucid/test/unit/test_source_rules.py::test_each_new_rule_reports_its_violation[h2-from]",
+    "lucid/test/unit/test_source_rules.py::test_each_new_rule_reports_its_violation[h2-bare-reexport]",
+    "lucid/test/unit/test_source_rules.py::test_each_new_rule_reports_its_violation[h2-import]",
+    "lucid/test/unit/test_source_rules.py::test_each_new_rule_reports_its_violation[h2-submodule]",
+]
+
+[[rule]]
+id = "H6"
+statement = """
+The other vendor's GPU API is named nowhere, inside an identifier either; Lucid's GPU is `metal`."""
+why = "Lucid runs on Apple silicon only."
+scope = [
+    "lucid/**",
+]
+doc = "python"
+enforce = [
+    { level = "commit", check = "source-rules-staged" },
+    { level = "push", check = "source-rules" },
+    { level = "test", check = "test-h6" },
+]
+
+[[rule.control]]
+kind = "seed"
+check = ["source-rules-staged", "source-rules"]
+tree = ["lucid/test/_fixtures/ref_framework.py"]
+path = "lucid/nn/_seed.py"
+clean = "get_x_metal = 1\n"
+text = ["get_x_cu", "da = 1\n"]
+expect = '\[gpu-name\]'
+
+[[rule.control]]
+kind = "seed"
+check = ["source-rules-staged", "source-rules"]
+tree = ["lucid/test/_fixtures/ref_framework.py"]
+path = "lucid/nn/_seed.py"
+clean = "_X_METAL = 1\n"
+text = ["_X_CU", "DA = 1\n"]
+expect = '\[gpu-name\]'
+
+[[rule.control]]
+kind = "pytest"
+check = ["test-h6"]
+nodes = [
+    "lucid/test/unit/test_source_rules.py::test_each_new_rule_reports_its_violation[h6-suffix]",
+    "lucid/test/unit/test_source_rules.py::test_each_new_rule_reports_its_violation[h6-constant]",
+]
+
+[[rule]]
+id = "H9"
+statement = """
+A stub declares no `**` parameter and no untyped `*` parameter; a typed `*tensors: Tensor` is allowed."""
+why = "A checker cannot check a call against a signature that accepts anything."
+scope = [
+    "lucid/**/*.pyi",
+]
+doc = "python"
+gap = """
+That a stub matches its implementation 1:1 is check_stubs' and the stub tests'."""
+enforce = [
+    { level = "commit", check = "source-rules-staged" },
+    { level = "push", check = "source-rules" },
+    { level = "test", check = "test-h9" },
+]
+
+[rule.allowlist]
+source = "tools.check_source_rules:EXEMPTIONS"
+match = "rule='variadic-stub'"
+ceiling = 3
+
+[[rule.control]]
+kind = "seed"
+check = ["source-rules-staged", "source-rules"]
+tree = ["lucid/test/_fixtures/ref_framework.py"]
+path = "lucid/nn/_seed.pyi"
+clean = "def f(*tensors: int) -> None: ...\n"
+text = "def f(**kwargs: int) -> None: ...\n"
+expect = '\[variadic-stub\]'
+
+[[rule.control]]
+kind = "seed"
+check = ["source-rules-staged", "source-rules"]
+tree = ["lucid/test/_fixtures/ref_framework.py"]
+path = "lucid/nn/_seed.pyi"
+clean = "def f(*tensors: int) -> None: ...\n"
+text = "def f(*args: object) -> None: ...\n"
+expect = '\[variadic-stub\]'
+
+[[rule.control]]
+kind = "pytest"
+check = ["test-h9"]
+nodes = [
+    "lucid/test/unit/test_source_rules.py::test_each_new_rule_reports_its_violation[h9-kwargs]",
+    "lucid/test/unit/test_source_rules.py::test_each_new_rule_reports_its_violation[h9-args]",
+]
+
+[[rule]]
+id = "S8"
+statement = """
+No docstring example imports `lucid._*`."""
+why = "Tier 3 is private, and an example is what users copy."
+scope = [
+    "lucid/**",
+]
+doc = "python"
+gap = """
+Only import lines in Python docstrings are read, not attribute access or the docs site."""
+enforce = [
+    { level = "commit", check = "source-rules-staged" },
+    { level = "push", check = "source-rules" },
+    { level = "test", check = "test-s8" },
+]
+
+[[rule.control]]
+kind = "seed"
+check = ["source-rules-staged", "source-rules"]
+tree = ["lucid/test/_fixtures/ref_framework.py"]
+path = "lucid/nn/_seed.py"
+clean = "\"\"\"\n>>> from lucid import nn\n\"\"\"\n"
+text = "\"\"\"\n>>> from lucid._C import engine as _C_engine\n\"\"\"\n"
+expect = '\[private-example\]'
+
+[[rule.control]]
+kind = "pytest"
+check = ["test-s8"]
+nodes = [
+    "lucid/test/unit/test_source_rules.py::test_each_new_rule_reports_its_violation[s8-doctest]",
+    "lucid/test/unit/test_source_rules.py::test_each_new_rule_reports_its_violation[s8-from-lucid]",
+]
+
+[[rule]]
+id = "T-XFAIL"
+statement = """
+A deferred defect is pinned with `xfail(strict=True, reason="LCD-...")`; no run-time `pytest.xfail()`."""
+why = "A mark that is not strict, or a run-time xfail, stays quiet after the fix lands."
+scope = [
+    "lucid/test/**",
+]
+doc = "tests"
+gap = """
+A reason looked up at run time, and a `strict` set by `xfail_strict`, are not read."""
+enforce = [
+    { level = "commit", check = "source-rules-staged" },
+    { level = "push", check = "source-rules" },
+    { level = "test", check = "test-t-xfail" },
+]
+
+[rule.allowlist]
+source = "tools.check_source_rules:EXEMPTIONS"
+match = "rule='xfail-pin'"
+ceiling = 10
+
+[[rule.control]]
+kind = "seed"
+check = ["source-rules-staged", "source-rules"]
+tree = ["lucid/test/_fixtures/ref_framework.py"]
+path = "lucid/test/unit/test_seed.py"
+clean = "import pytest\n@pytest.mark.xfail(strict=True, reason=\"LCD-1: x\")\ndef test_a(): ...\n"
+text = "import pytest\n@pytest.mark.xfail(reason=\"LCD-1: x\")\ndef test_a(): ...\n"
+expect = '\[xfail-pin\]'
+
+[[rule.control]]
+kind = "seed"
+check = ["source-rules-staged", "source-rules"]
+tree = ["lucid/test/_fixtures/ref_framework.py"]
+path = "lucid/test/unit/test_seed.py"
+clean = "import pytest\n@pytest.mark.xfail(strict=True, reason=\"LCD-1: x\")\ndef test_a(): ...\n"
+text = "import pytest\n@pytest.mark.xfail(strict=True, reason=\"later\")\ndef test_a(): ...\n"
+expect = '\[xfail-pin\]'
+
+[[rule.control]]
+kind = "seed"
+check = ["source-rules-staged", "source-rules"]
+tree = ["lucid/test/_fixtures/ref_framework.py"]
+path = "lucid/test/unit/test_seed.py"
+clean = "import pytest\n@pytest.mark.xfail(strict=True, reason=\"LCD-1: x\")\ndef test_a(): ...\n"
+text = "import pytest\ndef test_a():\n    pytest.xfail(\"LCD-1\")\n"
+expect = '\[xfail-pin\]'
+
+[[rule.control]]
+kind = "pytest"
+check = ["test-t-xfail"]
+nodes = [
+    "lucid/test/unit/test_source_rules.py::test_each_new_rule_reports_its_violation[xfail-loose]",
+    "lucid/test/unit/test_source_rules.py::test_each_new_rule_reports_its_violation[xfail-no-issue]",
+    "lucid/test/unit/test_source_rules.py::test_each_new_rule_reports_its_violation[xfail-bare]",
+    "lucid/test/unit/test_source_rules.py::test_each_new_rule_reports_its_violation[xfail-runtime]",
+]
+
+[[rule]]
+id = "P-OUT-OF-SCOPE"
+statement = """
+lucid/ names no exchange format, other vendor's compute stack or __*_function__ protocol."""
+why = "Each is outside the project's scope; a mention is how support starts."
+scope = [
+    "lucid/**",
+]
+doc = "global"
+gap = """
+A word list: a TorchScript-style graph or a non-Apple platform under another name is not seen."""
+enforce = [
+    { level = "commit", check = "source-rules-staged" },
+    { level = "push", check = "source-rules" },
+    { level = "test", check = "test-out-of-scope" },
+]
+
+[rule.allowlist]
+source = "tools.check_source_rules:EXEMPTIONS"
+match = "rule='out-of-scope'"
+ceiling = 2
+
+[[rule.control]]
+kind = "seed"
+check = ["source-rules-staged", "source-rules"]
+tree = ["lucid/test/_fixtures/ref_framework.py"]
+path = "lucid/nn/_seed.py"
+clean = "# a serialised graph, a TrainingLoop\n"
+text = ["# an ON", "NX graph\n"]
+expect = '\[out-of-scope\]'
+
+[[rule.control]]
+kind = "seed"
+check = ["source-rules-staged", "source-rules"]
+tree = ["lucid/test/_fixtures/ref_framework.py"]
+path = "lucid/nn/_seed.py"
+clean = "# a function protocol\n"
+text = ["__array_func", "tion__ = 1\n"]
+expect = '\[out-of-scope\]'
+
+[[rule.control]]
+kind = "pytest"
+check = ["test-out-of-scope"]
+nodes = [
+    "lucid/test/unit/test_source_rules.py::test_each_new_rule_reports_its_violation[oos-format]",
+    "lucid/test/unit/test_source_rules.py::test_each_new_rule_reports_its_violation[oos-protocol]",
+]
+
+[[rule]]
+id = "D-WEB-WORDS"
+statement = """
+web/src and web/content obey H5 and H6."""
+why = "The docs site is the product's voice and ships the same promises as the source."
+scope = [
+    "web/src/**",
+    "web/content/**",
+]
+doc = "web"
+enforce = [
+    { level = "commit", check = "source-rules-staged" },
+    { level = "push", check = "source-rules" },
+    { level = "test", check = "test-web-words" },
+]
+
+[[rule.control]]
+kind = "seed"
+check = ["source-rules-staged", "source-rules"]
+tree = ["lucid/test/_fixtures/ref_framework.py"]
+path = "web/content/_seed.mdx"
+clean = "The reference framework.\n"
+text = ["To", "rch\n"]
+expect = '\[ref-name\]'
+
+[[rule.control]]
+kind = "seed"
+check = ["source-rules-staged", "source-rules"]
+tree = ["lucid/test/_fixtures/ref_framework.py"]
+path = "web/src/_seed.tsx"
+clean = "const x = 'metal';\n"
+text = ["const x = 'cu", "da';\n"]
+expect = '\[gpu-name\]'
+
+[[rule.control]]
+kind = "pytest"
+check = ["test-web-words"]
+nodes = [
+    "lucid/test/unit/test_source_rules.py::test_each_new_rule_reports_its_violation[web-ref]",
+    "lucid/test/unit/test_source_rules.py::test_each_new_rule_reports_its_violation[web-gpu]",
+]
+
+[[rule]]
+id = "H8"
+statement = """
+Each op has one path: a lucid.linalg or lucid.einops name is no lucid. name and no Tensor method."""
+why = "Two paths to one op are two things to keep in step and to explain."
+scope = [
+    "lucid/__init__.py",
+    "lucid/__init__.pyi",
+    "lucid/_tensor/tensor.pyi",
+    "lucid/linalg/__init__.py",
+    "lucid/einops/__init__.py",
+]
+doc = "python"
+gap = """
+Only equal names are compared: an alias under another name is not seen."""
+enforce = [
+    { level = "commit", check = "api-surface" },
+    { level = "push", check = "api-surface" },
+    { level = "test", check = "test-api-surface" },
+]
+
+[rule.allowlist]
+source = "tools.check_api_surface:EXEMPTIONS"
+match = "rule='one-path'"
+ceiling = 7
+
+[[rule.control]]
+kind = "seed"
+check = ["api-surface"]
+tree = [
+    "lucid/__init__.py",
+    "lucid/__init__.pyi",
+    "lucid/_tensor/tensor.pyi",
+    "lucid/linalg/__init__.py",
+    "lucid/einops/__init__.py",
+    "lucid/nn/__init__.py",
+    "lucid/nn/modules/__init__.py",
+    "lucid/optim/__init__.py",
+    "lucid/utils/data/__init__.py",
+    "tools/check_source_rules.py",
+]
+path = "lucid/linalg/__init__.py"
+clean = "__all__ = [\"diagonal\", \"dot\", \"inner\", \"outer\", \"solve\"]\n"
+text = "__all__ = [\"diagonal\", \"dot\", \"inner\", \"outer\", \"add\"]\n"
+expect = '\[one-path\] Tensor\.add'
+
+[[rule.control]]
+kind = "pytest"
+check = ["test-api-surface"]
+nodes = [
+    "lucid/test/unit/test_api_surface.py::test_each_rule_reports_its_violation[h8-top]",
+    "lucid/test/unit/test_api_surface.py::test_each_rule_reports_its_violation[h8-method]",
+    "lucid/test/unit/test_api_surface.py::test_an_unreadable_surface_is_not_a_pass",
+]
+
+[[rule]]
+id = "S7"
+statement = """
+lucid.* holds no class that lucid.nn, lucid.optim or lucid.utils.data exports."""
+why = "Tier 1 is ops, factories, dtypes and grad control; layers and optimizers live one level down."
+scope = [
+    "lucid/__init__.py",
+    "lucid/__init__.pyi",
+    "lucid/nn/__init__.py",
+    "lucid/nn/modules/__init__.py",
+    "lucid/optim/__init__.py",
+    "lucid/utils/data/__init__.py",
+]
+doc = "python"
+enforce = [
+    { level = "commit", check = "api-surface" },
+    { level = "push", check = "api-surface" },
+    { level = "test", check = "test-api-surface" },
+]
+
+[[rule.control]]
+kind = "seed"
+check = ["api-surface"]
+tree = [
+    "lucid/__init__.py",
+    "lucid/__init__.pyi",
+    "lucid/_tensor/tensor.pyi",
+    "lucid/linalg/__init__.py",
+    "lucid/einops/__init__.py",
+    "lucid/nn/__init__.py",
+    "lucid/nn/modules/__init__.py",
+    "lucid/optim/__init__.py",
+    "lucid/utils/data/__init__.py",
+    "tools/check_source_rules.py",
+]
+path = "lucid/optim/__init__.py"
+clean = "__all__ = [\"Adam\"]\n"
+text = "__all__ = [\"Adam\", \"Tensor\"]\n"
+expect = '\[tier-two\] lucid\.Tensor'
+
+[[rule.control]]
+kind = "pytest"
+check = ["test-api-surface"]
+nodes = [
+    "lucid/test/unit/test_api_surface.py::test_each_rule_reports_its_violation[s7-listed]",
+    "lucid/test/unit/test_api_surface.py::test_each_rule_reports_its_violation[s7-imported]",
+    "lucid/test/unit/test_api_surface.py::test_an_unreadable_surface_is_not_a_pass",
+]
+
+[[rule]]
+id = "S9"
+statement = """
+`from lucid import *` shadows no builtin, float, int and bool above all."""
+why = "A star import that rebinds `float` changes the meaning of the caller's own code."
+scope = [
+    "lucid/__init__.py",
+]
+doc = "python"
+enforce = [
+    { level = "commit", check = "api-surface" },
+    { level = "push", check = "api-surface" },
+    { level = "test", check = "test-api-surface" },
+]
+
+[rule.allowlist]
+source = "tools.check_api_surface:EXEMPTIONS"
+match = "rule='shadowed-builtin'"
+ceiling = 11
+
+[[rule.control]]
+kind = "seed"
+check = ["api-surface"]
+tree = [
+    "lucid/__init__.py",
+    "lucid/__init__.pyi",
+    "lucid/_tensor/tensor.pyi",
+    "lucid/linalg/__init__.py",
+    "lucid/einops/__init__.py",
+    "lucid/nn/__init__.py",
+    "lucid/nn/modules/__init__.py",
+    "lucid/optim/__init__.py",
+    "lucid/utils/data/__init__.py",
+    "tools/check_source_rules.py",
+]
+path = "lucid/__init__.py"
+clean = "__all__ = [\"abs\", \"all\", \"any\", \"compile\", \"complex\", \"eval\", \"max\", \"min\", \"pow\", \"round\", \"sum\"]\n"
+text = "__all__ = [\"abs\", \"all\", \"any\", \"compile\", \"complex\", \"eval\", \"max\", \"min\", \"pow\", \"round\", \"sum\", \"float\"]\n"
+expect = '\[shadowed-builtin\] __all__ lists .float.'
+
+[[rule.control]]
+kind = "pytest"
+check = ["test-api-surface"]
+nodes = [
+    "lucid/test/unit/test_api_surface.py::test_each_rule_reports_its_violation[s9-float]",
+    "lucid/test/unit/test_api_surface.py::test_an_unreadable_surface_is_not_a_pass",
+]

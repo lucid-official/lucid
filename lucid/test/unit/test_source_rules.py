@@ -1,4 +1,4 @@
-"""H1, H5, H6 and H7 hold across the whole ``lucid/`` tree, tests included.
+"""The per-file source rules hold across the whole tree, tests included.
 
 The runtime package was clean, but the test tree was not. It held 14 mentions
 of the reference framework's packages by name and 401 string annotations, and
@@ -19,6 +19,8 @@ whole tree.
 * **dead-path** — no comment, docstring, C++ or Markdown line names a
   ``lucid.`` path that is gone.  The deleted Metal view layer was still
   named as the live owner of Metal views in nine places (LCD-587).
+* **H2, H9, S8, T-XFAIL, P-OUT-OF-SCOPE, D-WEB-WORDS** — see the tool's
+  docstring.  Sites that predate a check are its dated ``EXEMPTIONS``.
 """
 
 import functools
@@ -237,3 +239,116 @@ def test_an_excuse_can_be_held_to_one_file() -> None:
 
 def test_tools_prose_is_not_held_to_lucid_paths() -> None:
     assert rules.check([("tools/x.py", "# lucid.pkg.gone\n")], _NAME, _INDEX) == []
+
+
+# ── LCD-841 rules ───────────────────────────────────────────────────────────
+
+# Assembled: these words are held against the file that writes them.
+_FORMAT = "on" + "nx"
+_PROTOCOL = "__array_func" + "tion__"
+_XF = "pytest.mark.xfail"
+
+# id: (path, source, the rule tag it breaks)
+_NEW_BROKEN: dict[str, tuple[str, str, str]] = {
+    "h2-from": ("lucid/x.py", "from lucid._C import engine\n", "engine-alias"),
+    "h2-bare-reexport": ("lucid/x.py", "from lucid._C import _C_engine\n", "engine-alias"),
+    "h2-import": ("tools/x.py", "import lucid._C.engine as e\n", "engine-alias"),
+    "h2-submodule": (
+        "lucid/x.py",
+        "if TYPE_CHECKING:\n    from lucid._C.engine.compile import Tracer\n",
+        "engine-alias",
+    ),
+    "h6-suffix": ("lucid/x.py", f"get_x_{_GPU} = 1\n", "gpu-name"),
+    "h6-constant": ("lucid/x.py", f"_X_{_GPU.upper()} = 1\n", "gpu-name"),
+    "h9-kwargs": ("lucid/x.pyi", "def f(**kwargs: int) -> None: ...\n", "variadic-stub"),
+    "h9-args": (
+        "lucid/x.pyi",
+        "class C:\n    def f(self, *args: object) -> None: ...\n",
+        "variadic-stub",
+    ),
+    "s8-doctest": (
+        "lucid/x.py",
+        'def f() -> None:\n    """\n    >>> from lucid._C import engine\n    """\n',
+        "private-example",
+    ),
+    "s8-from-lucid": ("lucid/x.py", '"""\n>>> from lucid import _ops\n"""\n', "private-example"),
+    "xfail-loose": (
+        "lucid/test/unit/test_x.py",
+        f'@{_XF}(reason="LCD-1: x")\ndef test_a(): ...\n',
+        "xfail-pin",
+    ),
+    "xfail-no-issue": (
+        "lucid/test/unit/test_x.py",
+        f'@{_XF}(strict=True, reason="later")\ndef test_a(): ...\n',
+        "xfail-pin",
+    ),
+    "xfail-bare": ("lucid/test/unit/test_x.py", f"@{_XF}\ndef test_a(): ...\n", "xfail-pin"),
+    "xfail-runtime": (
+        "lucid/test/unit/test_x.py",
+        'from pytest import xfail\ndef test_a():\n    xfail("LCD-1")\n',
+        "xfail-pin",
+    ),
+    "oos-format": ("lucid/x.py", f"def export_{_FORMAT}() -> None: ...\n", "out-of-scope"),
+    "oos-protocol": ("lucid/x.py", f"{_PROTOCOL} = 1\n", "out-of-scope"),
+    "web-ref": ("web/content/x.mdx", f"{_NAME}\n", "ref-name"),
+    "web-gpu": ("web/src/x.tsx", f"const x = '{_GPU}';\n", "gpu-name"),
+}
+_NEW_CLEAN = [
+    ("lucid/x.py", "from lucid._C import engine as _C_engine\n"),
+    ("lucid/x.py", "import lucid._C.engine as _C_engine\n"),
+    ("lucid/x.pyi", "def f(*tensors: int) -> None: ...\n"),
+    ("lucid/x.py", "def f(*args: object, **kwargs: object) -> None: ...\n"),
+    ("lucid/x.py", '"""\n>>> from lucid import nn\n>>> from lucid import __version__\n"""\n'),
+    (
+        "lucid/test/unit/test_x.py",
+        f'_R = "LCD-2: y"\n@{_XF}(strict=True, reason=_R)\ndef test_a(): ...\n'
+        f'@{_XF}(strict=True, reason=f"LCD-1: {{_R}}")\ndef test_b(): ...\n',
+    ),
+    ("lucid/x.py", "# a TrainingLoop writes its own functions\n"),
+    ("web/src/x.tsx", "const x = 'metal';\n"),
+    ("web/scripts/x.py", f"import {_NAME}\n"),
+]
+
+
+@pytest.mark.parametrize("path,source,tag", _NEW_BROKEN.values(), ids=list(_NEW_BROKEN))
+def test_each_new_rule_reports_its_violation(path: str, source: str, tag: str) -> None:
+    found = rules.check([(path, source)], _NAME)
+    assert tag in {v.rule for v in found}, found
+
+
+@pytest.mark.parametrize("path,source", _NEW_CLEAN)
+def test_the_new_rules_leave_a_near_miss_alone(path: str, source: str) -> None:
+    assert rules.check([(path, source)], _NAME) == []
+
+
+@pytest.mark.parametrize(
+    "tag",
+    [
+        "engine-alias",
+        "variadic-stub",
+        "private-example",
+        "xfail-pin",
+        "out-of-scope",
+        "stale-exemption",
+    ],
+)
+def test_the_tree_holds(tag: str) -> None:
+    judged = {v.path for v in _tree()} | {e.path for e in rules.EXEMPTIONS}
+    left = rules.reconcile(_tree(), rules.EXEMPTIONS, judged)
+    hits = [str(v) for v in left if v.rule == tag]
+    assert not hits, "\n".join(hits)
+
+
+def test_an_exemption_covers_one_symbol_and_goes_stale() -> None:
+    exemption = rules.Exemption(
+        "engine-alias", "lucid/x.py", "Tracer", "2026-12-25", "why", "LCD-841"
+    )
+    one = "from lucid._C.engine.compile import Tracer\n"
+    two = "from lucid._C.engine.compile import Tracer, TraceGraph\n"
+    assert rules.check([("lucid/x.py", one)], _NAME, exemptions=(exemption,)) == []
+    left = rules.check([("lucid/x.py", two)], _NAME, exemptions=(exemption,))
+    assert [v.symbol for v in left] == ["TraceGraph"]
+    gone = rules.check([("lucid/x.py", "x = 1\n")], _NAME, exemptions=(exemption,))
+    assert [v.rule for v in gone] == ["stale-exemption"]
+    # A file that was not read says nothing about its exemptions.
+    assert rules.check([("lucid/y.py", "x = 1\n")], _NAME, exemptions=(exemption,)) == []

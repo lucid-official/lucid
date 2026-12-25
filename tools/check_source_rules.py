@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
-"""tools/check_source_rules.py — Hard Rules H1, H5, H6 and H7, and dead paths.
+"""tools/check_source_rules.py — Hard Rules that are properties of one file.
 
-Each rule is a property of one source file, so each is checked per file:
+Each rule is a property of one source file, so each is checked per file
+(rules that compare one file's names with another's are
+``tools/check_api_surface.py``):
 
 * **H1** (``future-annotations``) — no ``from __future__ import
   annotations``, in ``lucid/`` and ``tools/``.  Python 3.14 evaluates
@@ -10,14 +12,30 @@ Each rule is a property of one source file, so each is checked per file:
 * ``except-parens`` — multiple exception types in an ``except`` clause are
   parenthesized (``except (A, B):``), in ``lucid/`` and ``tools/``, so tools
   and environments whose Python parser predates PEP 758 can still parse the
-  source (LCD-648).  The rules below hold in ``lucid/`` only: ``tools/``
-  converts the reference framework's checkpoints and names it.
+  source (LCD-648).  Except for H2, the rules below do not read ``tools/``,
+  which converts the reference framework's checkpoints and names it.
+* **H2** (``engine-alias``) — whatever is imported from ``lucid._C``, in
+  ``lucid/`` and ``tools/``, is bound with an explicit ``_C_{name}`` alias,
+  so a reader can tell a foreign symbol.  ``importlib`` calls are not read.
 * **H5** (``ref-import``, ``ref-name``) — the reference framework is
   imported, and named, only in ``lucid/test/_fixtures/ref_framework.py``.
   Every other test takes the ``ref`` fixture.  The name is read from that
   file's ``_REF_NAME``, so it is written down once.
-* **H6** (``gpu-name``) — the other vendor's GPU API is not named; Lucid's
-  GPU is ``metal``.
+* **H6** (``gpu-name``) — the other vendor's GPU API is not named, inside an
+  identifier either; Lucid's GPU is ``metal``.
+* **D-WEB-WORDS** — ``web/src`` and ``web/content``, the docs site's copy,
+  obey H5 (``ref-name``) and H6.
+* **H9** (``variadic-stub``) — a stub declares no ``**`` parameter and no
+  untyped ``*`` parameter (``*args``, or annotated ``object`` or ``Any``).  A
+  typed, named variadic such as ``*tensors: Tensor`` is a true variadic.
+* **S8** (``private-example``) — no docstring example imports a private
+  ``lucid._`` name.
+* **T-XFAIL** (``xfail-pin``) — a test under ``lucid/test/`` pins a deferred
+  defect with ``xfail(strict=True, reason="LCD-...")`` and never calls
+  ``pytest.xfail()`` while it runs.  A reason computed at run time is not read.
+* **P-OUT-OF-SCOPE** (``out-of-scope``) — ``lucid/`` names no exchange format,
+  other vendor's compute stack or ``__*_function__`` protocol that Lucid does
+  not support.
 * **H7** (``string-annotation``) — no annotation is a string.  A name used
   only for typing is imported under ``TYPE_CHECKING``.  ``Literal[...]``
   arguments and ``Annotated`` metadata are values, not types.
@@ -38,9 +56,13 @@ Each rule is a property of one source file, so each is checked per file:
   its names: ``lucid`` serves its API lazily, so its ``__getattr__`` says
   nothing about which names exist.
 
+A site that already broke a rule when its check arrived is in
+``EXEMPTIONS``, dated and tied to an issue.  An exemption covers one symbol
+in one file, and one that no longer matches anything is itself a violation.
+
 Usage::
 
-    python3 tools/check_source_rules.py            # the whole lucid/ and tools/
+    python3 tools/check_source_rules.py            # the whole tree the rules read
     python3 tools/check_source_rules.py --staged   # the staged blobs (pre-commit)
     python3 tools/check_source_rules.py PATH ...   # these files
 
@@ -59,18 +81,47 @@ import re
 import subprocess
 import sys
 import tokenize
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Collection, Iterable, Iterator
 from pathlib import Path, PurePosixPath
 from typing import NamedTuple, Self, override
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 LUCID = "lucid"
 TOOLS = "tools"
+WEB = "web"
 REF_FILE = "lucid/test/_fixtures/ref_framework.py"
 TEXT_SUFFIXES = frozenset({".py", ".pyi", ".h", ".hpp", ".cpp", ".mm", ".md"})
 PYTHON_SUFFIXES = frozenset({".py", ".pyi"})
+# The docs site's hand-written copy: what D-WEB-WORDS reads.
+WEB_ROOTS = ("web/src", "web/content")
+WEB_SUFFIXES = frozenset({".ts", ".tsx", ".js", ".mjs", ".css", ".json", ".md", ".mdx", ".html"})
+TEST_PREFIX = "lucid/test/"
 # Assembled so that this file passes its own H6 check.
-_GPU_WORD = re.compile(r"\b" + "cu" + "da" + r"\b", re.IGNORECASE)
+# No word boundaries: ``_`` is a word character, so ``get_x_<name>`` and
+# ``_X_<NAME>`` would pass a ``\b`` pattern.
+_GPU_WORD = re.compile("cu" + "da", re.IGNORECASE)
+# Assembled for the same reason as above: tests of this rule live in ``lucid/``.
+_OUT_OF_SCOPE = re.compile(
+    "|".join(
+        (
+            "on" + "nx",
+            "direct" + "ml",
+            "tensor" + "rt",
+            # Short enough to sit inside a word (``TrainingLoop``): no letter may touch.
+            "(?<![a-z])(?:nc" + "cl|gl" + "oo|ro" + "cm)(?![a-z])",
+            "__[a-z]+_function__",
+        )
+    ),
+    re.IGNORECASE,
+)
+# A docstring line that imports from Tier 3, ``lucid._*``.
+_PRIVATE_IMPORT = re.compile(
+    r"^\s*(?:(?:>>>|\.\.\.)\s+)?"
+    r"(?:from\s+lucid\._"
+    r"|import\s+(?:[\w.]+\s*,\s*)*lucid\._"
+    r"|from\s+lucid\s+import\s+\(?[^#\n]*(?<![\w.])_(?!_))"
+)
+_ISSUE_ID = re.compile(r"LCD-\d+")
 # Calls whose first argument names a module to import.
 _IMPORTERS = frozenset({"import_module", "importorskip", "__import__"})
 # A ``lucid.`` path in prose.  Not part of a URL, a file name, a longer path,
@@ -91,10 +142,172 @@ class Violation(NamedTuple):
     line: int
     rule: str
     text: str
+    symbol: str = ""  # what an ``Exemption`` names
 
     @override
     def __str__(self) -> str:
         return f"{self.path}:{self.line}: [{self.rule}] {self.text}"
+
+
+class Exemption(NamedTuple):
+    """A site that broke a rule before its check did, and why it still stands."""
+
+    rule: str  # the violation's tag, such as ``engine-alias``
+    path: str
+    symbol: str  # ``Violation.symbol``
+    since: str
+    reason: str
+    issue: str
+
+    @override
+    def __str__(self) -> str:
+        return f"{self.rule} {self.symbol} ({self.issue}, since {self.since})"
+
+
+def reconcile(
+    found: Iterable[Violation], exemptions: Iterable[Exemption], judged: Collection[str]
+) -> list[Violation]:
+    """``found`` less what is exempt, plus each exemption nothing needs any more.
+
+    Only an exemption whose file is in ``judged`` was looked at, so only those
+    can be stale.
+    """
+    exemptions = tuple(exemptions)
+    by_site = {(e.rule, e.path, e.symbol): e for e in exemptions}
+    used: set[Exemption] = set()
+    left: list[Violation] = []
+    for violation in found:
+        exemption = by_site.get((violation.rule, violation.path, violation.symbol))
+        if exemption is None:
+            left.append(violation)
+        else:
+            used.add(exemption)
+    left.extend(
+        Violation(e.path, 0, "stale-exemption", f"{e} matches nothing: delete it")
+        for e in exemptions
+        if e.path in judged and e not in used
+    )
+    return left
+
+
+# H2: names the check found bound bare when it arrived (LCD-841 B1F renames them).
+_BARE_ENGINE_NAMES: dict[str, tuple[str, ...]] = {
+    "lucid/_ops/composite/_pow2.py": ("_C_engine",),
+    "lucid/compile/__init__.py": ("Tracer",),
+    "lucid/compile/_core/attention_probe.py": ("TraceGraph",),
+    "lucid/compile/_core/bn_runstats.py": ("TensorImpl", "TraceGraph", "Tracer"),
+    "lucid/compile/_core/buffer_writes.py": ("Tracer",),
+    "lucid/compile/_core/call_values.py": ("Tracer",),
+    "lucid/compile/_core/custom_backward.py": ("TraceGraph", "Tracer", "VjpRegion"),
+    "lucid/compile/_core/index_strict.py": ("TraceGraph",),
+    "lucid/compile/_core/signature.py": ("Tracer",),
+    "lucid/compile/_core/trace_context.py": ("Tracer",),
+    "lucid/compile/_debug/trace_dump.py": ("OpNode", "TensorMeta", "TraceGraph"),
+    "lucid/compile/_entry/decode_step.py": ("Tracer",),
+    "lucid/compile/_entry/function.py": ("Tracer",),
+    "lucid/compile/_entry/fused_step.py": ("CompiledExecutable", "TraceGraph", "Tracer"),
+    "lucid/compile/_entry/module.py": ("TraceGraph", "Tracer"),
+    "lucid/compile/_entry/segmented_step.py": ("CompiledExecutable", "Tracer"),
+    "lucid/compile/_entry/step.py": ("Tracer",),
+    "lucid/coreml/_build.py": (
+        "BlobWriter",
+        "MilProgram",
+        "PackagePaths",
+        "TraceGraph",
+        "TraceNode",
+        "Tracer",
+    ),
+    "lucid/coreml/_model.py": ("TensorImpl",),
+    "lucid/coreml/_shared.py": ("BlobWriter", "PackagePaths", "TensorImpl"),
+    "lucid/test/unit/device/test_zero_dim_cpu_device_mixing.py": ("DeviceMismatch",),
+    "lucid/test/unit/ops/test_ldexp_frexp_exact.py": ("_C_engine",),
+    "lucid/test/unit/tensor/test_free_fn_methods.py": ("_C_engine",),
+    "lucid/test/unit/test_engine_load_hint.py": (
+        "_MACOS_FLOOR",
+        "_engine_load_hint",
+        "_macos_floor_error",
+    ),
+    "tools/gen_pyi.py": ("engine",),
+}
+
+_DATED = "2026-12-25"
+
+
+def _exempt(rule: str, path: str, reason: str, *symbols: str) -> Iterator[Exemption]:
+    for symbol in symbols:
+        yield Exemption(rule, path, symbol, _DATED, reason, "LCD-841")
+
+
+_SIMPLIFIER = "lucid/test/unit/compile/test_cancelling_sums_compiled.py"
+_WALK_BUDGET = "lucid/test/unit/compile/test_compile_walk_budget.py"
+
+EXEMPTIONS: tuple[Exemption, ...] = (
+    *(
+        exemption
+        for path, names in _BARE_ENGINE_NAMES.items()
+        for exemption in _exempt("engine-alias", path, "B1F renames the import", *names)
+    ),
+    *_exempt(
+        "variadic-stub",
+        "lucid/__init__.pyi",
+        "the context manager protocol passes the exception triple, which is not read",
+        "_GradScope.__exit__(*args)",
+        "inference_mode.__exit__(*args)",
+    ),
+    *_exempt(
+        "variadic-stub",
+        "lucid/__init__.pyi",
+        "load() forwards them to its unpickler, whose keywords are pickle.Unpickler's",
+        "load(**pickle_load_args)",
+    ),
+    *_exempt(
+        "out-of-scope",
+        "lucid/nn/utils/fusion.py",
+        "names the serialised-graph consumers a fused model helps, not a feature of Lucid",
+        "on" + "nx",
+    ),
+    *_exempt(
+        "out-of-scope",
+        "lucid/_tensor/tensor.py",
+        "declared None so that a foreign override protocol is refused, not supported",
+        "__lucid_function__",
+    ),
+    *_exempt(
+        "xfail-pin",
+        _SIMPLIFIER,
+        "strict only where MPSGraph's simplifier folds the graph (macOS 27 on)",
+        "test_a_term_recomputed_rather_than_reused_is_not_yet_seen:not-strict",
+        "test_a_sum_recomputed_rather_than_reused_is_not_yet_seen:not-strict",
+        "test_a_sum_seen_through_a_view_is_not_yet_guarded:not-strict",
+        "test_a_half_precision_sum_is_not_yet_rounded_before_the_subtraction:not-strict",
+        "test_a_complex_sum_is_not_yet_guarded:not-strict",
+    ),
+    *_exempt(
+        "xfail-pin",
+        _WALK_BUDGET,
+        "a hang that depends on the machine's MPSGraph: CI's runner returns, an M4 Max does not",
+        "test_long_rotation_chain_returns:not-strict",
+        "test_passthrough_chain_returns:not-strict",
+    ),
+    *_exempt(
+        "xfail-pin",
+        "lucid/test/unit/compile/test_optimizer.py",
+        "a design difference of the compiled LBFGS, stated in place; no defect is deferred",
+        "<module>:no-issue",
+    ),
+    *_exempt(
+        "xfail-pin",
+        "lucid/test/unit/factories/test_factory_contract.py",
+        "engine gaps listed in _ENGINE_GAPS, pinned before the rule had a check",
+        "_cases:no-issue",
+    ),
+    *_exempt(
+        "xfail-pin",
+        "lucid/test/unit/ops/test_scatter_reduce_untouched.py",
+        "no int64 scatter_amax/amin kernel on Metal, pinned before the rule had a check",
+        "_integer_cases:no-issue",
+    ),
+)
 
 
 def ref_name(root: Path = REPO_ROOT) -> str:
@@ -126,17 +339,20 @@ class _Rules:
         for number, line in enumerate(source.splitlines(), 1):
             if path != REF_FILE and self.ref_word.search(line):
                 yield Violation(path, number, "ref-name", line.strip()[:100])
-            if _GPU_WORD.search(line):
-                yield Violation(path, number, "gpu-name", line.strip()[:100])
+            if match := _GPU_WORD.search(line):
+                yield Violation(path, number, "gpu-name", line.strip()[:100], match[0].lower())
 
     def python(self, path: str, source: str, full: bool) -> Iterator[Violation]:
-        """H1, and with ``full`` H5 ``ref-import`` and H7, from the syntax tree."""
+        """H1 and H2, and with ``full`` the ``lucid/`` rules, from the syntax tree."""
         try:
             tree = ast.parse(source, filename=path)
         except SyntaxError as e:
             yield Violation(path, e.lineno or 0, "syntax", e.msg)
             return
+        package = ".".join(PurePosixPath(path).parts[:-1])
         for node in ast.walk(tree):
+            if isinstance(node, (ast.Import, ast.ImportFrom)):
+                yield from _engine_aliases(path, package, node)
             if isinstance(node, ast.ImportFrom) and node.module == "__future__":
                 if any(alias.name == "annotations" for alias in node.names):
                     yield Violation(path, node.lineno, "future-annotations", ast.unparse(node))
@@ -153,6 +369,10 @@ class _Rules:
                 yield Violation(path, node.lineno, "ref-import", ast.unparse(node))
         if not full:
             return
+        if path.endswith(".pyi"):
+            yield from _stub_variadics(path, tree)
+        if path.startswith(TEST_PREFIX) and "xfail" in source:
+            yield from _xfail_pins(path, tree)
         for annotation in _annotations(tree):
             for found in _string_types(annotation):
                 yield Violation(path, found.lineno, "string-annotation", repr(found.value))
@@ -194,6 +414,138 @@ def _string_types(annotation: ast.expr) -> Iterator[ast.Constant]:
     for child in ast.iter_child_nodes(annotation):
         if isinstance(child, ast.expr):
             yield from _string_types(child)
+
+
+def _engine_aliases(
+    path: str, package: str, node: ast.Import | ast.ImportFrom
+) -> Iterator[Violation]:
+    """H2: each name ``node`` takes from ``lucid._C`` and binds without a ``_C_`` alias."""
+    module = f"{_absolute(node, package)}." if isinstance(node, ast.ImportFrom) else ""
+    for alias in node.names:
+        if _in_engine(module + alias.name) and not (alias.asname or "").startswith("_C_"):
+            short = alias.name.rpartition(".")[2].removeprefix("_C_").lstrip("_")
+            text = f"{alias.name}: bind it as _C_{short}"
+            yield Violation(path, node.lineno, "engine-alias", text, alias.name)
+
+
+def _in_engine(dotted: str) -> bool:
+    return dotted == "lucid._C" or dotted.startswith("lucid._C.")
+
+
+def _scoped(node: ast.AST, scope: str = "") -> Iterator[tuple[str, ast.AST]]:
+    """Every node with the dotted names of the classes and functions holding it."""
+    for child in ast.iter_child_nodes(node):
+        inner = scope
+        if isinstance(child, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+            inner = f"{scope}.{child.name}" if scope else child.name
+        yield inner, child
+        yield from _scoped(child, inner)
+
+
+def _stub_variadics(path: str, tree: ast.Module) -> Iterator[Violation]:
+    """H9: the ``*`` and ``**`` parameters of a stub that hide its signature."""
+    for scope, node in _scoped(tree):
+        if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        star, double = node.args.vararg, node.args.kwarg
+        hidden = [f"**{double.arg}"] if double is not None else []
+        if star is not None and (
+            star.arg in ("args", "kwargs")
+            or star.annotation is None
+            or ast.unparse(star.annotation) in ("object", "Any")
+        ):
+            hidden.append(f"*{star.arg}")
+        for parameter in hidden:
+            symbol = f"{scope}({parameter})"
+            yield Violation(path, node.lineno, "variadic-stub", symbol, symbol)
+
+
+def _xfail_pins(path: str, tree: ast.Module) -> Iterator[Violation]:
+    """T-XFAIL: an xfail mark that would not report its fix, and a run-time xfail."""
+    constants = {
+        target.id: node.value.value
+        for node in tree.body
+        if isinstance(node, ast.Assign) and isinstance(node.value, ast.Constant)
+        for target in node.targets
+        if isinstance(target, ast.Name) and isinstance(node.value.value, str)
+    }
+    imported = {
+        a.asname or a.name
+        for node in ast.walk(tree)
+        if isinstance(node, ast.ImportFrom) and node.module == "pytest"
+        for a in node.names
+        if a.name == "xfail"
+    }
+    called: set[ast.expr] = set()
+    # ``_scoped`` yields a call before the attribute it calls.
+    for scope, node in _scoped(tree):
+        problems: list[str] = []
+        if isinstance(node, ast.Call) and _is_name_chain(node.func):
+            name = ast.unparse(node.func)
+            if name == "pytest.xfail" or name in imported:
+                problems.append("run-time")
+            elif _is_xfail_mark(name):
+                called.add(node.func)
+                problems.extend(_mark_problems(node, constants))
+        elif isinstance(node, ast.Attribute) and node.attr == "xfail" and node not in called:
+            if _is_xfail_mark(ast.unparse(node)):
+                problems.extend(("not-strict", "no-issue"))
+        for problem in problems:
+            symbol = f"{scope or '<module>'}:{problem}"
+            yield Violation(path, getattr(node, "lineno", 0), "xfail-pin", symbol, symbol)
+
+
+def _is_name_chain(node: ast.expr) -> bool:
+    """Whether ``node`` is ``xfail`` or a dotted name ending in it."""
+    if isinstance(node, ast.Attribute):
+        return node.attr == "xfail"
+    return isinstance(node, ast.Name)
+
+
+def _is_xfail_mark(name: str) -> bool:
+    return name == "mark.xfail" or name.endswith(".mark.xfail")
+
+
+def _mark_problems(mark: ast.Call, constants: dict[str, str]) -> Iterator[str]:
+    given = {k.arg: k.value for k in mark.keywords}
+    strict = given.get("strict")
+    if not (isinstance(strict, ast.Constant) and strict.value is True):
+        yield "not-strict"
+    reason = given.get("reason")
+    if reason is None:
+        yield "no-issue"
+        return
+    if isinstance(reason, ast.Name):
+        text = constants.get(reason.id)
+    elif isinstance(reason, ast.Constant) or isinstance(reason, ast.JoinedStr):
+        parts = (n.value for n in ast.walk(reason) if isinstance(n, ast.Constant))
+        text = "".join(str(p) for p in parts)
+    else:
+        text = None  # looked up at run time
+    if text is not None and _ISSUE_ID.search(text) is None:
+        yield "no-issue"
+
+
+def _private_examples(path: str, source: str) -> Iterator[Violation]:
+    """S8: a docstring line that imports from ``lucid._*``."""
+    # Most files have no such line, and parsing them again would cost seconds.
+    if not any(map(_PRIVATE_IMPORT.match, source.splitlines())):
+        return
+    for prose in _strings(ast.parse(source)):
+        for offset, line in enumerate(prose.text.splitlines()):
+            if _PRIVATE_IMPORT.match(line):
+                text = line.strip()
+                yield Violation(path, prose.line + offset, "private-example", text, text)
+
+
+def _out_of_scope(path: str, source: str) -> Iterator[Violation]:
+    """P-OUT-OF-SCOPE: a word for something Lucid does not support."""
+    if _OUT_OF_SCOPE.search(source) is None:
+        return
+    for number, line in enumerate(source.splitlines(), 1):
+        if match := _OUT_OF_SCOPE.search(line):
+            word = match[0].lower()
+            yield Violation(path, number, "out-of-scope", line.strip()[:100], word)
 
 
 def _annotations(tree: ast.AST) -> Iterator[ast.expr]:
@@ -446,14 +798,18 @@ def _python_prose(source: str) -> list[_Prose]:
         tree = ast.parse(source)
     except (tokenize.TokenError, SyntaxError):
         return []  # ``syntax`` reports it
-    strings = [
+    return _runs(comments) + _strings(tree)
+
+
+def _strings(tree: ast.AST) -> list[_Prose]:
+    """Each bare string: a docstring."""
+    return [
         _Prose(node.value.lineno, node.value.value)
         for node in ast.walk(tree)
         if isinstance(node, ast.Expr)
         and isinstance(node.value, ast.Constant)
         and isinstance(node.value.value, str)
     ]
-    return _runs(comments) + strings
 
 
 def _runs(lines: list[tuple[int, str]]) -> list[_Prose]:
@@ -513,13 +869,15 @@ def dead_paths(
 
 
 def _scope(path: str) -> str | None:
-    """``lucid`` or ``tools`` for a repo-relative path the rules read, else None."""
+    """``lucid``, ``tools`` or ``web`` for a repo-relative path the rules read."""
     top, _, _ = path.partition("/")
     suffix = Path(path).suffix
     if top == LUCID and suffix in TEXT_SUFFIXES:
         return LUCID
     if top == TOOLS and suffix in PYTHON_SUFFIXES:
         return TOOLS
+    if suffix in WEB_SUFFIXES and any(path.startswith(f"{root}/") for root in WEB_ROOTS):
+        return WEB
     return None
 
 
@@ -528,32 +886,45 @@ def check(
     ref: str,
     index: ModuleIndex | None = None,
     excuses: Iterable[Excuse] = EXCUSES,
+    exemptions: Iterable[Exemption] = (),
 ) -> list[Violation]:
     """Every violation in ``(repo-relative path, source text)`` pairs.
 
     ``index`` resolves the ``lucid.`` paths prose names; by default it is
-    this checkout's tree.
+    this checkout's tree.  ``exemptions`` are taken out, and one that names a
+    checked file and matches nothing in it is reported.
     """
     rules = _Rules(ref)
     modules = index or tree_index()
     excuses = tuple(excuses)
     found: list[Violation] = []
+    judged: set[str] = set()
     for path, source in sources:
         scope = _scope(path)
+        if scope is None:
+            continue
+        judged.add(path)
+        if scope == WEB:
+            found.extend(rules.text(path, source))
+            continue
         if scope == LUCID:
             found.extend(rules.text(path, source))
+            found.extend(_out_of_scope(path, source))
             found.extend(dead_paths(path, source, modules, excuses))
-        if scope is not None and Path(path).suffix in PYTHON_SUFFIXES:
-            found.extend(rules.python(path, source, full=scope == LUCID))
-    return found
+        if Path(path).suffix in PYTHON_SUFFIXES:
+            python = list(rules.python(path, source, full=scope == LUCID))
+            found.extend(python)
+            if scope == LUCID and not any(v.rule == "syntax" for v in python):
+                found.extend(_private_examples(path, source))
+    return reconcile(found, exemptions, judged)
 
 
 def tree_sources(root: Path = REPO_ROOT) -> Iterator[tuple[str, str]]:
-    """Every checked file under ``root/lucid`` and ``root/tools``, as on disk."""
-    for top in (LUCID, TOOLS):
+    """Every checked file of the tree under ``root``, as on disk."""
+    for top in (LUCID, TOOLS, *WEB_ROOTS):
         for file in sorted((root / top).rglob("*")):
             path = file.relative_to(root).as_posix()
-            if _scope(path) is not None and "__pycache__" not in file.parts:
+            if _scope(path) is not None and "__pycache__" not in file.parts and file.is_file():
                 yield path, file.read_text(errors="ignore")
 
 
@@ -586,7 +957,7 @@ def path_sources(paths: Iterable[str], root: Path = REPO_ROOT) -> Iterator[tuple
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Check Hard Rules H1, H5, H6, H7 and dead lucid. paths in prose."
+        description="Check the per-file source rules (see the module docstring)."
     )
     parser.add_argument("paths", nargs="*", help="files (default: lucid/, tools/)")
     parser.add_argument("--staged", action="store_true", help="check the staged blobs")
@@ -601,13 +972,17 @@ def main(argv: list[str] | None = None) -> int:
         sources = path_sources(args.paths)
     else:
         sources = tree_sources()
-    found = check(sources, ref_name(), tree_index(root))
+    exemptions = EXEMPTIONS
+    if not args.staged and not args.paths:
+        # The whole tree was read, so an exemption whose file is gone is stale too.
+        sources = [*sources, *((e.path, "") for e in exemptions if not (root / e.path).exists())]
+    found = check(sources, ref_name(), tree_index(root), exemptions=exemptions)
     for violation in found:
         print(violation, file=sys.stderr)
     if found:
         print(
-            f"\n{len(found)} source-rule violation(s) — CLAUDE.md H1 / H5 / H6 / H7"
-            " and dead paths.\n"
+            f"\n{len(found)} source-rule violation(s) — ``python -m tools.rules show"
+            " <ID>`` says why each rule holds.\n"
             "  H5: take the ``ref`` fixture and say 'reference framework'.\n"
             "  dead-path: name what owns it now, or say the path was deleted"
             " (tools/check_source_rules.py EXCUSES for a name that is no path).",
