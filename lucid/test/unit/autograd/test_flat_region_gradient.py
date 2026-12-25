@@ -151,12 +151,14 @@ def test_structured(name, incoming, create_graph, device):
 
 
 @pytest.mark.parametrize("create_graph", [False, True], ids=["eager", "create_graph"])
-def test_embedding_bag_max(create_graph, device):
+def test_embedding_bag_max_empty_bag(create_graph, device):
+    """A bag of padding only takes no gradient."""
     w = lucid.tensor([[1.0, 2.0], [3.0, 0.0], [0.0, 5.0]], device=device, requires_grad=True)
-    y = F.embedding_bag(lucid.tensor([[0, 1, 2]], device=device), w, mode="max")
-    seed = lucid.tensor([[_INF, _NAN]], device=device)
+    bags = lucid.tensor([[0, 1, 2], [1, 1, 1]], device=device)
+    y = F.embedding_bag(bags, w, mode="max", padding_idx=1)
+    seed = lucid.tensor([[2.0, 3.0], [_INF, _INF]], device=device)
     (got,) = lucid.autograd.grad(y, [w], [seed], create_graph=create_graph)
-    _assert_same(got.reshape(-1).tolist(), [0.0, 0.0, _INF, 0.0, 0.0, _NAN])
+    _assert_same(got.reshape(-1).tolist(), [2.0, 0.0, 0.0, 0.0, 0.0, 3.0])
 
 
 @pytest.mark.parametrize("loss", [F.cross_entropy, F.nll_loss], ids=["ce", "nll"])
@@ -169,11 +171,13 @@ def test_ignored_row_takes_no_gradient(loss, device):
     _assert_same(got[1].tolist(), [0.0] * 4)
 
 
-def test_grid_sample_source_outside_takes_nothing(device):
+@pytest.mark.parametrize("create_graph", [False, True], ids=["eager", "create_graph"])
+def test_grid_sample_source_outside_takes_nothing(create_graph, device):
     image = lucid.ones(1, 1, 2, 2, device=device, requires_grad=True)
     grid = lucid.tensor([[[[5.0, 5.0]]]], device=device)
     out = F.grid_sample(image, grid, align_corners=False)
-    (got,) = lucid.autograd.grad(out, [image], [lucid.full_like(out, _INF)])
+    seed = lucid.full_like(out, _INF)
+    (got,) = lucid.autograd.grad(out, [image], [seed], create_graph=create_graph)
     _assert_same(got.reshape(-1).tolist(), [0.0] * 4)
 
 
