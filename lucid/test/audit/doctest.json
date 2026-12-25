@@ -10,6 +10,6 @@
     "Regenerate with:  lucid-audit --doctests-only --update-doctests"
   ],
   "failed": 0,
-  "attempted": 6932,
+  "attempted": 10323,
   "failing": {}
 }
