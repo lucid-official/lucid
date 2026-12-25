@@ -65,6 +65,9 @@ EXACT: frozenset[str] = frozenset({"_CheckpointFn"})
 TRACED_BACKWARD: frozenset[str] = frozenset(
     {
         "_MatrixPowerZero",
+        # Slope-only corrections of the gamma-family densities (LCD-1054)
+        "_SlopeFromOne",
+        "_ValueAndSlopes",
         "_StandardGamma",
         "_StandardLogGamma",
         "_FakeQuantizeAffine",
