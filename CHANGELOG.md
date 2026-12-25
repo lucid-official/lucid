@@ -812,6 +812,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - freeze the V-JEPA 2-AC encoder (LCD-1232)
 
+- bound the diffusion flow target near t = 1 (LCD-1233)
+
 ### Added
 
 - `postprocess` for MaskFormer and Mask2Former, with semantic, instance and panoptic modes. `MaskClassificationOutput` is the shared output type, and Mask2Former's `forward` now returns the per-query logits in `Mask2FormerOutput` (LCD-1227).

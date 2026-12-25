@@ -690,3 +690,59 @@ class TestFlowMatchingRegistry:
         assert isinstance(model, FlowMatchingModel)
         assert model.input_dim == 3 * 8 * 8
         assert model.path == "ot"
+
+
+class TestDiffusionPathNearTheEnd:
+    """sigma_t keeps its digits near t = 1, and training stops short (LCD-1233)."""
+
+    @pytest.mark.parametrize("gap", [1e-3, 1e-5, 1.2e-6, 2.4e-7])
+    def test_the_schedule_matches_double_precision(self, device: str, gap: float) -> None:
+        t = lucid.full((1,), 1.0 - gap, dtype=lucid.float32, device=device)
+        a, sigma, _, sigma_dot = _path_coefficients(
+            "diffusion", t, sigma_min=1e-5, beta_min=0.1, beta_max=20.0
+        )
+        s = 1.0 - t.item()  # the float32 time actually given
+        total = 0.1 * s + 0.5 * 19.9 * s * s
+        var = -math.expm1(-total)
+        exact_dot = -0.5 * (0.1 + 19.9 * s) * math.exp(-total) / math.sqrt(var)
+        assert sigma.item() == pytest.approx(math.sqrt(var), rel=1e-5)
+        assert sigma_dot.item() == pytest.approx(exact_dot, rel=1e-5)
+        assert a.item() == pytest.approx(math.exp(-0.5 * total), rel=1e-6)
+
+    @staticmethod
+    def _drawn_t(
+        monkeypatch: pytest.MonkeyPatch, path: str, dtype: lucid.dtype, device: str
+    ) -> float:
+        """The time used when the uniform draw lands on the top of its range."""
+        model = FlowMatchingModel(_cfg(path=path)).to(dtype=dtype, device=device)
+        seen: list[float] = []
+        target = model.conditional_target
+
+        def spy(x1: lucid.Tensor, x0: lucid.Tensor, t: lucid.Tensor) -> lucid.Tensor:
+            seen.append(t.max().item())
+            return target(x1, x0, t)
+
+        top = 1.0 - lucid.finfo(dtype).eps / 2
+
+        def highest(shape: tuple[int, ...], **kwargs: object) -> lucid.Tensor:
+            return lucid.full(shape, top, **kwargs)  # type: ignore[arg-type]
+
+        monkeypatch.setattr(model, "conditional_target", spy)
+        monkeypatch.setattr(lucid, "rand", highest)
+        x1 = lucid.zeros((2, 3, 8, 8), dtype=dtype, device=device)
+        loss, _, _ = model.flow_matching_loss(x1)
+        assert math.isfinite(loss.item())
+        return seen[0]
+
+    @pytest.mark.parametrize("dtype", [lucid.float32, lucid.float16])
+    def test_the_diffusion_draw_stops_short_of_one(
+        self, monkeypatch: pytest.MonkeyPatch, device: str, dtype: lucid.dtype
+    ) -> None:
+        limit = 1.0 - (1e-5 if dtype == lucid.float32 else lucid.finfo(dtype).eps)
+        assert self._drawn_t(monkeypatch, "diffusion", dtype, device) <= limit + 1e-7
+
+    def test_the_transport_draw_is_the_raw_uniform(
+        self, monkeypatch: pytest.MonkeyPatch, device: str
+    ) -> None:
+        top = 1.0 - lucid.finfo(lucid.float32).eps / 2
+        assert self._drawn_t(monkeypatch, "ot", lucid.float32, device) == top

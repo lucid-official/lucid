@@ -54,6 +54,10 @@ from lucid.models._utils._common import unet_batch_time
 # occupying a single bucket at the bottom of the frequency ladder.
 _TIME_SCALE = 1000.0
 
+# The diffusion path's sigma_t goes to 0 at t = 1, where the target's slope is
+# unbounded, so training draws t from [0, 1 - eps].  Lipman et al. use 1e-5.
+_DIFFUSION_T_EPS = 1e-5
+
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Conditional probability paths — Theorem 3
@@ -114,7 +118,8 @@ def _path_coefficients(
         # T(s) = ∫_0^s beta(r) dr with beta linear.
         total = beta_min * s + 0.5 * span * s * s
         a = lucid.exp(-0.5 * total)
-        var = 1.0 - a * a
+        # 1 - a**2 = -expm1(-T), which keeps its digits where a is near 1.
+        var = -lucid.expm1(-total)
         # Clamped only to keep the square root real against round-off; the
         # value it protects is 0 at t = 1 by construction.
         sigma = lucid.sqrt(lucid.maximum(var, lucid.full_like(var, 1e-12)))
@@ -674,7 +679,9 @@ class FlowMatchingModel(FlowSolveMixin, PretrainedModel):
         -----
         ``t`` is drawn uniformly per sample, which is the estimator the
         objective is written as an expectation over.  Sharing one ``t``
-        across the batch would still be unbiased but noisier.
+        across the batch would still be unbiased but noisier.  On the
+        diffusion path the draw stops at :math:`1 - 10^{-5}`, as in the
+        paper (in float16, one machine epsilon short of 1).
 
         Examples
         --------
@@ -696,6 +703,8 @@ class FlowMatchingModel(FlowSolveMixin, PretrainedModel):
         self._check_image(x1)
         batch = int(x1.shape[0])
         t = lucid.rand((batch,), dtype=x1.dtype, device=x1.device)
+        if self.path == "diffusion":
+            t = t * (1.0 - max(_DIFFUSION_T_EPS, lucid.finfo(x1.dtype).eps))
         x0 = lucid.randn(x1.shape, dtype=x1.dtype, device=x1.device)
 
         x_t = self.path_sample(x1, x0, t)
