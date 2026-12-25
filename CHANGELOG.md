@@ -795,6 +795,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `lucid.lerp`, `Tensor.lerp` and `lerp_` take complex tensors, on CPU and Metal, with a real or complex number as the weight or a complex weight tensor. The form is chosen by the weight's magnitude, and the gradient conjugates the coefficient (LCD-1079).
 
+- answer complex conv, fold, bilinear and rms_norm (LCD-667)
+
 ### Performance
 
 - CPU max and average pool backwards run in parallel, and the max pool forward picks the winner of a small window without branching. Values, indices and gradients are bit-identical to before. On an M4 Max, forward plus backward goes from 7.6 to 1.5 ms for a 3x3 average pool and from 3.8 to 1.9 ms for a 3x3 max pool (LCD-1183).

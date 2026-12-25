@@ -19,6 +19,7 @@ from lucid._ops import _adapters as A  # accessor for every signature-normaliser
 from lucid._ops import _dim_adapters as DA  # the adapters that only read a dim
 from lucid._ops._aliases import ALIASES, OpAlias, narrowed
 from lucid._ops._masked import _masked_fill_adapter, _masked_select_adapter
+from lucid._ops._logaddexp import logaddexp as _logaddexp
 from lucid._ops._reduce import _logical_not_adapter, _make_logical_adapter
 from lucid._ops._division import _make_div_adapter, _make_round_adapter
 from lucid._ops._products import _dot_adapter, _inner_adapter, _outer_adapter
@@ -491,7 +492,7 @@ _REGISTRY: list[OpEntry] = [
     OpEntry("fmod",      A._make_arith_adapter(_R.fmod),      2, method_name="fmod",      free_fn_name="fmod"),
     OpEntry("remainder", A._make_arith_adapter(_R.remainder), 2, method_name="remainder", free_fn_name="remainder"),
     OpEntry("hypot",     A._make_arith_adapter(_R.hypot),     2, method_name="hypot",     free_fn_name="hypot"),
-    OpEntry("logaddexp", A._make_arith_adapter(_R.logaddexp), 2, method_name="logaddexp", free_fn_name="logaddexp"),
+    OpEntry("logaddexp", A._make_arith_adapter(_logaddexp), 2, method_name="logaddexp", free_fn_name="logaddexp"),
     OpEntry("nextafter", A._make_arith_adapter(_R.nextafter), 2, method_name="nextafter", free_fn_name="nextafter"),
 
     # ── reduction compositions ──────────────────────────────────────────────

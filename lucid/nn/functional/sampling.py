@@ -9,6 +9,7 @@ import lucid as _lucid
 from lucid._C import engine as _C_engine
 from lucid._dispatch import _unwrap, _wrap
 from lucid._ops._autocast import _autocast_entry
+from lucid._ops._real_lanes import _cpu_by_lanes
 from lucid._ops._bool_refusal import (
     refuse as _refuse,
     refuse_complex as _refuse_complex,
@@ -424,7 +425,9 @@ def unfold(
             (stride, "stride"),
         )
     )
-    out = _C_engine.nn.unfold(_unwrap(xb), kernel, strides, pads, dilations)
+    out = _cpu_by_lanes(
+        lambda x: _C_engine.nn.unfold(x, kernel, strides, pads, dilations), _unwrap(xb)
+    )
     return _drop_batch_axis(_wrap(out), unbatched)
 
 
@@ -500,7 +503,9 @@ def fold(
             (stride, "stride"),
         )
     )
-    out = _C_engine.nn.fold(_unwrap(xb), size, kernel, strides, pads, dilations)
+    out = _cpu_by_lanes(
+        lambda x: _C_engine.nn.fold(x, size, kernel, strides, pads, dilations), _unwrap(xb)
+    )
     return _drop_batch_axis(_wrap(out), unbatched)
 
 

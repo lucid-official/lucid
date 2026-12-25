@@ -426,9 +426,9 @@ def rms_norm(
     # normalise, and restore the shape.  Without this ``normalized_shape`` was
     # accepted and ignored: every call normalised over the final axis whatever
     # was asked for.
-    C = 1
-    for d in norm_shape:
-        C *= d
+    C = math.prod(norm_shape)
+    if input.is_complex():
+        return _complex_rms_norm(input, C, len(norm_shape), weight, eps)
     w = (
         _unwrap(weight)
         if weight is not None
@@ -443,6 +443,33 @@ def rms_norm(
     w_flat = w if len(w.shape) == 1 else _unwrap(_wrap(w).reshape(C))
     out = _wrap(_C_engine.nn.rms_norm(_unwrap(flat), w_flat, eps))
     return out.reshape(*orig_shape)
+
+
+def _complex_rms_norm(
+    x: Tensor, count: int, trailing: int, weight: Tensor | None, eps: float
+) -> Tensor:
+    """:func:`rms_norm` of a complex ``x``, whose kernels are real only (LCD-667).
+
+    The mean is of ``x * x``, not of ``|x|**2``, and its root is the principal
+    complex one, as the reference has them.  ``weight`` is complex of ``x``'s
+    dtype or real of its precision.
+    """
+    shape = tuple(int(d) for d in x.shape)
+    flat = x.reshape(*shape[: len(shape) - trailing], count)
+    out = flat * ((flat * flat).mean(dim=-1, keepdim=True) + eps).rsqrt()
+    if weight is not None:
+        part = _C_engine.real(_unwrap(x)).dtype
+        if _unwrap(weight).dtype not in (_unwrap(x).dtype, part):
+            raise _C_engine.DtypeMismatch(
+                f"rms_norm: a {x.dtype} input takes a weight of its dtype or of its "
+                f"real precision, got {weight.dtype}"
+            )
+        if weight.numel() != count:
+            raise _C_engine.InvalidArgument(
+                f"rms_norm: weight must hold {count} elements, got {weight.numel()}"
+            )
+        out = out * weight.reshape(count)
+    return out.reshape(*shape)
 
 
 def _fold_instance_stats(

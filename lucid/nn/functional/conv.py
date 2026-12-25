@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, NamedTuple
 
 from lucid._C import engine as _C_engine
 from lucid._dispatch import _unwrap, _wrap
+from lucid._ops._real_lanes import _COMPLEX, _gauss_product
 from lucid._scalar_args import _as_int
 from lucid.nn.functional._spatial_args import (
     _add_batch_axis,
@@ -40,6 +41,30 @@ _CONV_TRANSPOSE: dict[int, Callable[..., _C_engine.TensorImpl]] = {
     2: _C_engine.nn.conv_transpose2d,
     3: _C_engine.nn.conv_transpose3d,
 }
+
+
+def _convolve(
+    kernel: Callable[..., _C_engine.TensorImpl],
+    x: _C_engine.TensorImpl,
+    w: _C_engine.TensorImpl,
+    b: _C_engine.TensorImpl | None,
+    *geometry: object,
+) -> _C_engine.TensorImpl:
+    """``kernel(x, w, b, *geometry)``, a complex one from three real convolutions.
+
+    Only operands of one complex dtype are split; anything else goes to the
+    engine as it is, which refuses a mixture, as the reference does.
+    """
+    dtype = w.dtype
+    if dtype not in _COMPLEX or x.dtype != dtype or (b is not None and b.dtype != dtype):
+        return kernel(x, w, b, *geometry)
+
+    def real(
+        xr: _C_engine.TensorImpl, wr: _C_engine.TensorImpl, br: _C_engine.TensorImpl | None
+    ) -> _C_engine.TensorImpl:
+        return kernel(xr, wr, br, *geometry)
+
+    return _gauss_product(real, x, w, b)
 
 
 class _ConvArgs(NamedTuple):
@@ -82,7 +107,7 @@ def _convnd(
         xb = _pad(xb, tuple(flat), mode=_PAD_MODE[padding_mode])
         before = (0,) * n
     b = _unwrap(bias) if bias is not None else None
-    out = _wrap(_CONV[n](_unwrap(xb), _unwrap(weight), b, *s, *before, *d, groups))
+    out = _wrap(_convolve(_CONV[n], _unwrap(xb), _unwrap(weight), b, *s, *before, *d, groups))
     return _drop_batch_axis(out, unbatched)
 
 
@@ -117,7 +142,7 @@ def _conv_transposend(
         b = _unwrap(bias)
     else:
         b = _C_engine.zeros([int(wi.shape[1]) * groups], wi.dtype, wi.device)
-    out = _wrap(_CONV_TRANSPOSE[n](_unwrap(xb), wi, b, *s, *p, *out_pad, *d, groups))
+    out = _wrap(_convolve(_CONV_TRANSPOSE[n], _unwrap(xb), wi, b, *s, *p, *out_pad, *d, groups))
     return _drop_batch_axis(out, unbatched)
 
 

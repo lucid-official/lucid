@@ -14,6 +14,7 @@ autograd gradients remain correct.
 from typing import TYPE_CHECKING
 from lucid._C import engine as _C_engine
 from lucid._dispatch import _unwrap, _wrap
+from lucid._ops._real_lanes import _COMPLEX, _gauss_product
 from lucid._types import GeluApproximate
 
 if TYPE_CHECKING:
@@ -132,6 +133,8 @@ def bilinear(input1: Tensor, input2: Tensor, weight: Tensor, bias: Tensor | None
     :math:`W_k = u_k v_k^\top` is rank-one (the *factorised bilinear*
     trick).
 
+    Complex operands must all be of one dtype; nothing is conjugated.
+
     Examples
     --------
     >>> import lucid
@@ -145,9 +148,37 @@ def bilinear(input1: Tensor, input2: Tensor, weight: Tensor, bias: Tensor | None
     # The bias goes to the engine with the other operands, so the op's
     # autocast row (WIDEST on Metal) covers it too.
     bias_impl = _unwrap(bias) if bias is not None else None
-    return _wrap(
-        _C_engine.nn.bilinear_layer(_unwrap(input1), _unwrap(input2), _unwrap(weight), bias_impl)
-    )
+    x1, x2, w = _unwrap(input1), _unwrap(input2), _unwrap(weight)
+    bias_dtype = w.dtype if bias_impl is None else bias_impl.dtype
+    if w.dtype in _COMPLEX and x1.dtype == x2.dtype == bias_dtype == w.dtype:
+        return _wrap(_complex_bilinear(x1, x2, w, bias_impl))
+    return _wrap(_C_engine.nn.bilinear_layer(x1, x2, w, bias_impl))
+
+
+def _complex_bilinear(
+    x1: _C_engine.TensorImpl,
+    x2: _C_engine.TensorImpl,
+    w: _C_engine.TensorImpl,
+    bias: _C_engine.TensorImpl | None,
+) -> _C_engine.TensorImpl:
+    """``x1^T W x2 + bias`` of complex operands, nothing conjugated.
+
+    Gauss's three products over ``x1`` and ``W``, once for each lane of ``x2``:
+    ``y(x2.real) + 1j * y(x2.imag)``.  The engine's real kernel checks the shapes.
+    """
+
+    def lane(part: _C_engine.TensorImpl, b: _C_engine.TensorImpl | None) -> _C_engine.TensorImpl:
+        def real(
+            a: _C_engine.TensorImpl, v: _C_engine.TensorImpl, c: _C_engine.TensorImpl | None
+        ) -> _C_engine.TensorImpl:
+            return _C_engine.nn.bilinear_layer(a, part, v, c)
+
+        return _gauss_product(real, x1, w, b)
+
+    by_real = lane(_C_engine.real(x2), bias)
+    by_imag = lane(_C_engine.imag(x2), None if bias is None else _C_engine.zeros_like(bias))
+    times_i = _C_engine.complex(_C_engine.neg(_C_engine.imag(by_imag)), _C_engine.real(by_imag))
+    return _C_engine.add(by_real, times_i)
 
 
 # ── Phase 19: Fused forward kernels ──────────────────────────────────────────
