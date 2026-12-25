@@ -1259,7 +1259,7 @@ def diag_embed(input: Tensor, offset: int = 0, dim1: int = -2, dim2: int = -1) -
     # Selected, not multiplied by the identity: ``0 * inf`` would give the
     # input a NaN from an off-diagonal gradient, and the result one from an
     # infinite input.  The 0 is the input's dtype, so a bool stays bool.
-    off = zeros(())
+    off = zeros(1)
     if offset == 0:
         out = lucid.where(on_diagonal, input.reshape(batch_shape + [n, 1]), off)
     else:
