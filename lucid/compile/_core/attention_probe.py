@@ -25,7 +25,7 @@ from typing import TYPE_CHECKING
 from lucid._C import engine as _C_engine
 
 if TYPE_CHECKING:
-    from lucid._C.engine.compile import TraceGraph
+    from lucid._C.engine.compile import TraceGraph as _C_TraceGraph
 
 _lock = threading.Lock()
 _probed = False
@@ -53,7 +53,7 @@ _ENVELOPE: tuple[tuple[int, int, int, int], ...] = (
 _PROBE_TRIGGER_OPS: frozenset[str] = frozenset({"softmax", "scaled_dot_product_attention"})
 
 
-def maybe_probe_for_graph(graph: TraceGraph) -> None:
+def maybe_probe_for_graph(graph: _C_TraceGraph) -> None:
     """Run the capability probe iff ``graph`` contains an attention op.
 
     The probe only matters for attention, so skip it entirely for

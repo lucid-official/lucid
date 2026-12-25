@@ -478,15 +478,15 @@ def _render_subnamespace(prefix: str, ns_class_name: str, mod: types.ModuleType)
 
 
 def gen_engine_pyi() -> tuple[str, int]:
-    from lucid._C import engine as e
+    from lucid._C import engine as _C_engine
 
     # Every registered schema, then every table row: an engine composite has
     # a row but no schema.
     policy_map: dict[str, tuple[str, str]] = {}
     try:
-        for schema in e.op_registry_all():
+        for schema in _C_engine.op_registry_all():
             policy_map[schema.name] = (str(schema.amp_policy), str(schema.amp_policy_cpu))
-        for name, metal, cpu in e.amp_policy_table():
+        for name, metal, cpu in _C_engine.amp_policy_table():
             policy_map[name] = (str(metal), str(cpu))
     except Exception:
         pass
@@ -495,43 +495,43 @@ def gen_engine_pyi() -> tuple[str, int]:
 
     top_classes = _topo_sort_classes(
         [
-            getattr(e, k)
-            for k in sorted(dir(e))
-            if not k.startswith("__") and isinstance(getattr(e, k), type)
+            getattr(_C_engine, k)
+            for k in sorted(dir(_C_engine))
+            if not k.startswith("__") and isinstance(getattr(_C_engine, k), type)
         ]
     )
     for cls in top_classes:
         out.extend(_render_class(cls))
         out.append("")
 
-    for mod_name in sorted(dir(e)):
+    for mod_name in sorted(dir(_C_engine)):
         if mod_name.startswith("__") or mod_name == "compile":
             continue
-        mod = getattr(e, mod_name)
+        mod = getattr(_C_engine, mod_name)
         if isinstance(mod, types.ModuleType):
             ns_cls = f"_{mod_name}_namespace"
             out.extend(_render_subnamespace(mod_name, ns_cls, mod))
             out.append(f"{mod_name}: {ns_cls}")
             out.append("")
 
-    for k in sorted(dir(e)):
+    for k in sorted(dir(_C_engine)):
         if k.startswith("__"):
             continue
-        val = getattr(e, k)
+        val = getattr(_C_engine, k)
         if not isinstance(val, (type, types.ModuleType)) and not callable(val):
             out.append(f"{k}: {type(val).__name__}")
     out.append("")
 
     fn_names = sorted(
         k
-        for k in dir(e)
+        for k in dir(_C_engine)
         if not k.startswith("__")
         and k not in SKIP_PRIVATE_ENGINE_FNS
-        and not isinstance(getattr(e, k), (type, types.ModuleType))
-        and callable(getattr(e, k))
+        and not isinstance(getattr(_C_engine, k), (type, types.ModuleType))
+        and callable(getattr(_C_engine, k))
     )
     for name in fn_names:
-        fn = getattr(e, name)
+        fn = getattr(_C_engine, name)
         sigs = _callable_sigs(name, fn, qualname=name, is_method=False, collapse_tensor_tuples=True)
         comment = _amp_policy_comment(name, policy_map)
         for sig in sigs:

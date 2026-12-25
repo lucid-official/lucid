@@ -76,7 +76,7 @@ from lucid.nn.module import Module, _ModuleWrapper
 from lucid.nn.parameter import Parameter
 
 if TYPE_CHECKING:
-    from lucid._C.engine.compile import TraceGraph, Tracer
+    from lucid._C.engine.compile import TraceGraph as _C_TraceGraph, Tracer as _C_Tracer
     from lucid._tensor.tensor import Tensor
     from lucid.compile._core.trace_context import CompileAttempt
     from lucid.nn.module import Module
@@ -1198,7 +1198,7 @@ class CompiledModule[**P, R](_ModuleWrapper):
 
     def _emit(
         self,
-        graph: TraceGraph,
+        graph: _C_TraceGraph,
         ext: dict[int, object],
         use_dynamic: bool,
         explicit_outputs: list[int],
@@ -1253,7 +1253,7 @@ class CompiledModule[**P, R](_ModuleWrapper):
 
     def _trace_forward(
         self, args: tuple[object, ...], kwargs: dict[str, object]
-    ) -> tuple[Tracer, object, list[int], HeldWrites] | TraceAnswer[object] | None:
+    ) -> tuple[_C_Tracer, object, list[int], HeldWrites] | TraceAnswer[object] | None:
         """Trace ``self._model(*args, **kwargs)`` in the caller's grad mode.
 
         Returns the tracer and what the call's result becomes, not the result:

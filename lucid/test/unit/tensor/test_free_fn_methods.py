@@ -361,7 +361,7 @@ def test_signbit_reads_the_sign_bit_of_a_negative_zero(ref: ModuleType) -> None:
 def test_signbit_copysign_and_atan2_preserve_ieee_signs_across_special_values(
     ref: ModuleType, device: str, dtype: lucid.dtype
 ) -> None:
-    from lucid._C import _C_engine
+    from lucid._C import engine as _C_engine
     from lucid._dispatch import _wrap
 
     ref_dtype = getattr(ref, str(dtype).split(".")[-1])

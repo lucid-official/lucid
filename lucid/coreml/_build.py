@@ -44,8 +44,7 @@ from lucid.coreml._spec import (
 )
 
 if TYPE_CHECKING:
-    from lucid._C.engine import BlobWriter, MilProgram, PackagePaths
-    from lucid._C.engine.compile import TraceGraph, TraceNode, Tracer
+    from lucid._C.engine.compile import Tracer as _C_Tracer
     from lucid._tensor.tensor import Tensor
     from lucid.nn.module import Module
 
@@ -414,7 +413,7 @@ def _bind_traced_inputs(
     held: list[_C_engine.TensorImpl],
     written: set[int],
     feeds: dict[int, _C_engine.TensorImpl],
-    tracer: Tracer,
+    tracer: _C_Tracer,
 ) -> list[tuple[str, int, Tensor]]:
     """Bind each example input to its trace value id."""
     feed_of = {id(impl): int(tid) for tid, impl in feeds.items()}
@@ -431,7 +430,7 @@ def _bind_traced_inputs(
 
 
 def _bind_traced_outputs(
-    selected: list[tuple[str, Tensor]], answered: dict[str, Tensor], tracer: Tracer
+    selected: list[tuple[str, Tensor]], answered: dict[str, Tensor], tracer: _C_Tracer
 ) -> list[tuple[str, int, Tensor]]:
     """Bind each selected output to its trace value id."""
     outputs: list[tuple[str, int, Tensor]] = []
@@ -449,7 +448,7 @@ def _bind_traced_outputs(
 
 
 def _restore_traced_examples(
-    tracer: Tracer | None, examples: list[tuple[str, Tensor]], held: list[_C_engine.TensorImpl]
+    tracer: _C_Tracer | None, examples: list[tuple[str, Tensor]], held: list[_C_engine.TensorImpl]
 ) -> list[tuple[str, bool]]:
     if tracer is not None:
         tracer.restore_outside_writes()
@@ -487,7 +486,7 @@ def trace(model: Module, example: object, *, output_field: str | None = None) ->
     """
     examples, by_keyword = _named_examples(example)
     held = [_unwrap(tensor) for _name, tensor in examples]
-    tracer: Tracer | None = None
+    tracer: _C_Tracer | None = None
     try:
         with _observers_paused(model):
             before = _buffer_marks(model)
@@ -788,8 +787,8 @@ class Builder:
 
     def __init__(
         self,
-        program: MilProgram,
-        blob: BlobWriter,
+        program: _C_engine.MilProgram,
+        blob: _C_engine.BlobWriter,
         body_mil: int = 0,
         body_blob: int = 0,
         half: bool = False,
@@ -1580,7 +1579,7 @@ def _lift_draws(graph: Any, traced_values: dict[int, Any]) -> list[tuple[str, in
     return lifted
 
 
-def _tall_unit_ids(graph: TraceGraph, handled: set[int]) -> set[int]:
+def _tall_unit_ids(graph: _C_engine.compile.TraceGraph, handled: set[int]) -> set[int]:
     tall: set[int] = set()
     for op in graph.ops:
         for out in op.outputs:
@@ -1882,11 +1881,11 @@ class _BuildCtx:
     half_io: bool
     body_mil: int
     body_blob: int
-    paths: PackagePaths = dataclasses.field(init=False)
-    blob: BlobWriter = dataclasses.field(init=False)
-    program: MilProgram = dataclasses.field(init=False)
+    paths: _C_engine.PackagePaths = dataclasses.field(init=False)
+    blob: _C_engine.BlobWriter = dataclasses.field(init=False)
+    program: _C_engine.MilProgram = dataclasses.field(init=False)
     builder: Builder = dataclasses.field(init=False)
-    graph: TraceGraph = dataclasses.field(init=False)
+    graph: _C_engine.compile.TraceGraph = dataclasses.field(init=False)
     feeds: dict[int, _C_engine.TensorImpl] = dataclasses.field(default_factory=dict)
     inputs: list[tuple[str, int, Tensor]] = dataclasses.field(default_factory=list)
     outputs: list[tuple[str, int, Tensor]] = dataclasses.field(default_factory=list)
@@ -2243,7 +2242,7 @@ def _emit_folded_constants(ctx: _BuildCtx) -> None:
             break
 
 
-def _try_emit_staged_rewrite(ctx: _BuildCtx, op: TraceNode, head: int) -> bool:
+def _try_emit_staged_rewrite(ctx: _BuildCtx, op: _C_engine.compile.TraceNode, head: int) -> bool:
     """Emit a window or zero-stuffing rewrite if ``head`` starts one."""
     plan = ctx.rewrites.get(head)
     if plan is not None:
@@ -2272,7 +2271,7 @@ def _try_emit_staged_rewrite(ctx: _BuildCtx, op: TraceNode, head: int) -> bool:
     return False
 
 
-def _operand_names(ctx: _BuildCtx, op: TraceNode) -> list[str]:
+def _operand_names(ctx: _BuildCtx, op: _C_engine.compile.TraceNode) -> list[str]:
     """What ``op`` reads, less the zero biases the package leaves out."""
     return [
         _named(ctx.names, i, f"operation {op.name!r}")
@@ -2281,7 +2280,7 @@ def _operand_names(ctx: _BuildCtx, op: TraceNode) -> list[str]:
     ]
 
 
-def _emit_single_op(ctx: _BuildCtx, op: TraceNode) -> None:
+def _emit_single_op(ctx: _BuildCtx, op: _C_engine.compile.TraceNode) -> None:
     """Emit one reachable traced operation into ``ctx.program``."""
     builder = ctx.builder
     emitter = EMITTERS.get(op.name)

@@ -110,7 +110,7 @@ def _integer_cases():
                         pytest.mark.xfail(
                             raises=ValueError,
                             strict=True,
-                            reason="no int64 scatter_amax/amin kernel on Metal",
+                            reason="LCD-1185: no int64 scatter_amax/amin kernel on Metal",
                         ),
                     )
                 for include_self in (True, False):

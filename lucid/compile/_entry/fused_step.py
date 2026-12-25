@@ -113,7 +113,11 @@ from lucid._dispatch import _unwrap as _unwrap_hot
 import lucid as _lucid_hot
 
 if TYPE_CHECKING:
-    from lucid._C.engine.compile import CompiledExecutable, TraceGraph, Tracer
+    from lucid._C.engine.compile import (
+        CompiledExecutable as _C_CompiledExecutable,
+        TraceGraph as _C_TraceGraph,
+        Tracer as _C_Tracer,
+    )
     from lucid._tensor.tensor import Tensor
     from lucid.amp.grad_scaler import GradScaler
     from lucid.compile._core.trace_context import CompileAttempt
@@ -136,8 +140,8 @@ _MAX_PLANS: int = 8
 class _FusedTrace:
     """Raw outputs captured while tracing forward + loss + optimizer update."""
 
-    tracer: Tracer
-    graph: TraceGraph
+    tracer: _C_Tracer
+    graph: _C_TraceGraph
     ext: dict[int, _C_engine.TensorImpl]
     loss: Tensor
     loss_for_bwd: Tensor
@@ -356,7 +360,7 @@ def _fallback_category(why: Exception) -> str:
     return "first-run" if is_first_run_failure(why) else "lowering"
 
 
-def _loss_ancestors(graph: TraceGraph, loss_id: int) -> set[int]:
+def _loss_ancestors(graph: _C_TraceGraph, loss_id: int) -> set[int]:
     """Every trace id a gradient of ``loss_id`` flows back to (itself included).
 
     One reverse walk over the ops recorded so far — the forward and the
@@ -390,7 +394,7 @@ def _loss_ancestors(graph: TraceGraph, loss_id: int) -> set[int]:
 class _FusedPlan:
     """One compiled fused step: its executable and how to feed / drain it."""
 
-    exe: CompiledExecutable
+    exe: _C_CompiledExecutable
     members: tuple[int, ...]
     layout: _ScalarLayout
     resolvers: list[Callable[[], _C_engine.TensorImpl]]
@@ -406,7 +410,7 @@ class _FusedPlan:
 
 
 def _verify_target_shapes(
-    graph: TraceGraph, checked_ids: list[int], output_targets: list[Tensor]
+    graph: _C_TraceGraph, checked_ids: list[int], output_targets: list[Tensor]
 ) -> None:
     """Guard against misordering between ``checked_ids`` and ``output_targets``."""
     id_to_shape: dict[int, tuple[int, ...]] = {}
@@ -423,7 +427,7 @@ def _verify_target_shapes(
             )
 
 
-def _require_tid(tracer: Tracer, t: Tensor, msg: str) -> int:
+def _require_tid(tracer: _C_Tracer, t: Tensor, msg: str) -> int:
     """Return the trace ID for ``t``, raising ``RuntimeError(msg)`` if absent."""
     tid = tracer.read_id(_unwrap_hot(t))
     if tid is None:
@@ -837,7 +841,7 @@ class _FusedStep:
         self._refresh_scaler_scalars()
         return True
 
-    def _resolve_members(self, tracer: Tracer, loss_for_bwd: Tensor) -> tuple[int, ...]:
+    def _resolve_members(self, tracer: _C_Tracer, loss_for_bwd: Tensor) -> tuple[int, ...]:
         """Find participating parameters that require grad and reach the loss."""
         from lucid._dispatch import _unwrap
 
@@ -1053,7 +1057,7 @@ class _FusedStep:
         if traced.unscaled_loss_tid is not None:
             traced.output_target_ids.append(traced.unscaled_loss_tid)
 
-    def _compile_fused_executable(self, traced: _FusedTrace) -> CompiledExecutable:
+    def _compile_fused_executable(self, traced: _FusedTrace) -> _C_CompiledExecutable:
         """Lower the combined forward+backward+optimizer trace into an executable."""
         import os as _os
 
@@ -1099,7 +1103,7 @@ class _FusedStep:
         return lambda: _unwrap_hot(self._current_args[slot])
 
     def _build_resolvers(
-        self, exe: CompiledExecutable, traced: _FusedTrace, args: tuple[Tensor, ...]
+        self, exe: _C_CompiledExecutable, traced: _FusedTrace, args: tuple[Tensor, ...]
     ) -> list[Callable[[], _C_engine.TensorImpl]]:
         """Build per-input resolvers mapping ``exe.input_ids`` to live ``TensorImpl``s."""
         from lucid._tensor.tensor import Tensor

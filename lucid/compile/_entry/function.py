@@ -42,7 +42,7 @@ from lucid.compile._core.custom_backward import refuse_custom_backward
 from lucid.compile._entry.step import _ExecutableLike, _GradTargets, _grad_slots, _grad_targets
 
 if TYPE_CHECKING:
-    from lucid._C.engine.compile import Tracer
+    from lucid._C.engine.compile import Tracer as _C_Tracer
     from lucid.compile._core.buffer_writes import CarriedWrites
     from lucid.nn.module import Module
     from lucid.nn.parameter import Parameter
@@ -134,7 +134,7 @@ def _eager_step(model: Module, x: Tensor, loss_fn: Callable[[Tensor], Tensor], w
 
 def _trace_loss(
     model: Module, x: Tensor, loss_fn: Callable[[Tensor], Tensor]
-) -> tuple[Tracer, Tensor]:
+) -> tuple[_C_Tracer, Tensor]:
     """Trace the forward and loss in grad mode; a forward that raises completes the
     call first (:func:`~lucid.compile._core.buffer_writes.completes_on_raise`)."""
     from lucid.compile._core.buffer_writes import completes_on_raise
@@ -167,7 +167,7 @@ def _refuse_cumulative_norm(model: Module) -> None:
         )
 
 
-def _carried_writes(tracer: Tracer, model: Module, x: Tensor) -> CarriedWrites:
+def _carried_writes(tracer: _C_Tracer, model: Module, x: Tensor) -> CarriedWrites:
     """What the executable writes back after a run: statistics, counters, in-place writes.
 
     The same plan the other entries carry (:func:`carried_writes`).  Nothing is held

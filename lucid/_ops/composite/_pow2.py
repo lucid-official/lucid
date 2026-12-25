@@ -50,7 +50,7 @@ from typing import final, override
 
 import lucid
 from lucid import _promotion
-from lucid._C import _C_engine
+from lucid._C import engine as _C_engine
 from lucid._dispatch import _wrap
 from lucid._ops.composite._shared import _is_tensor
 from lucid._tensor.tensor import Tensor

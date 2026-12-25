@@ -60,7 +60,7 @@ class _ExecutableLike(Protocol):
 
 
 if TYPE_CHECKING:
-    from lucid._C.engine.compile import Tracer
+    from lucid._C.engine.compile import Tracer as _C_Tracer
     from lucid.compile._core.fallback import EagerFallbackSet
     from lucid.compile._core.signature import CacheKey
     from lucid._tensor.tensor import Tensor
@@ -176,7 +176,7 @@ def _input_grad_targets(
 
 
 def _loose_grad_targets(
-    tracer: Tracer, ext: dict[int, object], taken: list[int]
+    tracer: _C_Tracer, ext: dict[int, object], taken: list[int]
 ) -> tuple[list[int], tuple[_C_engine.TensorImpl, ...]]:
     """The feeds that require grad and belong to neither the model nor the call.
 
@@ -216,7 +216,7 @@ class _GradTargets(NamedTuple):
 
 
 def _grad_targets(
-    tracer: Tracer, params: list[Parameter], x_args: tuple[Tensor, ...]
+    tracer: _C_Tracer, params: list[Parameter], x_args: tuple[Tensor, ...]
 ) -> _GradTargets:
     """The model's parameters, the call's tensors and the loss's own that need a gradient."""
     ext = tracer.external_feeds
@@ -229,7 +229,7 @@ def _grad_targets(
 
 
 def _watched_feeds(
-    tracer: Tracer, params: list[Parameter], x_args: tuple[Tensor, ...]
+    tracer: _C_Tracer, params: list[Parameter], x_args: tuple[Tensor, ...]
 ) -> tuple[tuple[_C_engine.TensorImpl, bool], ...]:
     """Each outside feed that is neither a model parameter nor a call tensor, with its grad need.
 
@@ -297,7 +297,7 @@ def _build_input_source(
 
 
 def _lower_step_executable(
-    tracer: Tracer,
+    tracer: _C_Tracer,
     ext: dict[int, object],
     loss_id: int,
     param_ids: list[int],
@@ -758,7 +758,7 @@ def _answered_or_eager(
 
 def _trace_step(
     model: Module, loss_fn: Callable[..., Tensor], x_args: tuple[Tensor, ...]
-) -> tuple[Tracer, Tensor] | None:
+) -> tuple[_C_Tracer, Tensor] | None:
     """Trace ``model`` + ``loss_fn`` in the caller's grad mode, declining on tensor hooks."""
     from lucid.compile._core.buffer_writes import completes_on_raise
     from lucid.compile._core.trace_context import notice_if_tensor_hook_error, recording

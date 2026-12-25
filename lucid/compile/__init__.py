@@ -87,10 +87,9 @@ from lucid._types import _ModuleOutput
 from lucid.nn.module import Module as _Module
 
 if TYPE_CHECKING:
-    # The Tracer class lives in the `_C.engine.compile` sub-module.  The
-    # bare attribute reference at runtime works under Python 3.14's lazy
-    # annotation evaluation (PEP 649); we only need the import for the
-    # static type checker.
+    # The Tracer class lives in the `_C.engine.compile` sub-module.  Python
+    # 3.14 evaluates annotations lazily (PEP 649); the import is here for
+    # them and for the static type checker.
     #
     # The trailing imports below mirror the names served by the runtime
     # ``__getattr__`` lazy loader: they exist purely so static tools
@@ -98,7 +97,7 @@ if TYPE_CHECKING:
     # ``__all__`` surface.  Runtime resolution still flows through
     # ``__getattr__`` to keep the heavy ``lucid.nn`` / ``lucid.autograd``
     # imports out of package init.
-    from lucid._C.engine.compile import Tracer
+    from lucid._C.engine.compile import Tracer as _C_Tracer
     from lucid.compile._entry.module import CompiledModule
     from lucid.compile._debug.diagnose import DiagnosisReport, OpInfo, diagnose
     from lucid.compile._entry.decode_step import compiled_decode_step
@@ -107,6 +106,9 @@ if TYPE_CHECKING:
     from lucid.compile._optim.compiler import compile_optimizer
     from lucid.compile._entry.step import make_step
     from lucid.nn.module import Module
+
+# Readable as ``lucid.compile.Tracer``; not part of ``__all__``.
+Tracer = _C_engine.compile.Tracer
 
 __all__ = [
     "_tracing",
@@ -436,7 +438,7 @@ def _refuse_if_already_recording() -> None:
 @contextmanager
 def _tracing(
     watch: Iterable[object] = (), module: _Module | None = None, *, fold_constants: bool = False
-) -> Iterator[Tracer]:
+) -> Iterator[_C_Tracer]:
     """Install a fresh :class:`Tracer` for the calling thread.
 
     Every op dispatched inside the ``with`` block enters its

@@ -28,8 +28,8 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, final
 
 if TYPE_CHECKING:
-    from lucid._C.engine import TensorImpl
-    from lucid._C.engine.compile import TraceGraph, Tracer
+    from lucid._C.engine import TensorImpl as _C_TensorImpl
+    from lucid._C.engine.compile import TraceGraph as _C_TraceGraph, Tracer as _C_Tracer
     from lucid.nn.module import Module
 
 __all__ = ["BnWriteback", "bn_statistics_lost", "model_has_cumulative_bn", "bn_writeback_targets"]
@@ -77,8 +77,8 @@ def model_has_cumulative_bn(model: Module, *, training_only: bool = False) -> bo
 
 
 def bn_writeback_targets(
-    graph: object, ext: dict[int, TensorImpl]
-) -> list[tuple[int, int, TensorImpl]]:
+    graph: object, ext: dict[int, _C_TensorImpl]
+) -> list[tuple[int, int, _C_TensorImpl]]:
     """Collect the running-stat write-back targets for every fused-momentum BN.
 
     One ``(feed_id, out_id, buffer_impl)`` triple is produced per live running-stat
@@ -103,7 +103,7 @@ def bn_writeback_targets(
         EMA output (``outputs[1]/[2]``), and ``buffer_impl`` the live module
         buffer the new value must be copied/swapped into.
     """
-    targets: dict[int, tuple[int, int, TensorImpl]] = {}
+    targets: dict[int, tuple[int, int, _C_TensorImpl]] = {}
     owners = {feed_id: (feed_id, impl) for feed_id, impl in ext.items()}
     ops = getattr(graph, "ops", [])
     for node in ops:
@@ -123,7 +123,7 @@ def bn_writeback_targets(
     return list(targets.values())
 
 
-def bn_statistics_lost(graph: TraceGraph, carried: Collection[int]) -> bool:
+def bn_statistics_lost(graph: _C_TraceGraph, carried: Collection[int]) -> bool:
     """Whether a batch norm handed out a statistic that nothing writes back.
 
     The statistics of a tensor with no feed of its own, a view taken in the call
@@ -155,7 +155,7 @@ def bn_statistics_lost(graph: TraceGraph, carried: Collection[int]) -> bool:
     return False
 
 
-def bn_counter_targets(model: Module, tracer: Tracer) -> list[tuple[Module, int]]:
+def bn_counter_targets(model: Module, tracer: _C_Tracer) -> list[tuple[Module, int]]:
     """Map observed training BN nodes to their live counters and call counts.
 
     A registered but uncalled layer must not advance. Counting trace nodes also
@@ -251,12 +251,12 @@ class BnWriteback:
         Each layer the trace ran in training mode, and how many times.
     """
 
-    buffers: tuple[TensorImpl, ...] = ()
+    buffers: tuple[_C_TensorImpl, ...] = ()
     out_ids: tuple[int, ...] = ()
     counters: tuple[tuple[Module, int], ...] = ()
 
     @classmethod
-    def of(cls, model: Module, tracer: Tracer) -> BnWriteback:
+    def of(cls, model: Module, tracer: _C_Tracer) -> BnWriteback:
         """Read it off a finished trace of ``model``.
 
         Parameters
@@ -278,7 +278,7 @@ class BnWriteback:
             counters=tuple(bn_counter_targets(model, tracer)),
         )
 
-    def apply(self, stats: Sequence[TensorImpl]) -> None:
+    def apply(self, stats: Sequence[_C_TensorImpl]) -> None:
         """Write a run's statistics into the buffers and advance the counters.
 
         The statistics go in through :func:`~lucid.compile._core.buffer_writes.write_back`,

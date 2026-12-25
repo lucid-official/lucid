@@ -381,7 +381,7 @@ enforce = [
 [rule.allowlist]
 source = "tools.check_source_rules:EXEMPTIONS"
 match = "rule='engine-alias'"
-ceiling = 44
+ceiling = 0
 
 [[rule.control]]
 kind = "seed"
@@ -554,7 +554,7 @@ enforce = [
 [rule.allowlist]
 source = "tools.check_source_rules:EXEMPTIONS"
 match = "rule='xfail-pin'"
-ceiling = 10
+ceiling = 8
 
 [[rule.control]]
 kind = "seed"

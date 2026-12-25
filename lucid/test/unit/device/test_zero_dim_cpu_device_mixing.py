@@ -20,7 +20,7 @@ import numpy as np
 import pytest
 
 import lucid
-from lucid._C.engine import DeviceMismatch
+from lucid._C.engine import DeviceMismatch as _C_DeviceMismatch
 
 # ── Differentiable binary ops ───────────────────────────────────────────────
 
@@ -209,7 +209,7 @@ def test_binary_rejects_disallowed_cross_device_pairs(name, l_fn, _, a_spec, b_s
 
     a = _make(*a_spec)
     b = _make(*b_spec)
-    with pytest.raises(DeviceMismatch):
+    with pytest.raises(_C_DeviceMismatch):
         l_fn(a, b)
 
 
@@ -230,7 +230,7 @@ def test_nondiff_binary_rejects_disallowed_cross_device_pairs(name, l_fn, _, a_s
 
     a = _make(*a_spec)
     b = _make(*b_spec)
-    with pytest.raises(DeviceMismatch):
+    with pytest.raises(_C_DeviceMismatch):
         l_fn(a, b)
 
 
@@ -250,7 +250,7 @@ def test_bitwise_int_rejects_disallowed_cross_device_pairs(name, l_fn, _, a_spec
         arr = np.array(2, dtype=np.int32) if ndim == 0 else np.array([1, 6], dtype=np.int32)
         return lucid.tensor(arr, dtype=lucid.int32, device=dev)
 
-    with pytest.raises(DeviceMismatch):
+    with pytest.raises(_C_DeviceMismatch):
         l_fn(_make(*a_spec), _make(*b_spec))
 
 
@@ -348,7 +348,7 @@ def test_where_rejects_shaped_cpu_with_metal(cond_spec, x_spec, y_spec):
         dtype=lucid.float32,
         device=y_spec[1],
     )
-    with pytest.raises(DeviceMismatch):
+    with pytest.raises(_C_DeviceMismatch):
         lucid.where(cond, x, y)
 
 
@@ -418,7 +418,7 @@ def test_inplace_rejects_cpu_target_with_metal_rhs_or_shaped_cpu_rhs(name, l_fn,
         dtype=lucid.float32,
         device=b_spec[1],
     )
-    with pytest.raises(DeviceMismatch):
+    with pytest.raises(_C_DeviceMismatch):
         l_fn(a, b)
 
 

@@ -31,7 +31,7 @@ from types import ModuleType
 import pytest
 
 import lucid
-from lucid._C import _C_engine
+from lucid._C import engine as _C_engine
 from lucid.test._fixtures.devices import metal_available
 
 _INF, _NAN = math.inf, math.nan

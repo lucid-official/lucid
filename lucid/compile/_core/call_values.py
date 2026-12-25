@@ -27,7 +27,7 @@ from typing import TYPE_CHECKING, final
 
 if TYPE_CHECKING:
     from lucid._C import engine as _C_engine
-    from lucid._C.engine.compile import Tracer
+    from lucid._C.engine.compile import Tracer as _C_Tracer
 
 __all__ = ["CallValues"]
 
@@ -62,7 +62,7 @@ class CallValues:
         for impl in impls:
             self._by_id.setdefault(id(impl), (weakref.ref(impl), segment))
 
-    def made_by(self, segment: int, tracer: Tracer) -> None:
+    def made_by(self, segment: int, tracer: _C_Tracer) -> None:
         """Record what ``segment``'s finished trace made: every value it holds
         but was not fed.
 
@@ -83,7 +83,7 @@ class CallValues:
         del made, feeds
         self._by_id = {key: entry for key, entry in self._by_id.items() if entry[0]() is not None}
 
-    def foreign_read(self, segment: int, tracer: Tracer) -> int | None:
+    def foreign_read(self, segment: int, tracer: _C_Tracer) -> int | None:
         """The segment that made a value ``segment``'s finished trace was fed from outside.
 
         Parameters

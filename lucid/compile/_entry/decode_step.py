@@ -63,7 +63,7 @@ from lucid.compile._core.signature import TraceReads, tree_requires_grad
 from lucid.compile._core.signature_cache import SignatureCache
 
 if TYPE_CHECKING:
-    from lucid._C.engine.compile import Tracer
+    from lucid._C.engine.compile import Tracer as _C_Tracer
     from lucid._tensor.tensor import Tensor
     from lucid.compile._core.signature import CacheKey
     from lucid.nn.module import Module
@@ -186,7 +186,7 @@ def _trace_decode_step(
     adapter: Module,
     static_cache: StaticCache,
     snap: _CacheSnapshot,
-) -> tuple[Tracer, Tensor] | None:
+) -> tuple[_C_Tracer, Tensor] | None:
     """Record ``forward_fn(*call)`` under ``recording`` and validate the output."""
     from lucid._tensor.tensor import Tensor
     from lucid.compile._core.buffer_writes import completes_on_raise
@@ -215,7 +215,7 @@ def _trace_decode_step(
 
 
 def _carry_writes(
-    tracer: Tracer, adapter: Module, call: tuple[Tensor, Tensor]
+    tracer: _C_Tracer, adapter: Module, call: tuple[Tensor, Tensor]
 ) -> CarriedWrites | None:
     """What the executable must write back besides the cache buffers, or ``None``
     when the step has to run eagerly.
@@ -242,7 +242,7 @@ def _carry_writes(
 
 
 def _collect_cache_write_ids(
-    tracer: Tracer,
+    tracer: _C_Tracer,
     out: Tensor,
     static_cache: StaticCache,
     orig_key: list[Tensor],

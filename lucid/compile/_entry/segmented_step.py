@@ -77,7 +77,10 @@ from lucid.compile._core.rng_replay import advance_since, replayed
 from lucid.compile._core.signature import CacheKey, outside_feeds, tree_tensors
 
 if TYPE_CHECKING:
-    from lucid._C.engine.compile import CompiledExecutable, Tracer
+    from lucid._C.engine.compile import (
+        CompiledExecutable as _C_CompiledExecutable,
+        Tracer as _C_Tracer,
+    )
     from lucid._factories._generator import _StreamState
     from lucid.compile._core.rebound_slots import SlotWatch
     from lucid.compile._core.signature import ParamFingerprint
@@ -263,7 +266,7 @@ class _Segment:
 
 def _trace_segment_fn(
     watch: tuple[object, ...], fn: Callable[[], Tensor], owner: Module | None = None
-) -> tuple[Tracer, Tensor] | None:
+) -> tuple[_C_Tracer, Tensor] | None:
     """Trace *fn* in the caller's grad mode, returning ``None`` on a tensor hook or empty graph.
 
     The caller decides what becomes of the writes the trace made
@@ -288,7 +291,7 @@ def _trace_segment_fn(
 
 def _trace_segment_forward(
     seg: _Segment, x: Tensor, owner: Module
-) -> tuple[Tracer, Tensor] | TraceAnswer[Tensor] | None:
+) -> tuple[_C_Tracer, Tensor] | TraceAnswer[Tensor] | None:
     """Trace ``seg``'s forward at ``x``; the trace-time call stands as the
     segment's call when it wrote a tensor it made and Python keeps.
 
@@ -322,7 +325,7 @@ def _trace_segment_forward(
 
 def _trace_segment_backward(
     seg: _Segment, x: Tensor, go: Tensor, drew: dict[_C_engine.Generator, int]
-) -> Tracer | None:
+) -> _C_Tracer | None:
     """Trace ``sum(seg.forward_fn(x) * go)``, the forward again: whatever it
     writes was the forward trace's to stand for, so a write here refuses it.
 
@@ -361,8 +364,8 @@ def _grad_targets(x: Tensor, x_id: int, param_ids: list[int]) -> list[int]:
 
 
 def _lower_segment_forward(
-    tracer: Tracer, y_id: int, grad_target_ids: list[int], stats: Sequence[int]
-) -> CompiledExecutable | None:
+    tracer: _C_Tracer, y_id: int, grad_target_ids: list[int], stats: Sequence[int]
+) -> _C_CompiledExecutable | None:
     """A segment's forward executable, returning its output and then the
     BatchNorm ``stats``; ``None`` when it cannot be compiled."""
     from lucid.compile._core.custom_backward import CustomBackwardInTrace, refuse_custom_backward
@@ -386,8 +389,8 @@ def _lower_segment_forward(
 
 
 def _lower_segment_backward(
-    tracer: Tracer, loss_id: int, grad_target_ids: list[int]
-) -> CompiledExecutable | None:
+    tracer: _C_Tracer, loss_id: int, grad_target_ids: list[int]
+) -> _C_CompiledExecutable | None:
     """A segment's backward executable, or ``None`` when it cannot be compiled."""
     from lucid.compile._core.custom_backward import CustomBackwardInTrace, refuse_custom_backward
     from lucid.compile._core.fallback import _fallback_notice
@@ -405,7 +408,7 @@ def _lower_segment_backward(
         return None
 
 
-def _read_another_segments_value(values: CallValues, seg: _Segment, tracer: Tracer) -> bool:
+def _read_another_segments_value(values: CallValues, seg: _Segment, tracer: _C_Tracer) -> bool:
     """Whether ``seg``'s trace read a value an earlier segment made in this call,
     outside its arguments; the step then runs eagerly (LCD-902).
 

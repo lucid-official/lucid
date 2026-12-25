@@ -101,11 +101,6 @@ def _reference_refuses(name: str, dtype: lucid.dtype) -> bool:
     return False
 
 
-# Engine gaps the reference does not have.  Strict: a fix turns the
-# xfail into a failure, and the entry must come out.
-_ENGINE_GAPS: set[tuple[str, lucid.dtype, str]] = set()
-
-
 def _cases() -> list[object]:
     out: list[object] = []
     for name in FACTORIES:
@@ -116,16 +111,12 @@ def _cases() -> list[object]:
                 if device == "metal" and dtype in _METAL_ABSENT:
                     continue
                 for rg in (False, True) if dtype in _FLOATING else (False,):
-                    marks = []
-                    if (name, dtype, device) in _ENGINE_GAPS:
-                        marks.append(pytest.mark.xfail(raises=NotImplementedError, strict=True))
                     out.append(
                         pytest.param(
                             name,
                             dtype,
                             device,
                             rg,
-                            marks=marks,
                             id=f"{name}-{str(dtype).removeprefix('lucid.')}-{device}-rg{int(rg)}",
                         )
                     )

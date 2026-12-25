@@ -29,7 +29,7 @@ from lucid.coreml._build import (
 from lucid.coreml._spec import Classifier, ComputeUnits, ImageInput
 
 if TYPE_CHECKING:
-    from lucid._C.engine import TensorImpl
+    from lucid._C.engine import TensorImpl as _C_TensorImpl
     from lucid._tensor.tensor import Tensor
     from lucid.nn.module import Module
 
@@ -457,7 +457,7 @@ class CoreMLModel:
             name: sample for name, _shape, _k, sample in noise if sample is not None
         }
 
-    def _feed(self, x: object) -> list[tuple[str, TensorImpl]]:
+    def _feed(self, x: object) -> list[tuple[str, _C_TensorImpl]]:
         """Pair each input feature with its tensor.
 
         Accepts the same three shapes ``export`` did — a lone tensor, a
@@ -506,7 +506,7 @@ class CoreMLModel:
             given.append((name, drawn))
 
         images = {image for image, _color in self._images()}
-        fed: list[tuple[str, TensorImpl]] = []
+        fed: list[tuple[str, _C_TensorImpl]] = []
         for name, tensor in given:
             if name not in self.input_names:
                 raise KeyError(

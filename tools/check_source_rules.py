@@ -190,46 +190,6 @@ def reconcile(
     return left
 
 
-# H2: names the check found bound bare when it arrived (LCD-841 B1F renames them).
-_BARE_ENGINE_NAMES: dict[str, tuple[str, ...]] = {
-    "lucid/_ops/composite/_pow2.py": ("_C_engine",),
-    "lucid/compile/__init__.py": ("Tracer",),
-    "lucid/compile/_core/attention_probe.py": ("TraceGraph",),
-    "lucid/compile/_core/bn_runstats.py": ("TensorImpl", "TraceGraph", "Tracer"),
-    "lucid/compile/_core/buffer_writes.py": ("Tracer",),
-    "lucid/compile/_core/call_values.py": ("Tracer",),
-    "lucid/compile/_core/custom_backward.py": ("TraceGraph", "Tracer", "VjpRegion"),
-    "lucid/compile/_core/index_strict.py": ("TraceGraph",),
-    "lucid/compile/_core/signature.py": ("Tracer",),
-    "lucid/compile/_core/trace_context.py": ("Tracer",),
-    "lucid/compile/_debug/trace_dump.py": ("OpNode", "TensorMeta", "TraceGraph"),
-    "lucid/compile/_entry/decode_step.py": ("Tracer",),
-    "lucid/compile/_entry/function.py": ("Tracer",),
-    "lucid/compile/_entry/fused_step.py": ("CompiledExecutable", "TraceGraph", "Tracer"),
-    "lucid/compile/_entry/module.py": ("TraceGraph", "Tracer"),
-    "lucid/compile/_entry/segmented_step.py": ("CompiledExecutable", "Tracer"),
-    "lucid/compile/_entry/step.py": ("Tracer",),
-    "lucid/coreml/_build.py": (
-        "BlobWriter",
-        "MilProgram",
-        "PackagePaths",
-        "TraceGraph",
-        "TraceNode",
-        "Tracer",
-    ),
-    "lucid/coreml/_model.py": ("TensorImpl",),
-    "lucid/coreml/_shared.py": ("BlobWriter", "PackagePaths", "TensorImpl"),
-    "lucid/test/unit/device/test_zero_dim_cpu_device_mixing.py": ("DeviceMismatch",),
-    "lucid/test/unit/ops/test_ldexp_frexp_exact.py": ("_C_engine",),
-    "lucid/test/unit/tensor/test_free_fn_methods.py": ("_C_engine",),
-    "lucid/test/unit/test_engine_load_hint.py": (
-        "_MACOS_FLOOR",
-        "_engine_load_hint",
-        "_macos_floor_error",
-    ),
-    "tools/gen_pyi.py": ("engine",),
-}
-
 _DATED = "2026-12-25"
 
 
@@ -242,11 +202,6 @@ _SIMPLIFIER = "lucid/test/unit/compile/test_cancelling_sums_compiled.py"
 _WALK_BUDGET = "lucid/test/unit/compile/test_compile_walk_budget.py"
 
 EXEMPTIONS: tuple[Exemption, ...] = (
-    *(
-        exemption
-        for path, names in _BARE_ENGINE_NAMES.items()
-        for exemption in _exempt("engine-alias", path, "B1F renames the import", *names)
-    ),
     *_exempt(
         "variadic-stub",
         "lucid/__init__.pyi",
@@ -294,18 +249,6 @@ EXEMPTIONS: tuple[Exemption, ...] = (
         "lucid/test/unit/compile/test_optimizer.py",
         "a design difference of the compiled LBFGS, stated in place; no defect is deferred",
         "<module>:no-issue",
-    ),
-    *_exempt(
-        "xfail-pin",
-        "lucid/test/unit/factories/test_factory_contract.py",
-        "engine gaps listed in _ENGINE_GAPS, pinned before the rule had a check",
-        "_cases:no-issue",
-    ),
-    *_exempt(
-        "xfail-pin",
-        "lucid/test/unit/ops/test_scatter_reduce_untouched.py",
-        "no int64 scatter_amax/amin kernel on Metal, pinned before the rule had a check",
-        "_integer_cases:no-issue",
     ),
 )
 
