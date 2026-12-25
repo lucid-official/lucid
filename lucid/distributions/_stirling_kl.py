@@ -336,6 +336,18 @@ _DIRICHLET_KERNEL_RANGE = (1e-12, 1e12)
 _GAMMA_KERNEL_RANGE = (1e-18, 1e18)
 
 
+def _runs_gamma_metal(x: Tensor) -> bool:
+    """Whether the Metal Gamma kernel answers: an eager float32 call.
+
+    The kernel takes every parameter, the limits included, so nothing is read back to the host.
+    """
+    return (
+        x.device.type == "metal"
+        and x.dtype == lucid.float32
+        and _C_engine.compile.current_tracer() is None
+    )
+
+
 def _runs_kernel(bounds: tuple[float, float], *xs: Tensor) -> bool:
     """Whether the engine's kernels answer: an eager CPU call on operands within ``bounds``.
 
@@ -600,7 +612,7 @@ def _gamma_kl_plain(a_p: Tensor, b_p: Tensor, a_q: Tensor, b_q: Tensor) -> Tenso
 
 
 def _gamma_kl_impl(a_p: Tensor, b_p: Tensor, a_q: Tensor, b_q: Tensor) -> Tensor:
-    if not _runs_kernel(_GAMMA_KERNEL_RANGE, a_p, b_p, a_q, b_q):
+    if not (_runs_gamma_metal(a_p) or _runs_kernel(_GAMMA_KERNEL_RANGE, a_p, b_p, a_q, b_q)):
         return _gamma_kl_plain(a_p, b_p, a_q, b_q)
     out = _GammaKl.apply(a_p, b_p, a_q, b_q)
     assert isinstance(out, Tensor)

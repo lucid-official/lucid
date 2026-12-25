@@ -110,6 +110,7 @@
 #include "Erf.h"
 #include "Erfc.h"
 #include "Expm1.h"
+#include "GammaKl.h"
 #include "HalfAccumulation.h"
 #include "IntGemm.h"
 #include "Interpolate.h"

@@ -279,8 +279,9 @@ TensorImplPtr erfc_backward_op(const TensorImplPtr& a, const TensorImplPtr& grad
 // lucid/distributions/_stirling_kl.py.
 namespace {
 
-// The operands of one call: floating CPU tensors of one shape and dtype.
-void require_kl_operands(const std::vector<TensorImplPtr>& xs, const char* name) {
+// The operands of one call: floating tensors of one shape, dtype and device.  Metal has the
+// Gamma kernels alone, in float32.
+void require_kl_operands(const std::vector<TensorImplPtr>& xs, const char* name, bool on_metal) {
     for (const auto& x : xs) {
         Validator::input(x, name).non_null();
         if (x->dtype() != xs.front()->dtype() || x->device() != xs.front()->device() ||
@@ -289,8 +290,8 @@ void require_kl_operands(const std::vector<TensorImplPtr>& xs, const char* name)
     }
     if (xs.front()->dtype() != Dtype::F32 && xs.front()->dtype() != Dtype::F64)
         ErrorBuilder(name).not_implemented("only float32 and float64 are supported");
-    if (xs.front()->device() != Device::CPU)
-        ErrorBuilder(name).not_implemented("CPU only");
+    if (xs.front()->device() != Device::CPU && !(on_metal && xs.front()->dtype() == Dtype::F32))
+        ErrorBuilder(name).not_implemented(on_metal ? "float32 only on Metal" : "CPU only");
 }
 
 Shape batch_of(const TensorImplPtr& a, const TensorImplPtr& grad, const char* name) {
@@ -315,7 +316,7 @@ std::vector<TensorImplPtr> wrap_cotangents(std::vector<Storage>&& storages,
 }  // namespace
 
 TensorImplPtr dirichlet_kl_value_op(const TensorImplPtr& a, const TensorImplPtr& b) {
-    require_kl_operands({a, b}, "dirichlet_kl_value");
+    require_kl_operands({a, b}, "dirichlet_kl_value", false);
     const Shape batch = batch_of(a, nullptr, "dirichlet_kl_value");
     OpScopeFull scope{"dirichlet_kl_value", a->device(), a->dtype(), a->shape()};
     auto& be = backend::Dispatcher::for_device(a->device());
@@ -329,7 +330,7 @@ TensorImplPtr dirichlet_kl_value_op(const TensorImplPtr& a, const TensorImplPtr&
 std::vector<TensorImplPtr> dirichlet_kl_backward_op(const TensorImplPtr& a,
                                                     const TensorImplPtr& b,
                                                     const TensorImplPtr& grad) {
-    require_kl_operands({a, b}, "dirichlet_kl_backward");
+    require_kl_operands({a, b}, "dirichlet_kl_backward", false);
     Validator::input(grad, "dirichlet_kl_backward.grad").non_null();
     batch_of(a, grad, "dirichlet_kl_backward");
     OpScopeFull scope{"dirichlet_kl_backward", a->device(), a->dtype(), a->shape()};
@@ -347,7 +348,7 @@ TensorImplPtr gamma_kl_value_op(const TensorImplPtr& a_p,
                                 const TensorImplPtr& b_p,
                                 const TensorImplPtr& a_q,
                                 const TensorImplPtr& b_q) {
-    require_kl_operands({a_p, b_p, a_q, b_q}, "gamma_kl_value");
+    require_kl_operands({a_p, b_p, a_q, b_q}, "gamma_kl_value", true);
     OpScopeFull scope{"gamma_kl_value", a_p->device(), a_p->dtype(), a_p->shape()};
     auto& be = backend::Dispatcher::for_device(a_p->device());
     auto out =
@@ -364,7 +365,7 @@ std::vector<TensorImplPtr> gamma_kl_backward_op(const TensorImplPtr& a_p,
                                                 const TensorImplPtr& a_q,
                                                 const TensorImplPtr& b_q,
                                                 const TensorImplPtr& grad) {
-    require_kl_operands({a_p, b_p, a_q, b_q, grad}, "gamma_kl_backward");
+    require_kl_operands({a_p, b_p, a_q, b_q, grad}, "gamma_kl_backward", true);
     OpScopeFull scope{"gamma_kl_backward", a_p->device(), a_p->dtype(), a_p->shape()};
     auto& be = backend::Dispatcher::for_device(a_p->device());
     auto out = wrap_cotangents(
