@@ -1300,9 +1300,9 @@ class TestImaginedActionAlignment:
             assert bool((got == want).all().item())
 
         # What comes back is the next call's input, its last slot still open.
-        assert out.history_actions[0].tolist()[:-1] == (history + chosen)[1 - length :][
-            : length - 1
-        ]
+        assert (
+            out.history_actions[0].tolist()[:-1] == (history + chosen)[1 - length :][: length - 1]
+        )
         del seen["reward"][:], seen["actor"][:]
         with lucid.no_grad():
             model(out.history, out.history_actions)
