@@ -285,11 +285,11 @@ Storage GpuBackend::scatter_prod(const Storage& base,
                                  const Shape& idx_shape,
                                  int dim,
                                  Dtype dt) {
-    if (dt == Dtype::C64) {
-        // MLX has no complex scatter-multiply; the product is its own kernel, in index order
-        // like the CPU's (``ComplexScatterProd.h``).
+    if (dt == Dtype::C64 || dt == Dtype::I64) {
+        // MLX has no scatter-multiply of either; the product is its own kernel, in index
+        // order like the CPU's (``ScatterProdFibres.h``).
         const int d = dim < 0 ? dim + static_cast<int>(base_shape.size()) : dim;
-        auto out = gpu_scatter_prod_complex(
+        auto out = gpu_scatter_prod_fibres(
             *std::get<GpuStorage>(base).arr, *std::get<GpuStorage>(indices).arr,
             *std::get<GpuStorage>(src).arr, d, IndexSite::scattered("scatter_prod", d));
         return Storage{gpu::wrap_mlx_array(std::move(out), dt)};

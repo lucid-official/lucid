@@ -5,7 +5,7 @@ The reference reduces a complex tensor by ``sum``, ``mean`` and ``prod`` and ref
 scatter-add has no complex64 form, so ``scatter_add`` runs on the real and the imaginary parts —
 and ``prod`` raised ``[scatter] GPU scatter does not yet support complex64``.  MLX has no
 scatter-multiply for complex, and a product cannot be split into parts, so ``prod`` is a kernel of
-its own (``lucid/_C/backend/gpu/ComplexScatterProd.h``): one thread per fibre of the base, updates
+its own (``lucid/_C/backend/gpu/ScatterProdFibres.h``): one thread per fibre of the base, updates
 applied in index order, ``held = held * update`` by the plain formula, like the CPU loop.
 
 What is held here, on CPU and Metal against the reference:

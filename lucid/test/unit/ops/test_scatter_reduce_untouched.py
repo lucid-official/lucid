@@ -102,24 +102,13 @@ def test_matches_reference(ref, device, dtype, reduce, include_self, case):
 def _integer_cases():
     for device in _DEVICES:
         for dtype in ("int32", "int64"):
-            for reduce in ("sum", "mean", "amax", "amin"):
-                marks = ()
-                # MLX scatters no int64 operand; the CPU runs every integer.
-                if reduce in ("amax", "amin") and device == "metal" and dtype == "int64":
-                    marks = (
-                        pytest.mark.xfail(
-                            raises=ValueError,
-                            strict=True,
-                            reason="LCD-1185: no int64 scatter_amax/amin kernel on Metal",
-                        ),
-                    )
+            for reduce in _REDUCTIONS:
                 for include_self in (True, False):
                     yield pytest.param(
                         device,
                         dtype,
                         reduce,
                         include_self,
-                        marks=marks,
                         id=f"{device}-{dtype}-{reduce}-self{int(include_self)}",
                     )
 
@@ -143,6 +132,72 @@ def test_integer_input(ref, device, dtype, reduce, include_self):
     )
     assert str(got.dtype) == f"lucid.{dtype}"
     np.testing.assert_array_equal(got.numpy(), want.numpy())
+
+
+# Values whose two 32-bit halves disagree about the order: the Metal int64
+# extrema are taken a half at a time (LCD-1185).
+_INT64 = np.iinfo(np.int64)
+_WIDE = [
+    int(_INT64.min),
+    int(_INT64.max),
+    -1,
+    0,
+    1,
+    2**31,
+    -(2**31),
+    2**32 - 1,
+    2**32,
+    -(2**32),
+    2**32 + 1,
+    5,
+]
+
+
+def _wide_run(device, reduce, include_self, x, index, src, dim):
+    out = lucid.scatter_reduce(
+        lucid.tensor(x, device=device),
+        dim,
+        lucid.tensor(index, device=device),
+        lucid.tensor(src, device=device),
+        reduce,
+        include_self=include_self,
+    )
+    assert str(out.dtype) == "lucid.int64"
+    return out.numpy()
+
+
+@pytest.mark.parametrize("include_self", [True, False])
+@pytest.mark.parametrize("reduce", ["amax", "amin", "prod"])
+@pytest.mark.parametrize(
+    "shape, updates, dim",
+    [
+        ((7,), (40,), 0),
+        ((3, 5), (3, 9), 1),
+        ((5, 3), (11, 2), 0),
+        ((2, 4, 3), (2, 6, 2), 1),
+        ((4, 4), (2, 0), 1),
+    ],
+)
+def test_int64_extremes_match_the_cpu(device, reduce, include_self, shape, updates, dim):
+    rng = np.random.default_rng(len(shape) * 100 + updates[-1])
+    x = rng.choice(np.array(_WIDE, np.int64), size=shape)
+    src = rng.choice(np.array(_WIDE, np.int64), size=updates)
+    # The last position along ``dim`` is named by no entry.
+    index = rng.integers(0, shape[dim] - 1, size=updates, dtype=np.int64)
+    want = _wide_run("cpu", reduce, include_self, x, index, src, dim)
+    np.testing.assert_array_equal(_wide_run(device, reduce, include_self, x, index, src, dim), want)
+
+
+@pytest.mark.parametrize("reduce", ["amax", "amin", "prod"])
+def test_int64_from_a_view(device, reduce):
+    x = lucid.tensor([[1, 2**40], [-(2**40), 7], [3, 4]], device=device).T
+    src = lucid.tensor([[2**50, 0, -9], [5, -(2**50), 6]], device=device)
+    index = lucid.tensor([[1, 1, 2], [0, 2, 2]], device=device)
+    out = lucid.scatter_reduce(x, 1, index, src, reduce)
+    want = lucid.scatter_reduce(
+        lucid.tensor(x.numpy()), 1, lucid.tensor(index.numpy()), lucid.tensor(src.numpy()), reduce
+    )
+    np.testing.assert_array_equal(out.numpy(), want.numpy())
 
 
 @pytest.mark.parametrize("device", _DEVICES)

@@ -62,8 +62,8 @@
 #include "../../core/ErrorBuilder.h"
 #include "../../core/IndexRefusal.h"
 #include "ComplexParts.h"
-#include "ComplexScatterProd.h"
 #include "HalfAccumulation.h"
+#include "ScatterProdFibres.h"
 #include "ShapelessFused.h"
 
 namespace lucid {
@@ -718,6 +718,44 @@ inline ::mlx::core::array mlx_scatter_prod(const ::mlx::core::array& base,
                                              : ::mlx::core::scatter_prod(base, idx, upd, axes);
 }
 
+// MLX's Metal scatter has no int64 ``max`` / ``min``, so an int64 extremum is taken in two
+// 32-bit passes, both of which it has.  The first takes the extremum of the high words
+// (signed).  The second takes the extremum of the low words (unsigned) among the values whose
+// high word is that winner: an update or a held value with another high word offers the low
+// word that never wins.  The answer is the winners joined.  Each pass is an atomic extremum,
+// so the order the threads arrive in does not matter.
+inline ::mlx::core::array scatter_extremum_int64(const ::mlx::core::array& base,
+                                                 const ScatterIndices& idx,
+                                                 const ::mlx::core::array& upd,
+                                                 const std::vector<int>& axes,
+                                                 bool is_max) {
+    namespace mx = ::mlx::core;
+    if (scatter_places_nothing(base, upd))
+        return base;
+    auto scatter = [&](const mx::array& b, const mx::array& u) {
+        return is_max ? mx::scatter_max(b, idx, u, axes) : mx::scatter_min(b, idx, u, axes);
+    };
+    const auto half_width = mx::array(std::int64_t{32}, mx::int64);
+    auto high = [&](const mx::array& v) {
+        return mx::astype(mx::right_shift(v, half_width), mx::int32);
+    };
+    auto low = [](const mx::array& v) { return mx::astype(v, mx::uint32); };
+    const auto never = mx::array(
+        is_max ? std::uint32_t{0} : std::numeric_limits<std::uint32_t>::max(), mx::uint32);
+
+    const auto base_high = high(base);
+    const auto upd_high = high(upd);
+    const auto top = scatter(base_high, upd_high);
+    // Each update's winner: the multi-axis gather is the scatter's inverse, and answers in
+    // the updates' shape.
+    const auto top_here = mx::gather(top, idx, axes, mx::Shape(base.ndim(), 1));
+    const auto base_low = mx::where(mx::equal(base_high, top), low(base), never);
+    const auto upd_low = mx::where(mx::equal(upd_high, top_here), low(upd), never);
+    const auto bottom = scatter(base_low, upd_low);
+    return mx::bitwise_or(mx::left_shift(mx::astype(top, mx::int64), half_width),
+                          mx::astype(bottom, mx::int64));
+}
+
 // ``out`` (an extremum scatter of ``upd`` into ``base``) with NaN wherever
 // ``base`` held one or a NaN update landed, as the reference's ``amax`` and
 // ``amin`` propagate it.
@@ -737,6 +775,8 @@ inline ::mlx::core::array gpu_scatter_max(const ::mlx::core::array& base,
                                           const ScatterIndices& idx,
                                           const ::mlx::core::array& upd,
                                           const std::vector<int>& axes) {
+    if (base.dtype() == ::mlx::core::int64)
+        return scatter_extremum_int64(base, idx, upd, axes, /*is_max=*/true);
     return with_scattered_nan(mlx_scatter_max(base, idx, upd, axes), base, idx, upd, axes);
 }
 
@@ -744,6 +784,8 @@ inline ::mlx::core::array gpu_scatter_min(const ::mlx::core::array& base,
                                           const ScatterIndices& idx,
                                           const ::mlx::core::array& upd,
                                           const std::vector<int>& axes) {
+    if (base.dtype() == ::mlx::core::int64)
+        return scatter_extremum_int64(base, idx, upd, axes, /*is_max=*/false);
     return with_scattered_nan(mlx_scatter_min(base, idx, upd, axes), base, idx, upd, axes);
 }
 
@@ -757,15 +799,16 @@ inline ::mlx::core::array gpu_scatter_prod(const ::mlx::core::array& base,
                        base.dtype());
 }
 
-// ``scatter_prod`` of complex64 under policy B: ``src`` multiplied into ``base`` along ``dim``
-// at the positions ``idx`` names, in index order (``ComplexScatterProd.h``).  An out-of-range
-// update is skipped by the kernel rather than made a product by 1, which would turn an infinite
-// held lane into NaN (``inf * 0``).  MLX has no complex scatter-multiply to hand it to.
-inline ::mlx::core::array gpu_scatter_prod_complex(const ::mlx::core::array& base,
-                                                   const ::mlx::core::array& idx,
-                                                   const ::mlx::core::array& src,
-                                                   int dim,
-                                                   const IndexSite& site) {
+// ``scatter_prod`` of complex64 or int64 under policy B: ``src`` multiplied into ``base``
+// along ``dim`` at the positions ``idx`` names, in index order (``ScatterProdFibres.h``).  An
+// out-of-range update is skipped by the kernel rather than made a product by 1, which would
+// turn an infinite held lane into NaN (``inf * 0``).  MLX has no scatter-multiply of either
+// dtype to hand it to.
+inline ::mlx::core::array gpu_scatter_prod_fibres(const ::mlx::core::array& base,
+                                                  const ::mlx::core::array& idx,
+                                                  const ::mlx::core::array& src,
+                                                  int dim,
+                                                  const IndexSite& site) {
     const int d = dim < 0 ? dim + static_cast<int>(base.ndim()) : dim;
     if (scatter_places_nothing(base, idx))
         return base;
@@ -773,7 +816,7 @@ inline ::mlx::core::array gpu_scatter_prod_complex(const ::mlx::core::array& bas
     return scatter_on_index_corner(
         base, ix.safe, src, d,
         [&](const ::mlx::core::array& b, const ::mlx::core::array& i, const ::mlx::core::array& v) {
-            return complex_scatter_prod_axis(b, i, ix.in_range, v, d);
+            return scatter_prod_axis(b, i, ix.in_range, v, d);
         });
 }
 
