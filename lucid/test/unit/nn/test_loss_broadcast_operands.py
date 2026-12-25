@@ -510,28 +510,14 @@ def test_a_mixed_pair_is_the_autocast_policy_s_not_a_refusal(device: str) -> Non
     assert math.isfinite(out.item())
 
 
-# ── a different class, held until it is fixed ─────────────────────────────
+# ── a different class of operand rule ─────────────────────────────
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "LCD-1085: the reference raises IndexError for a 0-d input to "
-        "multilabel_soft_margin_loss (it takes the mean over dim -1); Lucid answers"
-    ),
-)
 def test_multilabel_soft_margin_loss_refuses_a_0d_input() -> None:
     with pytest.raises(IndexError):
         F.multilabel_soft_margin_loss(lucid.tensor(0.5), lucid.tensor(1.0))
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "LCD-1084: the reference casts an integer operand beside a floating one for "
-        "cosine_similarity (common dtype float32); Lucid refuses any integer operand"
-    ),
-)
 def test_cosine_similarity_takes_an_integer_beside_a_float() -> None:
     a = lucid.tensor([1, 2, 3])
     b = lucid.tensor([1.0, 0.0, 2.0])

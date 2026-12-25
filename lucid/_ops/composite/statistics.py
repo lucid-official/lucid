@@ -337,9 +337,7 @@ def quantile(
             flat = input.reshape(-1)
             sorted_x = lucid.sort(flat).values
             n = flat.shape[0]
-            results = _quantile_sorted(
-                sorted_x, q_list, None, keepdim, interpolation, n, weights
-            )
+            results = _quantile_sorted(sorted_x, q_list, None, keepdim, interpolation, n, weights)
             nans = lucid.isnan(flat).sum()
         else:
             if input.ndim == 0:
@@ -348,9 +346,7 @@ def quantile(
                 input, dim, keepdim = input.reshape(1), 0, False
             sorted_x = lucid.sort(input, dim).values
             n = input.shape[dim]
-            results = _quantile_sorted(
-                sorted_x, q_list, dim, keepdim, interpolation, n, weights
-            )
+            results = _quantile_sorted(sorted_x, q_list, dim, keepdim, interpolation, n, weights)
             nans = lucid.isnan(input).sum(dim=dim, keepdim=keepdim)
         results = [lucid.where(nans == 0, r, lucid.full_like(r, math.nan)) for r in results]
 
@@ -1302,7 +1298,7 @@ def _histogram_bins(
 ) -> tuple[Tensor, Tensor, Tensor | None]:
     """The edges, each value's bin, and — when the range was read from the
     values — whether that range is finite."""
-    if not isinstance(bins := _promotion.as_number(bins), int):
+    if not isinstance(bins := _promotion.as_builtin(bins), int):
         if isinstance(bins, lucid.Tensor):
             edges = bins.reshape(-1).to(dtype=values.dtype, device=values.device)
         else:

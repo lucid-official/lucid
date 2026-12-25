@@ -23,8 +23,6 @@ table: a cell either is refused by both, with one exception class and one messag
 by both, with one dtype and one value.  A cell is left out only where the reference answers
 differently for a reason that is not this one:
 
-* a Python int outside ``[-2**63, 2**64)``: the reference refuses it while parsing the argument,
-  for every op that takes a scalar (``test_a_python_int_past_64_bits_is_refused``);
 * a bool tensor of a product (``addmm`` ...), ``addcdiv`` / ``lerp`` of an integer tensor, a
   bool ``sub``: the two name the unsupported dtype differently; ``lerp`` of a complex tensor,
   which has no kernel yet;
@@ -419,16 +417,9 @@ def test_a_half_scalar_is_read_as_float_by_the_accumulating_ops(
     assert case(lucid, {"device": device}).tolist() == case(ref, {}).tolist()
 
 
-# ── known gaps, pinned so the day they close is noticed ──────────────────────────────────────
+# ── past 64 bits ─────────────────────────────────────────────────────────────
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "LCD-1086: a Python int outside [-2**63, 2**64) is refused by the reference's "
-        "argument parser for every scalar op (OverflowError); Lucid takes it as a float"
-    ),
-)
 @pytest.mark.parametrize("scalar", [2**64, -(2**63) - 1])
 def test_a_python_int_past_64_bits_is_refused(scalar: int) -> None:
     with pytest.raises(OverflowError):

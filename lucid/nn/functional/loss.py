@@ -747,8 +747,8 @@ def nll_loss(
     op = "nll_loss"
     reduction = _legacy_reduction(size_average, reduce, reduction, op)
     x = input
-    _check_dtypes(op, target, input=x)
     num_classes: int = _num_classes(x, op)
+    _check_dtypes(op, target, input=x)
     _check_class_weight(weight, num_classes, x, target, op)
     _check_class_target(x, target, op)
     unbatched: bool = x.ndim == 1
@@ -1590,7 +1590,7 @@ def poisson_nll_loss(
     """
     reduction = _legacy_reduction(size_average, reduce, reduction, "poisson_nll_loss")
     _check_poisson_bools(input, target, log_input, full)
-    x, target = _operands("poisson_nll_loss", input, target, floating_input=True)
+    x, target = _operands("poisson_nll_loss", input, target, log_input=log_input)
     _check_target(x, target, "poisson_nll_loss")
     xi, ti = _unwrap(x), _unwrap(target)
     if log_input:

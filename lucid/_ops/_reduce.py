@@ -357,7 +357,7 @@ def _variance_operands(
             f"{name}() takes at most 4 positional arguments but " f"{len(args) + 1} were given"
         )
     names: tuple[str, ...]
-    if args and isinstance(_promotion.as_number(args[0]), bool):
+    if args and isinstance(_promotion.as_builtin(args[0]), bool):
         if len(args) > 1:
             raise TypeError(
                 f"{name}(input, unbiased) takes no further positional arguments; "
@@ -367,7 +367,7 @@ def _variance_operands(
     else:
         bias = (
             "unbiased"
-            if len(args) < 2 or isinstance(_promotion.as_number(args[1]), bool)
+            if len(args) < 2 or isinstance(_promotion.as_builtin(args[1]), bool)
             else "correction"
         )
         names = ("dim", bias, "keepdim")[: len(args)]
@@ -406,7 +406,7 @@ def _variance(
     if (
         not kwargs
         and len(args) < 2
-        and not (args and isinstance(_promotion.as_number(args[0]), bool))
+        and not (args and isinstance(_promotion.as_builtin(args[0]), bool))
     ):
         # ``x.var()`` / ``x.var(dim)``: nothing to parse.
         dim: object = args[0] if args else None

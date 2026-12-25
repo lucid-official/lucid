@@ -292,6 +292,15 @@ def _poison(
     return _lucid.where(usable, ones, _lucid.full_like(ones, float("nan")))
 
 
+# ── a dimension that is not there ───────────────────────────────────────────
+
+
+def _require_dimension(x: Tensor, op: str, dim: int) -> None:
+    """Refuse a 0-d ``x`` given to an op that reads or reduces its axis ``dim``."""
+    if x.ndim == 0:
+        raise IndexError(f"{op}: Dimension specified as {dim} but tensor has no dimensions")
+
+
 # ── tables and class axes ───────────────────────────────────────────────────
 
 

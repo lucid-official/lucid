@@ -39,7 +39,14 @@ from lucid._ops._dims import (
     _wrap_dims,
 )
 from lucid._ops._reduce import _ValuesIndices, _logical_not_adapter
-from lucid._scalar_cast import ScalarRead, check_alpha, check_pow_scalar, clamp_bounds, scale_factor, number_arguments
+from lucid._scalar_cast import (
+    ScalarRead,
+    check_alpha,
+    check_pow_scalar,
+    clamp_bounds,
+    scale_factor,
+    number_arguments,
+)
 from lucid._scalar_args import _as_int
 from lucid._tensor_args import require_tensor, require_tensors
 from lucid._types import Scalar, TensorOrScalar
@@ -771,7 +778,7 @@ def _repeat_interleave_adapter(
     )
     base = _C_engine.reshape(a_impl, [int(a_impl.numel())]) if dim is None else a_impl
     axis = 0 if dim is None else _wrap_dim(dim, len(a_impl.shape), "repeat_interleave")
-    repeats = _promotion.as_number(repeats)
+    repeats = _promotion.as_builtin(repeats)
     out = (
         _C_engine.repeat(base, int(repeats), axis)
         if isinstance(repeats, int)
@@ -808,7 +815,7 @@ def _split_pieces(x_impl: _Impl, sections: int | Sequence[int], dim: int, what: 
     wrapped = _wrap_dim(dim, len(x_impl.shape), "split")
     _require_real_axis(len(x_impl.shape), "split expects at least a 1-dimensional tensor")
     axis_size = _dim_size(x_impl.shape, wrapped)
-    if isinstance(_promotion.as_number(sections), bool):
+    if isinstance(_promotion.as_builtin(sections), bool):
         raise TypeError(f"split(): {what} must be an int or a sequence of ints, got {sections!r}")
     if not isinstance(sections, Sequence):
         size = _as_int("split", what, sections, sized=True)
@@ -934,7 +941,7 @@ def _tensordot_adapter(
     """tensordot(a, b, dims=2) — an int, or a pair of axis lists."""
     _require_tensor_operands("tensordot", a_impl, b_impl)
     axes_a, axes_b = _tensordot_axes(
-        _promotion.as_number(dims), len(a_impl.shape), len(b_impl.shape)
+        _promotion.as_builtin(dims), len(a_impl.shape), len(b_impl.shape)
     )
     return _C_engine.tensordot(a_impl, b_impl, axes_a, axes_b)
 
@@ -1424,6 +1431,12 @@ def _cartesian_prod_adapter(*tensors: Tensor) -> _Impl:
     return _C_engine.cartesian_prod([_unwrap(t) for t in tensors])
 
 
+def _check_tolerance(name: str, value: float) -> None:
+    """Refuse a negative or NaN tolerance of ``isclose`` / ``allclose``."""
+    if not value >= 0:  # NaN compares false too
+        raise RuntimeError(f"{name} must be greater than or equal to zero, but got {value:g}")
+
+
 @number_arguments("rtol", "atol", op="isclose")
 def _isclose_adapter(
     a_impl: _Impl | Scalar,
@@ -1436,16 +1449,24 @@ def _isclose_adapter(
 
     Either operand may be a Python scalar; comparing a tensor against a
     literal tolerance target is the ordinary use.
+
+    Raises
+    ------
+    RuntimeError
+        If ``rtol`` or ``atol`` is negative or NaN.
     """
+    rtol, atol = float(rtol), float(atol)
+    _check_tolerance("rtol", rtol)
+    _check_tolerance("atol", atol)
     ref = a_impl if isinstance(a_impl, _C_engine.TensorImpl) else None
     b_impl = _unwrap_or_scalar(b_impl, ref)
     a_impl = _unwrap_or_scalar(a_impl, b_impl)
     if equal_nan:
         # ``isclose ∨ (isnan(a) ∧ isnan(b))`` — we lift to bitwise on bool
         # tensors so the result stays a single bool tensor.
-        out = _C_engine.isclose(a_impl, b_impl, float(rtol), float(atol))
+        out = _C_engine.isclose(a_impl, b_impl, rtol, atol)
         nan_a = _C_engine.isnan(a_impl)
         nan_b = _C_engine.isnan(b_impl)
         both_nan = _C_engine.bitwise_and(nan_a, nan_b)
         return _C_engine.bitwise_or(out, both_nan)
-    return _C_engine.isclose(a_impl, b_impl, float(rtol), float(atol))
+    return _C_engine.isclose(a_impl, b_impl, rtol, atol)

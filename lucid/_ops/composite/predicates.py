@@ -644,6 +644,7 @@ def allclose(
     RuntimeError
         If a bool tensor meets a tensor of another dtype -- a dtype-mismatch
         refusal, as the reference's.  Two bool tensors compare as truth values.
+        Also if ``rtol`` or ``atol`` is negative or NaN.
 
     Notes
     -----

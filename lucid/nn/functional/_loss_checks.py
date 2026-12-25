@@ -68,7 +68,7 @@ from lucid._scalar_args import _as_int, _read_tensor_scalar
 from lucid._ops._bool_refusal import bool_refusal, refusal
 from lucid._tensor._indexing import broadcast_shapes
 from lucid._types import Reduction, ReductionKL
-from lucid.nn.functional._index_checks import _host_read
+from lucid.nn.functional._index_checks import _host_read, _require_dimension
 from lucid.nn.module import Module
 
 if TYPE_CHECKING:
@@ -731,13 +731,17 @@ def _check_poisson_bools(
         raise bool_refusal(op, "target", mismatch=True)
 
 
+#: The losses whose reference reduces a dim of the input, which a 0-d one does not have.
+_MIN_RANK_DIM: dict[str, int] = {"multilabel_soft_margin_loss": -1}
+
+
 def _operands(
     op: str,
     x: Tensor,
     target: Tensor,
     *,
     promote: bool = True,
-    floating_input: bool = False,
+    log_input: bool | None = None,
     **extra: Tensor | None,
 ) -> tuple[Tensor, Tensor]:
     """``x`` and ``target`` checked for loss ``op`` (:func:`_check_device`,
@@ -745,10 +749,12 @@ def _operands(
 
     That dtype is the one the two promote to.  With ``promote=False`` it is
     ``x``'s alone: a target that is only compared, never multiplied, does
-    not widen the loss.  With ``floating_input`` an ``x`` that is not floating
-    point is first widened to the default floating dtype, as a loss whose first
-    term is ``exp`` or ``log`` of the input does: an integer or bool ``x`` meets
-    a float16 target as a float32, not as a float16.  ``extra`` is a loss's other
+    not widen the loss.  ``log_input`` is given by a loss whose first term is ``exp``
+    or ``log`` of the input (``poisson_nll_loss``): an ``x`` that is not floating point
+    is then widened to the default floating dtype before the two are ranked, so an
+    integer ``x`` meets a float16 target as a float32.  With ``log_input`` true the
+    target also multiplies ``x`` as given, so the pair's own dtype joins in: an int32
+    ``x`` beside a 0-d float64 target is float64.  ``extra`` is a loss's other
     tensor operands — ``weight``, ``pos_weight`` — checked against ``x``'s device
     too, but not cast: a weight is only ever multiplied through the ordinary
     operator overloads, which promote and broadcast on their own.  The ones in
@@ -758,9 +764,16 @@ def _operands(
     for what, t in extra.items():
         if t is not None and what in _NUMBER_EXTRAS:
             _check_kind(t, "real", what, op, mismatch=True)
-    if floating_input and not x.is_floating_point():
+    given = x
+    if op in _MIN_RANK_DIM:
+        _require_dimension(x, op, _MIN_RANK_DIM[op])
+    if log_input is not None and not x.is_floating_point():
         x = _cast(x, _promotion.default_float(_unwrap(x).device))
     d = _loss_dtype(x, target, tiers=_tiers(op)) if promote else _loss_dtype(x)
+    if log_input and given is not x:
+        pair = _promotion.result_type(_unwrap(given), _unwrap(target))
+        d = _promotion.promote_types(d, pair)
+        x = given  # cast from the caller's integers, not through the default float
     return _cast(x, d), _cast(target, d)
 
 
@@ -783,6 +796,10 @@ def _check_cross_entropy_target(
     """Validate ``x``, ``target``, ``weight`` and ``ignore_index`` for
     :func:`~lucid.nn.functional.loss.cross_entropy`, returning
     ``(num_classes, soft)``."""
+    # A 0-d input takes the class dim (an ``IndexError``), except beside a 0-d integer
+    # target: the two shapes match, and the reference refuses that target's dtype.
+    if target.ndim != 0 or target.is_floating_point():
+        _require_dimension(x, op, 1)
     num_classes: int = _num_classes(x, op)
     # A target of the input's own shape holds class probabilities, as in
     # the reference; the docstring said so, and the gather path refused it

@@ -101,6 +101,8 @@ _BOOL_C, _I64_C, _F32_C, _F64_C = (_D.Bool.value, _D.I64.value, _D.F32.value, _D
 _C64_C, _C128_C = _D.C64.value, _D.C128.value
 _HALF_C = frozenset(d.value for d in HALF)
 _NUMBER_KIND: dict[type, int] = {bool: BOOL, int: INTEGER, float: FLOATING, complex: COMPLEX}
+#: The Python ints the reference's argument parser can hold: int64 and uint64 together.
+_INT_LOWEST, _INT_END = -(2**63), 2**64
 _CPU = _C_engine.Device.CPU
 
 
@@ -149,19 +151,20 @@ def can_cast(da: _C_engine.Dtype, db: _C_engine.Dtype) -> bool:
 
 
 @overload
-def as_number(x: None) -> None: ...
+def as_builtin(x: None) -> None: ...
 @overload
-def as_number[T](x: T) -> T: ...
-def as_number(x: object) -> object:
-    """``x`` as the Python number it holds when it is another library's scalar.
+def as_builtin[T](x: T) -> T: ...
+def as_builtin(x: object) -> object:
+    """``x`` as the builtin Python number it holds when it is another library's scalar.
 
     A NumPy scalar registers with :mod:`numbers` (``float32`` as Real,
     ``int64`` as Integral) without deriving from the builtin, and ``bool_``
     registers with neither, so they reached the operand checks as neither a
     tensor nor a number: arithmetic raised and ``==`` handed the comparison
-    to NumPy, which answered with an ndarray.  It is a weak scalar, as the
-    reference takes it.  Anything else — a Python number, a tensor, ``None``
-    — comes back as is.
+    to NumPy, which answered with an ndarray.  Anything else — a Python
+    number, a tensor, ``None`` — comes back as is.  For an argument that is
+    not a scalar operand (a dim, a count, a flag); :func:`as_number` reads one
+    that is.
     """
     if type(x) in _NUMBER_KIND:
         return x
@@ -176,6 +179,27 @@ def as_number(x: object) -> object:
     if isinstance(x, numbers.Complex):
         return complex(x)
     return x
+
+
+@overload
+def as_number(x: None) -> None: ...
+@overload
+def as_number[T](x: T) -> T: ...
+def as_number(x: object) -> object:
+    """``x`` as a scalar operand: :func:`as_builtin`, refusing an int no scalar holds.
+
+    It is a weak scalar, as the reference takes it.
+
+    Raises
+    ------
+    OverflowError
+        If ``x`` is a Python int outside ``[-2**63, 2**64)``, which the
+        reference's argument parser cannot read.  It was read as a float.
+    """
+    number = as_builtin(x)
+    if type(number) is int and not _INT_LOWEST <= number < _INT_END:
+        raise OverflowError("int too big to convert: a scalar must lie in [-2**63, 2**64)")
+    return number
 
 
 _IMPL = _C_engine.TensorImpl

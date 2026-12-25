@@ -49,6 +49,9 @@ from collections.abc import Callable
 from typing import final, override
 
 import lucid
+from lucid import _promotion
+from lucid._dispatch import _unwrap
+from lucid._dtype import _ENGINE_TO_DTYPE
 from lucid._ops._bool_refusal import refuse_common
 from lucid._ops.composite._opmath import _in_float32, _real
 from lucid._tensor.tensor import Tensor
@@ -892,8 +895,8 @@ class _RegularizedGamma(Function):
 def _regularized_gamma(a: Tensor, x: Tensor, *, lower: bool) -> Tensor:
     """P(a, x) (``lower``) or Q(a, x), broadcast and promoted together.
 
-    An integer argument is promoted to the default float (:func:`_real`), and
-    a 16-bit pair is evaluated in float32 (:func:`_in_float32`): the scalar
+    The dtype is ranked from the arguments as given, so an integer beside a
+    float16 is float16; an integral pair takes the default float.  A 16-bit pair is evaluated in float32 (:func:`_in_float32`): the scalar
     algorithm's constants — ``2**24`` to rescale the continued fraction,
     ``exp`` of ``a`` and ``x`` — are outside float16's range, and
     ``gammainc`` answered NaN there.
@@ -905,7 +908,11 @@ def _regularized_gamma(a: Tensor, x: Tensor, *, lower: bool) -> Tensor:
         assert isinstance(out, Tensor)
         return out
 
-    return _in_float32(evaluate, _real(a), _real(x))
+    common = _promotion.result_type(_unwrap(a), _unwrap(x))
+    if _promotion.is_integral(common):
+        common = _promotion.default_float(_unwrap(a).device)
+    dtype = _ENGINE_TO_DTYPE[common]
+    return _in_float32(evaluate, _real(a.to(dtype)), _real(x.to(dtype)))
 
 
 def gammainc(input: Tensor, other: Tensor) -> Tensor:

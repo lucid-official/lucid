@@ -15,6 +15,17 @@ from lucid.nn.functional.normalization import normalize
 from lucid._scalar_cast import number_arguments
 
 
+def _require_cosine_operands(x1: _C_engine.TensorImpl, x2: _C_engine.TensorImpl) -> None:
+    """Refuse the pairs the reference's ``cosine_similarity`` has no floating dtype for.
+
+    An integer or bool operand is promoted beside a floating one; a pair with no floating
+    member, and any complex operand, is refused.
+    """
+    complexes = [t for t in (x1, x2) if _promotion.is_complex(t.dtype)]
+    if complexes or all(_promotion.is_integral(t.dtype) for t in (x1, x2)):
+        _require_floating((complexes or [x1])[0], "cosine_similarity")
+
+
 @number_arguments("eps")
 def cosine_similarity(x1: Tensor, x2: Tensor, dim: int = 1, eps: float = 1e-8) -> Tensor:
     r"""Cosine similarity between two tensors along a dimension.
@@ -28,9 +39,10 @@ def cosine_similarity(x1: Tensor, x2: Tensor, dim: int = 1, eps: float = 1e-8) -
     x1, x2 : Tensor
         Tensors that broadcast together; both are expanded to the common shape
         first, and the norms are taken over the expanded tensors, so a 0-d
-        operand is the scalar repeated along ``dim``.  Operands of two floating
-        dtypes meet in their promoted dtype, a 0-d one counting as the
-        dimensioned tensor it has become.
+        operand is the scalar repeated along ``dim``.  The two meet in their
+        promoted dtype, a 0-d one counting as the dimensioned tensor it has
+        become; an integer or bool operand beside a floating one is promoted
+        with it.
     dim : int, optional
         Dimension of the broadcast shape along which the dot product / norms
         are taken.  Default ``1``.
@@ -43,6 +55,11 @@ def cosine_similarity(x1: Tensor, x2: Tensor, dim: int = 1, eps: float = 1e-8) -
     Tensor
         Similarity tensor whose shape matches the inputs with ``dim``
         reduced, values in :math:`[-1, 1]`.
+
+    Raises
+    ------
+    RuntimeError
+        If neither operand is floating point, or either is complex.
 
     Notes
     -----
@@ -63,8 +80,7 @@ def cosine_similarity(x1: Tensor, x2: Tensor, dim: int = 1, eps: float = 1e-8) -
     >>> cosine_similarity(a, b, dim=1)
     tensor([0.7071])
     """
-    for operand in (x1, x2):
-        _require_floating(_unwrap(operand), "cosine_similarity")
+    _require_cosine_operands(_unwrap(x1), _unwrap(x2))
     with _autocast_entry("cosine_similarity", _unwrap(x1), _unwrap(x2)) as io:
         # Broadcast first, then rank the dtypes: each norm is the one of the expanded
         # operand, as the reference takes it (a 0-d ``x1`` beside a vector normalised on

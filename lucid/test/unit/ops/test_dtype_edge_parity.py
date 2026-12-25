@@ -89,17 +89,21 @@ def test_pow_scalar_overflow_raises_runtime_error(
     # range is looked at, as in the reference.
     is_integer = dt in (lucid.int8, lucid.int16, lucid.int32, lucid.int64)
     refusal = "negative integer powers" if is_integer and scalar < 0 else "without overflow"
+    # An int no scalar holds never reaches the power: the argument parser refuses it.
+    error: type[Exception] = RuntimeError
+    if isinstance(scalar, int) and scalar >= 2**64:
+        error, refusal = OverflowError, "int too big to convert"
     t = lucid.tensor([1, 2], dtype=lucid.float32, device=device).to(dt)
-    with pytest.raises(RuntimeError, match=refusal):
+    with pytest.raises(error, match=refusal):
         _ = t**scalar
-    with pytest.raises(RuntimeError, match=refusal):
+    with pytest.raises(error, match=refusal):
         _ = lucid.pow(t, scalar)
-    with pytest.raises(RuntimeError, match=refusal):
+    with pytest.raises(error, match=refusal):
         _ = t.pow(scalar)
-    with pytest.raises(RuntimeError, match=refusal):
+    with pytest.raises(error, match=refusal):
         t_ip = t.clone()
         t_ip **= scalar
-    with pytest.raises(RuntimeError, match=refusal):
+    with pytest.raises(error, match=refusal):
         t.clone().pow_(scalar)
 
 

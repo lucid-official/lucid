@@ -7,6 +7,7 @@ import lucid
 from lucid import _contraction, _promotion
 from lucid._C import engine as _C_engine
 from lucid._dispatch import _promote_impls, _unwrap, _wrap
+from lucid._dtype import _ENGINE_TO_DTYPE
 from lucid._ops._adapters import _scale_by_alpha
 from lucid._ops._autocast import _amp_op, _autocast_entry, _autocast_suspended
 from lucid._ops._products import _require_vector
@@ -512,6 +513,16 @@ def _lerp(input: Tensor, end: Tensor, weight: float | complex | Tensor) -> Tenso
     return _apply_lerp(input, end, weight)
 
 
+def _at_common_dtype(common: _C_engine.Dtype, *operands: Tensor) -> list[Tensor]:
+    """``operands`` cast to the dtype the three of them rank to.
+
+    Ranked once, before any pairwise step: an int32 ``input`` beside two bools is int32,
+    where the product of the bools and a number is int64 on its own.
+    """
+    dtype = _ENGINE_TO_DTYPE[common]
+    return [t if _unwrap(t).dtype == common else t.to(dtype) for t in operands]
+
+
 @scale_factors("value")
 def addcmul(input: Tensor, tensor1: Tensor, tensor2: Tensor, *, value: float = 1) -> Tensor:
     r"""Element-wise fused multiply-add with a scalar weight.
@@ -575,6 +586,7 @@ def addcmul(input: Tensor, tensor1: Tensor, tensor2: Tensor, *, value: float = 1
         )
     if _promotion.is_half(common):
         return _in_float32_as(common, partial(addcmul, value=value), input, tensor1, tensor2)
+    input, tensor1, tensor2 = _at_common_dtype(common, input, tensor1, tensor2)
     with _autocast_entry("addcmul", _unwrap(input), _unwrap(tensor1), _unwrap(tensor2)) as (
         inp,
         t1,
@@ -640,6 +652,7 @@ def addcdiv(input: Tensor, tensor1: Tensor, tensor2: Tensor, *, value: float = 1
     common = _promotion.result_type(*(_unwrap(t) for t in (input, tensor1, tensor2)))
     if _promotion.is_half(common):
         return _in_float32_as(common, partial(addcdiv, value=value), input, tensor1, tensor2)
+    input, tensor1, tensor2 = _at_common_dtype(common, input, tensor1, tensor2)
     with _autocast_entry("addcdiv", _unwrap(input), _unwrap(tensor1), _unwrap(tensor2)) as (
         inp,
         t1,

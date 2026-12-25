@@ -166,7 +166,7 @@ def moveaxis(
     >>> lucid.moveaxis(x, [0, 1], [-1, -2]).shape
     (4, 5, 3, 2)
     """
-    source, destination = _promotion.as_number(source), _promotion.as_number(destination)
+    source, destination = _promotion.as_builtin(source), _promotion.as_builtin(destination)
     # A 0-d integer tensor is one axis, not a sequence to iterate.
     _src = source if isinstance(source, SupportsIndex) else list(source)
     _dst = destination if isinstance(destination, SupportsIndex) else list(destination)
@@ -541,7 +541,7 @@ def _section_count(indices_or_sections: object, op: str) -> int | None:
     TypeError
         A ``bool``, or neither an integer nor a sequence of them.
     """
-    num = _promotion.as_number(indices_or_sections)
+    num = _promotion.as_builtin(indices_or_sections)
     if isinstance(num, int) and not isinstance(num, bool):
         return _as_int(op, "indices_or_sections", num)
     if isinstance(indices_or_sections, lucid.Tensor):

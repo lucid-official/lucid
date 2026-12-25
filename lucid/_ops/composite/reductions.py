@@ -647,7 +647,11 @@ def _align_trapezoid_x(name: str, yw: Tensor, x: Tensor, d: int) -> tuple[Tensor
         # the spacings are an empty extent, which meets ``y``'s ``n - 1`` areas only where that
         # is 0 or 1.  Viewed first, it is a dimensioned operand, not a weak 0-d one.
         x = x.reshape([1] * yw.ndim)
-    target_dt = lucid.result_type(yw, x)
+    # Ranked from the caller's dtypes: an integer ``y`` beside a half ``x`` is half.  Only an
+    # integral pair takes the default float.
+    ranked = lucid.result_type(yw, x)
+    integral = _promotion.is_integral(ranked._engine)
+    target_dt = lucid.get_default_dtype() if integral else ranked
     yw = yw.to(target_dt) if yw.dtype != target_dt else yw
     xw = x.to(target_dt) if x.dtype != target_dt else x
     if zero_d:
@@ -682,7 +686,7 @@ def _trapezoid_operands(
     yw = y if is_inexact else y.to(lucid.get_default_dtype())
     if x is None:
         return yw, None, d
-    aligned, xw = _align_trapezoid_x(name, yw, x, d)
+    aligned, xw = _align_trapezoid_x(name, y, x, d)
     if name == "trapezoid" and int(yw.shape[d]) == 0:
         # The reference answers zero samples before it ranks ``y`` with ``x``: ``y``'s own dtype.
         return yw, xw, d
