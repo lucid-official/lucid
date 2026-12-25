@@ -27,6 +27,7 @@
 #include <mlx/ops.h>
 
 #include "../../core/Dtype.h"
+#include "../../core/PixelCentres.h"
 #include "../../core/Shape.h"
 #include "../../core/Storage.h"
 #include "../SamplePositions.h"
@@ -57,6 +58,17 @@ inline mx::array float_array(const std::vector<float>& v) {
 inline mx::array nearest_index(std::int64_t in, std::int64_t out) {
     const auto sources = backend::resample::nearest_axis<float>(in, out);
     return int32_array(std::vector<std::int32_t>(sources.begin(), sources.end()));
+}
+
+// One axis of the ``affine_grid`` base coordinates, computed on the host
+// (core/PixelCentres.h) so that both streams hold the same bits.
+inline mx::array affine_axis(int n, bool align_corners, mx::Dtype dt) {
+    if (n <= 0)
+        return mx::zeros({0}, dt);
+    std::vector<float> axis(static_cast<std::size_t>(n));
+    for (int i = 0; i < n; ++i)
+        axis[static_cast<std::size_t>(i)] = pixel_centres::coordinate<float>(i, n, align_corners);
+    return mx::astype(float_array(axis), dt);
 }
 
 // The two taps of every output position along one axis, and their weights.

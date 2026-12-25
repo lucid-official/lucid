@@ -26,6 +26,7 @@
 #include <string_view>
 #include <vector>
 
+#include "../../../core/PixelCentres.h"
 #include "../_AttrHelpers.h"
 #include "../_DataMovement.h"
 #include "../_IndexBounds.h"
@@ -55,25 +56,11 @@ public:
         if (theta.shape.count != 3 || theta.shape[1].longLongValue != 2 ||
             theta.shape[2].longLongValue != 3) return false;
         std::vector<float> coords(static_cast<size_t>(H * W * 3));
-        auto make_axis = [](std::int64_t n, bool ac) {
-            std::vector<float> v(static_cast<size_t>(n));
-            if (n == 1) { v[0] = 0.0f; return v; }
-            if (ac) {
-                for (std::int64_t i = 0; i < n; ++i)
-                    v[i] = -1.0f + 2.0f * (float)i / (float)(n - 1);
-            } else {
-                for (std::int64_t i = 0; i < n; ++i)
-                    v[i] = ((2.0f * (float)i + 1.0f) / (float)n) - 1.0f;
-            }
-            return v;
-        };
-        auto us = make_axis(W, align_corners);
-        auto vs = make_axis(H, align_corners);
         for (std::int64_t i = 0; i < H; ++i) {
             for (std::int64_t j = 0; j < W; ++j) {
                 std::int64_t row = i * W + j;
-                coords[row * 3 + 0] = us[(size_t)j];
-                coords[row * 3 + 1] = vs[(size_t)i];
+                coords[row * 3 + 0] = pixel_centres::coordinate<float>(j, W, align_corners);
+                coords[row * 3 + 1] = pixel_centres::coordinate<float>(i, H, align_corners);
                 coords[row * 3 + 2] = 1.0f;
             }
         }

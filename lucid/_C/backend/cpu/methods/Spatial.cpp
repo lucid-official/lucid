@@ -297,13 +297,6 @@ Storage CpuBackend::affine_grid_forward(
     const auto& th = std::get<CpuStorage>(theta);
     auto out_cpu = alloc_cpu(static_cast<std::size_t>(N) * H * W * 2, dt);
 
-    auto x_norm_fn = [](int w, int W2, bool align, auto T_tag) {
-        using T = decltype(T_tag);
-        if (align)
-            return W2 > 1 ? T{-1} + (T{2} * static_cast<T>(w)) / static_cast<T>(W2 - 1) : T{0};
-        return T{-1} + (T{2} * static_cast<T>(w) + T{1}) / static_cast<T>(W2);
-    };
-
     auto run = [&](auto tag) {
         using T = decltype(tag);
         const T* tp = reinterpret_cast<const T*>(th.ptr.get());
@@ -312,9 +305,9 @@ Storage CpuBackend::affine_grid_forward(
             const T t00 = tp[n * 6 + 0], t01 = tp[n * 6 + 1], t02 = tp[n * 6 + 2];
             const T t10 = tp[n * 6 + 3], t11 = tp[n * 6 + 4], t12 = tp[n * 6 + 5];
             for (int h = 0; h < H; ++h) {
-                const T y = x_norm_fn(h, H, align_corners, T{});
+                const T y = pixel_centres::coordinate<T>(h, H, align_corners);
                 for (int w = 0; w < W; ++w) {
-                    const T x = x_norm_fn(w, W, align_corners, T{});
+                    const T x = pixel_centres::coordinate<T>(w, W, align_corners);
                     const std::size_t base = ((static_cast<std::size_t>(n) * H + h) * W + w) * 2;
                     op[base + 0] = t00 * x + t01 * y + t02;
                     op[base + 1] = t10 * x + t11 * y + t12;
@@ -341,13 +334,6 @@ Storage CpuBackend::affine_grid_backward(
     auto dtheta = alloc_cpu(static_cast<std::size_t>(N) * 2 * 3, dt);
     detail::zero_bytes(dtheta.ptr.get(), dtheta.nbytes);
 
-    auto x_norm_fn = [](int w, int W2, bool align, auto T_tag) {
-        using T = decltype(T_tag);
-        if (align)
-            return W2 > 1 ? T{-1} + (T{2} * static_cast<T>(w)) / static_cast<T>(W2 - 1) : T{0};
-        return T{-1} + (T{2} * static_cast<T>(w) + T{1}) / static_cast<T>(W2);
-    };
-
     auto run = [&](auto tag) {
         using T = decltype(tag);
         const T* gp = reinterpret_cast<const T*>(gs.ptr.get());
@@ -356,9 +342,9 @@ Storage CpuBackend::affine_grid_backward(
             T s00 = T{0}, s01 = T{0}, s02 = T{0};
             T s10 = T{0}, s11 = T{0}, s12 = T{0};
             for (int h = 0; h < H; ++h) {
-                const T y = x_norm_fn(h, H, align_corners, T{});
+                const T y = pixel_centres::coordinate<T>(h, H, align_corners);
                 for (int w = 0; w < W; ++w) {
-                    const T x = x_norm_fn(w, W, align_corners, T{});
+                    const T x = pixel_centres::coordinate<T>(w, W, align_corners);
                     const std::size_t base = ((static_cast<std::size_t>(n) * H + h) * W + w) * 2;
                     const T gx = gp[base + 0];
                     const T gy = gp[base + 1];

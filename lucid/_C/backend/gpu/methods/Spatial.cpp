@@ -447,26 +447,8 @@ Storage GpuBackend::affine_grid_forward(
     const auto& gt = std::get<GpuStorage>(theta);
     const auto mlx_dt = gpu::to_mlx_dtype(dt);
 
-    auto build_norm = [&](int dim) {
-        if (align_corners) {
-            if (dim <= 1)
-                return ::mlx::core::zeros({1}, mlx_dt);
-            auto a = ::mlx::core::astype(::mlx::core::arange(0, dim, 1), mlx_dt);
-            auto step =
-                ::mlx::core::astype(::mlx::core::array(2.0f / static_cast<float>(dim - 1)), mlx_dt);
-            auto offset = ::mlx::core::astype(::mlx::core::array(-1.0f), mlx_dt);
-            return ::mlx::core::add(::mlx::core::multiply(a, step), offset);
-        }
-        auto a = ::mlx::core::astype(::mlx::core::arange(0, dim, 1), mlx_dt);
-        auto two = ::mlx::core::astype(::mlx::core::array(2.0f), mlx_dt);
-        auto inv_dim =
-            ::mlx::core::astype(::mlx::core::array(1.0f / static_cast<float>(dim)), mlx_dt);
-        auto one = ::mlx::core::astype(::mlx::core::array(1.0f), mlx_dt);
-        auto two_w_p1 = ::mlx::core::add(::mlx::core::multiply(two, a), one);
-        return ::mlx::core::subtract(::mlx::core::multiply(two_w_p1, inv_dim), one);
-    };
-    auto xs = build_norm(W);
-    auto ys = build_norm(H);
+    auto xs = gpu::interp::affine_axis(W, align_corners, mlx_dt);
+    auto ys = gpu::interp::affine_axis(H, align_corners, mlx_dt);
     auto xs_b = ::mlx::core::reshape(xs, {1, W, 1});
     auto ys_b = ::mlx::core::reshape(ys, {H, 1, 1});
     auto ones_b = ::mlx::core::ones({H, W, 1}, mlx_dt);
@@ -487,26 +469,8 @@ Storage GpuBackend::affine_grid_backward(
     const auto& gg = std::get<GpuStorage>(grad_grid);
     const auto mlx_dt = gpu::to_mlx_dtype(dt);
 
-    auto build_norm = [&](int dim) {
-        if (align_corners) {
-            if (dim <= 1)
-                return ::mlx::core::zeros({1}, mlx_dt);
-            auto a = ::mlx::core::astype(::mlx::core::arange(0, dim, 1), mlx_dt);
-            auto step =
-                ::mlx::core::astype(::mlx::core::array(2.0f / static_cast<float>(dim - 1)), mlx_dt);
-            auto offset = ::mlx::core::astype(::mlx::core::array(-1.0f), mlx_dt);
-            return ::mlx::core::add(::mlx::core::multiply(a, step), offset);
-        }
-        auto a = ::mlx::core::astype(::mlx::core::arange(0, dim, 1), mlx_dt);
-        auto two = ::mlx::core::astype(::mlx::core::array(2.0f), mlx_dt);
-        auto inv_dim =
-            ::mlx::core::astype(::mlx::core::array(1.0f / static_cast<float>(dim)), mlx_dt);
-        auto one = ::mlx::core::astype(::mlx::core::array(1.0f), mlx_dt);
-        auto two_w_p1 = ::mlx::core::add(::mlx::core::multiply(two, a), one);
-        return ::mlx::core::subtract(::mlx::core::multiply(two_w_p1, inv_dim), one);
-    };
-    auto xs = build_norm(W);
-    auto ys = build_norm(H);
+    auto xs = gpu::interp::affine_axis(W, align_corners, mlx_dt);
+    auto ys = gpu::interp::affine_axis(H, align_corners, mlx_dt);
     auto xs_b = ::mlx::core::reshape(xs, {1, W, 1});
     auto ys_b = ::mlx::core::reshape(ys, {H, 1, 1});
     auto ones_b = ::mlx::core::ones({H, W, 1}, mlx_dt);

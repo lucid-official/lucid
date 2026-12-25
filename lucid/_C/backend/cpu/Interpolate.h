@@ -24,6 +24,7 @@
 #include "../../core/Allocator.h"
 #include "../../core/Dtype.h"
 #include "../../core/ErrorBuilder.h"
+#include "../../core/PixelCentres.h"
 #include "../../core/Shape.h"
 #include "../../core/Storage.h"
 #include "../IBackend.h"
