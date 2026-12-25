@@ -64,6 +64,7 @@ from lucid.nn.functional._index_checks import (
     _poison,
 )
 from lucid.nn.functional._inplace import _keep_in_graph
+from lucid.nn.functional._kinks import _positive_part
 from lucid._scalar_cast import number_arguments
 
 if TYPE_CHECKING:
@@ -1437,7 +1438,7 @@ def margin_ranking_loss(
     diff = _C_engine.sub(_unwrap(x1), _unwrap(x2))
     margin_t = _C_engine.full(diff.shape, margin, diff.dtype, diff.device)
     neg_y_diff = _C_engine.mul(_C_engine.neg(_unwrap(y)), diff)
-    loss = _C_engine.relu(_C_engine.add(neg_y_diff, margin_t))
+    loss = _C_engine.clip(_C_engine.add(neg_y_diff, margin_t), 0.0, math.inf)
     return _reduce(_wrap(loss), reduction)
 
 
@@ -1902,7 +1903,7 @@ def _multi_margin_per_sample(
 
     # margin - x[i, y_i] + x[i, j] for every j, hinged and raised to p.
     correct: Tensor = _lucid.gather(x, 1, tgt_col)  # (N, 1)
-    hinge: Tensor = (margin - correct + x).relu()
+    hinge: Tensor = _positive_part(margin - correct + x)
     if p == 2:
         hinge = hinge**2.0
 
@@ -2031,10 +2032,9 @@ def _multilabel_margin_per_sample(x: Tensor, target: Tensor, op: str) -> Tensor:
     counts: Tensor = _lucid.scatter_add(_lucid.zeros_like(xb), 1, safe.to(dtype=_lucid.int64), src)
     negative: Tensor = 1.0 - counts.clamp(max=1.0)
 
-    # hinge[i, t, j] = max(0, 1 - x[i, t] + x[i, j]), for each positive t
-    # (weighted by its count) against each negative j.
-    hinge: Tensor = (1.0 - xb.unsqueeze(2) + xb.unsqueeze(1)).relu()
-    pairs: Tensor = hinge * counts.unsqueeze(2) * negative.unsqueeze(1)
+    # max(0, 1 - x[i, t] + x[i, j]) per positive t (weighted by its count) and negative j.
+    weights: Tensor = counts.unsqueeze(2) * negative.unsqueeze(1)  # a poisoned (nan) one is not 0
+    pairs: Tensor = _positive_part(1.0 - xb.unsqueeze(2) + xb.unsqueeze(1), weights != 0) * weights
     loss_n: Tensor = pairs.sum(dim=[1, 2]) / num_classes  # (N,)
     return loss_n.reshape([]) if unbatched else loss_n
 

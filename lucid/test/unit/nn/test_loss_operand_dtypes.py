@@ -585,3 +585,17 @@ def test_poisson_dtype_rules_are_the_references(
     assert (want is None) == _poisson_refused(x, t, log_input, full)
     if want is not None:
         assert _name(want.dtype) == _poisson_dtype(x, t)
+
+
+@pytest.mark.parity
+@pytest.mark.parametrize("x", ["float16", "float32", "int32", "bool"])
+def test_soft_margin_complex_target_of_a_real_input_is_the_references_class(
+    ref: ModuleType, x: str
+) -> None:
+    """A plain ``RuntimeError``, not the ``NotImplementedError`` of a missing kernel."""
+    for fw in (ref, lucid):
+        with pytest.raises(RuntimeError) as caught:
+            fw.nn.functional.soft_margin_loss(
+                fw.ones(4, dtype=getattr(fw, x)), fw.ones(4, dtype=fw.complex64)
+            )
+        assert not isinstance(caught.value, (NotImplementedError, TypeError, ValueError))

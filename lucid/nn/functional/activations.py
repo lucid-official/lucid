@@ -33,6 +33,7 @@ from lucid.nn.functional._distance import (
     pairwise_distance as pairwise_distance,
 )
 from lucid.nn.functional._inplace import _in_place, _keep_in_graph
+from lucid.nn.functional._kinks import _prelu_select
 from lucid.nn.functional._shrinkage import (
     hardshrink as hardshrink,
     softshrink as softshrink,
@@ -791,7 +792,9 @@ def prelu(input: Tensor, weight: Tensor) -> Tensor:
     -----
     .. math::
 
-        \text{PReLU}(x) = \max(0, x) + \alpha \min(0, x)
+        \text{PReLU}(x) = \begin{cases} x & x > 0 \\ \alpha x & \text{otherwise} \end{cases}
+
+    The slope in ``input`` is 1 above 0 and :math:`\alpha` elsewhere, 0 and NaN included.
 
     Allows the optimiser to discover the *optimal* negative-side slope
     per channel; the original paper showed this reaches super-human
@@ -812,17 +815,12 @@ def prelu(input: Tensor, weight: Tensor) -> Tensor:
     # guard's for both.
     _refuse_mixed("prelu", input, weight)
     with _autocast_entry("prelu", _unwrap(input), _unwrap(weight)) as (xi, wi):
-        dtype = xi.dtype
         # A per-channel ``(C,)`` slope belongs to dim 1 of an ``(N, C, *)`` input.
         # Left as a bare vector it would broadcast against the *last* dim instead,
         # which fails on a feature map (or mixes up channels when that dim is C).
         if len(wi.shape) == 1 and wi.shape[0] > 1 and len(xi.shape) > 2:
             wi = _C_engine.reshape(wi, [wi.shape[0]] + [1] * (len(xi.shape) - 2))
-        pos = _C_engine.relu(xi)
-        neg_part = _C_engine.mul(
-            wi, _C_engine.minimum(_C_engine.zeros(xi.shape, dtype, xi.device), xi)
-        )
-        return _wrap(_C_engine.add(pos, neg_part))
+        return _wrap(_prelu_select(xi, wi))
 
 
 @number_arguments("alpha")

@@ -675,6 +675,11 @@ def _check_dtypes(op: str, target: Tensor | None = None, **inputs: Tensor) -> No
     ``inputs`` are the loss's inputs, by the names the message uses for
     them; ``target`` is its target, when it has one."""
     _check_device(op, target=target, **inputs)
+    # A complex target of a real input is a plain ``RuntimeError``, the reference's
+    # class: the loss cannot be cast to the input's dtype.
+    complex_target = target if target is not None and target.is_complex() else None
+    if op == "soft_margin_loss" and complex_target is not None and not inputs["input"].is_complex():
+        raise RuntimeError(f"{op}: a {complex_target.dtype} target needs a complex input")
     input_kind, target_kind = _OPERAND_DTYPES[op]
     for what, t in inputs.items():
         _check_kind(t, input_kind, what, op, beside=target)
