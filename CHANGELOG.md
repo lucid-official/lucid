@@ -866,7 +866,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Tooling
 
-- The commit gate checks nine more rules: H2, H8, H9, S7, S8, S9, strict `xfail` pins, out-of-scope names, and the docs site's wording. H6 also sees the other GPU vendor's name inside an identifier. Sites that predate a check are dated exemptions, and one that no longer matches anything fails (LCD-841).
+- The commit gate checks nine more rules: H2, H8, H9, S7, S8, S9, strict `xfail` pins, out-of-scope names, and the docs site's wording. H6 also sees the other GPU vendor's name inside an identifier. Sites that predate a check are dated exemptions, and one that no longer matches anything fails. H2 has none left: every engine import is bound as `_C_{name}` (LCD-841).
 - The phase gate's `core:rest` job spends much less time in two test files. Tests that collect garbage in loops freeze the heap that predates their module, and each rules-audit control mutation runs only the test it names. The job's limit is 80 minutes, up from 60 (LCD-1178).
 
 - `tools/bench_vs_ref.py`: a Lucid-versus-reference benchmark for the performance gates (`python -m tools.bench_vs_ref`). It times four model workloads (ResNet-18 train step, GPT-2-small-shape train step, ViT-B/16 inference, a small GPT) and the conv2d, batch_norm, matmul, scaled-dot-product attention, layer_norm, softmax, reduction and strided-argmax micro workloads on `cpu` and `metal`, each framework in a fresh process, three rounds alternating who goes first, reporting the median of the round medians with the machine load. The table is sorted by ratio with cells over 1.5x flagged; `--json` saves a run and `--compare BASELINE` exits non-zero when a cell got more than `--threshold` worse (judged by ratio, so the reference's own drift cancels). Without the reference installed it prints Lucid's times alone and exits 0 (LCD-1143).
@@ -1040,8 +1040,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Behaviour change:** Swin's patch-embedding stem zero-pads right and bottom when height or width is not a multiple of `patch_size`, matching the `transformers` reference instead of silently dropping border pixels; inputs already on the patch grid are bit-identical (LCD-1115).
 - JEPA and CLIP configs use the shared range checks
 - The backward of `linalg.eig` and `eigvals` forms its complex products with one `matmul` each instead of four real products. The whole backward is 6–22% faster on the CPU (n = 2: 332 → 258 µs, n = 64: 1833 → 1725 µs) and 5–12% on Metal (LCD-1079).
-- alias every engine import as _C_{name} (LCD-841-B1F)
-
 ---
 
 ## [3.16.4] — 2026-11-07
