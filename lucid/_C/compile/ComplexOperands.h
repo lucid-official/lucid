@@ -64,6 +64,7 @@ inline std::string complex_refusal(const BuilderContext& ctx, const OpNode& node
         "cos",
         "sinh",
         "cosh",
+        "exp",
         "isnan",
         "isinf",
         "isfinite",

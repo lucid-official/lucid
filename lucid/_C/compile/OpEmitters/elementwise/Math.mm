@@ -14,12 +14,15 @@
 #import <Metal/Metal.h>
 #import <MetalPerformanceShadersGraph/MetalPerformanceShadersGraph.h>
 
+#include <bit>
 #include <cmath>
+#include <cstdint>
 #include <memory>
 #include <optional>
 #include <string_view>
 #include <variant>
 
+#include "../../MpsDtype.h"
 #include "../OpEmitter.h"
 #include "../_AttrHelpers.h"
 #include "../_NanPropagation.h"
@@ -64,11 +67,92 @@ public:
     }
 };
 
+// ``exp`` of a complex64 tensor, branch for branch the eager Metal kernel
+// (``cexpf``), whose values MPSGraph's complex exponent does not give on
+// non-finite parts.  ``exp(a + bi) = exp(a) (cos b + i sin b)``, except:
+//
+//   - ``b = ±0``: ``(exp(a), b)``, so an infinite ``exp(a)`` adds no NaN;
+//   - ``a`` where ``exp(a)`` alone overflows but the product may not: the
+//     exponent is applied in two powers of two around ``exp(a - 235 ln 2)``;
+//   - ``b`` non-finite: ``(a, NaN)`` at ``a = +inf`` and ``0`` at ``a = -inf``
+//     (NaN in both lanes elsewhere, as the product already is).
+//
+// ``b = ±0`` is read from the bits: a float comparison takes a subnormal for
+// zero, and eager does not.
+MPSGraphTensor* complex_exp(MPSGraph* g, MPSGraphTensor* z) {
+    const auto num = [g](double v) {
+        return [g constantWithScalar:v dataType:MPSDataTypeFloat32];
+    };
+    const auto mul = [g](MPSGraphTensor* a, MPSGraphTensor* b) {
+        return [g multiplicationWithPrimaryTensor:a secondaryTensor:b name:nil];
+    };
+    const auto both = [g](MPSGraphTensor* a, MPSGraphTensor* b) {
+        return [g logicalANDWithPrimaryTensor:a secondaryTensor:b name:nil];
+    };
+    const auto pick = [g](MPSGraphTensor* when, MPSGraphTensor* a, MPSGraphTensor* b) {
+        return [g selectWithPredicateTensor:when
+                        truePredicateTensor:a
+                       falsePredicateTensor:b
+                                       name:nil];
+    };
+    MPSGraphTensor* x = [g realPartOfTensor:z name:nil];
+    MPSGraphTensor* y = [g imaginaryPartOfTensor:z name:nil];
+    MPSGraphTensor* c = [g cosWithTensor:y name:nil];
+    MPSGraphTensor* s = [g sinWithTensor:y name:nil];
+    MPSGraphTensor* m = [g exponentWithTensor:x name:nil];
+
+    // The bounds of the scaled range, as ``cexpf`` writes them.
+    const double lo = std::bit_cast<float>(std::uint32_t{0x42b17218});
+    const double hi = std::bit_cast<float>(std::uint32_t{0x43400074});
+    MPSGraphTensor* big =
+        both([g greaterThanOrEqualToWithPrimaryTensor:x secondaryTensor:num(lo) name:nil],
+             [g lessThanOrEqualToWithPrimaryTensor:x secondaryTensor:num(hi) name:nil]);
+    MPSGraphTensor* low = [g
+        exponentWithTensor:[g subtractionWithPrimaryTensor:x secondaryTensor:num(162.88958740f)
+                                                      name:nil]
+                      name:nil];
+    // The trig lane is scaled first, so a tiny one is not flushed to zero.
+    const auto scaled = [&](MPSGraphTensor* trig) {
+        return mul(mul(mul(trig, num(0x1p117)), low), num(0x1p118));
+    };
+    MPSGraphTensor* re = pick(big, scaled(c), mul(m, c));
+    MPSGraphTensor* im = pick(big, scaled(s), mul(m, s));
+
+    MPSGraphTensor* bad = [g logicalORWithPrimaryTensor:[g isNaNWithTensor:y name:nil]
+                                        secondaryTensor:[g isInfiniteWithTensor:y name:nil]
+                                                   name:nil];
+    MPSGraphTensor* inf = both(bad, [g isInfiniteWithTensor:x name:nil]);
+    MPSGraphTensor* up = both(inf, [g greaterThanWithPrimaryTensor:x
+                                                   secondaryTensor:num(0.0)
+                                                              name:nil]);
+    MPSGraphTensor* down = both(inf, [g lessThanWithPrimaryTensor:x
+                                                  secondaryTensor:num(0.0)
+                                                             name:nil]);
+    re = pick(up, x, re);
+    im = pick(up, [g subtractionWithPrimaryTensor:y secondaryTensor:y name:nil], im);
+    re = pick(down, num(0.0), re);
+    im = pick(down, num(0.0), im);
+
+    MPSGraphTensor* magnitude_bits = [g
+        bitwiseANDWithPrimaryTensor:reinterpret_cast_mps_tensor(g, y, MPSDataTypeInt32)
+                    secondaryTensor:[g constantWithScalar:0x7fffffff dataType:MPSDataTypeInt32]
+                               name:nil];
+    MPSGraphTensor* zero_bits = [g constantWithScalar:0 dataType:MPSDataTypeInt32];
+    MPSGraphTensor* flat = [g equalWithPrimaryTensor:magnitude_bits
+                                     secondaryTensor:zero_bits
+                                                name:nil];
+    return [g complexTensorWithRealTensor:pick(flat, m, re)
+                          imaginaryTensor:pick(flat, y, im)
+                                     name:@"complex_exp"];
+}
+
 class ExpEmitter final : public OpEmitter {
 public:
     std::string_view op_name() const override { return "exp"; }
     bool emit(BuilderContext& ctx, const OpNode& node) override {
         return emit_unary_math(ctx, node, [](MPSGraph* g, MPSGraphTensor* x) {
+            if (x.dataType == MPSDataTypeComplexFloat32)
+                return complex_exp(g, x);
             return [g exponentWithTensor:x name:@"exp"];
         });
     }

@@ -65,6 +65,15 @@ def _fill(x: lucid.Tensor, value: complex) -> lucid.Tensor:
     return lucid.full((8,), value, dtype=lucid.complex64, device=x.device)
 
 
+#: ``exp`` has its own branches: the range where the magnitude alone overflows
+#: and the product may not, a zero or subnormal imaginary part beside it, and
+#: the infinite real part beside a non-finite imaginary one.
+_EXP_EDGES = [
+    [89 + 1j, 89 + 1.5707963j, 100 + 3.1415927j, 89 + 3e38j, 100 + 1e-20j],
+    [89 + 0j, complex(200, -0.0), complex(200, 1e-45), complex(_INF, 1e-45)],
+    [complex(_INF, _INF), complex(-_INF, _INF), complex(-_INF, _NAN)],
+]
+
 #: Declared name → (a function that records it on complex values, its inputs).
 PROOFS: dict[str, tuple[Fn, list[list[complex]]]] = {
     **{
@@ -120,6 +129,7 @@ PROOFS: dict[str, tuple[Fn, list[list[complex]]]] = {
             "meshgrid": lambda x, y: lucid.meshgrid(x, y, indexing="ij"),
         }.items()
     },
+    "exp": (lambda x, y: lucid.exp(x), _CLASSES + _EXP_EDGES),
     **{
         name: (fn, _ACCUMULATED)
         for name, fn in {
@@ -165,7 +175,6 @@ REFUSED: dict[str, tuple[Fn, list[complex]]] = {
     "div": (lambda x, y: x / y, _TINY),
     "pow": (lambda x, y: x**y, _TINY),
     "rpow": (lambda x, y: 2.0**x, _LARGE),
-    "exp": (lambda x, y: lucid.exp(x), _NONFINITE),
     "nan_to_num": (lambda x, y: lucid.nan_to_num(x), _NONFINITE),
     "maximum": (lambda x, y: lucid.maximum(x, y), _NONFINITE),
     "minimum": (lambda x, y: lucid.minimum(x, y), _NONFINITE),
@@ -230,10 +239,6 @@ def _complex_input(shape: tuple[int, ...], kind: str, seed: int) -> lucid.Tensor
         real = lucid.randn(*shape)
     return lucid.complex(real, lucid.randn(*shape) * 0.7).to(DEV)
 
-
-#: Cases that fail for a reason outside the builder: recording ``atan2`` of a
-#: complex pair takes the engine through an ordering comparison it refuses.
-KNOWN_RAISES = ("fwd:atan2", "grad:atan2")
 
 _CASE_BY_NAME = {c.name: c for c in CASES if "f32" in c.dtypes and not c.random}
 
@@ -374,7 +379,7 @@ def jobs() -> list[str]:
     out += [f"fwd:{n}" for n in _CASE_BY_NAME]
     out += [f"grad:{n}" for n in _CASE_BY_NAME]
     out += [f"graph:{n}" for n in _GRAPHS]
-    return [job for job in out if job not in KNOWN_RAISES]
+    return out
 
 
 _KINDS: dict[str, Callable[[str], str]] = {

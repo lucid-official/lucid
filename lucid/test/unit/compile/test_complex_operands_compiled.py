@@ -19,6 +19,7 @@ import pytest
 
 import lucid
 
+from lucid.compile import _tracing
 from lucid.test.unit.compile import _complex_probes as probes
 
 _ROOT = Path(lucid.__file__).resolve().parent.parent
@@ -85,6 +86,13 @@ def test_mpsgraph_autodiff_does_not_stand_in(device_gpu_only: str) -> None:
     assert _run(jobs, LUCID_MANUAL_VJP="0") == {}
 
 
-@pytest.mark.xfail(strict=True, reason="LCD-1182: traced complex atan2 raises")
-def test_traced_complex_atan2_answers(device_gpu_only: str) -> None:
-    assert _run(list(probes.KNOWN_RAISES)) == {}
+def test_recording_complex_atan2_answers_as_eager(device: str) -> None:
+    """A recording reads the sign from the imaginary lane, as the eager bitcast does."""
+    parts = [(1.0, 1.0), (-1.0, -1.0), (1.0, -0.0), (-1.0, 0.0), (0.0, 0.0), (0.0, -0.0)]
+    values = [complex(re, im) for re, im in parts]
+    y = lucid.tensor(values, dtype=lucid.complex64, device=device)
+    x = lucid.tensor(values[::-1], dtype=lucid.complex64, device=device)
+    want = lucid.atan2(y, x)
+    with lucid.no_grad(), _tracing():
+        got = lucid.atan2(y, x)
+    assert probes._differs(got, want) == ""

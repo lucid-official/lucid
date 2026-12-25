@@ -30,6 +30,7 @@
 #include "../bfunc/Mul.h"
 #include "../bfunc/Pow.h"
 #include "../bfunc/Sub.h"
+#include "../complex/Imag.h"
 #include "../gfunc/Gfunc.h"
 #include "../ufunc/Arith.h"
 #include "../ufunc/Astype.h"
@@ -189,11 +190,16 @@ namespace {
 // IEEE-754 sign bit of a floating-point tensor ``t`` as a Bool mask (true for
 // negative values, ``-0.0``, and ``-nan``).  Under an active compile trace,
 // ``_bitcast`` is not traced, so the sign of zero is read via ``1 / t < 0``.
+// A complex64 element bitcast to one 64-bit word has its imaginary lane in the
+// high half, so eagerly the mask is that lane's sign.  A recording reads the
+// lane itself, as complex values have no ordering to compare.
 TensorImplPtr float_signbit_mask(const TensorImplPtr& t) {
-    const auto zero = full_like_op(t, 0.0);
     if (compile::current_tracer() != nullptr || t->is_phantom()) {
-        return logical_or_op(less_op(t, zero),
-                             logical_and_op(equal_op(t, zero), less_op(reciprocal_op(t), zero)));
+        const auto lane = is_complex(t->dtype()) ? imag_op(t) : t;
+        const auto zero = full_like_op(lane, 0.0);
+        return logical_or_op(
+            less_op(lane, zero),
+            logical_and_op(equal_op(lane, zero), less_op(reciprocal_op(lane), zero)));
     }
     NoGradGuard no_grad;
     const Dtype idt = (t->dtype() == Dtype::F16 || t->dtype() == Dtype::BF16)
