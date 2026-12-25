@@ -562,8 +562,8 @@ public:
         NSArray<NSNumber*>* x_sh = x.shape;
         if (x_sh.count != 4) return false;
         NSNumber* C = x_sh[1];
-        // Range-safe at the small end, as eager Metal is.
-        MPSGraphTensor* Gx = lifted_l2_norm_keepdim(g, x, @[@2, @3]);
+        // Range-safe at the small end where eager Metal is.
+        MPSGraphTensor* Gx = l2_norm_beside_keepdim(g, x, @[@2, @3], eps);
         MPSGraphTensor* mean = [g meanOfTensor:Gx axes:@[@1] name:nil];
         mean = [g reshapeTensor:mean
                       withShape:@[x_sh[0], @1, @1, @1]

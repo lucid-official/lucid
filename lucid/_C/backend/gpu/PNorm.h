@@ -435,6 +435,20 @@ inline ::mlx::core::array lifted_l2_norm(const ::mlx::core::array& x,
     return mx::divide(mx::sqrt(mx::sum(mx::square(lifted), axes, true)), lift);
 }
 
+// The lift costs a second reduction over ``x``, and it shows only where the norm is compared
+// with something as small.  A norm divided by itself plus ``eps`` is not: beside an ``eps`` of
+// ``kPlainEps`` or more, a norm small enough to be flushed is below 1e-12 of the divisor.  So
+// the default ``eps`` takes the plain square and pays nothing.
+inline constexpr double kPlainEps = 1e-6;
+
+inline ::mlx::core::array
+l2_norm_beside(const ::mlx::core::array& x, const std::vector<int>& axes, double eps) {
+    namespace mx = ::mlx::core;
+    if (eps < kPlainEps)
+        return lifted_l2_norm(x, axes);
+    return mx::sqrt(mx::sum(mx::square(x), axes, true));
+}
+
 }  // namespace pnorm
 }  // namespace backend
 }  // namespace lucid

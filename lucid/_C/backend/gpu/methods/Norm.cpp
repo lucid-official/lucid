@@ -545,8 +545,8 @@ std::vector<Storage> GpuBackend::global_response_norm_forward(const Storage& x,
                                                               Dtype dt) {
     const int C = static_cast<int>(x_shape[1]), B = static_cast<int>(x_shape[0]);
     const auto xw = widen_gpu(x);
-    // Range-safe at the small end: the plain square of 1e-20 is flushed to zero.
-    auto G = pnorm::lifted_l2_norm(xw, std::vector<int>{2, 3});
+    // Range-safe where it can show: the plain square of 1e-20 is flushed to zero.
+    auto G = pnorm::l2_norm_beside(xw, std::vector<int>{2, 3}, eps);
     auto m = ::mlx::core::mean(G, std::vector<int>{1}, true);
     auto denom = ::mlx::core::add(m, gpu::mlx_scalar(eps, G.dtype()));
     auto Nx = ::mlx::core::divide(G, denom);
@@ -576,7 +576,7 @@ std::vector<Storage> GpuBackend::global_response_norm_backward(const Storage& x,
     return {grad_mask.make(
                 0,
                 [&] {
-                    auto G = pnorm::lifted_l2_norm(xw, std::vector<int>{2, 3});
+                    auto G = pnorm::l2_norm_beside(xw, std::vector<int>{2, 3}, eps);
                     auto m_b = ::mlx::core::mean(G, std::vector<int>{1}, true);
                     auto denom = ::mlx::core::add(m_b, gpu::mlx_scalar(eps, acc_dt));
                     auto g_b = ::mlx::core::reshape(widen_gpu(gamma), {1, C, 1, 1});

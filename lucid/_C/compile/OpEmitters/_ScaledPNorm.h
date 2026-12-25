@@ -265,15 +265,16 @@ quasi_p_norm_keepdim(MPSGraph* g, MPSGraphTensor* x, NSArray<NSNumber*>* axes, d
 // (``backend/gpu/PNorm.h``; the same two constants): a float32 slice whose largest
 // magnitude is below 2^-40 is multiplied by 2^80 before it is squared and its norm
 // divided by it, so its squares do not flush to zero.  An ``x`` with no entries has no
-// largest magnitude and takes none.
+// largest magnitude and takes none, nor does a norm beside an ``eps`` of 1e-6 or more
+// (``pnorm::l2_norm_beside``).
 [[maybe_unused]] inline MPSGraphTensor*
-lifted_l2_norm_keepdim(MPSGraph* g, MPSGraphTensor* x, NSArray<NSNumber*>* axes) {
+l2_norm_beside_keepdim(MPSGraph* g, MPSGraphTensor* x, NSArray<NSNumber*>* axes, double eps) {
     MPSGraphTensor* lift = nil;
     MPSGraphTensor* lifted = x;
     bool empty = false;
     for (NSNumber* extent in x.shape)
         empty = empty || extent.integerValue == 0;
-    if (x.dataType == MPSDataTypeFloat32 && !empty) {
+    if (eps < 1e-6 && x.dataType == MPSDataTypeFloat32 && !empty) {
         const MPSDataType dt = x.dataType;
         MPSGraphTensor* top = [g reductionMaximumWithTensor:[g absoluteWithTensor:x name:nil]
                                                        axes:axes
