@@ -470,6 +470,10 @@ public:
     }
 };
 
+inline bool is_nan_bound(const std::optional<double>& bound) {
+    return bound.has_value() && std::isnan(*bound);
+}
+
 // ``clip(x, min, max)`` — Lucid records ``clip_min`` / ``clip_max``
 // double attrs on the OpScopeFull (the underlying op may pass either
 // or both bounds; missing bounds default to ±∞ via NaN/inf sentinels
@@ -508,6 +512,16 @@ public:
             // compiled Rprop / LBFGS optimizers started using
             // ``Tensor.clip(lo, hi)`` with both ends).
             ctx.bind(node.outputs[0].id, (__bridge void*)(x_t));
+            return true;
+        }
+        // A NaN bound makes every element NaN and MPSGraph's maximum / minimum
+        // drop it.  A constant, not a select: its gradient is zero under
+        // MPSGraph's autodiff too.
+        if (is_nan_bound(lo) || is_nan_bound(hi)) {
+            MPSGraphTensor* all_nan = [graph constantWithScalar:std::nan("")
+                                                          shape:x_t.shape
+                                                       dataType:x_t.dataType];
+            ctx.bind(node.outputs[0].id, (__bridge void*)(all_nan));
             return true;
         }
         MPSGraphTensor* out = x_t;

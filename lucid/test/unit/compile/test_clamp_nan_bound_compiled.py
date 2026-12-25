@@ -20,7 +20,6 @@ _OPS: dict[str, Callable[[lucid.Tensor], lucid.Tensor]] = {
 }
 
 
-@pytest.mark.xfail(strict=True, reason="LCD-1192: the compiled clip drops a NaN bound")
 @pytest.mark.parametrize("dtype", ["float32", "float16", "bfloat16"])
 @pytest.mark.parametrize("name", list(_OPS))
 def test_a_compiled_nan_bound(device_gpu_only: str, name: str, dtype: str) -> None:
