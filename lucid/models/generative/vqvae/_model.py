@@ -42,6 +42,7 @@ from lucid.models._base import PretrainedModel
 from lucid.models._tasks import ImageGenerationModel
 from lucid.models._output import GenerationOutput, ModelOutput
 from lucid.models._utils._generative import generative_activation, resolve_generation_device
+from lucid.models._utils._reconstruction import image_reconstruction_loss
 from lucid.models.generative.vqvae._config import VQVAEConfig
 from lucid.models._utils._common import check_input_sides
 
@@ -490,26 +491,13 @@ class VQVAEForImageGeneration(ImageGenerationModel):
         """Map a raw decoder output into the space the data lives in."""
         return F.sigmoid(recon) if self._recon_loss == "bce" else recon
 
-    def _reconstruction_loss(self, recon: Tensor, target: Tensor) -> Tensor:
-        if self._recon_loss == "mse":
-            diff = (recon - target) ** 2
-            b = int(diff.shape[0])
-            return diff.reshape(b, -1).sum(dim=-1).mean()
-
-        recon_p = F.sigmoid(recon)
-        eps = 1e-7
-        recon_p = recon_p.clip(eps, 1.0 - eps)
-        per_pixel = -(target * recon_p.log() + (1.0 - target) * (1.0 - recon_p).log())
-        b = int(per_pixel.shape[0])
-        return per_pixel.reshape(b, -1).sum(dim=-1).mean()
-
     @override
     def forward(self, x: Tensor) -> VQVAEOutput:
         check_input_sides(self, x, multiple=self._side_multiple)
         q = self.vqvae.quantize(self.vqvae.encode(x))
         recon = self.vqvae.decode(q.quantized)
 
-        recon_l = self._reconstruction_loss(recon, x)
+        recon_l = image_reconstruction_loss(recon, x, self._recon_loss)
         # ``VectorQuantizer.loss`` applies the layer's own commitment_cost,
         # which the config seeded — so the beta lives in exactly one place.
         total = recon_l + self.vqvae.quantizer.loss(q)

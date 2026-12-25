@@ -44,6 +44,7 @@ from lucid.models._utils._generative import (
     reparameterize,
     start_noise,
 )
+from lucid.models._utils._reconstruction import image_reconstruction_loss
 from lucid.models.generative.vae._config import VAEConfig
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -496,19 +497,6 @@ class VAEForImageGeneration(ImageGenerationModel):
         """
         return F.sigmoid(recon) if self._recon_loss == "bce" else recon
 
-    def _reconstruction_loss(self, recon: Tensor, target: Tensor) -> Tensor:
-        if self._recon_loss == "mse":
-            diff = (recon - target) ** 2
-            B = int(diff.shape[0])
-            return diff.reshape(B, -1).sum(dim=-1).mean()
-        # bce
-        recon_p = F.sigmoid(recon)
-        eps = 1e-7
-        recon_p = recon_p.clip(eps, 1.0 - eps)
-        per_pixel = -(target * recon_p.log() + (1.0 - target) * (1.0 - recon_p).log())
-        B = int(per_pixel.shape[0])
-        return per_pixel.reshape(B, -1).sum(dim=-1).mean()
-
     @override
     def forward(self, x: Tensor) -> VAEOutput:
         if self._is_hierarchical:
@@ -516,7 +504,7 @@ class VAEForImageGeneration(ImageGenerationModel):
             zs = [reparameterize(m, lv) for m, lv in zip(mus, logvars, strict=True)]
             recon = self.vae.decode(zs)
 
-            recon_l = self._reconstruction_loss(recon, x)
+            recon_l = image_reconstruction_loss(recon, x, self._recon_loss)
             # Sum closed-form KL across levels.
             kl_terms = [
                 gaussian_kl_divergence(m, lv, reduction="mean")
@@ -544,7 +532,7 @@ class VAEForImageGeneration(ImageGenerationModel):
         z = reparameterize(mu, logvar)
         recon = self.vae.decode(z)
 
-        recon_l = self._reconstruction_loss(recon, x)
+        recon_l = image_reconstruction_loss(recon, x, self._recon_loss)
         kl_l = gaussian_kl_divergence(mu, logvar, reduction="mean")
         total = recon_l + self._kl_weight * kl_l
 
