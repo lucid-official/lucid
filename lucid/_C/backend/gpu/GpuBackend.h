@@ -112,6 +112,7 @@
 #include "IntGemm.h"
 #include "Interpolate.h"
 #include "LinalgStatus.h"
+#include "Log1p.h"
 #include "LogSoftmax.h"
 #include "Lstm.h"
 #include "MetalAllocator.h"

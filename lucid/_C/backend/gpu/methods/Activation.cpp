@@ -53,17 +53,17 @@ Storage GpuBackend::silu_backward(const Storage& a, const Storage& grad, const S
 }
 
 Storage GpuBackend::gelu(const Storage& a, const Shape&, Dtype dt) {
+    // x sigmoid(2u), which is 0.5 x (1 + tanh u) without the sum that cancels.
     return mlx_unary_fused(a, dt, [](const ::mlx::core::array& x) {
-        auto d = x.dtype();
-        ::mlx::core::array half(0.5, d);
-        ::mlx::core::array one(1.0, d);
-        ::mlx::core::array a044(0.044715, d);
-        ::mlx::core::array kk(0.7978845608028654, d);  // sqrt(2/pi)
-        auto x3 = ::mlx::core::multiply(::mlx::core::square(x), x);
-        auto inner =
-            ::mlx::core::multiply(kk, ::mlx::core::add(x, ::mlx::core::multiply(a044, x3)));
-        auto t = ::mlx::core::tanh(inner);
-        return ::mlx::core::multiply(::mlx::core::multiply(half, x), ::mlx::core::add(one, t));
+        return gpu::in_float32(x, [](const ::mlx::core::array& v) {
+            namespace mx = ::mlx::core;
+            const mx::array c1(0.7978845608028654, v.dtype());  // sqrt(2/pi)
+            const mx::array c2(0.044715, v.dtype());
+            const mx::array two(2.0, v.dtype());
+            auto v3 = mx::multiply(mx::square(v), v);
+            auto u = mx::multiply(c1, mx::add(v, mx::multiply(c2, v3)));
+            return mx::multiply(v, mx::sigmoid(mx::multiply(two, u)));
+        });
     });
 }
 
@@ -104,29 +104,27 @@ Storage GpuBackend::gelu_exact_backward(const Storage& a,
 }
 
 Storage GpuBackend::gelu_backward(const Storage& a, const Storage& grad, const Shape&, Dtype dt) {
+    // s + 2 x u' s (1 - s) with s = sigmoid(2u); 1 - s is sigmoid(-2u).
     return mlx_binary_fused(
         a, grad, dt, [](const ::mlx::core::array& x, const ::mlx::core::array& g) {
-            auto d = x.dtype();
-            ::mlx::core::array c1(0.7978845608028654, d);  // sqrt(2/pi)
-            ::mlx::core::array c2(0.044715, d);
-            ::mlx::core::array three(3.0, d);
-            ::mlx::core::array half(0.5, d);
-            ::mlx::core::array one(1.0, d);
-            auto x2 = ::mlx::core::multiply(x, x);
-            auto x3 = ::mlx::core::multiply(x2, x);
-            auto inner =
-                ::mlx::core::multiply(c1, ::mlx::core::add(x, ::mlx::core::multiply(c2, x3)));
-            auto t = ::mlx::core::tanh(inner);
-            auto dinner = ::mlx::core::multiply(
-                c1,
-                ::mlx::core::add(one, ::mlx::core::multiply(three, ::mlx::core::multiply(c2, x2))));
-            auto t2 = ::mlx::core::multiply(t, t);
-            auto term1 = ::mlx::core::multiply(half, ::mlx::core::add(one, t));
-            auto term2 = ::mlx::core::multiply(
-                half, ::mlx::core::multiply(
-                          x, ::mlx::core::multiply(::mlx::core::subtract(one, t2), dinner)));
-            auto dx = ::mlx::core::add(term1, term2);
-            return ::mlx::core::multiply(dx, g);
+            return gpu::in_float32(
+                x, g, [](const ::mlx::core::array& v, const ::mlx::core::array& gv) {
+                    namespace mx = ::mlx::core;
+                    const mx::array c1(0.7978845608028654, v.dtype());  // sqrt(2/pi)
+                    const mx::array c2(0.044715, v.dtype());
+                    const mx::array one(1.0, v.dtype());
+                    const mx::array two(2.0, v.dtype());
+                    const mx::array three(3.0, v.dtype());
+                    auto v2 = mx::multiply(v, v);
+                    auto u = mx::multiply(c1, mx::add(v, mx::multiply(c2, mx::multiply(v2, v))));
+                    auto du =
+                        mx::multiply(c1, mx::add(one, mx::multiply(three, mx::multiply(c2, v2))));
+                    auto s = mx::sigmoid(mx::multiply(two, u));
+                    auto sm = mx::sigmoid(mx::multiply(mx::negative(two), u));
+                    auto slope = mx::multiply(mx::multiply(two, v), du);
+                    auto dx = mx::add(s, mx::multiply(slope, mx::multiply(s, sm)));
+                    return mx::multiply(dx, gv);
+                });
         });
 }
 
@@ -141,13 +139,8 @@ Storage GpuBackend::leaky_relu(const Storage& a, const Shape& shape, Dtype dt, d
 }
 
 Storage GpuBackend::softplus(const Storage& a, const Shape&, Dtype dt) {
-    return mlx_unary_fused(a, dt, [](const ::mlx::core::array& x) {
-        ::mlx::core::array zero(0.0, x.dtype());
-        auto pos = ::mlx::core::maximum(x, zero);
-        auto neg_abs = ::mlx::core::negative(::mlx::core::abs(x));
-        auto log1p = ::mlx::core::log1p(::mlx::core::exp(neg_abs));
-        return ::mlx::core::add(pos, log1p);
-    });
+    return mlx_unary_fused(
+        a, dt, [](const ::mlx::core::array& x) { return gpu::in_float32(x, gpu::softplus_fused); });
 }
 
 Storage GpuBackend::elu(const Storage& a, const Shape& shape, Dtype dt, double alpha) {
@@ -207,28 +200,36 @@ Storage GpuBackend::selu_backward(const Storage& a, const Storage& grad, const S
 
 Storage GpuBackend::mish(const Storage& a, const Shape&, Dtype dt) {
     return mlx_unary_fused(a, dt, [](const ::mlx::core::array& x) {
-        ::mlx::core::array zero(0.0, x.dtype());
-        auto pos = ::mlx::core::maximum(x, zero);
-        auto neg_abs = ::mlx::core::negative(::mlx::core::abs(x));
-        auto sp = ::mlx::core::add(pos, ::mlx::core::log1p(::mlx::core::exp(neg_abs)));
-        return ::mlx::core::multiply(x, ::mlx::core::tanh(sp));
+        return gpu::in_float32(x, [](const ::mlx::core::array& v) {
+            return ::mlx::core::multiply(v, ::mlx::core::tanh(gpu::softplus_fused(v)));
+        });
     });
 }
 
 Storage GpuBackend::mish_backward(const Storage& a, const Storage& grad, const Shape&, Dtype dt) {
+    // tanh(sp) + x sech^2(sp) sigmoid(x).  ``1 - tanh^2`` cancels once tanh
+    // nears 1, so sech^2 is 2 sigmoid(-2 sp) (1 + tanh sp).  sigmoid(x) is
+    // r = q / (1 + q) or 1 - r, with q = e^{-|x|}: a fused ``mx::sigmoid`` is
+    // tens of ulp off in its small tail.
     return mlx_binary_fused(
         a, grad, dt, [](const ::mlx::core::array& x, const ::mlx::core::array& g) {
-            ::mlx::core::array zero(0.0, x.dtype());
-            ::mlx::core::array one(1.0, x.dtype());
-            auto pos = ::mlx::core::maximum(x, zero);
-            auto neg_abs = ::mlx::core::negative(::mlx::core::abs(x));
-            auto sp = ::mlx::core::add(pos, ::mlx::core::log1p(::mlx::core::exp(neg_abs)));
-            auto t = ::mlx::core::tanh(sp);
-            auto sig = ::mlx::core::sigmoid(x);
-            auto one_minus_t2 = ::mlx::core::subtract(one, ::mlx::core::square(t));
-            auto deriv = ::mlx::core::add(
-                t, ::mlx::core::multiply(x, ::mlx::core::multiply(one_minus_t2, sig)));
-            return ::mlx::core::multiply(deriv, g);
+            return gpu::in_float32(
+                x, g, [](const ::mlx::core::array& v, const ::mlx::core::array& gv) {
+                    namespace mx = ::mlx::core;
+                    const mx::array zero(0.0, v.dtype());
+                    const mx::array one(1.0, v.dtype());
+                    const mx::array two(2.0, v.dtype());
+                    auto q = mx::exp(mx::negative(mx::abs(v)));
+                    auto sp = gpu::softplus_from_q(v, q);
+                    auto t = mx::tanh(sp);
+                    auto sech2 = mx::multiply(
+                        mx::multiply(two, mx::sigmoid(mx::multiply(mx::negative(two), sp))),
+                        mx::add(one, t));
+                    auto r = mx::divide(q, mx::add(one, q));
+                    auto sig = mx::where(mx::less(v, zero), r, mx::subtract(one, r));
+                    auto dx = mx::add(t, mx::multiply(v, mx::multiply(sech2, sig)));
+                    return mx::multiply(dx, gv);
+                });
         });
 }
 

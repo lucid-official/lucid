@@ -271,22 +271,22 @@ Storage GeluBackward::grad_formula(const Storage& g) {
 TensorImplPtr GeluBackward::grad_formula_impl(const TensorImplPtr& g,
                                               const TensorImplPtr& x,
                                               const TensorImplPtr&) {
-    // y = 0.5x(1 + tanh(u)) with u = c(x + a x^3), c = sqrt(2/pi).
-    // dy/dx = 0.5(1 + tanh u) + 0.5x (1 - tanh^2 u) u',  u' = c(1 + 3a x^2).
+    // y = x s with s = sigmoid(2u) = 0.5 (1 + tanh u), u = c(x + a x^3),
+    // c = sqrt(2/pi).  dy/dx = s + 2 x u' s (1 - s), with u' = c(1 + 3a x^2)
+    // and 1 - s = sigmoid(-2u): no step subtracts from 1.
     constexpr double kC = 0.7978845608028654;  // sqrt(2 / pi)
     constexpr double kA = 0.044715;
 
     auto x_sq = square_op(x);
     auto one = ones_like_op(x);
     auto u = mul_op(full_like_op(x, kC), add_op(x, mul_op(full_like_op(x, kA), mul_op(x_sq, x))));
-    auto th = tanh_op(u);
-    auto sech_sq = sub_op(ones_like_op(th), square_op(th));
+    auto two_u = add_op(u, u);
+    auto s = sigmoid_op(two_u);
+    auto sm = sigmoid_op(neg_op(two_u));
     auto du = mul_op(full_like_op(x, kC), add_op(one, mul_op(full_like_op(x, 3.0 * kA), x_sq)));
 
-    auto half = full_like_op(x, 0.5);
-    auto derivative = add_op(mul_op(half, add_op(ones_like_op(th), th)),
-                             mul_op(mul_op(half, x), mul_op(sech_sq, du)));
-    return mul_op(g, derivative);
+    auto slope = mul_op(mul_op(full_like_op(x, 2.0), x), du);
+    return mul_op(g, add_op(s, mul_op(slope, mul_op(s, sm))));
 }
 
 TensorImplPtr gelu_op(const TensorImplPtr& a) {

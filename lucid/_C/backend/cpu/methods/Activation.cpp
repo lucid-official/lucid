@@ -135,45 +135,24 @@ Storage CpuBackend::gelu(const Storage& a, const Shape& shape, Dtype dt) {
     std::size_t n = shape_numel(shape);
     std::size_t nb = n * dtype_size(dt);
     auto ptr = allocate_aligned_bytes(nb, Device::CPU);
-    constexpr double kC1 = 0.7978845608028654;
-    constexpr double kC2 = 0.044715;
-    // The tanh runs through vForce a tile at a time, on every core.
-    // This was one scalar ``tanhf`` call per element on one core —
-    // 4.1 ms on 524k elements, ten times the exact GELU it is meant to
-    // be a cheaper stand-in for.
+    // Through vForce a tile at a time, on every core.  One scalar libm call
+    // per element on one core took 4.1 ms on 524k elements, ten times the
+    // exact GELU this is meant to be a cheaper stand-in for.
     if (dt == Dtype::F32) {
         const float* p = reinterpret_cast<const float*>(cs.ptr.get());
         float* q = reinterpret_cast<float*>(ptr.get());
-        const float c1 = static_cast<float>(kC1);
-        const float c2 = static_cast<float>(kC2);
         cpu::parallel_for(n, kTranscendentalGrain, [&](std::size_t lo, std::size_t hi) {
             alignas(64) float tile[kTanhTile];
-            for (std::size_t base = lo; base < hi; base += kTanhTile) {
-                const std::size_t m = std::min(kTanhTile, hi - base);
-                for (std::size_t i = 0; i < m; ++i) {
-                    const float x = p[base + i];
-                    tile[i] = c1 * (x + c2 * x * x * x);
-                }
-                cpu::vtanh_unfixed_f32(tile, tile, m);
-                for (std::size_t i = 0; i < m; ++i)
-                    q[base + i] = 0.5f * p[base + i] * (1.f + tile[i]);
-            }
+            for (std::size_t base = lo; base < hi; base += kTanhTile)
+                cpu::gelu_tanh(p + base, q + base, tile, std::min(kTanhTile, hi - base));
         });
     } else if (dt == Dtype::F64) {
         const double* p = reinterpret_cast<const double*>(cs.ptr.get());
         double* q = reinterpret_cast<double*>(ptr.get());
         cpu::parallel_for(n, kTranscendentalGrain, [&](std::size_t lo, std::size_t hi) {
             alignas(64) double tile[kTanhTile];
-            for (std::size_t base = lo; base < hi; base += kTanhTile) {
-                const std::size_t m = std::min(kTanhTile, hi - base);
-                for (std::size_t i = 0; i < m; ++i) {
-                    const double x = p[base + i];
-                    tile[i] = kC1 * (x + kC2 * x * x * x);
-                }
-                cpu::vtanh_unfixed_f64(tile, tile, m);
-                for (std::size_t i = 0; i < m; ++i)
-                    q[base + i] = 0.5 * p[base + i] * (1.0 + tile[i]);
-            }
+            for (std::size_t base = lo; base < hi; base += kTanhTile)
+                cpu::gelu_tanh(p + base, q + base, tile, std::min(kTanhTile, hi - base));
         });
     } else {
         ErrorBuilder("cpu_backend::gelu").not_implemented("dtype not supported");
@@ -203,21 +182,24 @@ CpuBackend::gelu_backward(const Storage& a, const Storage& grad, const Shape& sh
         float* q = reinterpret_cast<float*>(ptr.get());
         const float c1 = static_cast<float>(kC1);
         const float c2 = static_cast<float>(kC2);
-        // As the forward: vForce tanh a tile at a time, on every core.
+        // As the forward (GeluTanh.h): s + 2 x u' s (1 - s), s = 1 / (1 + e^{-2u}),
+        // vForce exp a tile at a time, on every core.
         cpu::parallel_for(n, kTranscendentalGrain, [&](std::size_t lo, std::size_t hi) {
             alignas(64) float tile[kTanhTile];
             for (std::size_t base = lo; base < hi; base += kTanhTile) {
                 const std::size_t m = std::min(kTanhTile, hi - base);
                 for (std::size_t i = 0; i < m; ++i) {
                     const float xi = x[base + i];
-                    tile[i] = c1 * (xi + c2 * xi * xi * xi);
+                    tile[i] = -2.0f * (c1 * (xi + c2 * xi * xi * xi));
                 }
-                cpu::vtanh_unfixed_f32(tile, tile, m);
+                cpu::vexp(tile, tile, m);
                 for (std::size_t i = 0; i < m; ++i) {
                     const float xi = x[base + i];
-                    const float t = tile[i];
-                    const float dinner = c1 * (1.f + 3.f * c2 * xi * xi);
-                    const float dx = 0.5f * (1.f + t) + 0.5f * xi * (1.f - t * t) * dinner;
+                    const float e = tile[i];  // e^{-2u}
+                    const float s = 1.0f / (1.0f + e);
+                    const float sm = 1.0f / (1.0f + 1.0f / e);  // 1 - s
+                    const float dinner = c1 * (1.0f + 3.0f * c2 * xi * xi);
+                    const float dx = s + 2.0f * xi * dinner * (s * sm);
                     q[base + i] = dx * g[base + i];
                 }
             }
@@ -232,14 +214,16 @@ CpuBackend::gelu_backward(const Storage& a, const Storage& grad, const Shape& sh
                 const std::size_t m = std::min(kTanhTile, hi - base);
                 for (std::size_t i = 0; i < m; ++i) {
                     const double xi = x[base + i];
-                    tile[i] = kC1 * (xi + kC2 * xi * xi * xi);
+                    tile[i] = -2.0 * (kC1 * (xi + kC2 * xi * xi * xi));
                 }
-                cpu::vtanh_unfixed_f64(tile, tile, m);
+                cpu::vexp(tile, tile, m);
                 for (std::size_t i = 0; i < m; ++i) {
                     const double xi = x[base + i];
-                    const double t = tile[i];
+                    const double e = tile[i];  // e^{-2u}
+                    const double s = 1.0 / (1.0 + e);
+                    const double sm = 1.0 / (1.0 + 1.0 / e);  // 1 - s
                     const double dinner = kC1 * (1.0 + 3.0 * kC2 * xi * xi);
-                    const double dx = 0.5 * (1.0 + t) + 0.5 * xi * (1.0 - t * t) * dinner;
+                    const double dx = s + 2.0 * xi * dinner * (s * sm);
                     q[base + i] = dx * g[base + i];
                 }
             }

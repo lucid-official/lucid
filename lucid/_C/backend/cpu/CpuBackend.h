@@ -106,6 +106,7 @@
 #include "DtypeDoors.h"
 #include "ErfPoly.h"
 #include "GeluGrad.h"
+#include "GeluTanh.h"
 #include "Gemm.h"
 #include "GlobalResponseNorm.h"
 #include "GradBuffers.h"

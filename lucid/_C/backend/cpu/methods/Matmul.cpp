@@ -447,16 +447,7 @@ Storage CpuBackend::fused_linear_gelu_forward(
     float* p = reinterpret_cast<float*>(cpu.ptr.get());
 
     std::vector<float> scratch(n);
-    constexpr float kSqrt2OverPi = 0.7978845608f;
-    constexpr float kCoeff = 0.044715f;
-
-    for (std::size_t i = 0; i < n; ++i) {
-        const float xi = p[i];
-        scratch[i] = kSqrt2OverPi * (xi + kCoeff * xi * xi * xi);
-    }
-    cpu::vtanh_unfixed_f32(scratch.data(), scratch.data(), n);
-    for (std::size_t i = 0; i < n; ++i)
-        p[i] = 0.5f * p[i] * (1.f + scratch[i]);
+    cpu::gelu_tanh(p, p, scratch.data(), n);
 
     return lin_out;
 }
