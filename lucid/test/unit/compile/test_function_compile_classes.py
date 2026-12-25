@@ -82,6 +82,8 @@ TRACED_BACKWARD: frozenset[str] = frozenset(
 
 CUSTOM: frozenset[str] = frozenset(
     {
+        # ``roi_align``: its forward reads the box coordinates on the host (LCD-1203)
+        "_RoIAlignFunction",
         # FFT (no MPSGraph emitter yet)
         "_FftnAutograd",
         "_RfftnAutograd",

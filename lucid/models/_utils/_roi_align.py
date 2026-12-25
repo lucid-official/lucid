@@ -1,9 +1,12 @@
 """RoI Align: bilinear sub-pixel sampling of boxes into fixed-size crops."""
 
 import math
+from dataclasses import dataclass
+from typing import override
 
 import lucid
 from lucid._tensor.tensor import Tensor
+from lucid.autograd import Function, FunctionCtx
 from lucid.models._utils._common import host_rows
 
 
@@ -25,9 +28,12 @@ def roi_align(
     False the per-RoI side is additionally floored at 1 pixel — the
     reference legacy behaviour used by ``MultiScaleRoIAlign``.
 
-    Sampling uses a vectorised gather of the four bilinear corners per
-    sample point (no :func:`grid_sample`, whose ``align_corners`` /
+    Sampling gathers the four bilinear corners of every sample point of many
+    boxes at once (no :func:`grid_sample`, whose ``align_corners`` /
     normalised mapping does not match the reference high-boundary rule).
+    The whole call is one autograd node: it keeps the sample positions and
+    no crop, so memory does not grow with a graph per box.  Only ``input``
+    receives a gradient, as in the reference.
 
     Args:
         input:        (B, C, H, W) feature map.
@@ -60,43 +66,101 @@ def roi_align(
     else:
         out_h, out_w = output_size
 
-    C, feat_H, feat_W = (int(d) for d in input.shape[1:4])
+    plan = _plan_roi_align(input, boxes, out_h, out_w, spatial_scale, sampling_ratio, aligned)
+    if not plan.batches:
+        return input.new_zeros(0, int(input.shape[1]), out_h, out_w)
+    if input.requires_grad and lucid.is_grad_enabled():
+        out = _RoIAlignFunction.apply(input, plan)
+        assert isinstance(out, Tensor)
+        return out
+    return _roi_align_forward(input, plan)
 
+
+# Values (channels x sample points) one gather may hold.  It bounds the
+# transient memory of a call; a single box is never split.
+_ROI_GATHER_SIZE = 1 << 21
+
+
+@dataclass(frozen=True)
+class _RoIBatch:
+    """Boxes of one image that share a sub-sample grid, sampled together.
+
+    ``y`` and ``x`` hold, per box, the :func:`_bilinear_prep` result of the
+    row and column sample coordinates.
+    """
+
+    image: int
+    ry: int
+    rx: int
+    y: list[tuple[list[int], list[int], list[float], list[float]]]
+    x: list[tuple[list[int], list[int], list[float], list[float]]]
+
+
+@dataclass(frozen=True)
+class _RoIPlan:
+    """Where every sample of a :func:`roi_align` call reads, as host data.
+
+    ``order[k]`` is the output row of the ``k``-th box in batch order.
+    """
+
+    batches: list[_RoIBatch]
+    order: list[int]
+    out_h: int
+    out_w: int
+    input_shape: tuple[int, int, int, int]
+
+
+def _plan_roi_align(
+    input: Tensor,
+    boxes: list[Tensor],
+    out_h: int,
+    out_w: int,
+    spatial_scale: float,
+    sampling_ratio: int,
+    aligned: bool,
+) -> _RoIPlan:
+    """Lay out the sample positions of every box and group them into gathers."""
+    B, C, feat_H, feat_W = (int(d) for d in input.shape)
     offset = 0.5 if aligned else 0.0
-    results: list[Tensor] = []
+    batches: list[_RoIBatch] = []
+    order: list[int] = []
+    row = 0
 
     for b_idx, roi_boxes in enumerate(boxes):
-        N = int(roi_boxes.shape[0])
-        if N == 0:
+        if int(roi_boxes.shape[0]) == 0:
             continue
-
-        feat_flat: Tensor = input[b_idx].reshape(C, feat_H * feat_W)  # (C, H*W)
-
         # Sample positions are host data: every box's corners in one read.
         corners = host_rows(roi_boxes[:, :4] * spatial_scale - offset)
 
-        size, out = (feat_H, feat_W), (out_h, out_w)
-        results.extend(
-            _sample_box(feat_flat, box, size, out, sampling_ratio, aligned) for box in corners
-        )
+        # Boxes with the same (ry, rx) have equally shaped grids.
+        grids: dict[tuple[int, int], list[tuple[int, list[float], list[float]]]] = {}
+        for box in corners:
+            grid, ys, xs = _sample_positions(box, (out_h, out_w), sampling_ratio, aligned)
+            grids.setdefault(grid, []).append((row, ys, xs))
+            row += 1
 
-    if not results:
-        return input.new_zeros(0, C, out_h, out_w)
-    return lucid.cat(results, dim=0)
+        for (ry, rx), members in grids.items():
+            step = max(1, _ROI_GATHER_SIZE // max(1, C * out_h * ry * out_w * rx))
+            for start in range(0, len(members), step):
+                chunk = members[start : start + step]
+                batches.append(
+                    _RoIBatch(
+                        image=b_idx,
+                        ry=ry,
+                        rx=rx,
+                        y=[_bilinear_prep(ys, feat_H) for _, ys, _ in chunk],
+                        x=[_bilinear_prep(xs, feat_W) for _, _, xs in chunk],
+                    )
+                )
+                order.extend(k for k, _, _ in chunk)
+
+    return _RoIPlan(batches, order, out_h, out_w, (B, C, feat_H, feat_W))
 
 
-def _sample_box(
-    feat_flat: Tensor,
-    box: list[float],
-    feat_size: tuple[int, int],
-    out_size: tuple[int, int],
-    sampling_ratio: int,
-    aligned: bool,
-) -> Tensor:
-    """One ``(1, C, out_h, out_w)`` crop of a ``(C, H*W)`` feature map."""
-    C = int(feat_flat.shape[0])
-    dev, dt = feat_flat.device.type, feat_flat.dtype
-    feat_H, feat_W = feat_size
+def _sample_positions(
+    box: list[float], out_size: tuple[int, int], sampling_ratio: int, aligned: bool
+) -> tuple[tuple[int, int], list[float], list[float]]:
+    """The ``(ry, rx)`` sub-bin grid of one box and its row / column positions."""
     out_h, out_w = out_size
     rx1, ry1, rx2, ry2 = box
     roi_w = rx2 - rx1
@@ -116,37 +180,119 @@ def _sample_box(
     # Sub-bin sample centres (out_h*ry rows, out_w*rx cols).
     xs = [rx1 + j * bw + (ix + 0.5) * bw / rx for j in range(out_w) for ix in range(rx)]
     ys = [ry1 + i * bh + (iy + 0.5) * bh / ry for i in range(out_h) for iy in range(ry)]
-    yl, yh, fy, zy = _bilinear_prep(ys, feat_H)
-    xl, xh, fx, zx = _bilinear_prep(xs, feat_W)
-    ny = len(ys)
-    nx = len(xs)
+    return (ry, rx), ys, xs
 
-    # Gather the four bilinear corners (broadcast row/col indices).
-    zeros_ny_nx: Tensor = lucid.zeros((ny, nx), device=dev).long()
-    yl_b = lucid.tensor([[v] for v in yl], device=dev).long() + zeros_ny_nx
-    yh_b = lucid.tensor([[v] for v in yh], device=dev).long() + zeros_ny_nx
-    xl_b = lucid.tensor([xl], device=dev).long() + zeros_ny_nx
-    xh_b = lucid.tensor([xh], device=dev).long() + zeros_ny_nx
 
-    v1 = _gather_corner(feat_flat, yl_b, xl_b, C, ny, nx, feat_W)
-    v2 = _gather_corner(feat_flat, yl_b, xh_b, C, ny, nx, feat_W)
-    v3 = _gather_corner(feat_flat, yh_b, xl_b, C, ny, nx, feat_W)
-    v4 = _gather_corner(feat_flat, yh_b, xh_b, C, ny, nx, feat_W)
+def _roi_corners(
+    batch: _RoIBatch, width: int, dtype: lucid.dtype, device: str
+) -> tuple[list[tuple[Tensor, Tensor]], Tensor]:
+    """Flat indices and weights of the four corners, and the inside mask.
 
-    fy_t = lucid.tensor([[v] for v in fy], dtype=dt, device=dev)  # (ny, 1)
-    fx_t = lucid.tensor([fx], dtype=dt, device=dev)  # (1, nx)
+    Returns the ``(flat_index, weight)`` pairs — ``flat_index`` over
+    ``(N * ny * nx,)`` into the ``H * W`` plane, ``weight`` ``(N, ny, nx)`` —
+    and the ``(N, ny, nx)`` mask that is 0 off ``[-1, side]``.
+    """
+    yl, yh, fy, zy = (list(v) for v in zip(*batch.y, strict=True))
+    xl, xh, fx, zx = (list(v) for v in zip(*batch.x, strict=True))
+
+    def index(ys: list[list[int]], xs: list[list[int]]) -> Tensor:
+        rows = lucid.tensor(ys, device=device).long()[:, :, None] * width
+        return (rows + lucid.tensor(xs, device=device).long()[:, None, :]).reshape(-1)
+
+    def column(values: list[list[float]]) -> Tensor:
+        return lucid.tensor(values, dtype=dtype, device=device)[:, :, None]
+
+    def line(values: list[list[float]]) -> Tensor:
+        return lucid.tensor(values, dtype=dtype, device=device)[:, None, :]
+
+    fy_t = column(fy)
+    fx_t = line(fx)
     hy = 1.0 - fy_t
     hx = 1.0 - fx_t
-    w1 = hy * hx
-    w2 = hy * fx_t
-    w3 = fy_t * hx
-    w4 = fy_t * fx_t
-    zy_t = lucid.tensor([[v] for v in zy], dtype=dt, device=dev)
-    zmask = zy_t * lucid.tensor([zx], dtype=dt, device=dev)  # 0 off [-1, side]
+    corners = [
+        (index(yl, xl), hy * hx),
+        (index(yl, xh), hy * fx_t),
+        (index(yh, xl), fy_t * hx),
+        (index(yh, xh), fy_t * fx_t),
+    ]
+    return corners, column(zy) * line(zx)
 
-    samp = (v1 * w1 + v2 * w2 + v3 * w3 + v4 * w4) * zmask  # (C, ny, nx)
-    pooled = samp.reshape(C, out_h, ry, out_w, rx).mean(dim=(2, 4))
-    return pooled.unsqueeze(0)
+
+def _roi_align_forward(input: Tensor, plan: _RoIPlan) -> Tensor:
+    """Sample and average every box of ``plan``; rows come back in box order."""
+    C, width = int(input.shape[1]), int(input.shape[3])
+    out_h, out_w = plan.out_h, plan.out_w
+    crops: list[Tensor] = []
+
+    for batch in plan.batches:
+        feat_flat = input[batch.image].reshape(C, -1)  # (C, H*W)
+        corners, mask = _roi_corners(batch, width, input.dtype, input.device.type)
+        n, ny, nx = (int(d) for d in mask.shape)
+        samp: Tensor | None = None
+        for flat, weight in corners:
+            part = feat_flat[:, flat].reshape(C, n, ny, nx) * weight
+            samp = part if samp is None else samp + part
+        assert samp is not None
+        cells = (samp * mask).reshape(C, n, out_h, batch.ry, out_w, batch.rx)
+        crops.append(cells.mean(dim=(3, 5)).permute(1, 0, 2, 3))
+        # A lazy device would otherwise hold every gather's operands at once.
+        lucid.eval(crops[-1])
+
+    out = lucid.cat(crops, dim=0)
+    if plan.order == sorted(plan.order):
+        return out
+    return out[_inverse(plan.order, input.device.type)]
+
+
+def _inverse(order: list[int], device: str) -> Tensor:
+    """The index that puts rows stored in ``order`` back into ascending order."""
+    inverse = sorted(range(len(order)), key=order.__getitem__)
+    return lucid.tensor(inverse, device=device).long()
+
+
+class _RoIAlignFunction(Function):
+    """:func:`roi_align` as one node: the adjoint scatters the crop gradient."""
+
+    @staticmethod
+    @override
+    def forward(ctx: FunctionCtx, input: Tensor, plan: _RoIPlan) -> Tensor:
+        ctx.plan = plan
+        return _roi_align_forward(input, plan)
+
+    @staticmethod
+    @override
+    def backward(ctx: FunctionCtx, grad_out: Tensor) -> tuple[Tensor, None]:
+        plan = ctx.plan
+        assert isinstance(plan, _RoIPlan)
+        B, C, H, W = plan.input_shape
+        dtype, device = grad_out.dtype, grad_out.device.type
+        if plan.order != sorted(plan.order):
+            grad_out = grad_out[lucid.tensor(plan.order, device=device).long()]
+
+        planes: list[Tensor | None] = [None] * B
+        start = 0
+        for batch in plan.batches:
+            corners, mask = _roi_corners(batch, W, dtype, device)
+            n, ny, nx = (int(d) for d in mask.shape)
+            # Adjoint of the sub-bin mean: each sample takes its cell's share.
+            share = grad_out[start : start + n].permute(1, 0, 2, 3) / float(batch.ry * batch.rx)
+            spread = share[:, :, :, None, :, None] * lucid.ones(
+                (1, batch.ry, 1, batch.rx), dtype=dtype, device=device
+            )
+            samples = spread.reshape(C, n, ny, nx) * mask
+            start += n
+
+            plane = planes[batch.image]
+            if plane is None:
+                plane = lucid.zeros((C, H * W), dtype=dtype, device=device)
+            for flat, weight in corners:
+                plane = plane.index_add_(1, flat, (samples * weight).reshape(C, -1))
+            lucid.eval(plane)
+            planes[batch.image] = plane
+
+        empty = lucid.zeros((C, H * W), dtype=dtype, device=device)
+        grad = lucid.stack([empty if p is None else p for p in planes], dim=0)
+        return grad.reshape(B, C, H, W), None
 
 
 def _bilinear_prep(
@@ -185,11 +331,3 @@ def _bilinear_prep(
         frac.append(cc - lo)
         zero.append(1.0)
     return low, high, frac, zero
-
-
-def _gather_corner(
-    feat_flat: Tensor, yi: Tensor, xi: Tensor, C: int, ny: int, nx: int, fw: int
-) -> Tensor:
-    """Gather feature values at integer ``(yi, xi)`` → ``(C, ny, nx)``."""
-    flat = (yi * fw + xi).reshape(-1)  # (ny*nx,)
-    return feat_flat[:, flat].reshape(C, ny, nx)

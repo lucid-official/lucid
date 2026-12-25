@@ -17,6 +17,7 @@ import lucid.nn as nn
 import lucid.nn.functional as F
 from lucid._tensor.tensor import Tensor
 from lucid.models._utils._common import host_floats, host_ints, host_rows
+from lucid.models._utils._roi_align import _inverse
 from lucid.models._utils._roi_align import roi_align as roi_align
 
 # ---------------------------------------------------------------------------
@@ -2411,7 +2412,8 @@ def multiscale_roi_align(
     lvl_list = host_ints(levels)
 
     n_img = len(boxes)
-    out_rows: list[Tensor | None] = [None] * R
+    crops: list[Tensor] = []
+    order: list[int] = []
     for level in range(num_levels):
         idx = [i for i in range(R) if lvl_list[i] == level]
         if not idx:
@@ -2421,7 +2423,6 @@ def multiscale_roi_align(
         # emits image-major and skips empty entries, so ``order`` — built the
         # same way — maps its rows back to their original flat positions.
         per_img: list[Tensor] = []
-        order: list[int] = []
         for b_idx in range(n_img):
             sel = [i for i in idx if img_of[i] == b_idx]
             if sel:
@@ -2438,11 +2439,9 @@ def multiscale_roi_align(
             sampling_ratio=sampling_ratio,
             aligned=False,
         )  # (len(idx), C, o, o)
-        for j, orig in enumerate(order):
-            out_rows[orig] = pooled[j : j + 1]
+        crops.append(pooled)
 
-    parts: list[Tensor] = [r for r in out_rows if r is not None]
-    return lucid.cat(parts, dim=0)
+    return lucid.cat(crops, dim=0)[_inverse(order, dev)]
 
 
 # ---------------------------------------------------------------------------
