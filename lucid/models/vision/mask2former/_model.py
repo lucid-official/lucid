@@ -30,6 +30,7 @@ the previous layer's predicted foreground (``attn_mask = sigmoid(mask) <
 """
 
 import math
+from dataclasses import dataclass
 from typing import ClassVar, cast, final, override
 
 import lucid
@@ -37,7 +38,8 @@ import lucid.nn as nn
 import lucid.nn.functional as F
 from lucid._tensor.tensor import Tensor
 from lucid.models._tasks import SemanticSegmentationModel
-from lucid.models._output import SemanticSegmentationOutput
+from lucid.models._output import MaskClassificationOutput
+from lucid.models._utils._mask_postprocess import MaskClassificationPostprocessMixin
 from lucid.models._utils._detection import multi_scale_deformable_attention, solve_assignment
 from lucid.models._utils._common import host_ints
 from lucid.models._utils._segmentation import (
@@ -1270,7 +1272,23 @@ def _m2f_stage_loss(
     return cls_loss, _total(ce_parts), _total(dice_parts)
 
 
-class Mask2FormerForSemanticSegmentation(SemanticSegmentationModel):
+@dataclass
+class Mask2FormerOutput(MaskClassificationOutput):
+    r"""Mask2Former's segmentation output, with the raw per-query predictions.
+
+    Examples
+    --------
+    >>> import lucid
+    >>> from lucid.models.vision.mask2former import Mask2FormerOutput
+    >>> out = Mask2FormerOutput(logits=lucid.zeros(1, 3, 4, 4))
+    >>> out.masks_queries_logits is None
+    True
+    """
+
+
+class Mask2FormerForSemanticSegmentation(
+    MaskClassificationPostprocessMixin, SemanticSegmentationModel
+):
     r"""Mask2Former universal segmentation model (Cheng et al., CVPR 2022).
 
     A unified mask-classification architecture that achieves state-of-the-art
@@ -1324,6 +1342,8 @@ class Mask2FormerForSemanticSegmentation(SemanticSegmentationModel):
     """
 
     config_class: ClassVar[type[Mask2FormerConfig]] = Mask2FormerConfig
+    # The released processor upsamples the mask logits to the input first.
+    _masks_at_input_size: ClassVar[bool] = True
     base_model_prefix: ClassVar[str] = "mask2former"
 
     def __init__(self, config: Mask2FormerConfig) -> None:
@@ -1339,7 +1359,7 @@ class Mask2FormerForSemanticSegmentation(SemanticSegmentationModel):
     @override
     def forward(
         self, x: Tensor, targets: list[dict[str, Tensor]] | None = None
-    ) -> SemanticSegmentationOutput:
+    ) -> Mask2FormerOutput:
         """Run Mask2Former for semantic segmentation.
 
         Args:
@@ -1354,7 +1374,7 @@ class Mask2FormerForSemanticSegmentation(SemanticSegmentationModel):
                      layer under ``deep_supervision``.
 
         Returns:
-            ``SemanticSegmentationOutput`` with ``logits`` of shape
+            ``Mask2FormerOutput`` with ``logits`` of shape
             ``(B, K, H, W)`` (no-object slot dropped — matching the reference
             semantic post-processing), upsampled to the input resolution.
         """
@@ -1419,4 +1439,9 @@ class Mask2FormerForSemanticSegmentation(SemanticSegmentationModel):
                 )
             loss = lucid.cat([t.reshape(1) for t in parts]).sum()
 
-        return SemanticSegmentationOutput(logits=seg_logits, loss=loss)
+        return Mask2FormerOutput(
+            logits=seg_logits,
+            loss=loss,
+            class_queries_logits=class_logits,
+            masks_queries_logits=mask_logits,
+        )

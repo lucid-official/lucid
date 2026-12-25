@@ -50,7 +50,8 @@ import lucid.nn as nn
 import lucid.nn.functional as F
 from lucid._tensor.tensor import Tensor
 from lucid.models._tasks import SemanticSegmentationModel
-from lucid.models._output import SemanticSegmentationOutput
+from lucid.models._output import MaskClassificationOutput
+from lucid.models._utils._mask_postprocess import MaskClassificationPostprocessMixin
 from lucid.models._utils._segmentation import num_target_masks, query_class_loss
 from lucid.models.vision._common._mask_pixel_decoder import PIXEL_DECODER_NORM_GROUPS
 from lucid.models.vision._common._position import SinePositionEmbedding
@@ -697,7 +698,7 @@ def _hungarian_match_masks(
 
 
 @dataclass
-class MaskFormerOutput(SemanticSegmentationOutput):
+class MaskFormerOutput(MaskClassificationOutput):
     r"""Segmentation output that also carries the raw per-query predictions.
 
     ``logits`` is the semantic map the paper's *semantic* inference
@@ -707,15 +708,6 @@ class MaskFormerOutput(SemanticSegmentationOutput):
     class distribution and its own mask — cannot be recovered from it.
     Both are returned here so panoptic and instance inference are
     expressible without re-running the model.
-
-    Attributes
-    ----------
-    class_queries_logits : Tensor
-        Per-query class logits, shape ``(B, N, K + 1)``; the last column
-        is the "no object" class.
-    masks_queries_logits : Tensor
-        Per-query mask logits at the mask-feature resolution, shape
-        ``(B, N, fH, fW)`` — *not* upsampled, matching the reference.
 
     Examples
     --------
@@ -742,11 +734,10 @@ class MaskFormerOutput(SemanticSegmentationOutput):
     (1, 100, 56, 56)
     """
 
-    class_queries_logits: Tensor | None = None
-    masks_queries_logits: Tensor | None = None
 
-
-class MaskFormerForSemanticSegmentation(SemanticSegmentationModel):
+class MaskFormerForSemanticSegmentation(
+    MaskClassificationPostprocessMixin, SemanticSegmentationModel
+):
     r"""MaskFormer semantic-segmentation model (Cheng et al., NeurIPS 2021).
 
     Recasts semantic segmentation as **mask classification**: instead of
@@ -855,7 +846,7 @@ class MaskFormerForSemanticSegmentation(SemanticSegmentationModel):
     @override
     def forward(
         self, x: Tensor, targets: list[dict[str, Tensor]] | None = None
-    ) -> SemanticSegmentationOutput:
+    ) -> MaskFormerOutput:
         """Run MaskFormer.
 
         Args:
@@ -867,7 +858,7 @@ class MaskFormerForSemanticSegmentation(SemanticSegmentationModel):
                      for every query; a bad target raises ``ValueError``.
 
         Returns:
-            ``SemanticSegmentationOutput``:
+            ``MaskFormerOutput``:
               ``logits``: (B, K, H, W) per-pixel class logits (no-object
                           slot dropped — matches the reference semantic
                           post-processing).

@@ -450,6 +450,36 @@ class SemanticSegmentationOutput(ModelOutput):
     hidden_states: tuple[Tensor, ...] | None = None
 
 
+@dataclass
+class MaskClassificationOutput(SemanticSegmentationOutput):
+    r"""Segmentation output that also carries the raw per-query predictions.
+
+    ``logits`` is the semantic map the queries marginalise to.  That step is
+    lossy, so instance and panoptic inference need each query's own class
+    distribution and mask.
+
+    Attributes
+    ----------
+    class_queries_logits : Tensor or None, optional
+        Per-query class logits, shape ``(B, N, K + 1)``; the last column is
+        the "no object" class.
+    masks_queries_logits : Tensor or None, optional
+        Per-query mask logits at the mask-feature resolution, shape
+        ``(B, N, fH, fW)``.
+
+    Examples
+    --------
+    >>> import lucid
+    >>> from lucid.models import MaskClassificationOutput
+    >>> out = MaskClassificationOutput(logits=lucid.zeros(1, 3, 4, 4))
+    >>> out.class_queries_logits is None
+    True
+    """
+
+    class_queries_logits: Tensor | None = None
+    masks_queries_logits: Tensor | None = None
+
+
 @dataclass(slots=True)
 class CausalLMOutput(ModelOutput):
     r"""Output of any causal (left-to-right) language model head.
