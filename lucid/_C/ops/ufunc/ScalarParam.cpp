@@ -160,6 +160,9 @@ Storage ClipBackward::grad_formula(const Storage& g) {
 // Capture both bounds on the backward node before wiring autograd.
 TensorImplPtr ClipBackward::forward(const TensorImplPtr& a, double min_v, double max_v) {
     Validator::input(a, "clip.a").non_null();
+    // An integer element cannot hold the NaN a NaN bound answers.
+    if (is_integral(a->dtype()) && (std::isnan(min_v) || std::isnan(max_v)))
+        ErrorBuilder("clip").invalid_argument("a NaN bound needs a floating-point tensor");
 
     OpScopeFull scope{schema_v1.name, a->device(), a->dtype(), a->shape()};
     scope.set_attr("min", min_v);

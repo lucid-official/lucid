@@ -513,19 +513,28 @@ CpuBackend::clip(const Storage& a, const Shape& shape, Dtype dt, double min_v, d
     const std::size_t numel = shape_numel(shape);
     std::size_t nb = numel * dtype_size(dt);
     auto ptr = allocate_aligned_bytes(nb, Device::CPU);
+    // A NaN bound makes every element NaN, as on Metal; the kernel's comparisons
+    // would drop it.
+    const bool nan_bound = std::isnan(min_v) || std::isnan(max_v);
     switch (dt) {
     case Dtype::F32: {
         const auto* src = reinterpret_cast<const float*>(cs.ptr.get());
         auto* dst = reinterpret_cast<float*>(ptr.get());
         const float lo = static_cast<float>(min_v);
         const float hi = static_cast<float>(max_v);
-        cpu::vclip_f32(src, dst, numel, lo, hi);
+        if (nan_bound)
+            std::fill_n(dst, numel, std::numeric_limits<float>::quiet_NaN());
+        else
+            cpu::vclip_f32(src, dst, numel, lo, hi);
         break;
     }
     case Dtype::F64: {
         const auto* src = reinterpret_cast<const double*>(cs.ptr.get());
         auto* dst = reinterpret_cast<double*>(ptr.get());
-        cpu::vclip_f64(src, dst, numel, min_v, max_v);
+        if (nan_bound)
+            std::fill_n(dst, numel, std::numeric_limits<double>::quiet_NaN());
+        else
+            cpu::vclip_f64(src, dst, numel, min_v, max_v);
         break;
     }
     default:
