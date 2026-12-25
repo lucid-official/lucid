@@ -175,6 +175,22 @@ def test_erfc_kernels_match_the_plain_ops(device: str, dtype: lucid.dtype) -> No
         assert max(apart) <= 1e-37, max(apart)
 
 
+def test_eager_erfc_runs_the_kernels(monkeypatch: pytest.MonkeyPatch) -> None:
+    # The plain ops give nearly the same values at many times the cost, so a
+    # silent fall back to them would show only here.
+    calls: list[str] = []
+    for name in ("erfc_value", "erfc_backward"):
+        kernel = getattr(_C_engine, name)
+        monkeypatch.setattr(
+            _C_engine, name, lambda *a, _n=name, _k=kernel: (calls.append(_n), _k(*a))[1]
+        )
+    x = lucid.tensor([0.5, 2.0], requires_grad=True)
+    lucid.erfc(x).sum().backward()
+    assert calls == ["erfc_value", "erfc_backward"]
+    lucid.autograd.grad(lucid.erfc(x).sum(), x, create_graph=True)
+    assert calls == ["erfc_value", "erfc_backward", "erfc_value"]
+
+
 @pytest.mark.parametrize("device", ["cpu", "metal"])
 @pytest.mark.parametrize("shape", [(), (0,), (3, 0), (4, 5)])
 def test_erfc_keeps_shapes_and_reads_views(device: str, shape: tuple[int, ...]) -> None:

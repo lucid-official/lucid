@@ -81,7 +81,6 @@ _RET_OVERRIDES: dict[str, str] = {
     **{
         f"compile.{name}": "compile.CompiledExecutable | None"
         for name in (
-            "compile_fused_training_step",
             "compile_generic_fused_step",
             "compile_generic_fused_step_with_vars",
             "compile_or_cached",

@@ -144,7 +144,6 @@ void register_ufunc(py::module_& m) {
     // Dim manipulation ops live here rather than in bind_utils because their
     // backward nodes are in the ufunc layer.
     m.def("permute", &permute_op, py::arg("a"), py::arg("dims"), "General dim permutation.");
-    m.def("transpose", &transpose_op, py::arg("a"), "Reverse all dims (alias for `T`).");
     m.def("T", &T_op, py::arg("a"), "Reverse all dims.");
     m.def("mT", &mT_op, py::arg("a"), "Swap last two dims (matrix transpose).");
     m.def("swapaxes", &swapaxes_op, py::arg("a"), py::arg("dim1"), py::arg("dim2"),

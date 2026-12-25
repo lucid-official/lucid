@@ -998,8 +998,6 @@ void register_compile(py::module_& m) {
         "non-parameter feed becomes a symbolic placeholder (-1), so one "
         "executable handles variable batch size.");
 
-    // Phase 1.7: forward + backward + optimizer update in one executable.
-    // Used by lucid.compile.fused_step(model, loss_fn, optimizer).
     // Phase 1.8: generic fused step — the optimizer update is captured
     // in the same TraceGraph (via ghost-grad placeholders), so any
     // optimizer expressible as Lucid tensor ops works without C++ math
