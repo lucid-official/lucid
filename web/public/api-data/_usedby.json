@@ -552,6 +552,10 @@
     },
     {
       "kind": "module",
+      "module": "lucid.nn.functional._kinks"
+    },
+    {
+      "kind": "module",
       "module": "lucid.nn.functional._loss_checks"
     },
     {
