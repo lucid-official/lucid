@@ -770,7 +770,8 @@ inline void
 fill_pad_buffer(void* ptr, std::size_t nb, std::size_t out_numel, Dtype dt, double constant) {
     if (nb == 0 || out_numel == 0)
         return;
-    if (constant == 0.0) {
+    // ``-0.0`` keeps its sign, so only ``+0.0`` is all zero bytes.
+    if (constant == 0.0 && !std::signbit(constant)) {
         zero_bytes(ptr, nb);
         return;
     }
@@ -795,6 +796,13 @@ fill_pad_buffer(void* ptr, std::size_t nb, std::size_t out_numel, Dtype dt, doub
         break;
     case Dtype::Bool:
         fill_pad_typed<bool>(ptr, out_numel, constant);
+        break;
+    // A real value fills the real part; the imaginary part is zero.
+    case Dtype::C64:
+        fill_pad_typed<std::complex<float>>(ptr, out_numel, constant);
+        break;
+    case Dtype::C128:
+        fill_pad_typed<std::complex<double>>(ptr, out_numel, constant);
         break;
     default:
         ErrorBuilder("cpu_backend::pad").not_implemented("dtype not supported");

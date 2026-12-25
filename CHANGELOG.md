@@ -666,6 +666,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - int64 scatter_reduce amax, amin and prod on Metal (LCD-1185)
 
+- constant pad of complex tensors (LCD-1127)
+
 ### Added
 
 - `sigmoid` and `silu` take complex64 and complex128 (Metal: complex64), with gradients. `sigmoid` stays finite for a large real part of either sign (LCD-1150).

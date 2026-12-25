@@ -86,3 +86,17 @@ class TestConvPaddingModeParity:
     def test_conv2d_padding_mode(self, ref: Any, padding_mode: str) -> None:
         l_y, r_y = self._run(ref, padding_mode)
         assert_close(l_y, r_y, atol=1e-4)
+
+
+@pytest.mark.parity
+@pytest.mark.parametrize("mode", ["constant", "reflect", "replicate", "circular"])
+@pytest.mark.parametrize("dtype", [np.complex64, np.complex128])
+def test_complex_pad_matches_the_reference(ref: Any, dtype: type, mode: str) -> None:
+    """LCD-1127: the CPU refused a nonzero ``value`` on a complex input."""
+    rng = np.random.default_rng(3)
+    x = (rng.standard_normal((2, 3, 4)) + 1j * rng.standard_normal((2, 3, 4))).astype(dtype)
+    pad = (1, 2, 2, 1)
+    kw = {"value": 2.5} if mode == "constant" else {}
+    ours = F.pad(lucid.tensor(x.copy()), pad, mode=mode, **kw)
+    theirs = ref.nn.functional.pad(ref.tensor(x.copy()), pad, mode=mode, **kw)
+    np.testing.assert_array_equal(np.array(ours.tolist(), dtype=dtype), theirs.numpy())
