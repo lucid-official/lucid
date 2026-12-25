@@ -137,135 +137,16 @@ compile_trace_with_backward(const TraceGraph& graph,
                             bool dynamic_batch = false,
                             const std::vector<TensorId>& extra_output_ids = {});
 
-// ── Fused training step compile (Phase 1.7) ─────────────────────────
-
-// Optimizer spec passed to :func:`compile_fused_training_step`.
-//
-// The C++ side directly emits MPSGraph ops for the update rule, using
-// the auto-derived gradient tensors + a small set of state buffer
-// feeds (m / v for Adam-family, momentum for SGD).  Per-step scalars
-// (bias-correction factors for Adam) are passed as additional external
-// feeds at run time so that one cached executable covers the whole
-// training loop without recompiles.
-struct LUCID_API OptimizerSpec {
-    // Enum values intentionally mirror Python ``OptimizerKind`` in
-    // :file:`lucid/compile/_optim_spec.py` so the spec can be
-    // serialised across the binding boundary as a single int.
-    //
-    // SGD / ADAM / ADAMW are the kinds the C++
-    // :func:`compile_fused_training_step` currently emits via
-    // hardcoded ``emit_sgd_update`` / ``emit_adam_update`` helpers.
-    // The reserved values (RMSPROP / ADAGRAD / ADADELTA / ADAMAX /
-    // NADAM) are recognised so the Python spec can round-trip
-    // through the binding without losing information, but
-    // ``compile_fused_training_step`` currently rejects them — the
-    // production fused-step path uses :func:`compile_generic_fused_step`
-    // which traces the update math from Python and so supports all 8
-    // kinds today.  Adding C++ ``emit_<kind>_update`` helpers for the
-    // 5 reserved kinds is a tracked follow-up.
-    enum class Kind {
-        SGD = 0,
-        ADAM = 1,
-        ADAMW = 2,
-        RMSPROP = 3,
-        ADAGRAD = 4,
-        ADADELTA = 5,
-        ADAMAX = 6,
-        NADAM = 7,
-    };
-    Kind kind = Kind::SGD;
-    // SGD hyperparameters (also used as Adam-family wd / lr).
-    double lr = 0.0;
-    double momentum = 0.0;
-    double dampening = 0.0;
-    double weight_decay = 0.0;
-    bool nesterov = false;
-    // Adam-family hyperparameters.
-    double beta1 = 0.9;
-    double beta2 = 0.999;
-    double eps = 1e-8;
-};
-
-// Compile a single MPSGraph executable that runs the full training
-// step in one dispatch:
-//
-//   loss = loss_fn(model(x), target)
-//   grad_param[i] = ∂loss / ∂param[i]   ← derived by MPSGraph
-//   new_param[i], new_state[i, k] = opt_update(param[i], grad_param[i],
-//                                              state[i, k], ...)
-//
-// Output layout (in this order):
-//   1. loss            ← single scalar/tensor produced by the forward.
-//   2. new_param[i]    ← one per ``param_ids[i]``.
-//   3. new_state[i, k] ← per (param, state-slot-index) — exactly the
-//                        ``state_buf_ids_per_param`` layout flattened
-//                        row-major (i, k).
-//
-// At run time the caller uses :func:`run_executable_inplace` with the
-// output_targets = [loss_scratch, params (in order), state_bufs
-// (flattened)] so the new values overwrite the existing storage.  The
-// loss is allocated fresh and returned to Python for logging.
-//
-// Parameters
-// ----------
-// graph : const TraceGraph&
-//     Forward trace (model + loss).  Same shape as
-//     :func:`compile_trace_with_backward`.
-// external_feeds : ...
-//     id → impl map for every external feed in ``graph``.  Must
-//     include every parameter id, every state buffer id, and every
-//     per-step scalar id.
-// loss_id, param_ids :
-//     Forward-graph ids for the scalar loss and the parameters with
-//     respect to which the gradient is taken.
-// opt_spec :
-//     Hyperparameters + kind of the optimizer.
-// state_buf_ids_per_param :
-//     For each param i, the trace ids of its state buffers (in the
-//     order each optimizer expects: SGD = [momentum] or empty, Adam =
-//     [m, v]).  All must already be in ``external_feeds``.
-// scalar_input_ids :
-//     Per-step scalar feed ids in the order each optimizer expects
-//     (Adam / AdamW: [bias1, bias2]; SGD: empty).  These are read at
-//     run time as 0-D float feeds.
-// error_msg : std::string*, optional
-//     Populated on failure.
-//
-// Returns
-// -------
-// CompiledExecutable*
-//     Owns the compiled executable.  ``output_ids`` = ``{loss_id}``;
-//     ``grad_output_ids`` carries one id per (new_param, new_state)
-//     output in the order described above.  Returns nullptr on abort.
-LUCID_API CompiledExecutable*
-compile_fused_training_step(const TraceGraph& graph,
-                            const std::unordered_map<TensorId, TensorImplPtr>& external_feeds,
-                            TensorId loss_id,
-                            const std::vector<TensorId>& param_ids,
-                            const OptimizerSpec& opt_spec,
-                            const std::vector<std::vector<TensorId>>& state_buf_ids_per_param,
-                            const std::vector<TensorId>& scalar_input_ids,
-                            std::string* error_msg = nullptr);
-
 // ── Generic fused step (Phase 1.8) ──────────────────────────────────
 
-// Like :func:`compile_fused_training_step` but the optimizer update
-// math is captured in the same :class:`TraceGraph` as the forward
-// pass — no per-optimizer C++ emit branch.  Each ``ghost_grad_id``
-// is a tensor placeholder that the Python wrapper reserved as the
-// "grad input" of the optimizer update; this function binds those
-// placeholders to MPSGraph-derived gradient tensors after the forward
-// has been emitted, then continues emitting the remaining (optimizer)
-// ops which now resolve their grad reads correctly.
-//
-// Why this exists
-// ---------------
-// The hardcoded path supports SGD / Adam / AdamW.  Adding RMSprop /
-// Adagrad / Adadelta / Adamax / NAdam (and any future optimizer) via
-// the hardcoded path would duplicate the math already expressed by
-// each :class:`compile_optimizer` subclass.  This function lets the
-// Python wrapper reuse that math directly — trace it once into the
-// same graph, then bind the ghost grads here.
+// Forward, backward and optimizer update in one executable: the update math
+// is captured in the same :class:`TraceGraph` as the forward pass, so there
+// is no per-optimizer C++ emit branch.  Each ``ghost_grad_id`` is a tensor
+// placeholder that the Python wrapper reserved as the "grad input" of the
+// optimizer update; this function binds those placeholders to
+// MPSGraph-derived gradient tensors after the forward has been emitted, then
+// continues emitting the remaining (optimizer) ops which now resolve their
+// grad reads correctly.
 //
 // Output layout (in order):
 //   1. loss
@@ -418,15 +299,6 @@ public:
                                 const std::vector<TensorId>& param_ids,
                                 bool dynamic_batch = false,
                                 const std::vector<TensorId>& extra_output_ids = {});
-
-    // Forward + bwd + hardcoded SGD/Adam.  See
-    // :func:`compile_fused_training_step`.
-    CompiledExecutable*
-    compile_fused_training_step(TensorId loss_id,
-                                const std::vector<TensorId>& param_ids,
-                                const OptimizerSpec& opt_spec,
-                                const std::vector<std::vector<TensorId>>& state_buf_ids_per_param,
-                                const std::vector<TensorId>& scalar_input_ids);
 
     // Forward + bwd + ghost-grad optimizer (any kind).  See
     // :func:`compile_generic_fused_step`.

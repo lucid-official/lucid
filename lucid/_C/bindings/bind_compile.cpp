@@ -398,6 +398,8 @@ void bind_rank_canon(py::module_& m) {
 
 // The process-global executable cache (ExecutableCache.h): what it holds and how much.
 void bind_session_cache(py::module_& m) {
+    m.def("live_executable_count", &lucid::compile::live_executable_count,
+          "How many MPSGraphExecutables this process holds.");
     m.def("session_cache_size", [] { return lucid::compile::ExecutableCache::session().size(); });
     m.def("session_cache_clear", [] { lucid::compile::ExecutableCache::session().clear(); });
     m.def(
@@ -998,58 +1000,6 @@ void register_compile(py::module_& m) {
 
     // Phase 1.7: forward + backward + optimizer update in one executable.
     // Used by lucid.compile.fused_step(model, loss_fn, optimizer).
-    py::enum_<lucid::compile::OptimizerSpec::Kind>(m, "OptimizerKind")
-        .value("SGD", lucid::compile::OptimizerSpec::Kind::SGD)
-        .value("ADAM", lucid::compile::OptimizerSpec::Kind::ADAM)
-        .value("ADAMW", lucid::compile::OptimizerSpec::Kind::ADAMW);
-
-    py::class_<lucid::compile::OptimizerSpec>(m, "OptimizerSpec")
-        .def(py::init<>())
-        .def_readwrite("kind", &lucid::compile::OptimizerSpec::kind)
-        .def_readwrite("lr", &lucid::compile::OptimizerSpec::lr)
-        .def_readwrite("momentum", &lucid::compile::OptimizerSpec::momentum)
-        .def_readwrite("dampening", &lucid::compile::OptimizerSpec::dampening)
-        .def_readwrite("weight_decay", &lucid::compile::OptimizerSpec::weight_decay)
-        .def_readwrite("nesterov", &lucid::compile::OptimizerSpec::nesterov)
-        .def_readwrite("beta1", &lucid::compile::OptimizerSpec::beta1)
-        .def_readwrite("beta2", &lucid::compile::OptimizerSpec::beta2)
-        .def_readwrite("eps", &lucid::compile::OptimizerSpec::eps);
-
-    m.def(
-        "compile_fused_training_step",
-        [](const lucid::compile::TraceGraph& graph, const py::dict& external_feeds_py,
-           lucid::compile::TensorId loss_id, const std::vector<lucid::compile::TensorId>& param_ids,
-           const lucid::compile::OptimizerSpec& opt_spec,
-           const std::vector<std::vector<lucid::compile::TensorId>>& state_buf_ids_per_param,
-           const std::vector<lucid::compile::TensorId>& scalar_input_ids) -> py::object {
-            if (!graph.unsupported.empty())
-                throw std::runtime_error("compile_fused_training_step: " + graph.unsupported);
-            std::unordered_map<lucid::compile::TensorId, lucid::TensorImplPtr> feeds;
-            feeds.reserve(external_feeds_py.size());
-            for (auto item : external_feeds_py) {
-                auto tid = py::cast<lucid::compile::TensorId>(item.first);
-                auto impl = py::cast<lucid::TensorImplPtr>(item.second);
-                feeds.emplace(tid, std::move(impl));
-            }
-            std::string err;
-            lucid::compile::CompiledExecutable* exe = lucid::compile::compile_fused_training_step(
-                graph, feeds, loss_id, param_ids, opt_spec, state_buf_ids_per_param,
-                scalar_input_ids, &err);
-            if (exe == nullptr) {
-                if (!err.empty())
-                    throw std::runtime_error(err);
-                return py::none();
-            }
-            return py::cast(
-                std::make_shared<PyCompiledExecutable>(lucid::compile::share_executable(exe)));
-        },
-        py::arg("graph"), py::arg("external_feeds"), py::arg("loss_id"), py::arg("param_ids"),
-        py::arg("opt_spec"), py::arg("state_buf_ids_per_param"), py::arg("scalar_input_ids"),
-        "Lower (forward + backward + optimizer.step) into a single MPSGraph "
-        "executable.  Outputs (in order): [loss, new_param_0, new_param_1, "
-        "..., new_state_0_0, new_state_0_1, ..., new_state_N_0, ...].  Used "
-        "by lucid.compile.fused_step.");
-
     // Phase 1.8: generic fused step — the optimizer update is captured
     // in the same TraceGraph (via ghost-grad placeholders), so any
     // optimizer expressible as Lucid tensor ops works without C++ math
@@ -1179,23 +1129,6 @@ void register_compile(py::module_& m) {
         ":class:`VjpRegistration` value.  Used by "
         ":func:`lucid.compile.diagnose` to build per-trace coverage "
         "reports without re-running the model.");
-
-    m.def("use_manual_vjp", &lucid::compile::use_manual_vjp,
-          "Return ``True`` if manual VJP is enabled "
-          "(``LUCID_MANUAL_VJP`` env var is unset or set to a truthy "
-          "value).  Production default: ON.");
-
-    m.def("use_manual_vjp_require", &lucid::compile::use_manual_vjp_require,
-          "Return ``True`` if hard-fail-on-gap is enabled "
-          "(``LUCID_MANUAL_VJP_REQUIRE=1``).  When ON, a coverage gap "
-          "raises ``RuntimeError`` instead of falling back to "
-          "``gradientForPrimaryTensor:``.");
-
-    m.def("use_manual_vjp_debug", &lucid::compile::use_manual_vjp_debug,
-          "Return ``True`` if structured stderr logging on coverage "
-          "gap is enabled (``LUCID_MANUAL_VJP_DEBUG=1``).  Off by "
-          "default; turn on to diagnose why a model falls back from "
-          "manual VJP to MPSGraph autograd.");
 }
 
 namespace {

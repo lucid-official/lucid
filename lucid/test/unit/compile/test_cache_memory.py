@@ -274,10 +274,14 @@ _FOOTPRINT_CHILD = textwrap.dedent("""
         entry = E.compile.session_cache_bytes() // N
 
         E.compile.session_cache_clear()
+        cleared = E.compile.live_executable_count()
         E.compile.session_cache_set_max_bytes(entry * 5 // 2)
         run_graphs(N)
+        live = E.compile.live_executable_count()
         capped = fp.settle(until=lambda reading, floor: reading - floor < (held - floor) / 2)
     print(json.dumps({
+        "cleared": cleared,
+        "live": live,
         "uncapped": held - fp.floor,
         "capped": capped - fp.floor,
         "entries": E.compile.session_cache_size(),
@@ -305,6 +309,9 @@ def test_a_control_that_grew_is_asserted_against(grew_mb: float) -> None:
 def test_footprint_stays_inside_the_byte_cap() -> None:
     """Distinct graphs pin memory until their executables go; the byte cap lets it go.
 
+    The live-executable count is what decides: the cap leaves as many alive as the cache has
+    entries.  The footprint is the coarse check that the memory went with them.
+
     Eight graphs each holding a 128 MB broadcast: with no byte cap the process keeps all
     eight, with a cap of two entries it keeps two.  The uncapped run is the control: where
     it does not grow (a GPU that pins nothing) the test skips rather than pass vacuously.
@@ -323,8 +330,63 @@ def test_footprint_stays_inside_the_byte_cap() -> None:
     uncapped, capped = got["uncapped"], got["capped"]
 
     assert got["entries"] == 2
+    assert got["cleared"] == 0 and got["live"] == got["entries"]
     _skip_if_nothing_is_pinned(uncapped, got["graphs"], got["pinned_per_graph_mb"])
     assert capped < uncapped / 2, f"capped {capped:.0f} MB vs uncapped {uncapped:.0f} MB"
+
+
+_COUNT_CHILD = textwrap.dedent("""
+    import gc
+    import json
+
+    import lucid
+    from lucid._C import engine as E
+
+    count = E.compile.live_executable_count
+
+
+    def widen(x):
+        return (x + 1.0).sum()
+
+
+    seen = {"start": count()}
+    with lucid.no_grad():
+        cm = lucid.compile(widen)
+        for rows in (2, 3, 4):
+            cm(lucid.ones(rows, 4, device="metal")).item()
+        seen["three_shapes"] = count()
+        E.compile.session_cache_clear()
+        seen["module_holds"] = count()
+        del cm
+        gc.collect()
+        seen["module_gone"] = count()
+
+        E.compile.session_cache_set_max_bytes(1)
+        for rows in (5, 6, 7):
+            lucid.compile(widen)(lucid.ones(rows, 4, device="metal")).item()
+        gc.collect()
+        seen["capped"] = count()
+        seen["entries"] = E.compile.session_cache_size()
+    print(json.dumps(seen))
+    """)
+
+
+@pytest.mark.skipif(not metal_available(), reason="metal unavailable")
+def test_live_executable_count_follows_what_holds_them() -> None:
+    """One per executable alive, released by the last holder (LCD-1114)."""
+    done = subprocess.run(
+        [sys.executable, "-c", _COUNT_CHILD],
+        env=_CHILD_ENV,
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    assert done.returncode == 0, done.stderr[-2000:]
+    got = json.loads(done.stdout.strip().splitlines()[-1])
+    assert got["start"] == 0
+    assert got["three_shapes"] == 3 and got["module_holds"] == 3
+    assert got["module_gone"] == 0
+    assert got["capped"] == got["entries"] == 1
 
 
 # ``LUCID_COMPILE_MAX_CACHE_BYTES`` is read when the session cache is first made, so
@@ -410,9 +472,10 @@ _LIVE_MODULE_CHILD = textwrap.dedent("""
         drive(cm)
         reading = fp.settle(until=until, timeout_s=timeout_s)
         entries = cm.cache_info()["entries"]
+        live = E.compile.live_executable_count()
         del cm
         E.compile.session_cache_clear()
-        return reading, entries
+        return reading, entries, live
 
 
     with lucid.no_grad():
@@ -427,9 +490,9 @@ _LIVE_MODULE_CHILD = textwrap.dedent("""
 
         cap = entry * 5 // 2
         # The session cache capped to two entries, the module not: the report of LCD-1008.
-        session_only, session_only_entries = arm(cap, 0, grew, 15.0)
+        session_only, session_only_entries, session_only_live = arm(cap, 0, grew, 15.0)
         # Both capped to two entries.
-        both, both_entries = arm(
+        both, both_entries, both_live = arm(
             cap,
             cap,
             lambda reading, floor: reading - floor < (session_only - floor) / 2,
@@ -440,6 +503,9 @@ _LIVE_MODULE_CHILD = textwrap.dedent("""
         "session_only_entries": session_only_entries,
         "both": both - fp.floor,
         "both_entries": both_entries,
+        "session_only_live": session_only_live,
+        "both_live": both_live,
+        "left": E.compile.live_executable_count(),
         "pinned_per_graph_mb": PINNED_MB,
         "graphs": N,
     }))
@@ -468,6 +534,10 @@ def test_a_live_modules_footprint_stays_inside_its_own_cap() -> None:
 
     assert got["session_only_entries"] == got["graphs"]
     assert got["both_entries"] == 2
+    # The session's two entries are among the module's: the count is the module's.
+    assert got["session_only_live"] == got["graphs"]
+    assert got["both_live"] == got["both_entries"]
+    assert got["left"] == 0
     _skip_if_nothing_is_pinned(got["session_only"], got["graphs"], got["pinned_per_graph_mb"])
     assert (
         got["both"] < got["session_only"] / 2

@@ -10,6 +10,7 @@
 #import <objc/runtime.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -35,6 +36,11 @@
 #include "MpsDtype.h"
 #include "RngFeeds.h"
 
+namespace {
+// One per ledger box, that is, one per live MPSGraphExecutable (LCD-1114).
+std::atomic<std::size_t> g_live_executables{0};
+}  // namespace
+
 // The first-run ledger of one MPSGraphExecutable (FirstRunWatchdog.h), hung on it as an
 // associated object.  Every relabelled or cached CompiledExecutable shares the
 // executable, so they share the ledger too, without a new field in the class below (it
@@ -46,6 +52,16 @@
 @end
 
 @implementation LucidFirstRunLedgerBox
+- (instancetype)init {
+    self = [super init];
+    if (self != nil)
+        g_live_executables.fetch_add(1);
+    return self;
+}
+// The association holds the only reference, so this runs when the executable goes.
+- (void)dealloc {
+    g_live_executables.fetch_sub(1);
+}
 @end
 
 namespace lucid::compile {
@@ -704,6 +720,16 @@ inline NSMutableArray<MPSGraphTensorData*>* build_feeds_array(
 }
 
 }  // namespace detail
+
+void track_executable(CompiledExecutable* exe) {
+    @autoreleasepool {
+        (void)detail::ledger_of(exe->executable);
+    }
+}
+
+std::size_t live_executable_count() {
+    return g_live_executables.load();
+}
 
 std::vector<std::string> executable_feed_names(const CompiledExecutable* exe) {
     if (exe == nullptr)
@@ -1375,9 +1401,9 @@ CompiledExecutable* load_executable(const std::string& path, std::string* error_
                                                                       compilationDescriptor:cdesc];
         if (exec == nil)
             return fail("load_executable: MPSGraphExecutable load returned nil");
-
         auto* result = new CompiledExecutable();
         result->executable = exec;
+        track_executable(result);
         result->device = static_cast<Device>(device_byte);
         result->dynamic_batch = (dynamic_byte != 0);
         // input_ids et al. are vector<int64_t> from the on-disk file;

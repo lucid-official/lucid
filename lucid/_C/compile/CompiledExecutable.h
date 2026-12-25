@@ -51,6 +51,14 @@ LUCID_API std::vector<TensorId> executable_input_ids(const CompiledExecutable* e
 // Target-order :type:`TensorId` list — see :func:`executable_input_ids`.
 LUCID_API std::vector<TensorId> executable_output_ids(const CompiledExecutable* exe);
 
+// Count ``exe``'s MPSGraphExecutable as live until it is deallocated.  Called
+// where an executable is made; a no-op for one already counted.
+LUCID_API void track_executable(CompiledExecutable* exe);
+
+// The MPSGraphExecutables this process holds: what the caches, the modules and
+// a first run still in flight keep alive.
+LUCID_API std::size_t live_executable_count();
+
 // Phase 1.3: when the executable was built via :func:`compile_trace_with_backward`
 // it also holds the auto-derived gradient tensors (one per parameter in the
 // order they were passed in).  Returns an empty vector for forward-only
