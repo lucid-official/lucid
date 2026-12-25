@@ -1,8 +1,8 @@
 // lucid/_C/test/compile/test_pending_node.cpp
 //
-// The unwind rule for a trace node that is minted and not yet wired (LCD-1045,
-// LCD-1125): an exception unwinding past it means its op was refused, and the
-// trace keeps no node for it.  Two things mint — an ``OpScopeFull`` frame and a
+// The unwind rule for a trace node (LCD-1045, LCD-1125, LCD-1134): an exception
+// unwinding past it means its op was refused, and the trace keeps no node for
+// it, wired or not.  Two things mint — an ``OpScopeFull`` frame and a
 // ``PendingNode`` — and both settle through one rule, so each is held to the
 // same cases: a refusal, a refusal under another frame, and a refused frame
 // that is not the last node in the graph (an erase from the middle of the
@@ -78,7 +78,7 @@ struct TestTrace {
     // a node minted next takes exactly that id, above every id a live node holds.
     void expect_spent_ids_stay_spent(std::int64_t spent) {
         EXPECT_EQ(tracer.graph().next_id, spent);
-        tracer.on_op_enter("again", Device::CPU, Dtype::F32, Shape{2});
+        { PendingFrame again(tracer, "again"); }
         const auto& ops = tracer.graph().ops;
         EXPECT_EQ(ops.back().outputs[0].id, spent);
         for (std::size_t i = 0; i + 1 < ops.size(); ++i) {
@@ -119,15 +119,51 @@ TEST(PendingNode, ANormalExitKeepsTheNode) {
     EXPECT_EQ(t.names(), (Names{"kept"}));
 }
 
-TEST(PendingNode, AWiredNodeIsAFinishedOpAndSurvivesAnUnwind) {
+TEST(PendingNode, ARefusalAfterWiringPopsTheNodeAndWhatItClaimed) {
     TestTrace t;
     refused([&] {
         PendingFrame node(t.tracer, "wired");
         t.wire();
         throw Refused();
     });
-    ASSERT_EQ(t.tracer.graph().ops.size(), 1u);
-    EXPECT_FALSE(t.tracer.graph().ops[0].inputs.empty());
+    t.expect_untouched();
+    EXPECT_TRUE(t.tracer.external_feeds().empty());
+    EXPECT_EQ(t.tracer.lookup_id(t.in.get()), -1);
+    EXPECT_EQ(t.tracer.lookup_id(t.out.get()), -1);
+}
+
+TEST(PendingNode, ARefusalKeepsAFeedAnEarlierNodeReads) {
+    TestTrace t;
+    {
+        PendingFrame first(t.tracer, "first");
+        t.wire();
+    }
+    const auto feeds = t.tracer.external_feeds().size();
+    const auto next = t.tracer.graph().next_id;
+    TensorImplPtr other = cpu_zeros({2});
+    refused([&] {
+        PendingFrame node(t.tracer, "refused");
+        t.tracer.on_op_io({t.in}, other);
+        throw Refused();
+    });
+    EXPECT_EQ(t.names(), (Names{"first"}));
+    EXPECT_EQ(t.tracer.external_feeds().size(), feeds);
+    EXPECT_EQ(t.tracer.graph().next_id, next);
+}
+
+TEST(PendingNode, ANodeALaterOneReadsSurvivesTheUnwind) {
+    TestTrace t;
+    TensorImplPtr last = cpu_zeros({2});
+    refused([&] {
+        PendingFrame outer(t.tracer, "outer");
+        t.wire();
+        {
+            PendingFrame inner(t.tracer, "inner");
+            t.tracer.on_op_io({t.out}, last);
+        }
+        throw Refused();
+    });
+    EXPECT_EQ(t.names(), (Names{"outer", "inner"}));
 }
 
 TEST(PendingNode, NestedFramesAllPopAndGiveBackEveryId) {

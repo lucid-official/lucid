@@ -672,6 +672,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - record complex atan2 and lower complex exp (LCD-1182)
 
+- pop a refused op's trace node even once wired (LCD-1134)
+
 ### Added
 
 - `sigmoid` and `silu` take complex64 and complex128 (Metal: complex64), with gradients. `sigmoid` stays finite for a large real part of either sign (LCD-1150).

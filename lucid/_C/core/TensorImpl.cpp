@@ -662,7 +662,7 @@ TensorImplPtr trace_gpu_op(compile::Tracer& trc,
                            Dtype dt) {
     auto out = std::make_shared<TensorImpl>(Storage{gpu::wrap_mlx_array(std::move(arr), dt)}, shape,
                                             dt, Device::GPU, false);
-    trc.on_op_enter(op, Device::GPU, dt, shape);
+    const compile::PendingNode node(trc, op, Device::GPU, dt, shape);
     if (op == "scatter_set")
         trc.on_op_attr("dim", static_cast<std::int64_t>(0));
     trc.on_op_io(inputs, out);
@@ -2842,7 +2842,7 @@ void TensorImpl::detach_inplace() {
     if (auto* trc = compile::current_tracer()) {
         auto self = shared_from_this();
         if (trc->sees(self.get())) {
-            trc->on_op_enter("detach", meta_.device, meta_.dtype, meta_.shape);
+            const compile::PendingNode node(*trc, "detach", meta_.device, meta_.dtype, meta_.shape);
             trc->on_op_io({self}, self);
         }
     }

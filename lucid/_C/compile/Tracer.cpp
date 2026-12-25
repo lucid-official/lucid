@@ -36,8 +36,8 @@ namespace {
 thread_local Tracer* g_current = nullptr;
 
 // Tracks an open OpScopeFull that appended a pending node into a Tracer on
-// this thread.  If the scope unwinds via exception before on_op_io wires that
-// node, on_scope_exit pops it so a refused op leaves no dangling placeholder.
+// this thread.  If the scope unwinds via exception, on_scope_exit pops the node
+// so a refused op leaves nothing behind.
 struct PendingScope {
     const void* scope;
     Tracer* tracer;
@@ -1104,26 +1104,84 @@ void Tracer::commit_vjp_region(std::size_t fwd_begin,
 namespace detail {
 
 struct ScopeAccess {
-    static void abort_unwired(Tracer& trc, TensorId out_id) noexcept {
+    // Mints the node an op enters with and answers its id.  ``on_op_enter``
+    // appends one node with one output, so the last node's first output is it.
+    static TensorId
+    mint(Tracer& trc, std::string_view name, Device device, Dtype dtype, Shape shape) {
+        trc.on_op_enter(name, device, dtype, std::move(shape));
+        return trc.graph_.ops.back().outputs[0].id;
+    }
+
+    // Pops the node whose first output is ``out_id`` and takes back what wiring
+    // it claimed.  A node a later one reads stays, as that one would be left
+    // reading nothing.
+    static void abort_refused(Tracer& trc, TensorId out_id) noexcept {
         auto& ops = trc.graph_.ops;
-        for (auto it = ops.end(); it != ops.begin();) {
-            --it;
-            if (it->outputs.size() != 1 || it->outputs[0].id != out_id)
-                continue;
-            if (!it->inputs.empty())
-                return;
-            for (const auto& kv : trc.impl_to_id_) {
-                if (kv.second == out_id)
-                    return;
-            }
-            if (it + 1 == ops.end())
-                ops.pop_back();
-            else
-                ops.erase(it);
-            if (out_id + 1 == trc.graph_.next_id)
-                trc.graph_.next_id = out_id;
+        const auto found = std::find_if(ops.rbegin(), ops.rend(), [out_id](const OpNode& node) {
+            return !node.outputs.empty() && node.outputs[0].id == out_id;
+        });
+        if (found == ops.rend())
             return;
+        const auto it = std::prev(found.base());
+        for (const auto& out : it->outputs)
+            if (read_by_another(ops, *it, out.id))
+                return;
+        unclaim(trc, *it, out_id);
+        ops.erase(it);
+        // Ids go back from the top down to the node's own, as far as nothing
+        // holds them: a node erased from the middle leaves its ids spent.
+        while (trc.graph_.next_id > out_id && !holds(trc, trc.graph_.next_id - 1))
+            trc.graph_.next_id = TensorId{trc.graph_.next_id - 1};
+    }
+
+private:
+    static bool reads(const OpNode& node, TensorId id) noexcept {
+        return std::find(node.inputs.begin(), node.inputs.end(), id) != node.inputs.end();
+    }
+
+    static bool
+    read_by_another(const std::vector<OpNode>& ops, const OpNode& node, TensorId id) noexcept {
+        return std::any_of(ops.begin(), ops.end(), [&](const OpNode& other) {
+            return &other != &node && reads(other, id);
+        });
+    }
+
+    // Drops the identities of ``node``'s outputs and the feeds only it read.
+    // An identity a wiring overwrote (an output that is one of its inputs) is
+    // not restored: no op that can be refused wires one.
+    static void unclaim(Tracer& trc, const OpNode& node, TensorId out_id) noexcept {
+        for (const auto& out : node.outputs) {
+            for (auto kv = trc.impl_to_id_.begin(); kv != trc.impl_to_id_.end();) {
+                if (kv->second != out.id) {
+                    ++kv;
+                    continue;
+                }
+                trc.produced_.erase(kv->first);
+                kv = trc.impl_to_id_.erase(kv);
+            }
         }
+        // A feed this wiring minted drew an id above the node's own.
+        for (const TensorId in : node.inputs) {
+            const auto feed = trc.external_feeds_.find(in);
+            if (in <= out_id || feed == trc.external_feeds_.end() ||
+                read_by_another(trc.graph_.ops, node, in))
+                continue;
+            trc.impl_to_id_.erase(feed->second.get());
+            trc.external_feeds_.erase(feed);
+        }
+    }
+
+    // Whether a node, a feed or a tensor's identity still names ``id``.
+    static bool holds(const Tracer& trc, TensorId id) noexcept {
+        const auto names = [id](const OpNode& node) {
+            return reads(node, id) ||
+                   std::any_of(node.outputs.begin(), node.outputs.end(),
+                               [id](const TensorMeta& meta) { return meta.id == id; });
+        };
+        return std::any_of(trc.graph_.ops.begin(), trc.graph_.ops.end(), names) ||
+               (trc.held_ && names(*trc.held_)) || trc.external_feeds_.count(id) != 0 ||
+               std::any_of(trc.impl_to_id_.begin(), trc.impl_to_id_.end(),
+                           [id](const auto& kv) { return kv.second == id; });
     }
 };
 
@@ -1131,23 +1189,14 @@ struct ScopeAccess {
 
 namespace {
 
-// Mints the node an op enters with and answers its id.  ``on_op_enter`` always
-// appends one node with one output, so the last node's first output is it.
-TensorId mint(Tracer& tracer, std::string_view name, Device device, Dtype dtype, Shape shape) {
-    tracer.on_op_enter(name, device, dtype, std::move(shape));
-    return tracer.graph().ops.back().outputs[0].id;
-}
-
 // The one unwind rule, for every way a node is minted (OpScopeFull's frame, a
-// PendingNode): an exception unwinding past a node nothing has wired means its op
-// was refused, and it leaves no node behind.  ``uncaught`` is the count of
+// PendingNode): an exception unwinding past a node means its op was refused,
+// wired or not, and it leaves nothing behind.  ``uncaught`` is the count of
 // exceptions in flight at the mint, so a node minted during another's unwinding is
-// not mistaken for a refusal on a normal exit.  The node's id goes back to the
-// graph only when it was the last one drawn (``abort_unwired``): a node erased
-// from the middle leaves its id spent, as later nodes and feeds hold ids above it.
+// not mistaken for a refusal on a normal exit.
 void settle(Tracer& tracer, TensorId out_id, int uncaught) noexcept {
     if (std::uncaught_exceptions() > uncaught)
-        detail::ScopeAccess::abort_unwired(tracer, out_id);
+        detail::ScopeAccess::abort_refused(tracer, out_id);
 }
 
 }  // namespace
@@ -1183,7 +1232,7 @@ void on_scope_enter(const void* scope,
                     Shape shape) {
     g_pending_scopes.reserve(g_pending_scopes.size() + 1);
     const int uncaught = std::uncaught_exceptions();
-    const TensorId out_id = mint(*tracer, name, device, dtype, std::move(shape));
+    const TensorId out_id = ScopeAccess::mint(*tracer, name, device, dtype, std::move(shape));
     g_pending_scopes.push_back(PendingScope{scope, tracer, out_id, uncaught});
     lucid::detail::set_op_scope_exit_hook(&on_scope_exit);
 }
@@ -1194,7 +1243,7 @@ PendingNode::PendingNode(
     Tracer& tracer, std::string_view name, Device device, Dtype dtype, Shape shape)
     : tracer_(&tracer),
       uncaught_(std::uncaught_exceptions()),
-      out_id_(mint(tracer, name, device, dtype, std::move(shape))) {}
+      out_id_(detail::ScopeAccess::mint(tracer, name, device, dtype, std::move(shape))) {}
 
 PendingNode::~PendingNode() {
     settle(*tracer_, out_id_, uncaught_);
