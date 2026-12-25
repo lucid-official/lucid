@@ -17,6 +17,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- VAE and VQ-VAE with `recon_loss="bce"` now compute the cross-entropy from logits. A confidently wrong pixel gets its gradient, and float16 no longer gives NaN (LCD-1225).
+
+- The `ModelOutput.to_tuple` example runs (LCD-1224).
+
+- The Dreamer examples clear gradients before `backward` (LCD-1226).
+
 - `Kumaraswamy.cdf` has the reference framework's slope at `value = 1` instead of `nan` (LCD-1214).
 
 - An infinite incoming gradient through `lucid.linalg.norm` no longer turns every entry into `nan`; the rescaling factor takes no gradient (LCD-1214).
@@ -802,6 +808,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `postprocess` for MaskFormer and Mask2Former, with semantic, instance and panoptic modes. `MaskClassificationOutput` is the shared output type, and Mask2Former's `forward` now returns the per-query logits in `Mask2FormerOutput` (LCD-1227).
+
 - `lucid.repeat_interleave(repeats)` with one 1-D `int32` or `int64` tensor repeats each index `i` `repeats[i]` times (`[1, 2, 3]` gives `[0, 1, 1, 2, 2, 2]`), with `output_size`, as the reference framework does (LCD-1215).
 
 - `engine.compile.live_executable_count()` answers how many compiled graph executables the process holds. (LCD-1114)
@@ -1053,6 +1061,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The zoo's accept-side config guard (`test_the_zoo_matrix_shrunken_config_is_not_refused`) replays the compile-matrix shrink over every registered default in every domain, not only vision (LCD-1113).
 
 ### Changed
+
+- **Behaviour change:** MaskFormer and Mask2Former divide the mask and dice terms by the segments of the whole batch and take one weighted cross-entropy over every query of the batch, on every decoder stage. A batch of one image is unchanged; a batch with unequal segment counts gives a different loss (LCD-1224).
+
+- **Behaviour change:** EfficientDet divides both loss terms by the positive anchors of the whole batch plus one, instead of averaging per-image ratios. A batch of one image is unchanged (LCD-1224).
+
+- **Behaviour change:** YOLOv2 divides the localisation terms by the objects of the whole batch instead of image by image (LCD-1224).
+
+- **Behaviour change:** YOLOv3 and YOLOv3-Tiny no longer divide the objectness term by the batch size a second time, so its weight no longer shrinks as the batch grows. A batch of one image is unchanged (LCD-1224).
+
+- **Behaviour change:** `backward` of the three Dreamer versions adds to the existing gradients instead of replacing them. Call `zero_grad` between optimiser steps (LCD-1226).
+
+- **Behaviour change:** the EfficientDet box term is divided by four times the positive count, as the reference does, so it is a quarter of its former value. A regression target of exactly zero is no longer supervised (LCD-1224).
+
+- **Behaviour change:** the YOLOv4 loss is divided by the number of images. A batch of one is unchanged; larger batches gave a loss and gradient that many times larger, so a learning rate tuned around that needs rescaling (LCD-1224).
 
 - **Behaviour change:** `lucid.linalg.householder_product` of a wide input, more reflectors than columns or mismatched shapes raises `RuntimeError` (`ShapeMismatch`), not `ValueError` (LCD-1214).
 
