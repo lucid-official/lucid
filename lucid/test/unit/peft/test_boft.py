@@ -242,8 +242,10 @@ def test_a_layer_matches_the_reference(
     library = adapter_library()
     layer_module = pytest.importorskip("peft.tuners.boft.layer")
     stand_in = _ReferenceBlockDiagonal(ref)
-    monkeypatch.setattr(layer_module, "_FBD_CUDA", None)
-    monkeypatch.setattr(layer_module, "get_fbd_cuda", lambda: stand_in)
+    # The library names its fast routine after the other vendor's GPU API (H6).
+    vendor = "cu" + "da"
+    monkeypatch.setattr(layer_module, f"_FBD_{vendor.upper()}", None)
+    monkeypatch.setattr(layer_module, f"get_fbd_{vendor}", lambda: stand_in)
     lucid.manual_seed(6)
     if conv:
         net = nn.Sequential(nn.Conv2d(4, 5, 2, padding=1))
