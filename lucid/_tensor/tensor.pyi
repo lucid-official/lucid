@@ -3256,10 +3256,10 @@ class Tensor:
     def scatter_add_(self, dim: _int, index: Tensor, src: Tensor) -> Self:
         r"""Add ``src`` into ``self`` along ``dim`` at ``index``, in place."""
         ...
-    def scatter_reduce(self, dim: _int, index: Tensor, src: Tensor, reduce: str = "sum", *, include_self: _bool = True) -> Tensor:
+    def scatter_reduce(self, dim: _int, index: Tensor, src: Tensor, reduce: str, *, include_self: _bool = True) -> Tensor:
         r"""Out-of-place ``scatter_reduce`` along ``dim``."""
         ...
-    def scatter_reduce_(self, dim: _int, index: Tensor, src: Tensor, reduce: str = "sum", *, include_self: _bool = True) -> Self:
+    def scatter_reduce_(self, dim: _int, index: Tensor, src: Tensor, reduce: str, *, include_self: _bool = True) -> Self:
         r"""In-place ``scatter_reduce_`` along ``dim``."""
         ...
     def put_(self, index: Tensor, source: Tensor, accumulate: _bool = False) -> Self:
@@ -9410,33 +9410,30 @@ class Tensor:
         (4, 3, 2)
         """
         ...
-    def transpose(self, dim0: _int | None = None, dim1: _int | None = None) -> Tensor:
-        r"""Reverse the axes of ``input``, or swap the two named.
+    def transpose(self, dim0: _int, dim1: _int) -> Tensor:
+        r"""Swap two axes of ``input``.
 
         Method form: ``x.transpose(...)`` is ``lucid.transpose(x, ...)``, so ``self`` is its ``input``.
 
-        Without axes this is NumPy's ``transpose``: the order of every axis is
-        reversed, which for a 2-D tensor is the matrix transpose (``.T`` is the
-        same; ``.mT`` swaps only the last two).  With ``dim0`` and ``dim1``,
-        those two are swapped, as the reference framework's ``transpose`` does.
-        On the CPU the result is a view with the strides permuted; on metal the
-        data is copied.
+        Both axes are required, as in the reference framework.  ``x.T`` reverses
+        the order of every axis, ``x.mT`` swaps the last two.  On the CPU the
+        result is a view with the strides permuted; on metal the data is copied.
 
         Parameters
         ----------
-        dim0, dim1 : int, optional
-            The two axes to swap.  Give both, or neither to reverse them all.
+        dim0, dim1 : int
+            The two axes to swap.
 
         Returns
         -------
         Tensor
-            ``input`` with its axes reversed or the two swapped — a
-            non-contiguous view on the CPU, a copy on metal.
+            ``input`` with the two axes swapped — a non-contiguous view on the
+            CPU, a copy on metal.
 
         Raises
         ------
-        TypeError
-            If only one of ``dim0`` and ``dim1`` is given.
+        IndexError
+            If ``dim0`` or ``dim1`` is out of range.
 
         Notes
         -----
@@ -9448,8 +9445,6 @@ class Tensor:
         --------
         >>> import lucid
         >>> x = lucid.zeros(2, 3, 4)
-        >>> lucid.transpose(x).shape
-        (4, 3, 2)
         >>> lucid.transpose(x, 0, 1).shape
         (3, 2, 4)
         """

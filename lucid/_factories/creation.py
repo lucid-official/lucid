@@ -518,7 +518,12 @@ def _arange_number(name: str, value: SupportsFloat) -> int | float:
         refuse_tracked_number(value, "arange", name)
     v = _python_scalar(value)
     if isinstance(v, complex):
-        raise TypeError(f"arange: expected a real number, got {v!r}")
+        # The reference reads it as a double, which takes a zero imaginary part only.
+        if v.imag != 0:
+            raise _C_engine.InvalidArgument(
+                f"arange: value cannot be converted to type double without overflow: {v!r}"
+            )
+        return v.real
     return int(v) if isinstance(v, int) else v
 
 
@@ -640,8 +645,8 @@ def arange(
     TypeError
         ``start``, ``end`` or ``step`` is a tensor that requires grad.
     RuntimeError
-        ``step`` is 0 or NaN or points away from ``end``, an end is not finite,
-        or an argument has no value in the type the sequence is computed in.
+        ``step`` is 0 or NaN or points away from ``end``, an end is not finite, or an
+        argument is not real or has no value in the type the sequence is computed in.
     ValueError
         An int64 sequence's ``step`` truncates to 0.
 

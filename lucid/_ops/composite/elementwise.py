@@ -25,7 +25,7 @@ from lucid import _promotion
 from lucid._C import engine as _C_engine
 from lucid._dispatch import _binary_operands, _float_input, _refuse_bool_subtraction, _wrap
 from lucid._ops._adapters import _scale_by_alpha
-from lucid._ops._bool_refusal import refuse, refuse_bool, refuse_unlike
+from lucid._ops._bool_refusal import refuse, refuse_bool, refuse_complex, refuse_unlike
 from lucid._ops.composite import _bessel
 from lucid._ops.composite._complex_elementary import _complex_sinc
 from lucid._ops.composite._erfc import _erfc
@@ -81,7 +81,7 @@ def positive(input: Tensor) -> Tensor:
 
 
 @scale_factors("alpha")
-def rsub(input: Tensor, other: Tensor | Scalar, *, alpha: float = 1) -> Tensor:
+def rsub(input: Tensor, other: Tensor | Scalar | complex, *, alpha: float | complex = 1) -> Tensor:
     r"""Reverse subtraction: :math:`b - \alpha \cdot a`.
 
     Useful when ``other`` is a Python scalar that cannot left-bind the ``-``
@@ -91,9 +91,9 @@ def rsub(input: Tensor, other: Tensor | Scalar, *, alpha: float = 1) -> Tensor:
     ----------
     input : Tensor
         Right operand (subtrahend, multiplied by ``alpha``).
-    other : Tensor | Scalar
+    other : Tensor | Scalar | complex
         Left operand (minuend).
-    alpha : float, optional
+    alpha : float or complex, optional
         Scalar multiplier applied to ``input``. Defaults to ``1``.
 
     Returns
@@ -1032,6 +1032,7 @@ def frexp(input: Tensor) -> tuple[Tensor, Tensor]:
     Metal); the exponent is not.
     """
     refuse("frexp", input)
+    refuse_complex("frexp", input)
     orig_dtype = input.dtype
     work_dtype = orig_dtype if orig_dtype in (lucid.float32, lucid.float64) else lucid.float32
     work = input if orig_dtype == work_dtype else input.to(dtype=work_dtype)

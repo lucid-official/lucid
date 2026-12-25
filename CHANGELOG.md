@@ -748,6 +748,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - A zoo model given an image size it cannot take raises a `ValueError` that names the model, the size and what it accepts, instead of failing inside a convolution, a pooling layer or a concatenation. This covers the CNN classifiers with a smallest side, U-Net and Attention U-Net, YOLO v1 to v3-tiny, Fast R-CNN, the diffusion and flow U-Nets, NCSN, Stable Diffusion, VQ-VAE, Dreamer v1 to v3, PlaNet and DIAMOND. Sizes that worked still work (LCD-1206).
 
+- refuse the defaults and types the reference refuses (LCD-1200)
+
 ### Added
 
 - `multi_margin_loss` and `multilabel_margin_loss` take a 0-d input, one sample of one class. `poisson_nll_loss(full=True)` takes a complex input beside a real target (LCD-1184).

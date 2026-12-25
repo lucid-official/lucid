@@ -19,7 +19,7 @@ import lucid
 from lucid._C import engine as _C_engine
 from lucid._dispatch import _float_input, _unwrap, _wrap
 from lucid._ops._autocast import _amp_op
-from lucid._ops._bool_refusal import refuse, refuse_unlike
+from lucid._ops._bool_refusal import refuse, refuse_half, refuse_unlike
 from lucid._ops.composite._complex_phase import _angle_complex
 from lucid._ops.composite._opmath import _promote_pair
 from lucid._types import TensorOrScalar
@@ -134,6 +134,8 @@ def polar(abs: TensorOrScalar, angle: TensorOrScalar) -> Tensor:
     refuse("polar", angle)
     refuse_unlike("polar", abs, angle)
     abs, angle = _promote_pair(abs, angle)
+    if abs.dtype == lucid.float16:
+        refuse_half("polar", abs)
     return lucid.complex(abs * lucid.cos(angle), abs * lucid.sin(angle))
 
 

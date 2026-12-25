@@ -1632,8 +1632,8 @@ def __setitem__(self: Tensor, idx: _IndexType, value: TensorOrScalar) -> None:
         Index specification — see :meth:`__getitem__` for the full
         list.
     value : Tensor or scalar
-        Right-hand value to assign.  Broadcast against the shape of
-        the selected region and promoted to ``self.dtype``.
+        Right-hand value, broadcast to the selected region and cast to
+        ``self.dtype``.  A list or array is refused (``TypeError``).
 
     Returns
     -------

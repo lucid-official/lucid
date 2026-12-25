@@ -1798,8 +1798,8 @@ def arange(
     TypeError
         ``start``, ``end`` or ``step`` is a tensor that requires grad.
     RuntimeError
-        ``step`` is 0 or NaN or points away from ``end``, an end is not finite,
-        or an argument has no value in the type the sequence is computed in.
+        ``step`` is 0 or NaN or points away from ``end``, an end is not finite, or an
+        argument is not real or has no value in the type the sequence is computed in.
     ValueError
         An int64 sequence's ``step`` truncates to 0.
 
@@ -4808,33 +4808,30 @@ def permute(input: Tensor, dims: _int | Sequence[_int]) -> Tensor:
     (4, 2, 3)
     """
     ...
-def transpose(input: Tensor, dim0: _int | None = None, dim1: _int | None = None) -> Tensor:
-    r"""Reverse the axes of ``input``, or swap the two named.
+def transpose(input: Tensor, dim0: _int, dim1: _int) -> Tensor:
+    r"""Swap two axes of ``input``.
 
-    Without axes this is NumPy's ``transpose``: the order of every axis is
-    reversed, which for a 2-D tensor is the matrix transpose (``.T`` is the
-    same; ``.mT`` swaps only the last two).  With ``dim0`` and ``dim1``,
-    those two are swapped, as the reference framework's ``transpose`` does.
-    On the CPU the result is a view with the strides permuted; on metal the
-    data is copied.
+    Both axes are required, as in the reference framework.  ``x.T`` reverses
+    the order of every axis, ``x.mT`` swaps the last two.  On the CPU the
+    result is a view with the strides permuted; on metal the data is copied.
 
     Parameters
     ----------
     input : Tensor
-        Source tensor with ``ndim >= 2``.
-    dim0, dim1 : int, optional
-        The two axes to swap.  Give both, or neither to reverse them all.
+        Source tensor.
+    dim0, dim1 : int
+        The two axes to swap.
 
     Returns
     -------
     Tensor
-        ``input`` with its axes reversed or the two swapped — a
-        non-contiguous view on the CPU, a copy on metal.
+        ``input`` with the two axes swapped — a non-contiguous view on the
+        CPU, a copy on metal.
 
     Raises
     ------
-    TypeError
-        If only one of ``dim0`` and ``dim1`` is given.
+    IndexError
+        If ``dim0`` or ``dim1`` is out of range.
 
     Notes
     -----
@@ -4846,8 +4843,6 @@ def transpose(input: Tensor, dim0: _int | None = None, dim1: _int | None = None)
     --------
     >>> import lucid
     >>> x = lucid.zeros(2, 3, 4)
-    >>> lucid.transpose(x).shape
-    (4, 3, 2)
     >>> lucid.transpose(x, 0, 1).shape
     (3, 2, 4)
     """
@@ -11331,6 +11326,11 @@ def cumulative_trapezoid(y: Tensor, x: Tensor | None = None, *, dx: _float | Non
     dim : int, optional
         Axis of cumulative integration (default ``-1``).
 
+    Raises
+    ------
+    RuntimeError
+        The operand dtypes :func:`lucid.trapezoid` refuses.
+
     Returns
     -------
     Tensor
@@ -12078,7 +12078,7 @@ def histogram2d(x: Tensor, y: Tensor, bins: _int | tuple[_int, _int] = 10, range
     [[1.0, 0.0], [0.0, 2.0]]
     """
     ...
-def histogramdd(input: Tensor, bins: _int | Sequence[_int] = 10, range: Sequence[tuple[_float, _float]] | None = None, weight: Tensor | None = None, density: _bool = False) -> tuple[Tensor, list[Tensor]]:
+def histogramdd(input: Tensor, bins: _int | Sequence[_int], range: Sequence[tuple[_float, _float]] | None = None, weight: Tensor | None = None, density: _bool = False) -> tuple[Tensor, list[Tensor]]:
     r"""N-dimensional histogram for arbitrary sample dimension.
 
     Parameters
@@ -12086,10 +12086,9 @@ def histogramdd(input: Tensor, bins: _int | Sequence[_int] = 10, range: Sequence
     input : Tensor
         Shape ``(N, D)`` — :math:`N` samples in :math:`D`
         dimensions.  Other ranks raise.
-    bins : int or sequence of int, optional
+    bins : int or sequence of int
         Bin count per axis.  A single int applies to every axis; a
         sequence of length :math:`D` sets each axis independently.
-        Default ``10``.
     range : sequence of (float, float), optional
         Per-axis ``(lo, hi)`` ranges.  When ``None`` (default) each
         axis uses its own ``(min, max)`` of the samples.  A range of zero
@@ -14079,7 +14078,7 @@ def rot90(input: Tensor, k: _int = 1, dims: Sequence[_int] = ...) -> Tensor:
     tensor([[2., 4.], [1., 3.]])
     """
     ...
-def rsub(input: Tensor, other: Tensor | Scalar, *, alpha: _float = 1) -> Tensor:
+def rsub(input: Tensor, other: Tensor | Scalar | _complex, *, alpha: _float | _complex = 1) -> Tensor:
     r"""Reverse subtraction: :math:`b - \alpha \cdot a`.
 
     Useful when ``other`` is a Python scalar that cannot left-bind the ``-``
@@ -14089,9 +14088,9 @@ def rsub(input: Tensor, other: Tensor | Scalar, *, alpha: _float = 1) -> Tensor:
     ----------
     input : Tensor
         Right operand (subtrahend, multiplied by ``alpha``).
-    other : Tensor | Scalar
+    other : Tensor | Scalar | complex
         Left operand (minuend).
-    alpha : float, optional
+    alpha : float or complex, optional
         Scalar multiplier applied to ``input``. Defaults to ``1``.
 
     Returns
@@ -14121,7 +14120,7 @@ def rsub(input: Tensor, other: Tensor | Scalar, *, alpha: _float = 1) -> Tensor:
     tensor([9., 8.])
     """
     ...
-def scatter_reduce(input: Tensor, dim: _int, index: Tensor, src: Tensor, reduce: str = 'sum', *, include_self: _bool = True) -> Tensor:
+def scatter_reduce(input: Tensor, dim: _int, index: Tensor, src: Tensor, reduce: str, *, include_self: _bool = True) -> Tensor:
     r"""Reduce ``src`` into ``input`` along ``dim`` at positions given by ``index``.
 
     Multi-reduction sibling of :func:`scatter_add`.  When several entries
@@ -14154,9 +14153,9 @@ def scatter_reduce(input: Tensor, dim: _int, index: Tensor, src: Tensor, reduce:
     src : Tensor
         Values to scatter into ``input`` at the positions named by
         ``index``.  Must have ``input``'s dtype.
-    reduce : str, optional
+    reduce : str
         Reduction op applied when multiple ``src`` values collide on
-        the same target.  One of ``'sum'`` (default), ``'mean'``,
+        the same target.  One of ``'sum'``, ``'mean'``,
         ``'prod'``, ``'amax'``, ``'amin'``.  ``'mean'`` divides by the
         number of values reduced — the scattered ones, plus ``input``'s
         own when ``include_self`` — and floors on an integer dtype.
@@ -14733,6 +14732,11 @@ def trapezoid(y: Tensor, x: Tensor | None = None, *, dx: _float | None = None, d
         Uniform step width used when ``x`` is ``None`` (defaults to ``1.0``).
     dim : int, optional
         Integration axis (default ``-1``).
+
+    Raises
+    ------
+    RuntimeError
+        ``y`` or ``x`` is bool, or ``dx`` is a bool or a complex number.
 
     Returns
     -------

@@ -1,9 +1,10 @@
-"""``transpose`` takes the reference framework's two axes, or none.
+"""``transpose`` takes the reference framework's two axes, both required.
 
 The engine op takes no axes and reverses them all, as NumPy's does, so
 ``x.transpose(0, 1)`` — the reference's only form — raised a TypeError.
 Its docstring meanwhile said the no-axis form swapped the last two; it
-reverses them all, as ``.T`` does.
+reverses them all, as ``.T`` does.  The no-axis form is gone (LCD-1200):
+``.T`` is the spelling of the full reversal.
 """
 
 import numpy as np
@@ -24,16 +25,18 @@ def test_two_axes_are_swapped(device: str, dims: tuple[int, int]) -> None:
     np.testing.assert_array_equal(lucid.transpose(x, *dims).numpy(), want)
 
 
+@pytest.mark.parametrize("dims", [(), (0,), (None, None), (0, None)], ids=str)
+def test_fewer_than_two_axes_are_refused(dims: tuple[int | None, ...]) -> None:
+    x = lucid.tensor(_A)
+    with pytest.raises(TypeError):
+        x.transpose(*dims)
+    with pytest.raises(TypeError):
+        lucid.transpose(x, *dims)
+
+
 @pytest.mark.parametrize("device", DEVICES)
-def test_no_axes_reverses_them_all(device: str) -> None:
-    x = lucid.tensor(_A, device=device)
-    np.testing.assert_array_equal(x.transpose().numpy(), _A.transpose())
-    np.testing.assert_array_equal(x.transpose().numpy(), x.T.numpy())
-
-
-def test_one_axis_is_refused() -> None:
-    with pytest.raises(TypeError, match="no axes, or two"):
-        lucid.tensor(_A).transpose(0)
+def test_t_reverses_every_axis(device: str) -> None:
+    np.testing.assert_array_equal(lucid.tensor(_A, device=device).T.numpy(), _A.T)
 
 
 def test_the_swap_is_differentiable() -> None:

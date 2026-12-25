@@ -112,7 +112,9 @@ _BINARY_SIGNATURE = inspect.Signature(
 _ADD_SUB_SIGNATURE = _BINARY_SIGNATURE.replace(
     parameters=[
         *_BINARY_SIGNATURE.parameters.values(),
-        inspect.Parameter("alpha", inspect.Parameter.KEYWORD_ONLY, default=1, annotation=Scalar),
+        inspect.Parameter(
+            "alpha", inspect.Parameter.KEYWORD_ONLY, default=1, annotation=Scalar | complex
+        ),
     ]
 )
 
@@ -228,7 +230,7 @@ def _make_arith_adapter(
 
     # Positional-only: the wrappers bind the advertised names to position
     # (``exponent`` for ``pow``), so ``other=`` must not reach the body too.
-    def _adapter(input: _Impl, other: _Impl, /, *, alpha: Scalar = 1) -> _Impl:
+    def _adapter(input: _Impl, other: _Impl, /, *, alpha: Scalar | complex = 1) -> _Impl:
         scale: Scalar | complex = 1
         if adds_or_subtracts:
             # an int (the default 1 among them) is a number already: no call on the common path
@@ -332,7 +334,11 @@ _SCATTER_REDUCE = {"add": _C_engine.scatter_add, "multiply": _C_engine.scatter_p
 
 
 def _scatter_adapter(
-    x_impl: _Impl, dim: int, index: Tensor, src: Tensor | Scalar, reduce: str | None = None
+    x_impl: _Impl,
+    dim: int,
+    index: Tensor,
+    src: Tensor | Scalar | complex,
+    reduce: str | None = None,
 ) -> _Impl:
     """scatter(base, dim, index, src, reduce=None).
 
@@ -585,16 +591,8 @@ def _reshape_adapter(x_impl: _Impl, shape: int | Sequence[int]) -> _Impl:
     return _C_engine.reshape(x_impl, _int_list(shape, "reshape", "shape"))
 
 
-def _transpose_adapter(x_impl: _Impl, dim0: int | None = None, dim1: int | None = None) -> _Impl:
-    """transpose(x) swaps the last two axes; transpose(x, dim0, dim1) swaps those.
-
-    The two-axis form is the reference framework's, and code written for it
-    raised a TypeError here — the engine op takes no axes.
-    """
-    if dim0 is None and dim1 is None:
-        return _C_engine.transpose(x_impl)
-    if dim0 is None or dim1 is None:
-        raise TypeError("transpose takes no axes, or two: transpose(dim0, dim1)")
+def _transpose_adapter(x_impl: _Impl, dim0: int, dim1: int) -> _Impl:
+    """transpose(x, dim0, dim1) swaps those two axes; ``x.T`` reverses them all."""
     try:
         return _C_engine.swapaxes(
             x_impl, _as_int("transpose", "dim0", dim0), _as_int("transpose", "dim1", dim1)
@@ -1147,7 +1145,9 @@ def _clamp_max_adapter(x_impl: _Impl, max: TensorOrScalar) -> _Impl:
 
 
 def _where_adapter(
-    condition: Tensor, input: TensorOrScalar | None = None, other: TensorOrScalar | None = None
+    condition: Tensor,
+    input: TensorOrScalar | complex | None = None,
+    other: TensorOrScalar | complex | None = None,
 ) -> _Impl | tuple[_Impl, ...]:
     """where(cond, x, y) — bool-cast the condition, promote the branches.
 
@@ -1452,8 +1452,8 @@ def _check_tolerance(name: str, value: float) -> None:
 
 @number_arguments("rtol", "atol", op="isclose")
 def _isclose_adapter(
-    a_impl: _Impl | Scalar,
-    b_impl: _Impl | Scalar,
+    a_impl: _Impl | Scalar | complex,
+    b_impl: _Impl | Scalar | complex,
     rtol: float = 1e-5,
     atol: float = 1e-8,
     equal_nan: bool = False,

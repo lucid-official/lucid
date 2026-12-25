@@ -805,8 +805,8 @@ class Tensor:
     def masked_fill_(self, mask: Tensor, value: _float | complex | Tensor) -> Self: ...
     def scatter_(self, dim: _int, index: Tensor, src: Tensor | _float | complex, reduce: str | None = None) -> Self: ...
     def scatter_add_(self, dim: _int, index: Tensor, src: Tensor) -> Self: ...
-    def scatter_reduce(self, dim: _int, index: Tensor, src: Tensor, reduce: str = "sum", *, include_self: _bool = True) -> Tensor: ...
-    def scatter_reduce_(self, dim: _int, index: Tensor, src: Tensor, reduce: str = "sum", *, include_self: _bool = True) -> Self: ...
+    def scatter_reduce(self, dim: _int, index: Tensor, src: Tensor, reduce: str, *, include_self: _bool = True) -> Tensor: ...
+    def scatter_reduce_(self, dim: _int, index: Tensor, src: Tensor, reduce: str, *, include_self: _bool = True) -> Self: ...
     def put_(self, index: Tensor, source: Tensor, accumulate: _bool = False) -> Self: ...
     def masked_scatter(self, mask: Tensor, source: Tensor) -> Tensor: ...
     def masked_scatter_(self, mask: Tensor, source: Tensor) -> Self: ...
@@ -946,20 +946,13 @@ _SHADOWED_BUILTINS = re.compile(r"\b(int|float|bool)\b")
 _COMPLEX_OPERANDS: dict[str, tuple[str, ...]] = {
     **dict.fromkeys(
         (
-            *("mul", "mul_", "multiply"),
+            *("add", "add_", "sub", "sub_", "subtract", "mul", "mul_", "multiply"),
             *("div", "div_", "divide", "true_divide", "logaddexp", "eq", "ne", "not_equal"),
             *("logical_and", "logical_or", "logical_xor"),
         ),
         ("other",),
     ),
-    # LCD-1081, temporary: the ``alpha``, ``src``, ``where`` and ``isclose`` entries override
-    # source annotations in ``lucid/_ops/_adapters.py`` that are still narrow.
-    # Widen those and drop the entries, so the source is the only statement.
-    **dict.fromkeys(("add", "add_", "sub", "sub_", "subtract"), ("other", "alpha")),
     **dict.fromkeys(("pow", "pow_"), ("exponent",)),
-    "isclose": ("input", "other"),  # LCD-1081: _adapters.py::_isclose_adapter
-    "scatter": ("src",),  # LCD-1081: _adapters.py::_scatter_adapter
-    "where": ("input", "other"),  # LCD-1081: _adapters.py::_where_adapter
 }
 
 
@@ -1161,7 +1154,7 @@ def gen_tensor_pyi() -> tuple[str, int]:
         "    def diagonal(self, offset: _int = 0, dim1: _int = -2, dim2: _int = -1) -> Tensor: ...",
         "    def as_strided(self, size: Sequence[_int], stride: Sequence[_int], storage_offset: _int | None = None) -> Tensor: ...",
         "    def swapaxes(self, axis0: _int, axis1: _int) -> Tensor: ...",
-        "    def transpose(self, dim0: _int | None = None, dim1: _int | None = None) -> Tensor: ...",
+        "    def transpose(self, dim0: _int, dim1: _int) -> Tensor: ...",
         "    @overload",
         "    def broadcast_to(self, size: Sequence[_int]) -> Tensor: ...",
         "    @overload",

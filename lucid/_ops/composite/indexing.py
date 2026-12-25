@@ -760,13 +760,7 @@ def _reduce_identity(reduce: str, input: Tensor) -> bool | float:
 
 
 def scatter_reduce(
-    input: Tensor,
-    dim: int,
-    index: Tensor,
-    src: Tensor,
-    reduce: str = "sum",
-    *,
-    include_self: bool = True,
+    input: Tensor, dim: int, index: Tensor, src: Tensor, reduce: str, *, include_self: bool = True
 ) -> Tensor:
     """Reduce ``src`` into ``input`` along ``dim`` at positions given by ``index``.
 
@@ -800,9 +794,9 @@ def scatter_reduce(
     src : Tensor
         Values to scatter into ``input`` at the positions named by
         ``index``.  Must have ``input``'s dtype.
-    reduce : str, optional
+    reduce : str
         Reduction op applied when multiple ``src`` values collide on
-        the same target.  One of ``'sum'`` (default), ``'mean'``,
+        the same target.  One of ``'sum'``, ``'mean'``,
         ``'prod'``, ``'amax'``, ``'amin'``.  ``'mean'`` divides by the
         number of values reduced — the scattered ones, plus ``input``'s
         own when ``include_self`` — and floors on an integer dtype.

@@ -76,7 +76,7 @@ def _base(device: str) -> lucid.Tensor:
 VIEWS: dict[str, _View] = {
     "transpose": lambda t: t.transpose(0, 2),
     "transpose-kwargs": lambda t: t.transpose(dim0=-1, dim1=1),
-    "transpose-all": lambda t: t.transpose(),
+    "transpose-all": lambda t: t.T,
     "lucid.transpose": lambda t: lucid.transpose(t, 0, 2),
     "swapaxes": lambda t: t.swapaxes(1, -1),
     "permute-spread": lambda t: t.permute(2, 0, 3, 1),

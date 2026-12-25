@@ -1195,6 +1195,21 @@ def _refuse_illegal_setitem_target(impl: _C_engine.TensorImpl) -> None:
         )
 
 
+def _refuse_setitem_value(value: object, t: Tensor) -> None:
+    """Refuse a value that is neither a tensor nor a number, as the reference does.
+
+    A list, tuple, ``range`` or array was converted as ``lucid.tensor`` converts
+    it and then cast, so ``int8[0:2] = [128, 128]`` wrapped round unnoticed.
+    """
+    if _promotion.try_unwrap(value) is None and not isinstance(
+        _promotion.as_builtin(value), _promotion.NUMBER
+    ):
+        raise TypeError(
+            f"can't assign a {type(value).__name__} to a {t.dtype} tensor; "
+            "wrap it in lucid.tensor(...)"
+        )
+
+
 def _setitem(t: Tensor, idx: _IndexType, value: TensorOrScalar) -> None:
     """
     In-place assignment using Lucid engine ops only — no numpy.
@@ -1209,6 +1224,7 @@ def _setitem(t: Tensor, idx: _IndexType, value: TensorOrScalar) -> None:
     _refuse_illegal_setitem_target(impl)
     shape = list(impl.shape)
     key = _normalize_key(idx, shape, impl.device, op="__setitem__")
+    _refuse_setitem_value(value, t)
 
     # ``t[:] = v`` and ``t[...] = v`` select every element, and scattering
     # through the flat index of the entire tensor costs random-access writes

@@ -121,6 +121,11 @@ def pairwise_distance(
     Tensor
         Distance tensor.
 
+    Raises
+    ------
+    TypeError
+        ``eps`` is a complex number or tensor.
+
     Notes
     -----
     .. math::
@@ -143,6 +148,8 @@ def pairwise_distance(
     >>> pairwise_distance(a, b, p=2.0)
     tensor([5.])
     """
+    if isinstance(eps, complex) or (isinstance(eps, Tensor) and eps.is_complex()):
+        raise TypeError("pairwise_distance(): argument 'eps' must be float, not complex")
     # The shared vector norm, so a zero distance (``eps=0`` at coincident
     # points) has the 0 subgradient rather than a nan one, half inputs
     # reduce in float32, and ``p=0`` counts instead of dividing by zero.

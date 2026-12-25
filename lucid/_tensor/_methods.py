@@ -182,13 +182,7 @@ def _scatter_add_(self: Tensor, dim: int, index: Tensor, src: Tensor) -> Tensor:
 
 
 def _scatter_reduce(
-    self: Tensor,
-    dim: int,
-    index: Tensor,
-    src: Tensor,
-    reduce: str = "sum",
-    *,
-    include_self: bool = True,
+    self: Tensor, dim: int, index: Tensor, src: Tensor, reduce: str, *, include_self: bool = True
 ) -> Tensor:
     """Out-of-place ``scatter_reduce`` along ``dim``."""
     from lucid._ops.composite.indexing import scatter_reduce as _sr
@@ -197,13 +191,7 @@ def _scatter_reduce(
 
 
 def _scatter_reduce_(
-    self: Tensor,
-    dim: int,
-    index: Tensor,
-    src: Tensor,
-    reduce: str = "sum",
-    *,
-    include_self: bool = True,
+    self: Tensor, dim: int, index: Tensor, src: Tensor, reduce: str, *, include_self: bool = True
 ) -> Tensor:
     """In-place ``scatter_reduce_`` along ``dim``."""
     from lucid._ops.composite.indexing import _write_inplace, scatter_reduce as _sr

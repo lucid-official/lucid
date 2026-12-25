@@ -311,8 +311,10 @@ _DECLARED: tuple[Row, ...] = (
     # (``mask ** True`` is a number), ``clamp`` a bool result of two bounds.
     _row("clamp", bool=KERNEL_INTEGER),
     _row("pow", bool=KERNEL_NUMBER),
-    _row("frexp", bool=GUARD_FLOATING, ints=GUARD_FLOATING),
-    _row("polar", bool=GUARD_FLOATING, ints=GUARD_FLOATING),
+    _row("frexp", bool=GUARD_FLOATING, ints=GUARD_FLOATING, complexes=GUARD_FLOATING),
+    # The reference's CPU has no half kernel for ``polar``; the entry asks for float16 only,
+    # ``complex`` refuses bfloat16 with the reference's dtype error.
+    Row("polar", on_bool=GUARD_FLOATING, on_ints=GUARD_FLOATING, on_half=KERNEL_FLOATING),
     # Special functions and linear algebra.  ``gammainc`` takes an integer beside a float
     # (they promote) and refuses an integral pair.
     _row("gammainc", bool=KERNEL_FLOATING, ints=KERNEL_FLOATING),
@@ -326,7 +328,12 @@ _DECLARED: tuple[Row, ...] = (
     # reflectors fill the columns, and ops composed in Python for a batch, fewer reflectors
     # or a tensor that needs a gradient.  The reference has no ``orgqr`` kernel for an
     # integral dtype on any of them, so the entry judges the dtype before it picks a route.
-    _row("householder_product", bool=KERNEL_FLOATING, ints=KERNEL_FLOATING),
+    Row(
+        "householder_product",
+        on_bool=KERNEL_FLOATING,
+        on_ints=KERNEL_FLOATING,
+        on_half=KERNEL_FLOATING,
+    ),
     # ``cross`` answers an integer and has no bool kernel.
     _row("cross", bool=KERNEL_NUMBER),
     # ``pinv`` and ``matrix_rank`` take a ``hermitian`` input through ``eigh``/``eigvalsh``, which

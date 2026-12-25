@@ -1119,7 +1119,7 @@ def histogram2d(
 
 def histogramdd(
     input: Tensor,
-    bins: int | Sequence[int] = 10,
+    bins: int | Sequence[int],
     range: Sequence[tuple[float, float]] | None = None,
     weight: Tensor | None = None,
     density: bool = False,
@@ -1131,10 +1131,9 @@ def histogramdd(
     input : Tensor
         Shape ``(N, D)`` — :math:`N` samples in :math:`D`
         dimensions.  Other ranks raise.
-    bins : int or sequence of int, optional
+    bins : int or sequence of int
         Bin count per axis.  A single int applies to every axis; a
         sequence of length :math:`D` sets each axis independently.
-        Default ``10``.
     range : sequence of (float, float), optional
         Per-axis ``(lo, hi)`` ranges.  When ``None`` (default) each
         axis uses its own ``(min, max)`` of the samples.  A range of zero

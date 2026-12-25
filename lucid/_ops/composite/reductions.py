@@ -683,6 +683,11 @@ def _refuse_0d_trapezoid(name: str, x: Tensor | None, dim: int) -> NoReturn:
     raise IndexError("slice() cannot be applied to a 0-dim tensor.")
 
 
+def _refuse_unreal_dx(name: str, dx: object) -> None:
+    if isinstance(dx, (bool, complex)) or (isinstance(dx, lucid.Tensor) and dx.is_complex()):
+        raise RuntimeError(f"{name}: Currently, we only support dx as a real number.")
+
+
 def _trapezoid_operands(
     name: str, y: Tensor, x: Tensor | None, dx: float | None, dim: int
 ) -> tuple[Tensor, Tensor | None, int]:
@@ -702,6 +707,7 @@ def _trapezoid_operands(
     d = _wrap_dim(dim, y.ndim, name)
     if y.dtype == lucid.bool:
         raise RuntimeError(bool_y)
+    _refuse_unreal_dx(name, dx)
     # The reference answers zero samples before it ranks ``y`` with ``x``: ``y``'s own dtype.
     zero = not cumulative and int(y.shape[d]) == 0
     is_inexact = lucid.is_floating_point(y) or lucid.is_complex(y)
@@ -744,6 +750,11 @@ def trapezoid(
     dim : int, optional
         Integration axis (default ``-1``).
 
+    Raises
+    ------
+    RuntimeError
+        ``y`` or ``x`` is bool, or ``dx`` is a bool or a complex number.
+
     Returns
     -------
     Tensor
@@ -779,6 +790,11 @@ def cumulative_trapezoid(
         Constant grid spacing when ``x`` is omitted.
     dim : int, optional
         Axis of cumulative integration (default ``-1``).
+
+    Raises
+    ------
+    RuntimeError
+        The operand dtypes :func:`lucid.trapezoid` refuses.
 
     Returns
     -------

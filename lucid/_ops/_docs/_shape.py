@@ -167,32 +167,29 @@ Examples
 >>> x = lucid.zeros(2, 3, 4)
 >>> lucid.permute(x, [2, 0, 1]).shape
 (4, 2, 3)""",
-    "transpose": r"""Reverse the axes of ``input``, or swap the two named.
+    "transpose": r"""Swap two axes of ``input``.
 
-Without axes this is NumPy's ``transpose``: the order of every axis is
-reversed, which for a 2-D tensor is the matrix transpose (``.T`` is the
-same; ``.mT`` swaps only the last two).  With ``dim0`` and ``dim1``,
-those two are swapped, as the reference framework's ``transpose`` does.
-On the CPU the result is a view with the strides permuted; on metal the
-data is copied.
+Both axes are required, as in the reference framework.  ``x.T`` reverses
+the order of every axis, ``x.mT`` swaps the last two.  On the CPU the
+result is a view with the strides permuted; on metal the data is copied.
 
 Parameters
 ----------
 input : Tensor
-    Source tensor with ``ndim >= 2``.
-dim0, dim1 : int, optional
-    The two axes to swap.  Give both, or neither to reverse them all.
+    Source tensor.
+dim0, dim1 : int
+    The two axes to swap.
 
 Returns
 -------
 Tensor
-    ``input`` with its axes reversed or the two swapped — a
-    non-contiguous view on the CPU, a copy on metal.
+    ``input`` with the two axes swapped — a non-contiguous view on the
+    CPU, a copy on metal.
 
 Raises
 ------
-TypeError
-    If only one of ``dim0`` and ``dim1`` is given.
+IndexError
+    If ``dim0`` or ``dim1`` is out of range.
 
 Notes
 -----
@@ -204,8 +201,6 @@ Examples
 --------
 >>> import lucid
 >>> x = lucid.zeros(2, 3, 4)
->>> lucid.transpose(x).shape
-(4, 3, 2)
 >>> lucid.transpose(x, 0, 1).shape
 (3, 2, 4)""",
     "broadcast_to": r"""Broadcast a tensor to a target shape.
