@@ -971,6 +971,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Mask R-CNN training runs the mask head on the positive RoIs only. Loss and gradients are unchanged; with `targets`, the rows of `pred_masks` for background RoIs are now zero. One 64x64 training step peaks at 0.24 GB instead of about 6 GB (LCD-1203).
 
+- pay the ignored-row select only for an unreduced loss (LCD-1212)
+
 ### Tooling
 
 - The commit gate checks nine more rules: H2, H8, H9, S7, S8, S9, strict `xfail` pins, out-of-scope names, and the docs site's wording. H6 also sees the other GPU vendor's name inside an identifier. Sites that predate a check are dated exemptions, and one that no longer matches anything fails. H2 has none left: every engine import is bound as `_C_{name}` (LCD-841).

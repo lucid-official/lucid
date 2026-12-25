@@ -508,10 +508,6 @@ def _class_nll(
         sample_weight = keep if sample_weight is None else sample_weight * keep
     if sample_weight is not None:
         nll = nll * sample_weight
-    if keep is not None:
-        # Selected, not only scaled: an ignored row takes no gradient, and
-        # 0 * inf would be NaN over its whole row of log_softmax.
-        nll = _lucid.where(keep != 0, nll, 0.0)
 
     if label_smoothing > 0.0:
         # Smoothing term — uniform distribution NLL = -mean over classes
@@ -524,9 +520,13 @@ def _class_nll(
             w_shape = [1, num_classes] + [1] * (log_p.ndim - 2)
             smooth = -(log_p * weight.reshape(w_shape)).sum(dim=1) / num_classes
         if keep is not None:
-            smooth = _lucid.where(keep != 0, smooth * keep, 0.0)
+            smooth = smooth * keep
         nll = (1.0 - label_smoothing) * nll + label_smoothing * smooth
 
+    # Selected, so an inf seed on an ignored sample is not 0 * inf = NaN.  A
+    # reduced loss has one finite seed, so it is not made to pay for this.
+    if keep is not None and reduction == "none":
+        nll = _lucid.where(keep != 0, nll, 0.0)
     return _reduce(nll, reduction, weight=sample_weight)
 
 
