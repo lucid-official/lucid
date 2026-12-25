@@ -314,6 +314,12 @@ _BERNOULLI_2K: tuple[float, ...] = (
     -691.0 / 2730.0,
 )
 
+# Orders 2 and up in float64 take B_14 and B_16 too.  Cut after B_12 the series is short by the
+# B_14 term, 20 to 50 epsilons of psi^(n)(x) (worst for x near 1.6, growing with n; LCD-1210);
+# after B_16 the remainder is below 0.5 epsilon for every order up to 100.  Float32 is at its
+# epsilon with six terms.
+_BERNOULLI_2K_F64: tuple[float, ...] = _BERNOULLI_2K + (7.0 / 6.0, -3617.0 / 510.0)
+
 # The recurrence moves the argument up by this much before the asymptotic
 # series is evaluated, in every order and both precisions but float32's digamma.
 _SHIFT = 8
@@ -434,7 +440,9 @@ def _positive(n: int, x: Tensor) -> Tensor:
     sign = 1.0 if n % 2 == 1 else -1.0
     shift = (sign * float(math.factorial(n))) * powers
     lead = lucid.exp(math.lgamma(n) - n * lucid.log(xr))
-    bernoulli = _TRIGAMMA_FIT if n == 1 and x.dtype == lucid.float64 else _BERNOULLI_2K
+    bernoulli = _BERNOULLI_2K
+    if x.dtype == lucid.float64:
+        bernoulli = _TRIGAMMA_FIT if n == 1 else _BERNOULLI_2K_F64
     coeffs = [
         b * float(math.prod(range(n, 2 * k + n))) / float(math.factorial(2 * k))
         for k, b in enumerate(bernoulli, start=1)

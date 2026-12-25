@@ -436,6 +436,35 @@ def test_the_difference_form_is_the_lanczos_form_minus_its_value_at_one() -> Non
         assert abs(g - want) <= 1e-13 * max(1.0, abs(want)), (z, g, want)
 
 
+# (order, x, true value): where the float64 series cut after B_12 was 20-48 epsilons off (LCD-1210)
+_HIGH_ORDERS: tuple[tuple[int, float, float], ...] = (
+    (2, 0.21140570285142568, -213.12171443975936),
+    (2, 1.5863431715857927, -0.7189826715517991),
+    (2, 1.6695, -0.6321353514996566),
+    (2, 3.529189594797398, -0.10618046311514824),
+    (3, 0.5, 97.40909103400244),
+    (3, 1.709, 0.8725807912883896),
+    (3, 1.9689344672336169, 0.5225068200563191),
+    (3, 2.104, 0.4119882116186489),
+    (4, 0.25, -24584.375388637935),
+    (4, 1.63, -2.334297752350679),
+    (4, 2.6965, -0.22161143662116692),
+    (4, 2.823786893446723, -0.17948201744706585),
+    (8, 1.6, -594.6099219372051),
+    (8, 3.0, -2.2283987476348854),
+    (20, 2.0, -1160331221321.7373),
+)
+
+
+@pytest.mark.parametrize(("order", "x", "true"), _HIGH_ORDERS)
+def test_polygamma_of_order_two_and_up_is_accurate_in_float64(
+    order: int, x: float, true: float
+) -> None:
+    got = lucid.special.polygamma(order, lucid.tensor([x], dtype=lucid.float64)).item()
+    # The factorial prefactor of a high order is read through ``exp(lgamma(n) - n log z)``.
+    assert abs(got - true) <= (6.0 if order < 8 else 40.0) * _EPS[lucid.float64] * abs(true)
+
+
 @pytest.mark.parametrize(("device", "dtype"), _HALVES)
 def test_digamma_slope_beside_a_negative_pole_overflows_a_half(
     device: str, dtype: lucid.dtype
