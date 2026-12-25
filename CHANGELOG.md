@@ -680,29 +680,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `lucid.tensor` of a very large Python int with a floating or bool dtype answers, or raises `OverflowError`, where it leaked `struct.error` (LCD-1184).
 
-- refuse what the reference refuses (LCD-1116, LCD-1180)
+- On Metal, a one-element complex tensor made from a scalar (`full`, `full_like`, `where`, `masked_fill`, a `keepdim` reduction) answered its real part from `.imag`. `abs`, `angle` and their gradients followed it, and `t.imag.fill_(v)` or `t.imag = v` overwrote the real part (LCD-1199).
 
-- keep both lanes of a one-element complex metal tensor
+- A NaN scalar bound makes `clamp`, `clip`, `clamp_min`, `clamp_max`, `hardtanh` and `clip_grad_value_` answer NaN on the CPU, in a compiled program and in a Core ML export, as on Metal. They ignored the bound. `hardshrink` with a NaN threshold keeps every element instead of zeroing it (LCD-1192).
 
-- propagate a NaN scalar bound through clamp on the CPU (LCD-1192)
+- Complex `exp2`, `expm1`, `log10`, `log1p` and `sinc` answer the reference's values and gradients at signed zeros, infinities and NaN. The gradients of complex `asinh`, `acosh` and `atanh` follow the reference's formula there, except where that formula reads the wrong side of a branch cut, cancels or overflows (LCD-1167).
 
-- export a clamp with a NaN bound as NaN (LCD-1192)
+- Eager Metal `softplus`, `logsigmoid` and `mish` lost up to 40% of a result near 1e-7. They are now within 4 ulp, gradients included, and correctly rounded in float16 and bfloat16. The pass forward and back through `mish` takes about 1.7x as long, 0.42 ms for 1e6 float32 elements on an M4 Max (LCD-1196).
 
-- guard integer clip bounds and NaN shrink thresholds (LCD-1192)
+- `gelu(approximate="tanh")` keeps its negative tail: `gelu(-5)` is -2.29e-7, not -0. `logaddexp2` keeps its digits when one operand is far below the other, where it was up to 16 ulp off (LCD-1196).
 
-- answer NaN from a clip with a NaN bound (LCD-1192)
+- `binary_cross_entropy_with_logits` no longer answers a zero loss and a zero gradient for a target of 0 at a large negative logit; at -30 the loss is 9.4e-14. Forward and backward take 1.3x (CPU) to 1.7x (Metal) as long (LCD-1196).
 
-- follow the reference at complex special values (LCD-1167)
+- A compiled `tanh` keeps small inputs: `tanh(1e-9)` was 0 and `tanh(1e-7)` 40% off. It also keeps the sign of -0, is NaN for NaN, and is exactly 1 where it saturates, so the compiled gradient there is 0. Compiled `tanhshrink`, and the gradients of compiled `mish` and tanh-approximate `gelu`, are right for the same reason (LCD-1191).
 
-- keep softplus, mish and gelu-tanh digits (LCD-1196)
+- A compiled `nn.LSTM` lost small states, up to 1% at inputs of 1e-2 and everything at 1e-9. It now answers exactly as eager does, because it runs eagerly (LCD-1195).
 
-- BCE with logits keeps hard labels' tail (LCD-1196)
-
-- keep logaddexp2's far tail (LCD-1196)
-
-- keep tanh's small inputs and exact saturation (LCD-1191)
-
-- run nn.LSTM eagerly instead of lowering it (LCD-1195)
+- `linalg.solve` casts both operands under autocast, `lu_solve(adjoint=True)` returns float32 there, and `linalg.eigh` and `eigvalsh` answer an empty bool or integer batch (LCD-1180).
 
 ### Added
 
@@ -925,8 +919,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Metal `max_pool1d/2d/3d` and `avg_pool1d/2d/3d` forward is one kernel per op instead of a materialised `as_strided` window tensor reduced by MLX (and, for max, a nine-slice `where` chain over it to find each winner's index). The ResNet-18 stem max pool forward (`[16, 64, 112, 112]`, 3x3 stride 2 pad 1) was 11.0 ms on the Mac Studio against the reference's 0.34 ms, and the 2x2 tiling pool 2.8 ms against 0.35; they are now 0.52 ms and 0.44 ms (at the reference), the stem avg pool 0.88 → 0.38 ms, and a ResNet-18 batch-16 training step 50.1 → 39.0 ms (1.58× → 1.25× the reference, Mac Studio M4 Max, load 3.5) (LCD-1161). Values are bit-identical (a maximum is one of the inputs), ties still go to the first maximum in row-major window order, a NaN still beats every number and the first NaN wins, padding is skipped, and `ceil_mode`, `count_include_pad` and half-precision accumulation (float32 window sums) are unchanged. Empty tensors, windows of more than 256 elements and dtypes other than float16/bfloat16/float32 (max also int8..int64) keep the previous formulation.
 
-- keep compiled tanh inside the fused recurrent step (LCD-1191)
-
 ### Tooling
 
 - The commit gate checks nine more rules: H2, H8, H9, S7, S8, S9, strict `xfail` pins, out-of-scope names, and the docs site's wording. H6 also sees the other GPU vendor's name inside an identifier. Sites that predate a check are dated exemptions, and one that no longer matches anything fails. H2 has none left: every engine import is bound as `_C_{name}` (LCD-841).
@@ -941,6 +933,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The zoo's accept-side config guard (`test_the_zoo_matrix_shrunken_config_is_not_refused`) replays the compile-matrix shrink over every registered default in every domain, not only vision (LCD-1113).
 
 ### Changed
+
+- **Behaviour change:** `lucid.compile` no longer lowers `nn.LSTM`. A forward pass that uses one runs eagerly as a whole, and the fallback report says why. The LSTM takes 1.0-2.0x as long as the old lowering did, and the other layers of that forward pass lose compilation too. Training steps already ran eagerly (LCD-1195).
+
+- **Behaviour change:** the `linalg` factorisations, `solve`, `inv`, `det` and their variants refuse a bool operand with `RuntimeError`, where several raised `NotImplementedError`. `isin` refuses complex operands (LCD-1116, LCD-1071).
+
+- **Behaviour change:** `linalg.matrix_rank` and `cond` raise a `RuntimeError` that is also a `ValueError` for a shape or order they cannot take. An out-of-range pivot in `lu_solve`, `lu_unpack` and `ldl_solve` raises a `RuntimeError` that is also the class raised before (LCD-1180).
+
+- **Behaviour change:** `hardtanh` of an integer tensor refuses a NaN, infinite or larger-than-int64 bound, and `softshrink` refuses a NaN or infinite `lambd`, both with `ValueError` (LCD-1192).
+
+- Compiled complex `log10` runs eagerly, and compiled complex `exp2` is lowered instead of falling back (LCD-1167).
 
 - **Behaviour change:** a Python int outside int64 assigned into a tensor (`x[0] = 2**63`), or given to an integer `lucid.tensor` or `full`, raises `ValueError`. It raised `OverflowError` or was stored as another number (LCD-1184).
 
