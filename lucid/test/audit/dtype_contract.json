@@ -24,7 +24,7 @@
     "    python -m lucid.test.audit.tools.dtype_contract"
   ],
   "measured_against": "reference framework 2.13.0",
-  "measured_on": "2026-12-20",
+  "measured_on": "2026-12-25",
   "symbols": {
     "F.adaptive_avg_pool1d": [
       "float16",
@@ -1682,6 +1682,64 @@
       "float32",
       "float64"
     ],
+    "Tensor.cummax": [
+      "bool",
+      "int8",
+      "int16",
+      "int32",
+      "int64",
+      "float16",
+      "float32",
+      "float64"
+    ],
+    "Tensor.cummin": [
+      "bool",
+      "int8",
+      "int16",
+      "int32",
+      "int64",
+      "float16",
+      "float32",
+      "float64"
+    ],
+    "Tensor.cumprod": [
+      "bool",
+      "int8",
+      "int16",
+      "int32",
+      "int64",
+      "float16",
+      "float32",
+      "float64"
+    ],
+    "Tensor.cumprod_": [
+      "int8",
+      "int16",
+      "int32",
+      "int64",
+      "float16",
+      "float32",
+      "float64"
+    ],
+    "Tensor.cumsum": [
+      "bool",
+      "int8",
+      "int16",
+      "int32",
+      "int64",
+      "float16",
+      "float32",
+      "float64"
+    ],
+    "Tensor.cumsum_": [
+      "int8",
+      "int16",
+      "int32",
+      "int64",
+      "float16",
+      "float32",
+      "float64"
+    ],
     "Tensor.data_ptr": [
       "bool",
       "int8",
@@ -2998,6 +3056,16 @@
       "float64"
     ],
     "Tensor.logit_": [
+      "float16",
+      "float32",
+      "float64"
+    ],
+    "Tensor.logsumexp": [
+      "bool",
+      "int8",
+      "int16",
+      "int32",
+      "int64",
       "float16",
       "float32",
       "float64"
@@ -5245,6 +5313,46 @@
       "float32",
       "float64"
     ],
+    "lucid.cummax": [
+      "bool",
+      "int8",
+      "int16",
+      "int32",
+      "int64",
+      "float16",
+      "float32",
+      "float64"
+    ],
+    "lucid.cummin": [
+      "bool",
+      "int8",
+      "int16",
+      "int32",
+      "int64",
+      "float16",
+      "float32",
+      "float64"
+    ],
+    "lucid.cumprod": [
+      "bool",
+      "int8",
+      "int16",
+      "int32",
+      "int64",
+      "float16",
+      "float32",
+      "float64"
+    ],
+    "lucid.cumsum": [
+      "bool",
+      "int8",
+      "int16",
+      "int32",
+      "int64",
+      "float16",
+      "float32",
+      "float64"
+    ],
     "lucid.cumulative_trapezoid": [
       "int8",
       "int16",
@@ -6493,6 +6601,16 @@
       "float64"
     ],
     "lucid.logit": [
+      "bool",
+      "int8",
+      "int16",
+      "int32",
+      "int64",
+      "float16",
+      "float32",
+      "float64"
+    ],
+    "lucid.logsumexp": [
       "bool",
       "int8",
       "int16",
@@ -8204,6 +8322,8 @@
     "Tensor.cos_": "RuntimeError",
     "Tensor.cosh_": "RuntimeError",
     "Tensor.cov": "RuntimeError",
+    "Tensor.cumprod_": "NotImplementedError",
+    "Tensor.cumsum_": "NotImplementedError",
     "Tensor.deg2rad_": "RuntimeError",
     "Tensor.digamma_": "RuntimeError",
     "Tensor.dist": "RuntimeError",
@@ -8740,14 +8860,19 @@
     "F.GeluApproximate",
     "F.Reduction",
     "F.ReductionKL",
+    "F.ScalarRead",
     "F.accuracy",
     "F.apply_rotary_emb",
+    "F.cast_scalar",
     "F.check_embedding_indices",
     "F.correct_count",
+    "F.double_scalar",
     "F.fused_linear_gelu",
     "F.fused_linear_relu",
+    "F.kernel_scalar",
     "F.nearest_codebook",
     "F.noisy_linear",
+    "F.refuse_complex_argument",
     "F.repeat_kv",
     "F.scaled_noise",
     "F.sinusoidal_embedding",
@@ -8787,6 +8912,7 @@
     "lucid.autograd.function.untraced",
     "lucid.autograd.grad",
     "lucid.autograd.gradcheck",
+    "lucid.autograd.gradcheck.number_arguments",
     "lucid.autograd.gradgradcheck",
     "lucid.autograd.graph.allow_mutation_on_saved_tensors",
     "lucid.autograd.graph.save_on_cpu",
@@ -8866,6 +8992,7 @@
     "lucid.diffeq.TRAPEZOID",
     "lucid.diffeq.TRBDF2",
     "lucid.diffeq.TSIT5",
+    "lucid.diffeq.canonical_method",
     "lucid.diffeq.odeint",
     "lucid.diffeq.odeint_adjoint",
     "lucid.diffeq.odeint_dense",
@@ -9922,12 +10049,6 @@
     "Tensor.byte",
     "Tensor.chalf",
     "Tensor.cube_",
-    "Tensor.cummax",
-    "Tensor.cummin",
-    "Tensor.cumprod",
-    "Tensor.cumprod_",
-    "Tensor.cumsum",
-    "Tensor.cumsum_",
     "Tensor.data",
     "Tensor.device",
     "Tensor.diagonal_scatter",
@@ -9952,7 +10073,6 @@
     "Tensor.istft",
     "Tensor.itemsize",
     "Tensor.layout",
-    "Tensor.logsumexp",
     "Tensor.mH",
     "Tensor.mT",
     "Tensor.maximum_",
@@ -10002,10 +10122,6 @@
     "lucid.complex64",
     "lucid.concat",
     "lucid.concatenate",
-    "lucid.cummax",
-    "lucid.cummin",
-    "lucid.cumprod",
-    "lucid.cumsum",
     "lucid.device",
     "lucid.diagonal_scatter",
     "lucid.double",
@@ -10050,7 +10166,6 @@
     "lucid.linspace",
     "lucid.load",
     "lucid.logspace",
-    "lucid.logsumexp",
     "lucid.manual_seed",
     "lucid.mv",
     "lucid.nan",
