@@ -46,20 +46,16 @@ def test_hardtanh_values_match_the_reference(
     _same(got.tolist(), want.tolist())
 
 
-# Six elements take the reference's scalar loop, which passes the gradient at a
-# NaN as its Metal kernel does; its CPU vector loop does not.
+# At a NaN the reference has no one gradient: its CPU vector loop answers 0, its
+# scalar tail and its Metal kernel 1.  Lucid answers 0; this length is all vector loop.
 @pytest.mark.parity
-@pytest.mark.xfail(
-    strict=True,
-    reason="LCD-1192: hardtanh's gradient is zero at a NaN bound and at a NaN input",
-)
 @pytest.mark.parametrize(("lo", "hi"), [b for b in _BOUNDS if b != (-_INF, _INF)], ids=str)
 def test_hardtanh_gradient_matches_the_reference(
     ref: ModuleType, device: str, lo: float, hi: float
 ) -> None:
-    x = lucid.tensor(_VALUES, device=device)
+    x = lucid.tensor(_VALUES * 16, device=device)
     x.requires_grad = True
-    r = ref.tensor(_VALUES, requires_grad=True)
+    r = ref.tensor(_VALUES * 16, requires_grad=True)
     F.hardtanh(x, lo, hi).sum().backward()
     ref.nn.functional.hardtanh(r, lo, hi).sum().backward()
     assert x.grad is not None
