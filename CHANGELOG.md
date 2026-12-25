@@ -708,29 +708,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - A small Beta / Dirichlet divergence between laws of small total keeps its digits (worst float64 case on a grid of totals 0.1 to 100: 3.2e5 eps before, 619 after). (LCD-1194)
 
-- refuse numbers a dtype cannot hold; match error classes
+- `F.normalize` and `F.cosine_similarity` of an all-zero float16 vector answer 0 on both devices, as in float32; Metal answered `nan`. (LCD-1205)
 
-- read an index with no element whatever its dtype
+- GPT and GPT-2 classifiers with `pad_token_id` and no attention mask pool the last non-pad token, not the last position. (LCD-1204)
 
-- raise the plain RuntimeError for an unholdable number
+- float16 no longer returns NaN or inf from `nn.VectorQuantizer` perplexity, the discretized Gaussian likelihood, DIAMOND reward sampling, the diffusion flow path at t=1, and YOLOv4 CIoU. (LCD-1205)
 
-- dtype error for bfloat16 complex; polar autocast row
+- Fast R-CNN and Mask R-CNN train through an image with no objects. (LCD-1202)
 
-- store each reward with the state it arrives in (LCD-951)
+- `nn.functional.cosine_embedding_loss` answers a complex target, as the reference does (LCD-1065).
 
-- pool the last non-pad token without a mask (LCD-1204)
-
-- keep float16 from rounding an epsilon to zero (LCD-1205)
-
-- train through an image with no objects (LCD-1202)
-
-- refuse detection targets that train silently (LCD-1201)
-
-- answer 0 for a float16 zero vector on both devices (LCD-1205)
-
-- refuse YOLOv3 targets that train silently (LCD-1201)
-
-- keep DIAMOND's rollout outputs in the model's dtype (LCD-1205)
+- `gather`, `take_along_dim` without a dim and the `scatter` family accept an index with no element whatever its dtype (LCD-1100).
 
 ### Added
 
@@ -885,7 +873,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `l1_loss`, `mse_loss` with a weight, `smooth_l1_loss` with `beta=0`, `poisson_nll_loss`, `gaussian_nll_loss` with a tensor `var` and the triplet margin losses take a complex pair, as the reference does. A complex `mse_loss` without a weight and `smooth_l1_loss` with `beta > 0` raise `NotImplementedError`, where they raised `TypeError` (LCD-667).
 
-- nextafter on half dtypes; refuse bfloat16 complex
+- `nextafter` works on float16 and bfloat16, on CPU and Metal, bit for bit with the reference (LCD-1104).
 
 ### Performance
 
@@ -969,6 +957,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The zoo's accept-side config guard (`test_the_zoo_matrix_shrunken_config_is_not_refused`) replays the compile-matrix shrink over every registered default in every domain, not only vision (LCD-1113).
 
 ### Changed
+
+- **Behaviour change:** `lucid.utils.rollout.rollout` now stores each reward, action and discount with the observation it arrives with, and keeps the final observation: an episode of `n` environment steps has `n + 1` entries, the first with a zero action, reward `0` and discount `1` (`rewards[t]` was the reward of the step taken from `observations[t]`). `Episode.num_steps`, `SequenceReplay` capacity and `steps` count these entries; `max_steps` still counts environment steps. Code that feeds an `Episode` to `DIAMONDForWorldModeling.reward_end_loss` must now pass `actions[:, 1:]` and `rewards[:, 1:]`. (LCD-951)
+
+- **Behaviour change:** DreamerV3 imagination and its replayed-critic term now read `r_{t+1}` and the continuation of `s_{t+1}` for state `s_t`, and weight a state by the continuations up to and including its own arrival, as the released implementation does. A batch in the old alignment must be shifted. (LCD-951)
+
+- **Behaviour change:** every detector (R-CNN, Fast/Faster/Mask R-CNN, YOLO v1–v4, EfficientDet, DETR, Mask2Former, MaskFormer) now raises `ValueError` for a target it used to train on silently: a class id outside its range, a box/label count mismatch, a non-finite, zero-size or inverted box, non-integer labels, a missing key. The message names the image, the value and the valid range. (LCD-1201)
+
+- **Behaviour change:** MaskFormer refuses a class-map id of `num_classes` or above (255 stays the ignore value when `num_classes <= 255`; negative ids stay ignored). (LCD-1201)
+
+- **Behaviour change:** GPT and GPT-2 sequence classifiers raise `ValueError` for a batch of more than one row with neither `attention_mask` nor `config.pad_token_id`. (LCD-1204)
+
+- **Behaviour change:** a Python number that an integer dtype cannot hold is now refused wherever it is written or clamps with (`fill_`, `full`, `full_like`, `new_full`, `tensor`, assignment, `masked_fill`, `where`, `index_fill`, `scatter_`, `fill_diagonal_`, `clamp`, `nn.functional.pad`, `arange`) instead of saturating or wrapping into another number. The refusal is a plain `RuntimeError`, as the reference's: code that caught `OverflowError` or `ValueError` from `tensor`, `full`, assignment or `arange` for such a number (NaN and infinity into an integer dtype included) must catch `RuntimeError`. A float32 / float64 destination refuses a finite number past its range the same way, and so do half fills, where they used to store infinity; `where` on a half dtype still stores infinity (LCD-1065).
+
+- **Behaviour change:** `view_as_real` and `imag` of a real tensor raise the dtype error (a `RuntimeError` and a `TypeError`) instead of `NotImplementedError`; `bincount` of a bool, float or complex tensor raises `NotImplementedError` instead of `TypeError`; an orthogonal polynomial with a complex degree raises `NotImplementedError` (LCD-1065).
+
+- **Behaviour change:** `complex` of bfloat16 operands raises the dtype error (a `RuntimeError` and a `TypeError`) instead of answering complex64, and `polar` of bfloat16 likewise outside a CPU autocast; under CPU autocast `polar` runs in float32 and answers complex64 (LCD-1104).
 
 - **Behaviour change:** `dim` is now required, and `None` is refused, for `cumsum`, `cumprod`, `cummax`, `cummin`, `softmax`, `log_softmax`, `logsumexp` (function and `Tensor` method) and `Tensor.cumsum_` / `Tensor.cumprod_`, as in the reference. Code that relied on the old defaults passes `dim=-1` (`cumsum`, `cumprod`, `cummax`, `cummin`, `softmax`, `log_softmax`) or `dim=tuple(range(x.ndim))` (`logsumexp`). (LCD-1193)
 
