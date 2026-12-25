@@ -103,16 +103,21 @@ def test_real_and_imag(arr, lane) -> None:
         (lucid.float32, lucid.complex64),
         (lucid.float64, lucid.complex128),
         (lucid.float16, lucid.complex64),
-        (lucid.bfloat16, lucid.complex64),
     ],
 )
 def test_complex_assembles_from_any_real_width(real_dtype, complex_dtype) -> None:
-    """The half formats have no complex type of their own, so they widen."""
+    """float16 has no complex type of its own here, so it widens."""
     re = lucid.tensor(np.array([1.0, 2.0]), dtype=real_dtype)
     im = lucid.tensor(np.array([3.0, 4.0]), dtype=real_dtype)
     out = lucid.complex(re, im)
     assert out.dtype is complex_dtype
     assert np.allclose(_v(out), [1 + 3j, 2 + 4j])
+
+
+def test_complex_refuses_bfloat16_parts() -> None:
+    part = lucid.tensor([1.0], dtype=lucid.bfloat16)
+    with pytest.raises(RuntimeError, match="bfloat16"):
+        lucid.complex(part, part)
 
 
 def test_the_parts_survive_a_round_trip() -> None:

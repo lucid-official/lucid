@@ -8,6 +8,7 @@ import pytest
 
 import lucid
 from lucid._C import engine as _C_engine
+from lucid.amp import autocast
 from lucid._dispatch import _unwrap, _wrap
 from lucid._dtype import to_engine_dtype
 from lucid.test._fixtures.devices import device_supports
@@ -15,8 +16,28 @@ from lucid.test._fixtures.devices import device_supports
 
 def test_complex_refuses_bfloat16(device: str) -> None:
     x = lucid.tensor([1.0], dtype=lucid.bfloat16, device=device)
-    with pytest.raises(_C_engine.NotImplementedError, match="bfloat16"):
+    with pytest.raises(RuntimeError, match="bfloat16") as caught:
         lucid.complex(x, x)
+    assert isinstance(caught.value, TypeError)
+
+
+@pytest.mark.parametrize("dtype", ["float16", "bfloat16"])
+def test_polar_under_cpu_autocast_answers_in_float32(dtype: str) -> None:
+    x = lucid.tensor([1.0], dtype=getattr(lucid, dtype))
+    with autocast(device_type="cpu", dtype=lucid.bfloat16):
+        assert lucid.polar(x, x).dtype == lucid.complex64
+
+
+@pytest.mark.parametrize("name", ["complex", "polar"])
+def test_bfloat16_is_refused_where_autocast_keeps_it(name: str) -> None:
+    x = lucid.tensor([1.0], dtype=lucid.bfloat16)
+    if name == "complex":
+        with autocast(device_type="cpu", dtype=lucid.bfloat16):
+            with pytest.raises(RuntimeError, match="bfloat16"):
+                lucid.complex(x, x)
+    else:
+        with pytest.raises(RuntimeError, match="bfloat16"):
+            lucid.polar(x, x)
 
 
 # ``(x, y, result)`` as bit patterns: a step off zero, a step each way, equal

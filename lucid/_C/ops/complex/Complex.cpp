@@ -30,8 +30,7 @@ TensorImplPtr complex_op(const TensorImplPtr& re_in, const TensorImplPtr& im_in)
     complex_detail::require_real_float(im_in->dtype(), "complex.im");
     // The reference builds no complex number from bfloat16 parts.
     if (re_in->dtype() == Dtype::BF16 || im_in->dtype() == Dtype::BF16)
-        ErrorBuilder("complex").not_implemented(
-            "does not accept bfloat16 — cast to float32, e.g. x.float()");
+        throw DtypeMismatch("float16, float32 or float64 parts", "bfloat16", "complex");
 
     auto [re, im] = detail::align_binary_devices(re_in, im_in, "complex");
 

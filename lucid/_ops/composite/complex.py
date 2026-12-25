@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING
 import lucid
 from lucid._C import engine as _C_engine
 from lucid._dispatch import _float_input, _unwrap, _wrap
+from lucid._ops._autocast import _amp_op
 from lucid._ops._bool_refusal import refuse, refuse_unlike
 from lucid._ops.composite._complex_phase import _angle_complex
 from lucid._ops.composite._opmath import _promote_pair
@@ -77,6 +78,7 @@ def angle(input: Tensor) -> Tensor:
     return lucid.where(lucid.isnan(x), x, half_turn)
 
 
+@_amp_op("polar")
 def polar(abs: TensorOrScalar, angle: TensorOrScalar) -> Tensor:
     r"""Build a complex tensor from polar coordinates (magnitude, phase).
 
