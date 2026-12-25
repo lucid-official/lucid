@@ -11,7 +11,7 @@
 #include <variant>
 #include <vector>
 
-#include "../../OpEmitters/_Softplus.h"
+#include "../../OpEmitters/_GeluTanh.h"
 #include "../../OpEmitters/_Tanh.h"
 #include "../VjpEmitter.h"
 #include "../_VjpHelpers.h"
@@ -130,11 +130,8 @@ public:
 
 // ────────────────────────────────────────────────────────────────────
 // GELU (tanh-approx):
-//   y = 0.5 * x * (1 + tanh( k * (x + 0.044715 * x^3) ))   k = sqrt(2/π).
-// Derivative (Hendrycks-Gimpel form):
-//   let u = k*(x + 0.044715*x^3),  t = tanh(u),  s = sech²(u) = 1 - t².
-//   dy/dx = 0.5 * (1 + t) + 0.5 * x * s * k * (1 + 3 * 0.044715 * x²)
-//          = 0.5 * (1 + t) + 0.5 * x * (1 - t²) * k * (1 + 0.134145 * x²).
+//   y = x * s,   s = sigmoid(2u),   u = k * (x + 0.044715 * x^3),   k = sqrt(2/π).
+//   dy/dx = s + 2 x u' s (1 - s),   1 - s = sigmoid(-2u)   — eager's form.
 // ────────────────────────────────────────────────────────────────────
 class GeluVjp final : public VjpEmitter {
 public:
@@ -143,58 +140,11 @@ public:
               const std::vector<void*>& grad_outs) override {
         return emit_unary_vjp(bctx, node, grad_outs,
             [](MPSGraph* g, MPSGraphTensor* x, MPSGraphTensor* go) {
-                MPSDataType dt = go.dataType;
-                MPSGraphTensor* k =
-                    [g constantWithScalar:0.7978845608028654 dataType:dt];  // sqrt(2/π)
-                MPSGraphTensor* c044 =
-                    [g constantWithScalar:0.044715 dataType:dt];
-                MPSGraphTensor* half = [g constantWithScalar:0.5 dataType:dt];
-                MPSGraphTensor* one = [g constantWithScalar:1.0 dataType:dt];
-                MPSGraphTensor* c134 =
-                    [g constantWithScalar:0.134145 dataType:dt];  // 3 * 0.044715
-                // x²
-                MPSGraphTensor* x2 =
-                    [g multiplicationWithPrimaryTensor:x secondaryTensor:x name:nil];
-                // x³
-                MPSGraphTensor* x3 =
-                    [g multiplicationWithPrimaryTensor:x2 secondaryTensor:x name:nil];
-                // 0.044715 * x³
-                MPSGraphTensor* cx3 =
-                    [g multiplicationWithPrimaryTensor:c044 secondaryTensor:x3 name:nil];
-                // x + 0.044715 * x³
-                MPSGraphTensor* inner_add =
-                    [g additionWithPrimaryTensor:x secondaryTensor:cx3 name:nil];
-                // u = k * (x + 0.044715 * x³)
-                MPSGraphTensor* u =
-                    [g multiplicationWithPrimaryTensor:k secondaryTensor:inner_add name:nil];
-                MPSGraphTensor* t = tanh_of_non_nan(g, u);
-                MPSGraphTensor* t2 =
-                    [g multiplicationWithPrimaryTensor:t secondaryTensor:t name:nil];
-                MPSGraphTensor* sech2 =
-                    [g subtractionWithPrimaryTensor:one secondaryTensor:t2 name:nil];
-                // first half: 0.5 * (1 + t)
-                MPSGraphTensor* one_plus_t =
-                    [g additionWithPrimaryTensor:one secondaryTensor:t name:nil];
-                MPSGraphTensor* term1 =
-                    [g multiplicationWithPrimaryTensor:half secondaryTensor:one_plus_t name:nil];
-                // second half: 0.5 * x * (1-t²) * k * (1 + 0.134145 * x²)
-                MPSGraphTensor* c134_x2 =
-                    [g multiplicationWithPrimaryTensor:c134 secondaryTensor:x2 name:nil];
-                MPSGraphTensor* one_plus_c134x2 =
-                    [g additionWithPrimaryTensor:one secondaryTensor:c134_x2 name:nil];
-                MPSGraphTensor* k_term =
-                    [g multiplicationWithPrimaryTensor:k secondaryTensor:one_plus_c134x2 name:nil];
-                MPSGraphTensor* x_k_term =
-                    [g multiplicationWithPrimaryTensor:x secondaryTensor:k_term name:nil];
-                MPSGraphTensor* x_k_sech2 =
-                    [g multiplicationWithPrimaryTensor:x_k_term secondaryTensor:sech2 name:nil];
-                MPSGraphTensor* term2 =
-                    [g multiplicationWithPrimaryTensor:half secondaryTensor:x_k_sech2 name:nil];
-                // sum + multiply by grad
-                MPSGraphTensor* deriv =
-                    [g additionWithPrimaryTensor:term1 secondaryTensor:term2 name:nil];
+                MPSGraphTensor* slope = gelu_tanh_slope(g, gelu_tanh_terms(g, x));
+                if (go.dataType != slope.dataType)
+                    slope = [g castTensor:slope toType:go.dataType name:nil];
                 return [g multiplicationWithPrimaryTensor:go
-                                          secondaryTensor:deriv
+                                          secondaryTensor:slope
                                                      name:@"gelu_vjp"];
             });
     }
@@ -352,7 +302,10 @@ public:
 
 // ────────────────────────────────────────────────────────────────────
 // mish(x) = x · tanh(softplus(x)):
-//   mish' = tanh(sp) + x · (1 − tanh(sp)²) · sigmoid(x)   — eager's form.
+//   mish' = tanh(sp) + x · sech²(sp) · s,   s = sigmoid(x).
+// With r = sigmoid(−x), e^sp = 1 / r, so tanh(sp) = s (1 + r) / (1 + r²) and
+// sech(sp) = 2 r / (1 + r²): nothing cancels (``1 − tanh²`` did), and two
+// sigmoids replace the softplus and the tanh.
 // ────────────────────────────────────────────────────────────────────
 class MishVjp final : public VjpEmitter {
 public:
@@ -362,16 +315,33 @@ public:
         return emit_unary_vjp(bctx, node, grad_outs,
             [](MPSGraph* g, MPSGraphTensor* x, MPSGraphTensor* go) {
                 MPSGraphTensor* one = [g constantWithScalar:1.0 dataType:go.dataType];
-                // Softplus as the forward builds it, so small values survive.
-                MPSGraphTensor* t = tanh_graph(g, softplus_graph(g, x));
-                MPSGraphTensor* sech2 = [g subtractionWithPrimaryTensor:one
-                                                        secondaryTensor:[g squareWithTensor:t name:nil]
-                                                                   name:nil];
-                MPSGraphTensor* second = [g multiplicationWithPrimaryTensor:[g multiplicationWithPrimaryTensor:x
-                                                                                             secondaryTensor:sech2
-                                                                                                        name:nil]
-                                                            secondaryTensor:[g sigmoidWithTensor:x name:nil]
-                                                                       name:nil];
+                MPSGraphTensor* two = [g constantWithScalar:2.0 dataType:go.dataType];
+                MPSGraphTensor* sig = [g sigmoidWithTensor:x name:nil];
+                MPSGraphTensor* r = [g sigmoidWithTensor:[g negativeWithTensor:x name:nil] name:nil];
+                MPSGraphTensor* q =
+                    [g additionWithPrimaryTensor:one
+                                 secondaryTensor:[g squareWithTensor:r name:nil]
+                                            name:nil];
+                MPSGraphTensor* one_plus_r =
+                    [g additionWithPrimaryTensor:one secondaryTensor:r name:nil];
+                MPSGraphTensor* t = [g
+                    divisionWithPrimaryTensor:[g multiplicationWithPrimaryTensor:sig
+                                                                 secondaryTensor:one_plus_r
+                                                                            name:nil]
+                              secondaryTensor:q
+                                         name:nil];
+                MPSGraphTensor* sech =
+                    [g divisionWithPrimaryTensor:[g multiplicationWithPrimaryTensor:two
+                                                                    secondaryTensor:r
+                                                                               name:nil]
+                                 secondaryTensor:q
+                                            name:nil];
+                MPSGraphTensor* second = [g
+                    multiplicationWithPrimaryTensor:[g multiplicationWithPrimaryTensor:x
+                                                                       secondaryTensor:sig
+                                                                                  name:nil]
+                                    secondaryTensor:[g squareWithTensor:sech name:nil]
+                                               name:nil];
                 return [g multiplicationWithPrimaryTensor:go
                                           secondaryTensor:[g additionWithPrimaryTensor:t
                                                                        secondaryTensor:second

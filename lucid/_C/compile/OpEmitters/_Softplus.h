@@ -1,7 +1,6 @@
 // lucid/_C/compile/OpEmitters/_Softplus.h
 //
-// ``softplus`` as an MPSGraph subgraph, shared by the forward emitter and the
-// ``mish`` VJP so both read the same small values.
+// ``softplus`` as an MPSGraph subgraph, for the forward emitters.
 //
 // Objective-C++ only.
 
