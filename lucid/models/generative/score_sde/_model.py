@@ -347,15 +347,19 @@ class ScoreSDEForImageGeneration(ImageGenerationModel):
 
     def _predictor(
         self, x: Tensor, t: Tensor, dt: float, guidance: _Guidance | None = None
-    ) -> Tensor:
-        """One reverse-time Euler-Maruyama step — equation 6."""
+    ) -> tuple[Tensor, Tensor]:
+        """One reverse-time Euler-Maruyama step — equation 6.
+
+        Returns the new state and its mean, the state before the step's noise.
+        """
         count = int(x.shape[0])
         g = self.sde.diffusion(t).reshape(count, *([1] * (x.ndim - 1)))
         drift = self.sde.drift(x, t) - g**2 * self._guided_score(x, t, guidance)
         noise = lucid.randn(x.shape, dtype=x.dtype, device=x.device)
-        step = x + drift * (-dt) + g * (dt**0.5) * noise
-        assert isinstance(step, Tensor)
-        return step
+        mean = x + drift * (-dt)
+        step = mean + g * (dt**0.5) * noise
+        assert isinstance(step, Tensor) and isinstance(mean, Tensor)
+        return step, mean
 
     def _corrector(self, x: Tensor, t: Tensor, guidance: _Guidance | None = None) -> Tensor:
         """Langevin steps at fixed ``t`` — the 'corrector' half."""
@@ -396,7 +400,9 @@ class ScoreSDEForImageGeneration(ImageGenerationModel):
         method : {"pc", "euler", "ode"}, default="pc"
             ``"euler"`` integrates the reverse SDE, ``"pc"`` adds Langevin
             correction, ``"ode"`` solves the probability-flow ODE with
-            :func:`lucid.diffeq.odeint`.
+            :func:`lucid.diffeq.odeint`.  ``"euler"`` and ``"pc"`` return the
+            mean of the last step, without its noise, as the published
+            sampler does.
         steps : int or None, optional
             Solver steps; ``None`` uses ``num_scales``.  That this is a
             sampling argument rather than a property of the trained model
@@ -452,14 +458,18 @@ class ScoreSDEForImageGeneration(ImageGenerationModel):
                 )
             x = self.sde.prior_sampling(shape, resolved, dtype=dtype)
             times = host_floats(self._timesteps(count, resolved))
-            dt = (1.0 - self.sde.t_min) / max(count - 1, 1)
+            # The published sampler's step: the times run from 1 to the floor
+            # and each update covers 1/N, so N of them integrate a time of 1.
+            dt = 1.0 / count
             for time in times:
                 # In the sample's dtype, as training draws its times.
                 t = lucid.ones((n_samples,), dtype=dtype, device=resolved) * time
                 if method == "pc":
                     x = self._corrector(x, t, guidance)
-                x = self._predictor(x, t, dt, guidance)
-        return GenerationOutput(samples=x)
+                x, mean = self._predictor(x, t, dt, guidance)
+        # The published sampler ends on the last step's mean: the noise added
+        # there has no later step to remove it.
+        return GenerationOutput(samples=mean)
 
     def _solve_ode(
         self,

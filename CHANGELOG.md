@@ -768,6 +768,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - judge detections by the box the image holds (LCD-1222)
 
+- DiT and Score SDE samplers take the published steps (LCD-1223)
+
 ### Added
 
 - `engine.compile.live_executable_count()` answers how many compiled graph executables the process holds. (LCD-1114)

@@ -400,6 +400,29 @@ class DiTModel(PretrainedModel):
         return DiffusionModelOutput(sample=image)
 
 
+def _respaced_timesteps(total: int, count: int) -> list[int]:
+    """``count`` of the ``total`` training timesteps, noisiest first.
+
+    The respacing of the paper's sampler (improved-diffusion and ADM,
+    ``space_timesteps`` with one section): an even stride from 0 to
+    ``total - 1`` inclusive, each point rounded.
+
+    A single step is the one departure: the published respacing gives timestep
+    0, where the input is taken to be all but clean, so starting from pure
+    noise would hand the noise back nearly unchanged.  It is taken at
+    ``total - 1`` instead.
+    """
+    if count == 1:
+        return [total - 1]
+    stride = (total - 1) / (count - 1)
+    taken: list[int] = []
+    position = 0.0
+    for _ in range(count):
+        taken.append(round(position))
+        position += stride
+    return taken[::-1]
+
+
 class DiTForImageGeneration(ImageGenerationModel):
     r"""DiT posed as a diffusion model: the objective and a DDPM sampler.
 
@@ -540,7 +563,8 @@ class DiTForImageGeneration(ImageGenerationModel):
             ``(n_samples,)`` class indices.  ``None`` samples the
             unconditional field.
         steps : int or None, optional
-            Denoising steps.  Defaults to the full training schedule.
+            Denoising steps, evenly from 999 down to 0 as the paper respaces
+            them; one step is taken at 999, not 0.  Defaults to all 1000.
         eta : float, default=0.0
             Interpolates the reverse step between DDIM at ``0`` and DDPM
             at ``1``.  **The paper's numbers are at the DDPM end** — it
@@ -563,7 +587,7 @@ class DiTForImageGeneration(ImageGenerationModel):
         Raises
         ------
         ValueError
-            If ``steps`` is not positive, or ``eta`` is outside ``[0, 1]``.
+            If ``steps`` is outside ``[1, 1000]`` or ``eta`` outside ``[0, 1]``.
 
         Examples
         --------
@@ -582,8 +606,8 @@ class DiTForImageGeneration(ImageGenerationModel):
         config = self.config
         total = config.num_train_timesteps
         steps = total if steps is None else steps
-        if steps < 1:
-            raise ValueError(f"steps must be positive, got {steps}")
+        if not 1 <= steps <= total:
+            raise ValueError(f"steps must be positive and at most {total}, got {steps}")
         if not 0.0 <= eta <= 1.0:
             raise ValueError(f"eta interpolates DDIM and DDPM, got {eta}")
         side = patch_grid_side(config.sample_size)
@@ -594,20 +618,17 @@ class DiTForImageGeneration(ImageGenerationModel):
         z = noise
         dt = z.dtype
         alphas_cumprod = self._alphas_cumprod_in(_float32_or_wider(dt), device)
-        grid = [int(round(i * total / steps)) for i in range(steps, 0, -1)]
+        grid = _respaced_timesteps(total, steps)
         with lucid.no_grad():
-            for index, step in enumerate(grid):
-                t = min(step, total - 1)
+            for index, t in enumerate(grid):
                 ts = lucid.full((n_samples,), float(t), device=device, dtype=dt)
                 eps, _ = self._split(self.dit(z, ts, labels).sample)
 
                 alpha_bar = alphas_cumprod[t]
-                previous = grid[index + 1] if index + 1 < len(grid) else 0
                 # The final step's alpha_bar_prev = 1 has to sit with the
                 # schedule; a bare CPU scalar broke the last step on Metal.
-                alpha_bar_prev = (
-                    alphas_cumprod[previous] if previous > 0 else lucid.ones_like(alpha_bar)
-                )
+                ahead = grid[index + 1 : index + 2]
+                alpha_bar_prev = alphas_cumprod[ahead[0]] if ahead else lucid.ones_like(alpha_bar)
                 signal, noise_scale, keep, direction, sigma = _reverse_step(
                     alpha_bar, alpha_bar_prev, eta, dt
                 )
