@@ -35,6 +35,12 @@ is small there).  The threshold is where the two errors cross, measured on ``log
 on a per-lane mask; each branch is evaluated on a domain held inside its own, so a lane the other
 branch owns cannot put a NaN into a gradient.
 
+The slopes of the densities in a concentration have their own lower threshold (LCD-1054): below
+``_CENTRED_FROM`` the plain slope, ``log m - digamma(a)``, is a difference of numbers of size
+``log a`` for an answer of ``1/(2a)``.  Near the mean (and from a concentration of 1) the value stays
+the plain one, bit for bit, and the backward reads the centred form's slopes, with ``S' = -D`` taken
+from a polynomial (:class:`_SlopeFromOne`, :class:`_ValueAndSlopes`).
+
 The entropies have a second threshold, lower than ``_CENTRED_FROM``: ``G(z)`` and ``D(z)`` are read
 through the exact recurrences (:func:`_gamma_tail_recurred`, :func:`_digamma_recurred`) from
 ``z = _SHIFT_FROM``, and a Dirichlet / Beta entropy takes the centred form from ``sum(alpha) >=
@@ -133,6 +139,48 @@ _NEAR_V_CLIMB = 0.2
 # Terms of ``B_S``'s series at the start of the climb (6 / 10): it is a ``1/(3 x)`` part of ``E``.
 _BREGMAN_TERMS_32, _BREGMAN_TERMS_64 = 4, 9
 
+# The slope of ``S`` for ``z >= 1``: ``D(z) = u^2 Q(u)`` with ``u = 1/z``, one polynomial (lowest
+# power first, fitted at 60 digits).  Float32's covers all of ``(0, 1]`` (weighted for value and derivative: under an epsilon of the
+# slope and of its derivative that they are added to);
+# float64's covers ``[0.1, 1]`` (about an epsilon, its derivative 4; written in ``v = u - 0.5``)
+# and the asymptotic series takes over beyond ``z = 10``.
+_D_POLY_32: tuple[float, ...] = (
+    0.0833305418,
+    5.6098881e-05,
+    -0.00869632978,
+    0.000953908602,
+    0.00342521444,
+    -0.002399422,
+    0.000545652583,
+)
+_D_POLY_64: tuple[float, ...] = (  # in ``v = u - 0.5``, so its derivative is accurate too
+    0.08145138184591268,
+    -0.006860457812027747,
+    -0.004612033064751356,
+    0.003184196322187191,
+    -0.0006132965317880228,
+    -0.0007404818153163743,
+    0.0009497415957355592,
+    -0.0005576502053442126,
+    2.9512974198917894e-05,
+    0.00035890012626159406,
+    -0.000501119676617282,
+    0.00040845339397965524,
+    -0.00015938341851092736,
+    -0.00014217568655209932,
+    0.0003956720079417596,
+    -0.0005122320293648941,
+    0.0004390446681597572,
+    -0.0002578261749651537,
+    9.394713556621444e-05,
+    0.00037904737065558227,
+    -0.0014829361800630344,
+    0.001829504253933831,
+    1.9359126832121823e-05,
+    -0.0017442302311068939,
+    0.0010260832929082856,
+)
+
 # ``bd0``: the series in ``v = (x - m) / (x + m)`` below this ``|v|`` (the plain form loses
 # ``1/|v|`` of its digits, the series needs ``|v|^(2 terms)`` below the epsilon).
 _BD0_V = 0.3
@@ -145,6 +193,10 @@ _BD0_TERMS_32, _BD0_TERMS_64 = 7, 18
 # form is accurate to a few ulp, and its slope in ``x`` is a single term: the centred slope adds
 # ``a/x - 1/x``, which for ``a = 1`` and a tiny ``x`` loses the ``O(s)`` remainder to rounding.
 _NEAR_V = 0.5
+# Below ``_CENTRED_FROM`` only the slopes are read from the centred form, over a wider window
+# (``s x_i`` within a factor of 9 of ``a_i``): the plain slope in a concentration still cancels out
+# there, and the ``a_i`` are small enough that the ``a/x - 1/x`` above costs nothing.
+_NEAR_V_SLOPES = 0.8
 
 
 def _is_double(x: Tensor) -> bool:
@@ -188,6 +240,81 @@ class _StirlingSeries(Function):
 def _stirling_series(z: Tensor) -> Tensor:
     """``S(z)`` from its asymptotic series, for ``z`` at or above the dtype's series start."""
     out = _StirlingSeries.apply(z)
+    assert isinstance(out, Tensor)
+    return out
+
+
+def _digamma_from_one(z: Tensor) -> Tensor:
+    """``D(z)`` for ``z >= 1`` from its polynomial: no ``digamma``, no difference of near numbers."""
+    u = 1.0 / z
+    if not _is_double(z):
+        return u * u * _horner_float(_D_POLY_32, u)
+    near = u * u * _horner_float(_D_POLY_64, u - 0.5)
+    return lucid.where(z < _SERIES_FROM, near, _digamma_series(z))
+
+
+@final
+class _SlopeFromOne(Function):
+    """``value``, a computed ``S(z)``, with the slope ``-D(z)`` of ``S`` where ``mask`` (``z >= 1``).
+
+    The slope through ``lgamma(z) - [closed part]`` is ``psi(z) - log z + 1/(2z)``, a difference
+    of numbers of size ``log z`` for an answer of ``1/(12 z^2)`` (LCD-1054).  The forward does no
+    work: the value is the caller's (of any accuracy where only the slope is read).  Off the mask
+    the value's own slope passes through.
+    """
+
+    _traced_backward = True
+
+    @override
+    @staticmethod
+    def forward(ctx: FunctionCtx, z: Tensor, value: Tensor, mask: Tensor) -> Tensor:
+        ctx.save_for_backward(z, mask)
+        return value.detach()
+
+    @override
+    @staticmethod
+    def backward(ctx: FunctionCtx, grad: Tensor) -> tuple[Tensor, Tensor, None]:
+        z, mask = ctx.saved_tensors
+        masked = lucid.where(mask, grad, 0.0)
+        # ``z`` below 1 is off the mask: the clamp only keeps the polynomial finite there.
+        return -(masked * _digamma_from_one(lucid.clamp(z, min=1.0))), grad - masked, None
+
+
+def _slope_from_one(z: Tensor, value: Tensor, mask: Tensor) -> Tensor:
+    """``value`` as ``S(z)``; on ``mask`` its derivative is the accurate one (``z >= 1`` there)."""
+    out = _SlopeFromOne.apply(z, value, mask)
+    assert isinstance(out, Tensor)
+    return out
+
+
+@final
+class _ValueAndSlopes(Function):
+    """``plain``'s value (``centred``'s on ``value_lanes``), with ``centred``'s slopes on ``lanes``.
+
+    Both are the same function; where only the centred slopes are accurate (``lanes`` without
+    ``value_lanes``) the plain value stays, bit for bit.  One ``where`` in the forward.
+    """
+
+    _traced_backward = True
+
+    @override
+    @staticmethod
+    def forward(
+        ctx: FunctionCtx, plain: Tensor, centred: Tensor, lanes: Tensor, value_lanes: Tensor
+    ) -> Tensor:
+        ctx.save_for_backward(lanes)
+        return lucid.where(value_lanes, centred.detach(), plain.detach())
+
+    @override
+    @staticmethod
+    def backward(ctx: FunctionCtx, grad: Tensor) -> tuple[Tensor, Tensor, None, None]:
+        (lanes,) = ctx.saved_tensors
+        return lucid.where(lanes, 0.0, grad), lucid.where(lanes, grad, 0.0), None, None
+
+
+def _value_and_slopes(plain: Tensor, centred: Tensor, lanes: Tensor, value_lanes: Tensor) -> Tensor:
+    """``centred`` on ``value_lanes``, else ``plain``; on ``lanes`` the slopes are ``centred``'s."""
+    out = _ValueAndSlopes.apply(plain, centred, lanes, value_lanes)
     assert isinstance(out, Tensor)
     return out
 
@@ -446,53 +573,65 @@ def _stirling_small(lg: Tensor, z: Tensor) -> Tensor:
 class _Stirling:
     """The Stirling frame of one concentration vector given as components ``(K, *batch)``.
 
-    ``large`` is the lane mask of the centred forms (a valid vector with ``sum >= centred_from``);
+    ``large`` is the lane mask of the centred forms (a valid vector with ``sum >= centred_from``,
+    and the lanes of ``also``);
     ``a`` are the components held inside that domain (a dead lane holds ``_CENTRED_FROM / K`` each,
     so the sum is the series' start), so the centred pieces are finite on every lane.  The plain
     forms read the raw ``comps`` and ``total``.  Pieces that only some callers need are built on
     first use: a quantity nobody asks for is not formed (each costs a pass over the batch).
     """
 
-    def __init__(self, comps: Tensor, centred_from: float = _CENTRED_FROM) -> None:
+    def __init__(
+        self,
+        comps: Tensor,
+        centred_from: float = _CENTRED_FROM,
+        also: Tensor | None = None,
+    ) -> None:
         self.comps: Tensor = comps
         self.k: int = comps.shape[0]
         self.total: Tensor = comps.sum(dim=0)
-        valid = (comps.amin(dim=0) > 0.0) & lucid.isfinite(self.total)
-        self.large: Tensor = valid & (self.total >= centred_from)
+        low = comps.amin(dim=0)
+        valid = (low > 0.0) & lucid.isfinite(self.total)
+        #: The lanes whose ``log B`` is the centred one: a total from ``centred_from``.
+        self.big: Tensor = valid & (self.total >= centred_from)
+        #: The lanes the centred pieces are held on: ``big``, plus those of ``also`` whose
+        #: components are all at least 1 (a density near its mean, for its slopes).
+        self.large: Tensor = self.big if also is None else self.big | (valid & also & (low >= 1.0))
         self.a: Tensor = lucid.where(self.large, comps, _CENTRED_FROM / self.k)
         self.s: Tensor = self.a.sum(dim=0)
         #: The largest of the held components (``a``'s own where ``large``).
         self.dom: Tensor = _dominant(self.a)
         self.shares: Tensor = _log_shares(self.a, self.s, self.dom)
-        self._lgamma: tuple[Tensor, Tensor] | None = None
+        self._lgamma: Tensor | None = None
         self._tail: Tensor | None = None
 
-    def _small_lgamma(self) -> tuple[Tensor, Tensor]:
-        """``(big, lgamma)``: ``lgamma`` of the ``K`` components and of the total, in one pass.
+    def _small_lgamma(self) -> Tensor:
+        """``lgamma`` of the ``K`` components and of the total, in one pass.
 
-        A component of a centred lane that is ``>= _SERIES_FROM`` reads its remainder from the series
-        and holds 1 here; every other component is its own raw value: a small one of a centred lane
+        A component of a ``big`` lane that is ``>= _SERIES_FROM`` reads no ``lgamma`` and holds 1
+        here; every other component is its own raw value: a small one of a centred lane
         (whose remainder is ``lgamma - closed part``) and every one of a plain lane (whose log-beta
         is the plain ``lgamma`` sum) share the one pass.  The total of a plain lane is the last row
-        (a centred lane holds 1: its remainder is the series).
+        (a ``big`` lane holds 1: its remainder is the polynomial).
         """
         if self._lgamma is None:
-            big = self.large & (self.comps >= _SERIES_FROM)
+            skip = self.big & (self.comps >= _SERIES_FROM)
             held = lucid.cat(
                 [
-                    lucid.where(big, 1.0, self.comps),
-                    lucid.where(self.large, 1.0, self.total).unsqueeze(0),
+                    lucid.where(skip, 1.0, self.comps),
+                    lucid.where(self.big, 1.0, self.total).unsqueeze(0),
                 ],
                 dim=0,
             )
-            self._lgamma = (big, _lgamma_positive(held))
+            self._lgamma = _lgamma_positive(held)
         return self._lgamma
 
     @property
     def tail(self) -> Tensor:
         """``R = log B(a) - sum a_i log(a_i / s)`` on the centred domain (batch shape)."""
         if self._tail is None:
-            big, lg = self._small_lgamma()
+            lg = self._small_lgamma()
+            big = self.big & (self.comps >= _SERIES_FROM)
             # The small lane's closed part is read at a held operand: 1 on a lane it does not own.
             held = lucid.where(self.large & ~big, self.comps, 1.0)
             remainders = lucid.where(
@@ -500,29 +639,41 @@ class _Stirling:
                 _stirling_series(lucid.where(big, self.comps, _SERIES_FROM)),
                 _stirling_small(lg[: self.k], held),
             )
+            # A component from 1 takes its slope from ``D``, like the total (held ``>= 2``).
+            sloped = self.large & (self.comps >= 1.0)
+            remainders = _slope_from_one(self.comps, remainders, sloped)
             self._tail = (
                 -0.5 * self.shares.sum(dim=0)
                 + 0.5 * (self.k - 1) * (_LOG_2PI - lucid.log(self.s))
                 + remainders.sum(dim=0)
-                - _stirling_series(self.s)
+                - _slope_from_one(self.s, _stirling_series(self.s.detach()), self.s >= 1.0)
             )
         return self._tail
 
     def log_beta(self) -> Tensor:
-        """``sum lgamma(a_i) - lgamma(s)``: centred on the large lanes, plain elsewhere."""
-        _, lg = self._small_lgamma()
+        """``sum lgamma(a_i) - lgamma(s)``: centred on the ``big`` lanes, plain elsewhere."""
+        lg = self._small_lgamma()
         centred = (self.a * self.shares).sum(dim=0) + self.tail
         plain = lg[: self.k].sum(dim=0) - lg[self.k]
-        return lucid.where(self.large, centred, plain)
+        return lucid.where(self.big, centred, plain)
 
     def deviance(self, x: Tensor) -> Tensor:
         """``sum_i bd0(a_i, s x_i)``: ``-`` this is ``sum a_i log(x_i / p_i)`` when ``sum x = 1``."""
         return _bd0_impl(self.a, self.s * x).sum(dim=0)
 
-    def near(self, x: Tensor) -> Tensor:
-        """Per lane: every ``x_i`` within ``_NEAR_V`` of its mean count ``a_i / s`` (see ``_NEAR_V``)."""
-        m = self.s * x
-        return ((self.a - m).abs() - _NEAR_V * (self.a + m)).amax(dim=0) <= 0.0
+
+def _near_mean(comps: Tensor, total: Tensor, x: Tensor, width: float | Tensor) -> Tensor:
+    """Per lane: ``|a_i - s x_i| < width (a_i + s x_i)`` for every component (see ``_NEAR_V``).
+
+    A comparison only, on the raw operands: a lane outside the domain answers False or is masked.
+    """
+    m = total * x
+    return ((comps - m).abs() - width * (comps + m)).amax(dim=0) <= 0.0
+
+
+def _width(total: Tensor) -> Tensor:
+    """The window of a density's centred lanes: ``_NEAR_V``, wider below ``_CENTRED_FROM``."""
+    return lucid.where(total >= _CENTRED_FROM, _NEAR_V, _NEAR_V_SLOPES)
 
 
 def _log_multi_beta_impl(alpha: Tensor) -> Tensor:
@@ -656,17 +807,28 @@ def _gamma_entropy(alpha: Tensor) -> Tensor:
     return _in_float32(_gamma_entropy_impl, alpha)
 
 
+def _density(frame: _Stirling, inside: Tensor, centred: Tensor, plain: Tensor) -> Tensor:
+    """``centred`` near the mean; below ``_CENTRED_FROM`` for its slopes only (LCD-1054).
+
+    There the plain slope in a concentration is ``log x - digamma(a) + digamma(s)``, numbers of
+    size ``log s`` for an answer of ``1/(2a)``, while the plain value is fine and stays.
+    """
+    return _value_and_slopes(plain, centred, inside, inside & frame.big)
+
+
 def _beta_log_prob_impl(a: Tensor, b: Tensor, x: Tensor) -> Tensor:
-    frame = _Stirling(_pair(a, b))
     y = 1.0 - x
-    xy = _pair(x, y)
+    ab, xy = _pair(a, b), _pair(x, y)
     # The centred form takes the interior of the support; a boundary point is a different
     # (xlogy) formula, which sees the stable log B.
-    inside = frame.large & (x > 0.0) & (y > 0.0) & frame.near(xy)
+    total = a + b
+    mean = (x > 0.0) & (y > 0.0) & _near_mean(ab, total, xy, _width(total))
+    frame = _Stirling(ab, also=mean)
+    inside = frame.large & mean
     xyc = lucid.where(inside, xy, 0.5)
     centred = -frame.deviance(xyc) - lucid.log(xyc).sum(dim=0) - frame.tail
     plain = lucid.xlogy(a - 1.0, x) + _xlog1py(b - 1.0, -x) - frame.log_beta()
-    return lucid.where(inside, centred, plain)
+    return _density(frame, inside, centred, plain)
 
 
 def _beta_log_prob(a: Tensor, b: Tensor, x: Tensor) -> Tensor:
@@ -682,9 +844,15 @@ def _beta_log_prob(a: Tensor, b: Tensor, x: Tensor) -> Tensor:
 
 
 def _dirichlet_log_prob_impl(alpha: Tensor, x: Tensor) -> Tensor:
-    frame = _Stirling(_components(alpha))
-    xs = _components(x)
-    inside = frame.large & (xs.amin(dim=0) > 0.0) & lucid.isfinite(xs.sum(dim=0)) & frame.near(xs)
+    comps, xs = _components(alpha), _components(x)
+    total = comps.sum(dim=0)
+    mean = (
+        (xs.amin(dim=0) > 0.0)
+        & lucid.isfinite(xs.sum(dim=0))
+        & _near_mean(comps, total, xs, _width(total))
+    )
+    frame = _Stirling(comps, also=mean)
+    inside = frame.large & mean
     xc = lucid.where(inside, xs, 1.0 / frame.k)
     # sum a_i log(x_i / p_i) = -sum bd0(a_i, s x_i) + s (sum x_i - 1); the last term is 0 on the
     # simplex, and keeps the slope off it the plain formula's.
@@ -695,7 +863,7 @@ def _dirichlet_log_prob_impl(alpha: Tensor, x: Tensor) -> Tensor:
         - frame.tail
     )
     plain = lucid.xlogy(frame.comps - 1.0, xs).sum(dim=0) - frame.log_beta()
-    return lucid.where(inside, centred, plain)
+    return _density(frame, inside, centred, plain)
 
 
 def _dirichlet_log_prob(alpha: Tensor, x: Tensor) -> Tensor:
@@ -706,8 +874,14 @@ def _dirichlet_log_prob(alpha: Tensor, x: Tensor) -> Tensor:
 
 def _f_log_prob_impl(d1: Tensor, d2: Tensor, x: Tensor) -> Tensor:
     half1, half2 = d1 * 0.5, d2 * 0.5
-    frame = _Stirling(_pair(half1, half2))
-    lane = frame.large & (x > 0.0) & lucid.isfinite(x)
+    halves = _pair(half1, half2)
+    finite = (x > 0.0) & lucid.isfinite(x)
+    u0 = half1 * x / (half1 * x + half2)
+    total = half1 + half2
+    width = _width(total)
+    mean = finite & _near_mean(halves, total, _pair(u0, 1.0 - u0), width)
+    frame = _Stirling(halves, also=mean)
+    lane = frame.large & finite
     # The centred pieces are formed from sanitised operands: an infinite ``x`` or ``d`` would meet
     # the zero cotangent of the ``where`` below as ``inf * 0``.
     xs = lucid.where(lane, x, 1.0)
@@ -715,7 +889,7 @@ def _f_log_prob_impl(d1: Tensor, d2: Tensor, x: Tensor) -> Tensor:
     w = c1 * xs + c2
     u, y = c1 * xs / w, c2 / w
     uy = _pair(u, y)
-    inside = lane & (u > 0.0) & (y > 0.0) & frame.near(uy)
+    inside = lane & (u > 0.0) & (y > 0.0) & _near_mean(frame.a, frame.s, uy, width)
     xc = lucid.where(inside, xs, 0.5)
     uyc = lucid.where(inside, uy, 0.5)
     # log p(x) = log Beta(u; a, b) + log(d1 d2 / w^2), and -log u - log y + log(d1 d2 / w^2) is
@@ -728,7 +902,7 @@ def _f_log_prob_impl(d1: Tensor, d2: Tensor, x: Tensor) -> Tensor:
         - (half1 + half2) * lucid.log1p(ratio * x)
         - frame.log_beta()
     )
-    return lucid.where(inside, centred, plain)
+    return _density(frame, inside, centred, plain)
 
 
 def _f_log_prob(d1: Tensor, d2: Tensor, x: Tensor) -> Tensor:
@@ -842,25 +1016,31 @@ def _gamma_family_log_prob(
 ) -> Tensor:
     """``-bd0(alpha, m) - log x + log(alpha / (2 pi)) / 2 - S(alpha)`` on its lanes, else ``plain``.
 
-    ``m = rate * x`` (``rate / x`` for the inverse law).  Formed from operands held inside the
-    lane, so an infinite ``x`` cannot meet the ``where``'s zero cotangent as ``inf * 0``.
+    ``m = rate * x`` (``rate / x`` for the inverse law).  The form is the value from
+    ``alpha >= 10``.  From 1 and near ``alpha = m`` only its slopes are read (LCD-1054): there
+    the plain slope in ``alpha``, ``log m - digamma(alpha)``, is a difference of numbers of size
+    ``log alpha`` for an answer of ``1/(2 alpha)``.  Formed from operands held inside the lane,
+    so an infinite ``x`` cannot meet the ``where``'s zero cotangent as ``inf * 0``.
     """
-    inside = (
-        (alpha >= _CENTRED_FROM)
-        & lucid.isfinite(alpha)
-        & (rate > 0.0)
-        & lucid.isfinite(rate)
-        & (x > 0.0)
-        & lucid.isfinite(x)
+    valid = (
+        lucid.isfinite(alpha) & (rate > 0.0) & lucid.isfinite(rate) & (x > 0.0) & lucid.isfinite(x)
     )
+    raw = rate / x if inverse else rate * x
+    big = valid & (alpha >= _CENTRED_FROM)
+    # ``9 m > alpha``: only a small ``m`` costs the centred slope in ``x`` its digits.
+    near = valid & (alpha >= 1.0) & (9.0 * raw > alpha) & ~big
+    inside = big | near
     ac = lucid.where(inside, alpha, lucid.full_like(alpha, _CENTRED_FROM))
     rc = lucid.where(inside, rate, lucid.ones_like(rate))
     xc = lucid.where(inside, x, lucid.ones_like(x))
     m = rc / xc if inverse else rc * xc
     centred = (
-        -_bd0_impl(ac, m) - lucid.log(xc) + 0.5 * (lucid.log(ac) - _LOG_2PI) - _stirling_series(ac)
+        -_bd0_impl(ac, m)
+        - lucid.log(xc)
+        + 0.5 * (lucid.log(ac) - _LOG_2PI)
+        - _slope_from_one(ac, _stirling_series(ac.detach()), inside)
     )
-    return lucid.where(inside, centred, plain)
+    return _value_and_slopes(plain, centred, inside, big)
 
 
 def _gamma_log_prob_impl(alpha: Tensor, rate: Tensor, x: Tensor) -> Tensor:
