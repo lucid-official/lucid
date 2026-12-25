@@ -9,8 +9,8 @@ import warnings
 
 import lucid
 from lucid._tensor.tensor import Tensor
-from lucid._ops.composite._gamma import _digamma_positive, _lgamma_positive
-from lucid.distributions._stirling_math import _gamma_kl, _log_beta, _log_multi_beta
+from lucid._ops.composite._gamma import _lgamma_positive
+from lucid.distributions._stirling_math import _beta_kl, _dirichlet_kl, _gamma_kl
 from lucid.distributions.bernoulli import Bernoulli
 from lucid.distributions.categorical import Categorical
 from lucid.distributions.continuous_extra import HalfNormal
@@ -345,20 +345,10 @@ def _kl_gamma_gamma(p: Gamma, q: Gamma) -> Tensor:
 def _kl_beta_beta(p: Beta, q: Beta) -> Tensor:
     r"""Closed-form KL divergence between two Beta distributions.
 
-    Uses the digamma/log-gamma identity with shape parameters
-    :math:`(\alpha_1, \alpha_0)` and :math:`(\beta_1, \beta_0)`.
+    The two-component Dirichlet case, with shape parameters :math:`(\alpha_1, \alpha_0)` and
+    :math:`(\beta_1, \beta_0)`.
     """
-    sum_p = p.concentration1 + p.concentration0
-    t12 = _log_beta(q.concentration1, q.concentration0) - _log_beta(
-        p.concentration1, p.concentration0
-    )
-    t3 = (p.concentration1 - q.concentration1) * (
-        _digamma_positive(p.concentration1) - _digamma_positive(sum_p)
-    )
-    t4 = (p.concentration0 - q.concentration0) * (
-        _digamma_positive(p.concentration0) - _digamma_positive(sum_p)
-    )
-    return t12 + t3 + t4
+    return _beta_kl(p.concentration1, p.concentration0, q.concentration1, q.concentration0)
 
 
 @register_kl(Poisson, Poisson)
@@ -388,15 +378,10 @@ def _kl_poisson_poisson(p: Poisson, q: Poisson) -> Tensor:
 def _kl_dirichlet_dirichlet(p: Dirichlet, q: Dirichlet) -> Tensor:
     r"""Closed-form KL divergence between two Dirichlet distributions.
 
-    Uses the standard digamma + log-gamma form, summed over the K simplex
-    components along the last axis.
+    Summed over the ``K`` simplex components along the last axis, in a form that keeps its
+    accuracy between close laws.
     """
-    a = p.concentration
-    b = q.concentration
-    sum_a = a.sum(dim=-1, keepdim=True)
-    t1 = _log_multi_beta(b) - _log_multi_beta(a)
-    t2 = ((a - b) * (_digamma_positive(a) - _digamma_positive(sum_a))).sum(dim=-1)
-    return t1 + t2
+    return _dirichlet_kl(p.concentration, q.concentration)
 
 
 @register_kl(MultivariateNormal, MultivariateNormal)

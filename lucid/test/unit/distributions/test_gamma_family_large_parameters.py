@@ -432,6 +432,38 @@ _DIR_KL = _table("""
 3 5.0 6.0 7.0 7.0 6.0 5.0 0.7333333333333333
 3 1000.0 2000.0 3000.0 3000.0 2000.0 1000.0 2197.891392151018
 """)
+# LCD-1051: pairs whose KL is a small remainder of terms of size ``s``.  Every input is exact in
+# float32; the value is relative to itself (not to 1) and the slopes are analytic.
+# a1, a0, b1, b0, KL, d/da1, d/da0, d/db1, d/db0
+_CLOSE_BETA_KL = _table("""
+0.5 0.5 0.5009765625 0.5 1.5664958060436703e-06 -0.003212761849312942 0.001606380924656471 0.0032058977081928807 -0.001605235560910952
+1.0 2.0 1.015625 2.03125 8.089259318125826e-05 -0.007189560410992924 -0.001641655205496462 0.0070674571333507645 0.0016141113920590212
+4.0 6.0 4.03125 5.96875 0.00022688394627418663 -0.008869467366784853 0.005666342366784854 0.008830612183238266 -0.005682413392466212
+1000.0 2000.0 1001.0 2000.0 0.000333407407399177 -0.0006671112716049051 0.00033338889506172824 0.0006666666666666666 -0.0003333333333333333
+100000.0 300000.0 100064.0 299968.0 0.02090249741565609 -0.0005600031000105834 0.0001866669444447253 0.0005598015851406377 -0.00018666943391981185
+4000000.0 6000000.0 4000512.0 6000000.0 0.019659629118938364 -7.680001344000125e-05 5.120000256000009e-05 7.679313281233061e-05 -5.1198691884606546e-05
+1000000.0 1.0 2000000.0 1.0 0.3068528194400547 -1e-06 0.9999995000001667 5e-07 -0.6931469305600078
+1000000.0 1.0 1000001.0 1.0 4.999996666669167e-13 -1e-12 9.999995000001667e-07 9.99999000001e-13 -9.99999000001e-07
+2.5 1000.0 2.5078125 1000.5 1.1329800471306457e-05 -0.0033241211094022756 6.548776797492447e-06 0.003317058858838086 -6.5454809878805975e-06
+""")
+# alpha_1..3, beta_1..3, KL, d/dalpha_1..3, d/dbeta_1..3
+_CLOSE_DIR_KL = _table("""
+0.5 0.25 0.25 0.5009765625 0.25 0.25 1.5664958060436703e-06 -0.003212761849312942 0.001606380924656471 0.001606380924656471 0.0032058977081928807 -0.001605235560910952 -0.001605235560910952
+2.0 3.0 5.0 2.015625 3.0 4.96875 0.0001739437376602982 -0.011720318789529878 -0.0016432239950263398 0.005273118371758514 0.011672650677663812 0.0016445743286030074 -0.00529570069908333
+1000.0 2000.0 3000.0 1001.0 2000.0 2999.0 0.0006667963086368321 -0.0010005001666666333 0.0 0.00033338889506172824 0.001 0.0 -0.00033344448149383126
+3000000.0 3000000.0 4000000.0 3000256.0 2999744.0 4000000.0 0.021845337000734783 -8.533334755555713e-05 8.533334755555713e-05 0.0 8.532970687256758e-05 -8.533698865279914e-05 0.0
+""")
+# a_p, b_p, a_q, b_q, KL, d/da_p, d/db_p, d/da_q, d/db_q
+_CLOSE_GAMMA_KL = _table("""
+1.0 1.0 1.0078125 1.0 5.000934409092639e-05 -0.012851047397251769 0.0078125 0.012778191924805223 -0.0078125
+3.0 2.0 3.015625 2.0 4.811203637358484e-05 -0.0061708447945035385 0.0078125 0.006152107356812743 -0.0078125
+8.0 2.0 8.0625 1.984375 0.0009949342869570465 -0.016133563418376965 0.0625 0.016129861440536374 -0.06299212598425197
+1000.0 4.0 1001.0 4.00390625 5.243048106451472e-07 -2.3937666666633334e-05 0.005859375 2.3914026944541103e-05 -0.005853658536585366
+100000.0 1.0 100064.0 1.0 0.020475734687569434 -0.0006400032000106667 64.0 0.0006397984853033781 -64.0
+10000000.0 3.0 10000001.0 3.0 5.000000083333333e-08 -1.0000000500000017e-07 0.3333333333333333 1e-07 -0.3333333333333333
+100.0 1.0 200.0 2.0 0.15384307048423615 -0.005016666333357139 0.0 0.002506249921878906 0.0
+1000000.0 1.0 2000000.0 2.0 0.153426451386694 -5.000001666666666e-07 0.0 2.500000625e-07 0.0
+""")
 # low, high, a, b, KL(Uniform(low, high) || Beta(a, b))
 _UNIFORM_BETA_KL = _table("""
 0.25 0.75 2.0 3.0 0.42336831512512324
@@ -792,10 +824,7 @@ def test_gamma_kl(row: tuple[float, ...], device: str, dtype: lucid.dtype) -> No
     p = D.Gamma(_t(row[0], device, dtype), _t(row[1], device, dtype))
     q = D.Gamma(_t(row[2], device, dtype), _t(row[3], device, dtype))
     got = kl_divergence(p, q).item()
-    # The last-but-one row has equal means and shapes 1e6 / 2e6: its answer is a 1e-7 remainder
-    # of terms of size 1e6, which no regrouping of the closed form reaches.
-    k = 1e7 if row[0] == 1e6 and row[2] == 2e6 else 64
-    assert _within(got, row[4], dtype, k, 1.0), (row, got)
+    assert _within(got, row[4], dtype, 64, 1.0), (row, got)
     if row[:2] == row[2:4]:
         assert got == 0.0
 
@@ -894,6 +923,129 @@ def test_the_reported_float64_rows(device: str, dtype: lucid.dtype) -> None:
     """Float64 was 1e-10 relative off; now it is at the epsilon."""
     got = D.Beta(_t(1e6, device, dtype), _t(1e6, device, dtype)).log_prob(_t(0.5, device, dtype))
     assert _within(got.item(), 7.028537391617382, dtype, 8, 1.0), got.item()
+
+
+# ── KL between close laws (LCD-1051) ────────────────────────────────────────
+
+
+def _beta_kl_of(*p: lucid.Tensor) -> lucid.Tensor:
+    return kl_divergence(D.Beta(p[0], p[1]), D.Beta(p[2], p[3]))
+
+
+def _dir_kl_of(*p: lucid.Tensor) -> lucid.Tensor:
+    a, b = lucid.stack(list(p[:3])), lucid.stack(list(p[3:]))
+    return kl_divergence(D.Dirichlet(a), D.Dirichlet(b))
+
+
+def _gamma_kl_of(*p: lucid.Tensor) -> lucid.Tensor:
+    return kl_divergence(D.Gamma(p[0], p[1]), D.Gamma(p[2], p[3]))
+
+
+def _check_close_kl(
+    fn: Callable[..., lucid.Tensor],
+    row: tuple[float, ...],
+    n_in: int,
+    device: str,
+    dtype: lucid.dtype,
+) -> None:
+    """The value within 96 eps of itself and every slope within 96 eps of the row's largest."""
+    value, slopes = _value_and_grads(fn, row[:n_in], device, dtype)
+    want, want_slopes = row[n_in], row[n_in + 1 :]
+    assert _within(value, want, dtype, 96), (row[:n_in], value, want)
+    scale = max(abs(g) for g in want_slopes)
+    for i, (got, g) in enumerate(zip(slopes, want_slopes, strict=True)):
+        assert _within(got, g, dtype, 96, scale), (row[:n_in], f"d/d arg{i}", got, g)
+
+
+@pytest.mark.parametrize(("device", "dtype"), _FLOATS)
+@pytest.mark.parametrize("row", _CLOSE_BETA_KL)
+def test_close_beta_kl(row: tuple[float, ...], device: str, dtype: lucid.dtype) -> None:
+    """float32 ``Beta(1e3, 2e3) -> Beta(1001, 2e3)`` was 30% off: a remainder of terms of size s."""
+    _check_close_kl(_beta_kl_of, row, 4, device, dtype)
+
+
+@pytest.mark.parametrize(("device", "dtype"), _FLOATS)
+@pytest.mark.parametrize("row", _CLOSE_DIR_KL)
+def test_close_dirichlet_kl(row: tuple[float, ...], device: str, dtype: lucid.dtype) -> None:
+    _check_close_kl(_dir_kl_of, row, 6, device, dtype)
+
+
+@pytest.mark.parametrize(("device", "dtype"), _FLOATS)
+@pytest.mark.parametrize("row", _CLOSE_GAMMA_KL)
+def test_close_gamma_kl(row: tuple[float, ...], device: str, dtype: lucid.dtype) -> None:
+    _check_close_kl(_gamma_kl_of, row, 4, device, dtype)
+
+
+@pytest.mark.parametrize(("device", "dtype"), _FLOATS)
+def test_kl_of_a_law_with_itself_is_zero_with_zero_slope(device: str, dtype: lucid.dtype) -> None:
+    """Exactly 0 in value and in every slope, from shapes below 1 up to 3e7."""
+    values = [0.3, 1.0, 3.0, 17.0, 1e3, 1e7, 3.3e7]
+    for law in (D.Beta, D.Gamma):
+        ts = [_t(v, device, dtype, True) for v in (values, values[::-1], values, values[::-1])]
+        out = kl_divergence(law(ts[0], ts[1]), law(ts[2], ts[3]))
+        out.sum().backward()
+        assert out.tolist() == [0.0] * len(values), (law.__name__, out.tolist())
+        for t in ts:
+            assert t.grad is not None and t.grad.tolist() == [0.0] * len(values), law.__name__
+    alpha = [[0.2, 3.0, 1e6], [1e3, 1e3, 1e3]]
+    a, b = _t(alpha, device, dtype, True), _t(alpha, device, dtype, True)
+    out = kl_divergence(D.Dirichlet(a), D.Dirichlet(b))
+    out.sum().backward()
+    assert out.tolist() == [0.0, 0.0]
+    assert a.grad is not None and b.grad is not None
+    assert a.grad.abs().amax().item() == 0.0 and b.grad.abs().amax().item() == 0.0
+
+
+@pytest.mark.parametrize(("device", "dtype"), _FLOATS)
+@pytest.mark.parametrize(
+    ("fn", "point"),
+    [
+        (_beta_kl_of, (30.0, 40.0, 30.5, 40.25)),
+        (_beta_kl_of, (2.0, 3.0, 2.125, 3.25)),
+        (_gamma_kl_of, (30.0, 2.0, 30.5, 2.125)),
+    ],
+)
+def test_close_kl_second_derivatives(
+    fn: Callable[..., lucid.Tensor], point: tuple[float, ...], device: str, dtype: lucid.dtype
+) -> None:
+    """The slopes differentiate again: a column of the Hessian against central differences."""
+    ts = [_t(v, device, dtype, True) for v in point]
+    (first,) = lucid.autograd.grad(fn(*ts), [ts[0]], create_graph=True)
+    second = [g.item() for g in lucid.autograd.grad(first, ts)]
+    h = 1e-4
+    want = []
+    for i in range(len(point)):
+        sides = []
+        for step in (h, -h):
+            moved = list(point)
+            moved[i] += step
+            sides.append(_value_and_grads(fn, tuple(moved), "cpu", lucid.float64)[1][0])
+        want.append((sides[0] - sides[1]) / (2.0 * h))
+    scale = max(abs(w) for w in want)
+    tol = 1e-4 if dtype == lucid.float32 else 1e-7
+    for got, w in zip(second, want, strict=True):
+        assert abs(got - w) <= tol * scale, (point, second, want)
+
+
+@pytest.mark.parametrize(("device", "dtype"), _FLOATS)
+def test_close_kl_is_not_negative(device: str, dtype: lucid.dtype) -> None:
+    """A batch of neighbours from s ~ 1 to 1e7: every KL is >= 0 (it went to -0.6 at 1e7)."""
+    scale = _t([1.0, 3.0, 10.0, 1e2, 1e3, 1e5, 1e7], device, dtype)
+    a1, a0 = scale * 0.375, scale * 0.625
+    for step in (1e-6, 1e-3, 0.03):
+        b1, b0 = a1 * (1.0 + step), a0 * (1.0 - 0.5 * step)
+        for law in (D.Beta, D.Gamma):
+            out = kl_divergence(law(a1, a0), law(b1, b0))
+            assert bool((out >= 0.0).all().item()), (law.__name__, step, out.tolist())
+
+
+@pytest.mark.parametrize(("device", "dtype"), _FLOATS)
+def test_gamma_kl_of_very_unequal_shapes_has_finite_slopes(device: str, dtype: lucid.dtype) -> None:
+    """``a_q >> a_p`` and ``a_q << a_p``: the series' cotangents stay in the dtype's range."""
+    big = 1e30 if dtype == lucid.float32 else 1e200
+    for row in ((12.0, 1.0, big, 1.0), (big, 1.0, 12.0, 1.0)):
+        _, slopes = _value_and_grads(_gamma_kl_of, row, device, dtype)
+        assert all(math.isfinite(g) for g in slopes), (row, slopes)
 
 
 # ── regimes and edges ───────────────────────────────────────────────────────

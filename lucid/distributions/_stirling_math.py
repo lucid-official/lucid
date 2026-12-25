@@ -62,7 +62,8 @@ Entry points (one per quantity, each also used by every law that needs it):
 :func:`_beta_log_prob`, :func:`_dirichlet_log_prob`, :func:`_f_log_prob`, :func:`_gamma_log_prob`,
 :func:`_inverse_gamma_log_prob`, :func:`_poisson_log_prob`, :func:`_binomial_pmf_centred`,
 :func:`_negative_binomial_pmf_centred`; :func:`_beta_entropy`, :func:`_dirichlet_entropy`,
-:func:`_gamma_entropy`, :func:`_inverse_gamma_entropy`; :func:`_gamma_kl`.
+:func:`_gamma_entropy`, :func:`_inverse_gamma_entropy`; :func:`_gamma_kl`, :func:`_beta_kl`,
+:func:`_dirichlet_kl`.
 """
 
 import math
@@ -122,6 +123,15 @@ _RECUR_TO_32, _RECUR_TO_64 = 6.0, 10.0
 # _ENTROPY_FROM``: from 4 its worst error is 9 epsilons in value and 26 in slope near a root, the
 # plain form's 55 and 114 for ``sum(alpha)`` in [7, 10]; below 4 they cross.
 _ENTROPY_FROM = 4.0
+
+# The share form of the KL is read where a Gamma shape reaches 1, or a Beta / Dirichlet total 0.9
+# (a total of 1 summed in floating point can come out an epsilon short).
+_KL_FROM = 1.0
+_KL_TOTAL_FROM = 0.9
+# The window of a pair whose ``E`` climbs: ``|b - a| < 0.2 (a + b)``, ``b / a`` within 1.5.
+_NEAR_V_CLIMB = 0.2
+# Terms of ``B_S``'s series at the start of the climb (6 / 10): it is a ``1/(3 x)`` part of ``E``.
+_BREGMAN_TERMS_32, _BREGMAN_TERMS_64 = 4, 9
 
 # ``bd0``: the series in ``v = (x - m) / (x + m)`` below this ``|v|`` (the plain form loses
 # ``1/|v|`` of its digits, the series needs ``|v|^(2 terms)`` below the epsilon).
@@ -296,17 +306,25 @@ def _gamma_tail_small(lg: Tensor, psi: Tensor, z: Tensor) -> Tensor:
     return -0.5 / z + _stirling_small(lg, z) + (z - 1.0) * (lucid.log(z) - 0.5 / z - psi)
 
 
-def _bd0_value(x: Tensor, m: Tensor) -> Tensor:
-    """``bd0`` for positive finite ``x`` and ``m``: both lanes are finite there, so no lane needs holding."""
+def _bd0_lanes(x: Tensor, m: Tensor, gap: Tensor) -> tuple[Tensor, Tensor]:
+    """``(near, series)``: where ``bd0`` reads its series, and that series, with ``gap = x - m``."""
     terms = _BD0_TERMS_64 if _is_double(x) else _BD0_TERMS_32
-    gap = x - m
     v = gap / (x + m)
     v2 = v * v
-    # Series lane: (x - m) v + 2 x sum_{j>=1} v^(2j+1)/(2j+1), every term of one sign; for |v| < 1 the
-    # polynomial is finite.  Direct lane: finite wherever x, m > 0 (a lane of the other costs no NaN).
-    series = gap * v + 2.0 * x * v * v2 * _horner_float(_BD0_COEFFS[:terms], v2)
-    direct = x * lucid.log(x / m) + m - x
-    return lucid.where(v.abs() < _BD0_V, series, direct)
+    # gap v + 2 x sum_{j>=1} v^(2j+1)/(2j+1), every term of one sign; for |v| < 1 it is finite.
+    return v.abs() < _BD0_V, gap * v + 2.0 * x * v * v2 * _horner_float(_BD0_COEFFS[:terms], v2)
+
+
+def _bd0_value(x: Tensor, m: Tensor) -> Tensor:
+    """``bd0`` for positive finite ``x`` and ``m``: both lanes are finite there, so none needs holding."""
+    near, series = _bd0_lanes(x, m, x - m)
+    return lucid.where(near, series, x * lucid.log(x / m) + m - x)
+
+
+def _bd0_gap(x: Tensor, m: Tensor, gap: Tensor) -> Tensor:
+    """``bd0(x, m)`` for a caller that knows ``gap = x - m`` more exactly than the rounded difference."""
+    near, series = _bd0_lanes(x, m, gap)
+    return lucid.where(near, series, x * lucid.log(x / m) - gap)
 
 
 @final
@@ -396,6 +414,17 @@ def _pair(a: Tensor, b: Tensor) -> Tensor:
     return lucid.stack([a, b], dim=0)
 
 
+def _dominant(a: Tensor) -> Tensor:
+    """Mask of the largest of the components ``(K, *batch)``, the first of equals."""
+    k = a.shape[0]
+    # Weights ``K - i`` make the earliest index the unique maximum of the hits.
+    weight = (float(k) - lucid.arange(k, dtype=a.dtype, device=a.device)).reshape(
+        k, *([1] * (a.ndim - 1))
+    )
+    hit = lucid.where(a.detach() == a.detach().amax(dim=0), weight, 0.0)
+    return hit == hit.amax(dim=0)
+
+
 def _log_shares(a: Tensor, s: Tensor) -> Tensor:
     """``log(a_i / s)`` for components ``(K, *batch)``; the largest (the first of equals) is ``log1p(-rest / s)``.
 
@@ -403,13 +432,7 @@ def _log_shares(a: Tensor, s: Tensor) -> Tensor:
     ``a_i`` it is ``eps * s`` for the one share near 1.  ``rest``, the sum of the others, is
     exact where ``s - a_i`` is not.
     """
-    k = a.shape[0]
-    # The first of the largest: weights ``K - i`` make the earliest index the unique maximum of the hits.
-    weight = (float(k) - lucid.arange(k, dtype=a.dtype, device=a.device)).reshape(
-        k, *([1] * (a.ndim - 1))
-    )
-    hit = lucid.where(a.detach() == a.detach().amax(dim=0), weight, 0.0)
-    dominant = hit == hit.amax(dim=0)
+    dominant = _dominant(a)
     rest = lucid.where(dominant, 0.0, a).sum(dim=0)
     return lucid.where(dominant, lucid.log1p(-rest / s), lucid.log(a / s))
 
@@ -903,6 +926,216 @@ def _inverse_gamma_entropy(alpha: Tensor, rate: Tensor) -> Tensor:
     return _in_float32(_inverse_gamma_entropy_impl, alpha, rate)
 
 
+def _bregman_series(x: Tensor, y: Tensor, d: Tensor) -> Tensor:
+    """``S(y) - S(x) - S'(x) d`` for ``x, y`` at the series start, with no cancellation."""
+    r, q = 1.0 / x, 1.0 / y
+    coeffs = _S_COEFFS[: _BREGMAN_TERMS_64 if _is_double(x) else _BREGMAN_TERMS_32]
+    r2, q2, both = r * r, q * q, r + q
+    # ``g`` is the complete homogeneous sum ``sum_{i<n} q^i r^(n-1-i)`` and ``h`` its weighted
+    # form ``H_n``; over the odd ``n`` they climb as ``g' = r^2 g + q^n (r + q)`` and
+    # ``h' = r^2 (h + g) + r q^n + g'``.
+    g = h = lucid.ones_like(x)
+    qn = q
+    total = coeffs[0] * h
+    for c in coeffs[1:]:
+        up = r2 * g + qn * both
+        h = r2 * (h + g) + r * qn + up
+        g = up
+        qn = qn * q2
+        total = total + c * h
+    # ``d^2 q r^2``, as ``(d r)(d q) r``: ``(d r)^2`` alone overflows for ``y >> x``.  There ``d q`` is
+    # also read as ``1 - x q``, whose slope in ``q`` is ``x`` and not ``d``: with ``d`` the cotangent
+    # ``(d r) d`` overflows before ``dq/dy = -q^2`` brings it back.
+    xq = x * q
+    v = lucid.where(xq < 0.5, 1.0 - xq, d * q)
+    return (d * r) * v * (r * total)
+
+
+def _deviance_pair(x: Tensor, y: Tensor, d: Tensor) -> tuple[Tensor, Tensor]:
+    """``(h(t), H(t))`` for ``t = d / x > -1``: ``h = t - log(1 + t)``, ``H = (1 + t) log(1 + t) - t``.
+
+    ``d = y - x``, ``x h = bd0(x, y)`` and ``x H = bd0(y, x)``.  With ``w = d / (2 x + d)``, ``log(1 + t)
+    = 2 w + 2 w^3 P(w^2)`` gives ``h = t w - 2 w^3 P`` and ``H = t w + 2 (1 + t) w^3 P``: one
+    series serves both.
+    """
+    terms = _BD0_TERMS_64 if _is_double(x) else _BD0_TERMS_32
+    t = d / x
+    w = d / (2.0 * x + d)
+    w2 = w * w
+    odd = 2.0 * w * w2 * _horner_float(_BD0_COEFFS[:terms], w2)
+    lead = t * w
+    near = w.abs() < _BD0_V
+    log = lucid.log(y / x)  # not ``(x + d) / x``: ``d`` is rounded when ``y << x``
+    h = lucid.where(near, lead - odd, t - log)
+    big_h = lucid.where(near, lead + (1.0 + t) * odd, (1.0 + t) * log - t)
+    return h, big_h
+
+
+def _excess(x: Tensor, y: Tensor, d: Tensor) -> Tensor:
+    r"""``E(y, x) = lgamma(y) - lgamma(x) - digamma(x) d - bd0(y, x)`` for positive finite ``x, y``.
+
+    ``d = y - x``.  ``E`` is what is left of the Bregman divergence ``B(y, x)`` of ``lgamma`` once
+    its ``y log y``-sized part ``bd0(y, x)`` is taken out; it is ``O(d^2 / x^2)`` next to ``y =
+    x``.  For ``x, y`` at the series start (6 in float32, 10 in float64), with ``t = d / x``, ``r
+    = 1/x``, ``q = 1/y`` and ``S = lgamma - Stirling's closed part``::
+
+        E(y, x) = h(t) / 2 + B_S(y, x),      h(t) = t - log(1 + t) = bd0(x, y) / x
+        B_S     = sum_k c_k (y^-n - x^-n + n x^-(n+1) d),   n = 2k - 1
+                = sum_k c_k d^2 q r^2 H_n(q, r),   H_n = sum_{i<n} (n - i) q^i r^(n-1-i)
+
+    with every term of one sign (``c_1`` leads), so nothing cancels.  Below the start,
+    ``lgamma(z) = lgamma(z + 1) - log z`` gives ``B(y, x) = B(y + 1, x + 1) + h(d / x)``, a sum of
+    positive terms again, and ``E`` is that minus ``bd0(y, x)``, which loses at most about ``2 x``
+    of the value for ``x`` below 6 or 10.  The slopes are those of these ops (autograd): each
+    piece is a function of ``x``, ``y`` and the exact ``d`` whose derivatives vanish at ``d = 0``.
+    """
+    start = _RECUR_TO_64 if _is_double(x) else _RECUR_TO_32
+    steps = int(start)
+    low = lucid.where(x < y, x, y)
+    k = lucid.clamp(lucid.ceil(start - low), min=0.0, max=float(steps)).detach()
+    xk, yk = x + k, y + k
+    h_far, big_far = _deviance_pair(xk, yk, d)
+    far = 0.5 * h_far + _bregman_series(xk, yk, d)
+    # ``sum_{j<k} h(t_j)``, ``t_j = d / (x + j)``, folded into one ``h``: with ``p = prod (1 + t_j) - 1``
+    # and ``excess = p - sum t_j`` (products of the ``t_j``, all of one sign) it is ``h(p) - excess``.
+    # A dead step has ``t_j = 0`` and adds nothing.
+    p = excess = lucid.zeros_like(x)
+    xj = x
+    for j in range(steps):
+        t = lucid.where(k > float(j), d / xj, 0.0)
+        cross = t * p
+        excess = excess + cross
+        p = p + t + cross
+        xj = xj + 1.0
+    one = lucid.ones_like(x)
+    gaps = _bd0_gap(one, 1.0 + p, -p) - excess
+    near = xk * big_far + far + gaps - x * _deviance_pair(x, y, d)[1]
+    return lucid.where(k > 0.0, near, far)
+
+
+def _share_gaps(a: Tensor, s: Tensor, d: Tensor) -> Tensor:
+    """``b_i - s_b a_i / s_a`` for components ``(K, *batch)``, from ``d = b - a`` and ``s = sum a``.
+
+    ``d_i - a_i (sum d) / s``.  The gaps sum to 0, so the largest component's is minus the sum of
+    the others: formed directly it is the difference of two numbers of the size of ``d``.
+    """
+    dom = _dominant(a)
+    gaps = d - a * (d.sum(dim=0) / s)
+    return lucid.where(dom, -lucid.where(dom, 0.0, gaps).sum(dim=0), gaps)
+
+
+def _at_series_start(a: Tensor, b: Tensor) -> Tensor:
+    """Per element: both parameters are where ``E`` needs no climb (see :func:`_excess`)."""
+    start = _RECUR_TO_64 if _is_double(a) else _RECUR_TO_32
+    return (a >= start) & (b >= start)
+
+
+def _close(a: Tensor, b: Tensor, near_v: float | Tensor) -> Tensor:
+    """``|b - a| < near_v (a + b)``."""
+    return (b - a).abs() < near_v * (a + b)
+
+
+def _dirichlet_kl_shares(a: Tensor, b: Tensor) -> tuple[Tensor, Tensor]:
+    r"""``(value, lanes)``: the share form of ``KL(Dir(a) || Dir(b))``, components ``(K, *batch)``.
+
+    Derivation, with ``B(y, x) = lgamma(y) - lgamma(x) - digamma(x) (y - x) >= 0``, ``s`` the sum of
+    a vector and ``E = B - bd0`` (:func:`_excess`)::
+
+        KL(Dir(a) || Dir(b)) = sum_i B(b_i, a_i) - B(s_b, s_a)
+        sum_i bd0(b_i, a_i) - bd0(s_b, s_a) = sum_i bd0(b_i, s_b a_i / s_a)        (exact)
+        KL(Dir(a) || Dir(b)) = sum_i bd0(b_i, s_b a_i / s_a) + sum_i E(b_i, a_i) - E(s_b, s_a)
+        KL(Gamma(a, b) || Gamma(c, d)) = bd0(c, a d / b) + E(c, a)
+
+    Every ``bd0`` and ``E`` is non-negative and vanishes quadratically with the difference of the
+    laws, so the answer is not the remainder of terms of size ``s`` that the closed form is.  The
+    gaps of the deviances come from the differences of the parameters (exact between neighbours),
+    never from a rounded mean or a rounded sum.
+
+    The form covers valid lanes whose two laws are close in every component (``b_i / a_i`` within
+    3, or 1.5 where one of the two is below the series start) and whose totals are not both below
+    ``_KL_TOTAL_FROM``; elsewhere the mask is false and the value is not meaningful.  A distant
+    pair keeps the closed form: with ``b_i << a_i`` each ``B`` is of size ``a_i`` and ``B(s_b,
+    s_a)`` takes that away again.
+    """
+    valid = (
+        (a.amin(dim=0) > 0.0)
+        & (b.amin(dim=0) > 0.0)
+        & lucid.isfinite(a.sum(dim=0))
+        & lucid.isfinite(b.sum(dim=0))
+    )
+    lanes = (
+        valid
+        & ((a.sum(dim=0) >= _KL_TOTAL_FROM) | (b.sum(dim=0) >= _KL_TOTAL_FROM))
+        # A factor of 3 where both are at the series start, else 1.5: the climb costs digits that
+        # a pair further apart does not need to spend.
+        & _close(a, b, lucid.where(_at_series_start(a, b), _NEAR_V, _NEAR_V_CLIMB))
+        .to(a.dtype)
+        .amin(dim=0)
+        .to(lucid.bool_)
+    )
+    ac = lucid.where(lanes, a, 1.0)
+    bc = lucid.where(lanes, b, 1.0)
+    d = bc - ac
+    sa, sb = ac.sum(dim=0), bc.sum(dim=0)
+    gaps = _share_gaps(ac, sa, d)
+    deviance = _bd0_gap(bc, sb * (ac / sa), gaps).sum(dim=0)
+    # The components and the totals share one pass.
+    excess = _excess(
+        lucid.cat([ac, sa.unsqueeze(0)], dim=0),
+        lucid.cat([bc, sb.unsqueeze(0)], dim=0),
+        lucid.cat([d, d.sum(dim=0).unsqueeze(0)], dim=0),
+    )
+    k = a.shape[0]
+    return deviance + excess[:k].sum(dim=0) - excess[k], lanes
+
+
+def _dirichlet_kl_impl(alpha: Tensor, beta: Tensor) -> Tensor:
+    value, lanes = _dirichlet_kl_shares(_components(alpha), _components(beta))
+    total = alpha.sum(dim=-1, keepdim=True)
+    closed = (
+        _log_multi_beta(beta)
+        - _log_multi_beta(alpha)
+        + ((alpha - beta) * (_digamma_positive(alpha) - _digamma_positive(total))).sum(dim=-1)
+    )
+    return lucid.where(lanes, value, closed)
+
+
+def _dirichlet_kl(alpha: Tensor, beta: Tensor) -> Tensor:
+    r"""``KL(Dirichlet(alpha) || Dirichlet(beta))`` along the last axis, without the cancellation.
+
+    The closed form :math:`\ln B(\beta) - \ln B(\alpha) + \sum_i (\alpha_i - \beta_i)
+    (\psi(\alpha_i) - \psi(s_\alpha))` subtracts terms of size :math:`s` for an answer of size
+    :math:`|\alpha - \beta|^2 / s`.  With :math:`B_\Gamma(y, x) = \ln\Gamma(y) - \ln\Gamma(x) -
+    \psi(x)(y - x)` it is :math:`\sum_i B_\Gamma(\beta_i, \alpha_i) - B_\Gamma(s_\beta,
+    s_\alpha)`, and with :math:`E = B_\Gamma - \mathrm{bd0}` it is
+    :math:`\sum_i \mathrm{bd0}(\beta_i, s_\beta \alpha_i / s_\alpha) + \sum_i E(\beta_i,
+    \alpha_i) - E(s_\beta, s_\alpha)`: each term is non-negative and vanishes with
+    :math:`\beta - \alpha` (derivation above).  That form is read where every
+    :math:`\beta_i / \alpha_i` is within a factor of 3 (1.5 with a parameter below the series
+    start) and a total reaches 0.9; elsewhere the closed form is.
+    """
+    alpha, beta = _common(alpha, beta)
+    return _in_float32(_dirichlet_kl_impl, alpha, beta)
+
+
+def _beta_kl_impl(a1: Tensor, a0: Tensor, b1: Tensor, b0: Tensor) -> Tensor:
+    value, lanes = _dirichlet_kl_shares(_pair(a1, a0), _pair(b1, b0))
+    total = a1 + a0
+    closed = (
+        _log_beta(b1, b0)
+        - _log_beta(a1, a0)
+        + (a1 - b1) * (_digamma_positive(a1) - _digamma_positive(total))
+        + (a0 - b0) * (_digamma_positive(a0) - _digamma_positive(total))
+    )
+    return lucid.where(lanes, value, closed)
+
+
+def _beta_kl(a1: Tensor, a0: Tensor, b1: Tensor, b0: Tensor) -> Tensor:
+    """``KL(Beta(a1, a0) || Beta(b1, b0))``: :func:`_dirichlet_kl` of the pairs."""
+    a1, a0, b1, b0 = _common(a1, a0, b1, b0)
+    return _in_float32(_beta_kl_impl, a1, a0, b1, b0)
+
+
 def _gamma_kl_impl(a_p: Tensor, b_p: Tensor, a_q: Tensor, b_q: Tensor) -> Tensor:
     valid = (
         (a_p > 0.0)
@@ -914,21 +1147,40 @@ def _gamma_kl_impl(a_p: Tensor, b_p: Tensor, a_q: Tensor, b_q: Tensor) -> Tensor
         & lucid.isfinite(b_p)
         & lucid.isfinite(b_q)
     )
+    # The share form adds two non-negative terms.  Only a shape below the series start makes ``E``
+    # a difference, which for distant shapes is one of large numbers.  ``a_q / m``, with ``m =
+    # a_p b_q / b_p``, has to be in the dtype's range.
+    ratio = a_q / (a_p * (b_q / b_p))
+    share = (
+        valid
+        & lucid.isfinite(ratio)
+        & (ratio > 0.0)
+        & ((a_p >= _KL_FROM) | (a_q >= _KL_FROM))
+        & (_at_series_start(a_p, a_q) | _close(a_p, a_q, _NEAR_V_CLIMB))
+    )
     one = lucid.ones_like(a_p)
-    ap, aq = lucid.where(valid, a_p, one), lucid.where(valid, a_q, one)
-    bp, bq = lucid.where(valid, b_p, one), lucid.where(valid, b_q, one)
-    rate_ratio = bq / bp
-    # With S, D the Stirling remainders, the digamma and lgamma of the closed form regroup into
-    # terms that are each 0 at ``p = q`` and positive-sized next to it (``a_q bd0(1, r)`` is
-    # ``a_q (r - 1 - log r)``; ``bd0(a_q, a_p)`` the shape part of the same).
-    exact = (
-        aq * _bd0_impl(one, rate_ratio)
-        + (ap - aq) * (rate_ratio - 1.0)
-        + _bd0_impl(aq, ap)
-        + _bd0_impl(ap, aq) / (2.0 * ap)
-        + _stirling_remainder_impl(aq)
-        - _stirling_remainder_impl(ap)
-        - (ap - aq) * _digamma_remainder_impl(ap)
+    ap, aq = lucid.where(share, a_p, one), lucid.where(share, a_q, one)
+    bp, bq = lucid.where(share, b_p, one), lucid.where(share, b_q, one)
+    da, db = aq - ap, bq - bp
+    # ``a_q - m`` with ``m = a_p b_q / b_p``, from whichever pair of numbers is smaller: the
+    # differences (0 for equal means between neighbours) or ``a_q`` and ``m`` themselves.
+    mean = ap * (bq / bp)
+    shifted = ap * (db / bp)
+    gap = lucid.where(da.abs() + shifted.abs() < aq + mean, (da * bp - ap * db) / bp, aq - mean)
+    value = _bd0_gap(aq, mean, gap) + _excess(ap, aq, da)
+    # Elsewhere the Stirling regrouping, and outside ``(0, inf)`` the closed form.
+    rest = valid & ~share
+    sp, sq = lucid.where(rest, a_p, one), lucid.where(rest, a_q, one)
+    rp, rq = lucid.where(rest, b_p, one), lucid.where(rest, b_q, one)
+    rate_ratio = rq / rp
+    regrouped = (
+        sq * _bd0_impl(one, rate_ratio)
+        + (sp - sq) * (rate_ratio - 1.0)
+        + _bd0_impl(sq, sp)
+        + _bd0_impl(sp, sq) / (2.0 * sp)
+        + _stirling_remainder_impl(sq)
+        - _stirling_remainder_impl(sp)
+        - (sp - sq) * _digamma_remainder_impl(sp)
     )
     plain = (
         a_q * lucid.log(b_p / b_q)
@@ -937,17 +1189,19 @@ def _gamma_kl_impl(a_p: Tensor, b_p: Tensor, a_q: Tensor, b_q: Tensor) -> Tensor
         + (a_p - a_q) * _digamma_positive(a_p)
         + (b_q - b_p) * (a_p / b_p)
     )
-    return lucid.where(valid, exact, plain)
+    return lucid.where(share, value, lucid.where(rest, regrouped, plain))
 
 
 def _gamma_kl(a_p: Tensor, b_p: Tensor, a_q: Tensor, b_q: Tensor) -> Tensor:
     r"""``KL(Gamma(a_p, b_p) || Gamma(a_q, b_q))`` without the cancellation of the closed form.
 
     The closed form ``a_q log(b_p/b_q) + lgamma(a_q) - lgamma(a_p) + (a_p - a_q) psi(a_p) + (b_q -
-    b_p) a_p / b_p`` is a sum of terms of size ``a log a`` for an answer that is ``O((a_p - a_q)^2 /
-    a)`` between neighbours.  It equals ``a_q bd0(1, r) + (a_p - a_q)(r - 1) + bd0(a_q, a_p) +
-    bd0(a_p, a_q) / (2 a_p) + S(a_q) - S(a_p) - (a_p - a_q) D(a_p)`` with ``r = b_q / b_p``;
-    parameters outside ``(0, inf)`` keep the closed form (and its NaN / inf).
+    b_p) a_p / b_p`` is a sum of terms of size ``a log a`` for an answer that is small between close
+    laws.  It equals :math:`\mathrm{bd0}(a_q, a_p b_q / b_p) + E(a_q, a_p)` with :math:`E` as in
+    :func:`_dirichlet_kl`: two non-negative terms, the first 0 for equal means.  It is read where a
+    shape reaches 1 and either both are at the series start or their ratio is within 1.5;
+    other valid parameters keep the Stirling regrouping, and parameters outside ``(0, inf)`` the
+    closed form (and its NaN / inf).
     """
     a_p, b_p, a_q, b_q = _common(a_p, b_p, a_q, b_q)
     return _in_float32(_gamma_kl_impl, a_p, b_p, a_q, b_q)

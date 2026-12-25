@@ -654,6 +654,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The type stub of the engine names every class at the path the built engine has it. `engine.compile` and `engine.coreml` classes are real types to a type checker, and `inspect.signature` and `typing.get_type_hints` work across `lucid.compile` and `lucid.coreml` (LCD-1186).
 
+- keep close-law Beta/Dirichlet/Gamma KL accurate
+
 ### Added
 
 - `sigmoid` and `silu` take complex64 and complex128 (Metal: complex64), with gradients. `sigmoid` stays finite for a large real part of either sign (LCD-1150).
