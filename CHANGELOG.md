@@ -778,13 +778,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Per-class suppression of detections keeps classes apart when a box has negative coordinates; before, such a box could remove one of another class. (LCD-1219)
 
-- keep the Metal KL slopes of huge and invalid rows
-
-- keep the Metal KL slopes whose terms overflow float32 (LCD-1050)
-
-- G/16 guidance is 2.2, the scale of the paper's Figure 8
-
 ### Added
+
+- `lucid.models`: the JiT family (Li and He, arXiv:2511.13720), a plain pixel-space Transformer that predicts the clean image. Nine variants (`jit_base_16/32/64`, `jit_large_16/32`, `jit_huge_16/32`, `jit_giant_16/32`), each with a `_gen` model carrying the velocity-space loss and the Heun or Euler sampler with interval guidance. `pretrained=True` loads the authors' weights for the B, L and H models at 256 and 512 pixels (MIT, hosted under `lucid-dl`); no autoencoder is needed to get images (LCD-1234).
 
 - `postprocess` for MaskFormer and Mask2Former, with semantic, instance and panoptic modes. `MaskClassificationOutput` is the shared output type, and Mask2Former's `forward` now returns the per-query logits in `Mask2FormerOutput` (LCD-1227).
 
@@ -945,11 +941,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `nextafter` works on float16 and bfloat16, on CPU and Metal, bit for bit with the reference (LCD-1104).
 
-- add JiT (arXiv 2511.13720)
-
-- load the six released checkpoints
-
 ### Performance
+
+- `kl_divergence` of Beta, Dirichlet (up to 64 components) and Gamma on Metal, in float32, runs one native kernel per call that evaluates only each element's own form; forward + backward of 1e5 elements is 0.4-0.8x the time of the closed form used before the accuracy fixes (it was 2.2-3.9x). `lucid.compile`, `create_graph` backwards and more than 64 components keep the plain-op form (LCD-1050).
 
 - `kl_divergence` of `Beta`, `Dirichlet` and `Gamma` on the CPU (eager, float32 and float64) runs in engine kernels that compute only each element's own branch. It had become 1.7x to 4.7x slower when the KL was made accurate (LCD-1051); forward plus backward is now 0.1x to 0.5x of the time it took before that change (1e5 elements, M-series laptop). Values and gradients are those of the plain-op form, which `lucid.compile`, Metal, `create_graph` backward and parameters outside 1e-12..1e12 (Dirichlet, Beta) or 1e-18..1e18 (Gamma), including zero, infinite, NaN and negative ones, still use (LCD-1050).
 
@@ -1028,10 +1022,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Pickling or saving a Metal tensor makes one host copy instead of two. (LCD-1016)
 
 - `lucid.erfc` runs as one native kernel per device, for the value and the first gradient, where it ran about 35 engine operations. It is within 5.5 units in the last place in float32 and 3.6 in float64, a little tighter than before, so the last bits of a result can change. Compiled traces and second derivatives use the plain form as before. (LCD-1209)
-
-- a Metal kernel for the Gamma KL (LCD-1050)
-
-- Metal kernels for the Dirichlet and Beta KL (LCD-1050)
 
 ### Tooling
 
