@@ -885,9 +885,12 @@ def normalize(input: Tensor, p: float = 2.0, dim: DimLike = 1, eps: float = 1e-1
     # The kernel takes ``eps`` as a number; a tensor that requires grad divides
     # through the graph instead, as the several-dims case does.
     floor = eps if _tracks_grad(eps) else _eps_in_dtype(eps, xi.dtype)
-    if isinstance(dim, int) and not _tracks_grad(eps):
+    # The kernel's slope is ``nan`` at a zero element for ``p < 1``, where
+    # ``|x|^p`` has an infinite one, and its order-0 norm is not the count;
+    # ``vector_norm`` has both right.
+    if isinstance(dim, int) and not _tracks_grad(eps) and not p < 1:
         return _wrap(_C_engine.nn.lp_normalize(xi, p, dim, floor))
-    # Several dims, or all of them, have no kernel: the norm over them,
+    # Several dims, or all of them, or ``p < 1``: the norm over them,
     # kept for broadcasting, divides as the kernel's does.  ``normalize`` has
     # no autocast row (nor has the reference's ``Tensor.norm`` it divides
     # by), so it keeps the input, with autocast off so ``vector_norm`` does

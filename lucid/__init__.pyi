@@ -11071,6 +11071,9 @@ def cdist(x1: Tensor, x2: Tensor, p: _float = 2.0, compute_mode: str = 'use_mm_f
 
     Notes
     -----
+    At ``p=0`` the result is a count, which has no slope: it is still on the
+    graph, and ``backward`` leaves zero gradients, as in the reference.
+
     A float32 square leaves the range at about ``1e19`` and ``1e-19``, long
     before a distance does, so for ``p=2`` both evaluations divide their
     operands by a largest magnitude first and multiply the root back, when that

@@ -666,6 +666,9 @@ def cdist(
 
     Notes
     -----
+    At ``p=0`` the result is a count, which has no slope: it is still on the
+    graph, and ``backward`` leaves zero gradients, as in the reference.
+
     A float32 square leaves the range at about ``1e19`` and ``1e-19``, long
     before a distance does, so for ``p=2`` both evaluations divide their
     operands by a largest magnitude first and multiply the root back, when that
@@ -715,7 +718,13 @@ def _minkowski_cdist(x1: Tensor, x2: Tensor, p: float) -> Tensor:
         counted = _C_engine.logical_and(
             _truth_mask(diff), _C_engine.logical_not(_C_engine.isnan(diff))
         )
-        return _wrap(_C_engine.astype(_C_engine.sum(counted, last, False), diff.dtype))
+        count = _C_engine.astype(_C_engine.sum(counted, last, False), diff.dtype)
+        if diff.requires_grad and _C_engine.grad_enabled():
+            # A count has no slope, but the reference tapes it here and answers
+            # zero gradients: the sum of an empty slice of ``diff`` is that graph.
+            none_of_it = _C_engine.narrow(diff, last[0], 0, 0)
+            count = _C_engine.add(count, _C_engine.sum(none_of_it, last, False))
+        return _wrap(count)
     # Every other order — 1, inf, and the general p whose root used to give
     # coincident points a nan gradient — is the shared vector p-norm.
     return _wrap(_p_norm(diff, float(p), last, False))

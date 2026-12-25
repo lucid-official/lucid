@@ -1391,7 +1391,8 @@ def pdist(input: Tensor, p: float = 2.0) -> Tensor:
     _require_floating(_unwrap(input), "pdist")
     n = int(input.shape[0])
     if n < 2:
-        return _lucid.zeros(0, dtype=input.dtype, device=input.device)
+        # No pairs, but still a function of ``input``: ``backward`` runs.
+        return input[:0].reshape(0)
     full = _lucid.cdist(input, input, p=p)  # (N, N)
     # Pull out the strict upper triangle (i < j) in row-major order via the
     # index pair generator from ``triu_indices``.
