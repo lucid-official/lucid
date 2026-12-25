@@ -720,15 +720,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `gather`, `take_along_dim` without a dim and the `scatter` family accept an index with no element whatever its dtype (LCD-1100).
 
-- keep erf and exact GELU's digits (LCD-1198)
+- `erf` and the exact GELU on Metal were up to 13 ulp off for 0.93 < |x| < 1.5. They are now within about 1 ulp (LCD-1198).
 
-- keep mish's slope from cancelling (LCD-1198)
+- `mish`'s derivative on the CPU, and under `create_graph`, was up to 11 ulp off near x = 9 (LCD-1198).
 
-- keep compiled gelu-tanh and mish digits (LCD-1198)
+- the compiled tanh GELU lost most of its digits for negative inputs (3e4 ulp at x = -3); compiled `mish` gradients were up to 16 ulp off. A compiled recurrent step with either also trains about 2.4x faster on an M1 Pro (LCD-1198).
 
-- call the GELU op for gelu_fast (LCD-1198)
-
-- launch the erf kernels through the 64-bit grid (LCD-1198)
+- `lucid.peft`'s PEANuT `gelu_fast` activation cancelled for negative inputs; it now calls the GELU op (LCD-1198).
 
 ### Added
 
@@ -953,9 +951,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Metal `max_pool1d/2d/3d` and `avg_pool1d/2d/3d` forward is one kernel per op instead of a materialised `as_strided` window tensor reduced by MLX (and, for max, a nine-slice `where` chain over it to find each winner's index). The ResNet-18 stem max pool forward (`[16, 64, 112, 112]`, 3x3 stride 2 pad 1) was 11.0 ms on the Mac Studio against the reference's 0.34 ms, and the 2x2 tiling pool 2.8 ms against 0.35; they are now 0.52 ms and 0.44 ms (at the reference), the stem avg pool 0.88 → 0.38 ms, and a ResNet-18 batch-16 training step 50.1 → 39.0 ms (1.58× → 1.25× the reference, Mac Studio M4 Max, load 3.5) (LCD-1161). Values are bit-identical (a maximum is one of the inputs), ties still go to the first maximum in row-major window order, a NaN still beats every number and the first NaN wins, padding is skipped, and `ceil_mode`, `count_include_pad` and half-precision accumulation (float32 window sums) are unchanged. Empty tensors, windows of more than 256 elements and dtypes other than float16/bfloat16/float32 (max also int8..int64) keep the previous formulation.
 
-- make roi_align one autograd node (LCD-1203)
+- `roi_align` (Fast / Faster / Mask R-CNN) no longer keeps a graph per box: it is one autograd node. Forward and backward of 200 boxes on 256 channels peak at 0.22 GB instead of 3.25 GB on the CPU (0.31 GB instead of 3.26 GB on Metal); on an idle M4 Max forward plus backward is 1.45x as fast on Metal and 1.05x on the CPU. Values are unchanged; feature gradients differ only by summation order (LCD-1203).
 
-- run Mask R-CNN's mask head on positives only (LCD-1203)
+- Mask R-CNN training runs the mask head on the positive RoIs only. Loss and gradients are unchanged; with `targets`, the rows of `pred_masks` for background RoIs are now zero. One 64x64 training step peaks at 0.24 GB instead of about 6 GB (LCD-1203).
 
 ### Tooling
 
@@ -1178,8 +1176,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - JEPA and CLIP configs use the shared range checks
 - The backward of `linalg.eig` and `eigvals` forms its complex products with one `matmul` each instead of four real products. The whole backward is 6–22% faster on the CPU (n = 2: 332 → 258 µs, n = 64: 1833 → 1725 µs) and 5–12% on Metal (LCD-1079).
 - The gamma-family `kl_divergence` rules live in a module of their own, `lucid/distributions/_stirling_kl.py`. (LCD-1194)
-- move roi_align into its own module (LCD-1203)
-
 ---
 
 ## [3.16.4] — 2026-11-07
