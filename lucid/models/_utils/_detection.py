@@ -237,14 +237,15 @@ def clip_boxes_to_image(boxes: Tensor, size: tuple[int, int]) -> Tensor:
     Parameters
     ----------
     boxes : Tensor
-        Shape ``(N, 4)`` xyxy in pixel coordinates.
+        Shape ``(..., 4)`` xyxy in pixel coordinates -- ``(N, 4)``, or
+        ``(N, K, 4)`` with one box per class.
     size : tuple[int, int]
         ``(height, width)`` of the image.
 
     Returns
     -------
     Tensor
-        Shape ``(N, 4)`` with every coordinate clamped into the image
+        The shape of ``boxes`` with every coordinate clamped into the image
         rectangle ``[0, width] × [0, height]``.
 
     Examples
@@ -256,11 +257,11 @@ def clip_boxes_to_image(boxes: Tensor, size: tuple[int, int]) -> Tensor:
     [[0.0, 0.0, 10.0, 10.0]]
     """
     h, w = size
-    x1 = boxes[:, 0:1].clamp(0.0, float(w))
-    y1 = boxes[:, 1:2].clamp(0.0, float(h))
-    x2 = boxes[:, 2:3].clamp(0.0, float(w))
-    y2 = boxes[:, 3:4].clamp(0.0, float(h))
-    return lucid.cat([x1, y1, x2, y2], dim=1)
+    x1 = boxes[..., 0:1].clamp(0.0, float(w))
+    y1 = boxes[..., 1:2].clamp(0.0, float(h))
+    x2 = boxes[..., 2:3].clamp(0.0, float(w))
+    y2 = boxes[..., 3:4].clamp(0.0, float(h))
+    return lucid.cat([x1, y1, x2, y2], dim=-1)
 
 
 def remove_small_boxes(boxes: Tensor, min_size: float) -> Tensor:
@@ -496,6 +497,39 @@ def nms(boxes: Tensor, scores: Tensor, iou_threshold: float) -> Tensor:
     return lucid.tensor(keep, device=dev).long()
 
 
+def nms_nonempty(
+    boxes: Tensor, scores: Tensor, iou_threshold: float, min_size: float = 1e-2
+) -> Tensor:
+    """NMS over the boxes that have a size, as the two-stage detectors end.
+
+    A box without area has zero IoU with everything, so NMS cannot suppress
+    it and it would survive into the detections.  The reference removes such
+    boxes first; clip to the image before calling, so that a box lying
+    outside it counts as one.
+
+    Args:
+        boxes:         (N, 4) xyxy.
+        scores:        (N,) confidence scores.
+        iou_threshold: Suppress if IoU > this value.
+        min_size:      Smallest width and height a box may have.
+
+    Returns:
+        Indices into ``boxes`` of the survivors, in descending score order.
+
+    Examples
+    --------
+    >>> import lucid
+    >>> from lucid.models._utils._detection import nms_nonempty
+    >>> boxes = lucid.tensor([[3.0, 3.0, 3.0, 3.0], [0.0, 0.0, 10.0, 10.0]])
+    >>> nms_nonempty(boxes, lucid.tensor([0.9, 0.8]), 0.5).tolist()
+    [1]
+    """
+    sized = remove_small_boxes(boxes, min_size)
+    if int(sized.shape[0]) == 0:
+        return sized
+    return sized[nms(boxes[sized], scores[sized], iou_threshold)]
+
+
 def batched_nms(boxes: Tensor, scores: Tensor, idxs: Tensor, iou_threshold: float) -> Tensor:
     """NMS applied independently per class via the class-offset trick.
 
@@ -662,61 +696,6 @@ class AnchorGenerator(nn.Module):
 # ---------------------------------------------------------------------------
 # §4  RoI operations
 # ---------------------------------------------------------------------------
-
-
-def paste_masks_in_image(
-    masks: Tensor, boxes: Tensor, image_size: tuple[int, int], threshold: float = 0.5
-) -> Tensor:
-    """Resize each RoI mask onto its box and paste it into a full-image canvas.
-
-    A mask head predicts on a fixed ``m x m`` grid in *RoI* coordinates.  That
-    grid means nothing to a consumer until it is stretched back onto the box
-    it came from and placed in the image — which is what the reference's
-    ``paste_masks_in_image`` does, and what makes the configured binarisation
-    threshold meaningful.
-
-    Args:
-        masks:      ``(D, 1, m, m)`` sigmoid probabilities in RoI space.
-        boxes:      ``(D, 4)`` xyxy boxes in image coordinates.
-        image_size: ``(H, W)`` of the image to paste into.
-        threshold:  Probabilities strictly above this become 1.
-
-    Returns:
-        ``(D, 1, H, W)`` binary masks.  A degenerate box yields an all-zero
-        plane rather than an error.
-
-    Examples
-    --------
-    >>> import lucid
-    >>> from lucid.models._utils._detection import paste_masks_in_image
-    >>> masks = lucid.zeros(1, 1, 28, 28)
-    >>> boxes = lucid.tensor([[0.0, 0.0, 10.0, 10.0]])
-    >>> paste_masks_in_image(masks, boxes, (32, 32)).shape
-    (1, 1, 32, 32)
-
-    A mask head predicts at a fixed small resolution; this puts each one
-    back where its box was, at the image's size.
-    """
-    H, W = image_size
-    D = int(masks.shape[0])
-    if D == 0:
-        return lucid.zeros((0, 1, H, W), device=masks.device.type)
-
-    planes: list[Tensor] = []
-    for i, (bx1, by1, bx2, by2) in enumerate(host_rows(boxes[:, :4])):
-        x1, y1 = int(math.floor(bx1)), int(math.floor(by1))
-        x2, y2 = int(math.ceil(bx2)), int(math.ceil(by2))
-        # Clamp to the canvas; the reference keeps a minimum extent of 1.
-        x1, y1 = max(0, min(x1, W - 1)), max(0, min(y1, H - 1))
-        x2, y2 = max(x1 + 1, min(x2, W)), max(y1 + 1, min(y2, H))
-
-        resized: Tensor = F.interpolate(
-            masks[i : i + 1], size=(y2 - y1, x2 - x1), mode="bilinear", align_corners=False
-        )
-        binary: Tensor = (resized > threshold).float()  # (1, 1, bh, bw)
-        planes.append(F.pad(binary, (x1, W - x2, y1, H - y2)))
-
-    return lucid.cat(planes, dim=0)
 
 
 def roi_pool(

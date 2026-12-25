@@ -61,7 +61,7 @@ from lucid.models._utils._detection import (
     fastrcnn_loss,
     flatten_rpn_outputs,
     multiscale_roi_align,
-    nms,
+    nms_nonempty,
     remove_small_boxes,
     rpn_loss,
     select_training_samples,
@@ -614,8 +614,9 @@ class FasterRCNNForObjectDetection(ObjectDetectionModel):
             Per-image extent.  A batch of differently-sized images is padded
             to one canvas, and decoding clips to *that* canvas — so without
             this a detection could legally extend into another image's
-            padding.  When given, image ``i``'s boxes are re-clipped to
-            ``image_sizes[i]``.
+            padding.  When given, image ``i``'s boxes are clipped to
+            ``image_sizes[i]`` before empty boxes are removed and before NMS,
+            so a detection lying wholly in the padding is dropped.
         proposals : list of Tensor, optional
             Per-image proposals; falls back to ``output.proposals``.
 
@@ -686,6 +687,12 @@ class FasterRCNNForObjectDetection(ObjectDetectionModel):
                 results.append(empty_detection_result(dev))
                 continue
 
+            # Decoding clipped to the padded batch canvas; the image's own
+            # extent can be smaller.  As in the reference, clip before empty
+            # boxes are dropped and before NMS compares them.
+            if image_sizes is not None and _img_idx < len(image_sizes):
+                bx_i = clip_boxes_to_image(bx_i, image_sizes[_img_idx])
+
             scores_i = F.softmax(lg_i, dim=-1)  # (N_i, K)
             host_scores = host_rows(scores_i)
             keep_boxes: list[Tensor] = []
@@ -700,16 +707,9 @@ class FasterRCNNForObjectDetection(ObjectDetectionModel):
                 mask_t = lucid.tensor(mask, device=dev).long()
                 sc_c = scores_i[:, c][mask_t]
                 bx_c = bx_class[mask_t]
-                # The reference drops degenerate boxes before NMS
-                # (``remove_small_boxes(min_size=1e-2)``).  A zero-area box
-                # has zero IoU with everything, so NMS cannot suppress it and
-                # it survives into the final detections.
-                keep_sz = remove_small_boxes(bx_c, 1e-2)
-                if int(keep_sz.shape[0]) == 0:
+                keep = nms_nonempty(bx_c, sc_c, cfg.nms_thresh)
+                if int(keep.shape[0]) == 0:
                     continue
-                bx_c = bx_c[keep_sz]
-                sc_c = sc_c[keep_sz]
-                keep = nms(bx_c, sc_c, cfg.nms_thresh)
                 keep_boxes.append(bx_c[keep])
                 keep_scores.append(sc_c[keep])
                 keep_labels.append(
@@ -724,8 +724,5 @@ class FasterRCNNForObjectDetection(ObjectDetectionModel):
             all_s = lucid.cat(keep_scores, dim=0)
             all_l = lucid.cat(keep_labels, dim=0)
             order = lucid.argsort(-all_s)[: cfg.max_detections]
-            kept_boxes = all_b[order]
-            if image_sizes is not None and _img_idx < len(image_sizes):
-                kept_boxes = clip_boxes_to_image(kept_boxes, image_sizes[_img_idx])
-            results.append(detection_result(kept_boxes, all_s[order], all_l[order]))
+            results.append(detection_result(all_b[order], all_s[order], all_l[order]))
         return results

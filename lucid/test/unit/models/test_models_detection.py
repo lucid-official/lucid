@@ -636,7 +636,7 @@ class TestMaskRCNNPostprocessAndStrides:
         # what would be padding around a 48 x 40 image.
         assert bool((loose[:, 0::2] > 40).any())
         boxes = det["boxes"]
-        assert int(boxes.shape[0]) == int(loose.shape[0]) > 0
+        assert int(boxes.shape[0]) > 0
         assert bool((boxes[:, 0::2] <= 40).all())
         assert bool((boxes[:, 1::2] <= 48).all())
         assert bool((boxes >= 0).all())

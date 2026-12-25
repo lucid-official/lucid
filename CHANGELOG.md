@@ -766,6 +766,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - sampler ends stay inside their tables (LCD-1223)
 
+- judge detections by the box the image holds (LCD-1222)
+
 ### Added
 
 - `engine.compile.live_executable_count()` answers how many compiled graph executables the process holds. (LCD-1114)

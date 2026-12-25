@@ -57,18 +57,17 @@ from lucid.models._output import InstanceSegmentationOutput
 from lucid.models._utils._detection import (
     BalancedPositiveNegativeSampler,
     Matcher,
-    paste_masks_in_image,
-    remove_small_boxes,
     _ReferenceAnchorGenerator,
     clip_boxes_to_image,
     fastrcnn_loss,
     maskrcnn_loss,
     multiscale_roi_align,
-    nms,
+    nms_nonempty,
     project_masks_on_boxes,
     rpn_loss,
     select_training_samples,
 )
+from lucid.models._utils._mask_paste import paste_masks_in_image
 from lucid.models._utils._detection_results import detection_result, empty_detection_result
 from lucid.models.vision.faster_rcnn._model import (
     _BackboneWithFPN,
@@ -628,10 +627,11 @@ class MaskRCNNForObjectDetection(ObjectDetectionModel):
         output : InstanceSegmentationOutput
             Raw RoI-head outputs from :meth:`forward`.
         image_sizes : list of (H, W), optional
-            Per-image extent.  When given, image ``i``'s boxes are re-clipped
-            to ``image_sizes[i]``, as in Faster R-CNN (decoding clips only to
-            the padded batch canvas), and each detection's mask is pasted
-            onto its clipped box in an ``H x W`` canvas and binarised at
+            Per-image extent.  When given, image ``i``'s boxes are clipped
+            to ``image_sizes[i]`` before empty boxes are removed and before
+            NMS, as in Faster R-CNN (decoding clips only to the padded batch
+            canvas), and each detection's mask is pasted onto its box in an
+            ``H x W`` canvas and binarised at
             ``config.mask_thresh``.  When omitted, masks stay
             ``2 * roi_mask_size``-square (28 x 28 by default) probabilities
             in RoI coordinates.
@@ -732,6 +732,12 @@ class MaskRCNNForObjectDetection(ObjectDetectionModel):
                 results.append(empty_detection_result(dev, mask_hw))
                 continue
 
+            # Decoding clipped to the padded batch canvas; the image's own
+            # extent can be smaller.  As in the reference, clip before empty
+            # boxes are dropped and before NMS compares them.
+            if size_i is not None:
+                bx_i = clip_boxes_to_image(bx_i, size_i)
+
             scores_i = F.softmax(lg_i, dim=-1)  # (N_i, K)
             host_scores = host_rows(scores_i)
             keep_boxes: list[Tensor] = []
@@ -749,16 +755,9 @@ class MaskRCNNForObjectDetection(ObjectDetectionModel):
                 bx_c = bx_class[mask_t]
                 # Mask channel for class c (sigmoid → probability).
                 mk_c = F.sigmoid(mk_i[mask_t][:, c, :, :])  # (k, 28, 28)
-                # The reference drops degenerate boxes before NMS.  A
-                # zero-area box has zero IoU with everything, so NMS cannot
-                # suppress it and it survives into the final detections.
-                keep_sz = remove_small_boxes(bx_c, 1e-2)
-                if int(keep_sz.shape[0]) == 0:
+                keep = nms_nonempty(bx_c, sc_c, cfg.nms_thresh)
+                if int(keep.shape[0]) == 0:
                     continue
-                bx_c = bx_c[keep_sz]
-                sc_c = sc_c[keep_sz]
-                mk_c = mk_c[keep_sz]
-                keep = nms(bx_c, sc_c, cfg.nms_thresh)
                 keep_boxes.append(bx_c[keep])
                 keep_scores.append(sc_c[keep])
                 keep_labels.append(
@@ -779,12 +778,6 @@ class MaskRCNNForObjectDetection(ObjectDetectionModel):
             det_s = all_s[order]
             det_l = all_l[order].long()
             det_m = all_m[order]
-            if size_i is not None:
-                # Decoding clipped to the padded batch canvas; the image's own
-                # extent can be smaller.  Clipping before the masks are
-                # re-aligned and pasted keeps each mask on the box returned.
-                det_b = clip_boxes_to_image(det_b, size_i)
-
             # Paper §3.1 (Inference): "The mask branch is then applied to the
             # highest scoring 100 detection boxes ... it speeds up inference and
             # improves accuracy (due to the use of fewer, more accurate RoIs)."

@@ -40,7 +40,7 @@ from lucid._tensor.tensor import Tensor
 from lucid.models._tasks import ObjectDetectionModel
 from lucid.models._output import ObjectDetectionOutput
 from lucid.models._utils._detection import (
-    batched_nms,
+    nms_nonempty,
     clip_boxes_to_image,
     decode_boxes,
     encode_boxes,
@@ -565,13 +565,14 @@ class FastRCNNForObjectDetection(ObjectDetectionModel):
     # ------------------------------------------------------------------
 
     def postprocess(
-        self, output: ObjectDetectionOutput, proposals: list[Tensor]
+        self, output: ObjectDetectionOutput, proposals: list[Tensor] | None = None
     ) -> list[dict[str, Tensor]]:
         """Apply per-class NMS to raw Fast R-CNN output.
 
         Args:
             output:    ``ObjectDetectionOutput`` from ``forward()``.
-            proposals: Proposal list passed to ``forward()`` (for shape info).
+            proposals: Proposal list passed to ``forward()``.  When omitted,
+                       falls back to ``output.proposals``.
 
         Returns:
             Per-image list of result dicts:
@@ -579,6 +580,13 @@ class FastRCNNForObjectDetection(ObjectDetectionModel):
               ``"scores"`` : (K_det,)    class confidence scores
               ``"labels"`` : (K_det,)    class indices (1-based)
         """
+        if proposals is None:
+            if output.proposals is None:
+                raise ValueError(
+                    "postprocess() needs proposals — pass them explicitly or "
+                    "use the output produced by a forward() call."
+                )
+            proposals = list(output.proposals)
         logits = output.logits  # (Σ N_i, K+1)
         pred_boxes = output.pred_boxes  # (Σ N_i, K, 4) — class-specific decoded
 
@@ -615,9 +623,9 @@ class FastRCNNForObjectDetection(ObjectDetectionModel):
                 sc_c = cls_scores[mask_t]
                 bx_c = bx_class[mask_t]
 
-                keep = batched_nms(
-                    bx_c, sc_c, lucid.zeros(int(sc_c.shape[0]), device=dev), self._nms_thresh
-                )
+                keep = nms_nonempty(bx_c, sc_c, self._nms_thresh)
+                if int(keep.shape[0]) == 0:
+                    continue
                 # ``max_detections`` is a *per image* limit applied once after a
                 # global score sort.  Capping inside the class loop let each of
                 # the K classes keep its own full quota, so the returned count

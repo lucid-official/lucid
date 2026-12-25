@@ -41,7 +41,7 @@ from lucid.models._output import ObjectDetectionOutput
 from lucid.models._utils._detection import (
     encode_boxes,
     box_iou,
-    batched_nms,
+    nms_nonempty,
     clip_boxes_to_image,
     decode_boxes,
 )
@@ -597,13 +597,9 @@ class RCNNForObjectDetection(ObjectDetectionModel):
                 sc_c = cls_scores[mask_t]
                 bx_c = bx_i[mask_t][:, c - 1, :]  # class-c regressor
 
-                # NMS
-                keep = batched_nms(
-                    bx_c,
-                    sc_c,
-                    lucid.zeros(int(sc_c.shape[0]), device=dev),  # single class → no offset
-                    self._nms_thresh,
-                )
+                keep = nms_nonempty(bx_c, sc_c, self._nms_thresh)
+                if int(keep.shape[0]) == 0:
+                    continue
                 # ``max_detections`` is a *per image* limit applied once after a
                 # global score sort.  Capping inside the class loop let each of
                 # the K classes keep its own full quota, so the returned count
