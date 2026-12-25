@@ -108,9 +108,8 @@ def assert_compile_parity(
     (wrong gate order / weight layout / etc. would produce O(1)
     drift) without flagging legitimate fp32 reordering.
 
-    For paths where both backends share the same underlying kernel
-    (LSTM dispatches MLX inside the MPSGraph executable), bit-exact
-    equality holds — override with ``atol=0, rtol=0`` for those.
+    Where both sides run the same kernel, bit-exact equality holds —
+    override with ``atol=0, rtol=0`` for those.
 
     Returns
     -------
@@ -163,8 +162,7 @@ def assert_compiles(model: nn.Module, *inputs: Tensor, atol: float = 1e-4) -> No
 
     The plain :func:`assert_compile_parity` only checks the *output* — which
     passes even when the model silently falls back to eager (the eager-vs-eager
-    diff is then trivially 0).  That blind spot is exactly how single-layer
-    LSTM compile stayed broken for months.  This helper additionally asserts
+    diff is then trivially 0).  This helper additionally asserts
     the executable was built and nothing was blacklisted as ``eager_only``, so
     a regression that pushes a model back to eager is caught.
     """

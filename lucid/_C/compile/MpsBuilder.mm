@@ -357,6 +357,22 @@ inline bool autodiff_may_stand_in(const TraceGraph& graph,
     return false;
 }
 
+// Why ``op_name`` cannot be lowered; empty when it can.  The eager-fallback
+// report repeats it.
+//
+// ``lstm`` is refused on purpose (LCD-1195): MPSGraph's LSTM op runs its own
+// ``tanh``, which loses small states, and its activations cannot be replaced by
+// ``tanh_graph``.  A recurrence built from MPSGraph ops instead, unrolled or a
+// ``forLoop``, was measured slower than the eager kernel.
+inline std::string lowering_gap(const std::string& op_name) {
+    if (op_name == "lstm")
+        return "op 'lstm' is not lowered: MPSGraph's LSTM op has an inaccurate tanh inside, "
+               "which loses small states";
+    if (find_emitter(op_name) == nullptr)
+        return "no emitter registered for op '" + op_name + "'";
+    return {};
+}
+
 inline std::string first_invalid_graph_op(const TraceGraph& graph,
                                           Device device,
                                           bool allow_host_const,
@@ -369,11 +385,11 @@ inline std::string first_invalid_graph_op(const TraceGraph& graph,
                 if (iid < 0)
                     return "op '" + op.name + "' has an unresolved input slot";
             }
-            if (find_emitter(op.name) == nullptr) {
+            if (std::string gap = lowering_gap(op.name); !gap.empty()) {
                 if (skip_empty && op.inputs.empty() &&
                     (!allow_host_const || result_is_a_host_constant(op.name)))
                     continue;
-                return "no emitter registered for op '" + op.name + "'";
+                return gap;
             }
         }
         return {};
@@ -966,14 +982,13 @@ CompiledExecutable* MpsBuilder::compile_trace(bool dynamic_batch,
         // appear as additional graph outputs (a single ``a, _ = x.split``
         // becomes a 2-output executable returning ``_`` to the user).
         // Liveness set for multi-output emitters (split / split_at / unbind /
-        // topk / lstm): an id is "consumed" iff it is needed to produce a graph
+        // topk): an id is "consumed" iff it is needed to produce a graph
         // output.  When the caller supplied ``explicit_outputs`` we compute
         // TRUE liveness by walking backward from those outputs through each
         // producing op's inputs.  This (a) marks a *returned* piece live even
         // when no later op consumes it (``return x[1:2]``), and (b) recognises
-        // a piece that flows only into a discarded result as DEAD — e.g. an
-        // LSTM's ``c_n`` that feeds a ``cat`` the user threw away — so the
-        // emitter can skip / bail on it.  Without explicit outputs (legacy
+        // a piece that flows only into a discarded result as DEAD, so the
+        // emitter can skip it.  Without explicit outputs (legacy
         // single-output path) fall back to the looser "consumed by some op".
         std::unordered_set<TensorId> trace_consumed;
         if (!explicit_outputs.empty()) {
@@ -1009,9 +1024,7 @@ CompiledExecutable* MpsBuilder::compile_trace(bool dynamic_batch,
         for (const auto& node : graph.ops) {
             // Dead-op elimination (liveness known ⇒ explicit_outputs given):
             // skip an op whose every output is dead.  It can't reach a graph
-            // output, and emitting it can force a crash-prone kernel — e.g. an
-            // LSTM cell trajectory (``produceCell``) feeding a discarded
-            // ``cat`` aborts the Metal LSTM kernel on some drivers.
+            // output.
             if (!explicit_outputs.empty() && !node.outputs.empty()) {
                 bool any_live = false;
                 for (const auto& meta : node.outputs)

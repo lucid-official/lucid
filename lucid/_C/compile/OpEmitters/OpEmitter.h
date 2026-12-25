@@ -91,7 +91,7 @@ public:
     Device device() const { return device_; }
 
     // Multi-output ops (``split`` / ``split_at`` / ``unbind`` / ``chunk``
-    // / ``topk`` / ``lstm`` …) can use this to skip building / binding
+    // / ``topk`` …) can use this to skip building / binding
     // pieces that no downstream op consumes.  ``consumed_inputs`` is
     // populated by :class:`MpsBuilder` before the emit loop as the union
     // of every op's input ids across the whole trace.  An output id NOT
@@ -168,7 +168,7 @@ private:
 // ``OpEmitter::emit`` returns ``bool`` and is responsible for binding
 // each of its outputs explicitly via :func:`BuilderContext::bind`.
 // Single-output ops bind ``node.outputs[0].id``; multi-output ops
-// (``split``, ``topk``, ``lstm``, ...) bind every consumed slot
+// (``split``, ``topk``, ...) bind every consumed slot
 // ``node.outputs[k].id``.  The builder does **not** auto-bind —
 // emitters own their output namespace.  ``true`` signals success;
 // ``false`` signals "unsupported under this configuration" and the

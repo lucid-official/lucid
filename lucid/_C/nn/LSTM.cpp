@@ -270,7 +270,6 @@ std::vector<TensorImplPtr> LstmBackward::forward(const TensorImplPtr& input_in,
     auto& be = backend::Dispatcher::for_device(input->device());
     const Dtype dt = input->dtype();
     const Device dev = input->device();
-    const int H = opts.hidden_size;
 
     std::vector<Storage> w_storages;
     w_storages.reserve(weights.size());
@@ -288,18 +287,10 @@ std::vector<TensorImplPtr> LstmBackward::forward(const TensorImplPtr& input_in,
     const Shape& hn_shape = shapes[1];
     const Shape& cn_shape = shapes[2];
 
-    // Open an OpScope so the trace sees ``lstm`` as a single 3-output
-    // op.  Attrs carry the shape parameters the compile-path emitter
-    // needs to set up the MPSGraph LSTMDescriptor.  Without this the
-    // C++ fused call would run invisible to the trace and downstream
-    // ops would treat its outputs as fresh external feeds.
+    // The trace records ``lstm`` as one three-output op, which the compile
+    // refuses by name (``lowering_gap`` in MpsBuilder.mm), so that the
+    // forward runs eagerly.  Unrecorded, its outputs would be frozen feeds.
     OpScopeFull scope{"lstm", dev, dt, out_shape};
-    scope.set_attr("hidden_size", static_cast<std::int64_t>(H));
-    scope.set_attr("num_layers", static_cast<std::int64_t>(opts.num_layers));
-    scope.set_attr("batch_first", opts.batch_first);
-    scope.set_attr("bidirectional", opts.bidirectional);
-    scope.set_attr("proj_size", static_cast<std::int64_t>(opts.proj_size));
-    scope.set_attr("has_bias", weights.size() >= 4);
 
     auto register_trace_outputs = [&](const TensorImplPtr& out_t, const TensorImplPtr& hn_t,
                                       const TensorImplPtr& cn_t) {

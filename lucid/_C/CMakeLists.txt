@@ -469,7 +469,6 @@ set(LUCID_OP_EMITTERS
     compile/OpEmitters/nn/Attention.mm
     compile/OpEmitters/nn/Embedding.mm
     compile/OpEmitters/nn/Spatial.mm
-    compile/OpEmitters/nn/Rnn.mm
     # special/ — compile-pipeline plumbing (factories, complex split,
     # nan_to_num, eager-fallback stubs)
     compile/OpEmitters/special/Complex.mm

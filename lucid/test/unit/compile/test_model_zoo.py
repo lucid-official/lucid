@@ -11,7 +11,7 @@ Coverage targets:
   * one classical CNN per architecture family (LeNet / VGG / ResNet /
     DenseNet / MobileNet / EfficientNet)
   * one transformer family (ViT)
-  * one recurrent family (custom LSTM)
+  * one recurrent family (an LSTM, which is not lowered and runs eagerly)
 
 Detection / generative / huge-scale variants are intentionally
 skipped — they take 30+ seconds each to build, which would bloat CI
@@ -31,9 +31,7 @@ pytestmark = pytest.mark.usefixtures("inference")
 
 
 class _LstmHead(nn.Module):
-    """Single-layer LSTM + Linear classifier — exercises the LSTM
-    emit path (single-layer / unidirectional / F32 / no-proj envelope).
-    """
+    """Single-layer LSTM + Linear classifier — its compile falls back to eager."""
 
     def __init__(self, input_size: int = 16, hidden_size: int = 32, n_classes: int = 10) -> None:
         super().__init__()

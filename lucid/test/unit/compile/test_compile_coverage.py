@@ -2,17 +2,16 @@
 
 ``test_model_zoo`` checks compile-vs-eager *parity*, but parity passes even
 when a model silently falls back to eager (eager-vs-eager == 0).  That blind
-spot let single-layer LSTM compile stay broken indefinitely.  This suite
+spot hides a broken lowering.  This suite
 instead asserts each model builds a real executable with **no** ``eager_only``
 signature, so any regression that pushes a representative model back to eager
 (an emitter returning false, a tracer change, a new un-emittable op in a
 forward) trips a test instead of hiding behind parity.
 
 Coverage spans the families this session brought into the compile envelope:
-classic + modern CNNs, a ViT, BERT / RoFormer (interleaved RoPE) / GPT-2, and
-a multi-layer bidirectional LSTM.  Inputs are deliberately small (64x64 images,
-tiny text configs) to keep CI fast — compile coverage is structural, not
-shape-dependent.
+classic + modern CNNs, a ViT, BERT / RoFormer (interleaved RoPE) / GPT-2.
+Inputs are deliberately small (64x64 images, tiny text configs) to keep CI
+fast — compile coverage is structural, not shape-dependent.
 """
 
 import pytest
@@ -50,17 +49,6 @@ def _text(cfg_cls: type, model_cls: type) -> nn.Module:
     return model_cls(cfg)
 
 
-class _LSTMHead(nn.Module):
-    def __init__(self) -> None:
-        super().__init__()
-        self.lstm = nn.LSTM(16, 32, num_layers=2, bidirectional=True)
-        self.fc = nn.Linear(64, 4)
-
-    def forward(self, x: lucid.Tensor) -> lucid.Tensor:
-        y, _ = self.lstm(x)
-        return self.fc(y[-1])
-
-
 # (id, factory, input factory) — every entry MUST compile with no eager fallback.
 _VISION_CASES = [
     pytest.param(
@@ -89,12 +77,6 @@ def test_vision_model_compiles(mk_model: object, mk_input: object) -> None:
 def test_text_model_compiles(mk_model: object, mk_input: object) -> None:
     # RoFormer's interleaved RoPE + BERT's masked attention reach compile now.
     assert_compiles(mk_model(), mk_input())
-
-
-def test_lstm_head_compiles() -> None:
-    # Multi-layer bidirectional LSTM — silently eager-fell-back before this
-    # session's multi-output / liveness fixes.
-    assert_compiles(_LSTMHead(), metal_tensor(8, 4, 16))
 
 
 def test_embedding_padding_idx_compiles() -> None:
