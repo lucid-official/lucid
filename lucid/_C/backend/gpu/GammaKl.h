@@ -532,8 +532,8 @@ void frame_backward(const thread Frame& f,
         const float c = (extra ? extra[i] : 0.0f) - 0.5f * w;
         if (i == f.dom) {
             const float through = c / (1.0f + u);
-            to_rest += through * (-1.0f / s);
-            to_s += through * (f.rest / (s * s));
+            to_rest += -through / s;
+            to_s += through / s * (f.rest / s);
         } else {
             gx[i] += c / x[i];
             to_s -= c / s;
@@ -999,6 +999,20 @@ float dirichlet_element(thread Column<KN>& c, float g) {
     if (blown)
         return grows;
     float value = share_lanes(c) ? dirichlet_shares(c, g) : dirichlet_distant(c, g);
+    // The NaN positions of the reverse pass for parameters outside [0, inf).
+    if (!finite) {
+        bool infinite = false, zero = false;
+        for (int i = 0; i < k; ++i) {
+            infinite = infinite || metal::isinf(c.a[i]);
+            zero = zero || c.a[i] == 0.0f;
+        }
+        for (int i = 0; i < k; ++i) {
+            if ((infinite && zero) || c.a[i] < 0.0f)
+                c.ga[i] = NAN;
+            if (infinite && zero)
+                c.gb[i] = NAN;
+        }
+    }
     if (paired)
         for (int i = 0; i < k; ++i)
             if (c.a[i] == kStandIn && c.b[i] == kStandIn)
