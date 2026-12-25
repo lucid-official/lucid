@@ -1070,6 +1070,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Behaviour change:** DIAMOND's world model imagines each frame from the action just sampled instead of the one before it, and burns in on all context frames but the last; the last column of `actions` is replaced by the policy's draw (LCD-1230).
+
+- **Behaviour change:** the `mean_flow` base_2, medium_2, large_2 and xlarge_2 presets now set the paper's guidance mix (effective scale 2.0, 2.0, 2.5, 2.5) (LCD-1231).
+
+- **Behaviour change:** MeanFlow no longer guides a sample whose label was dropped, or any sample when `labels` is None (LCD-1231).
+
+- **Behaviour change:** V-JEPA 2-AC freezes its encoder; `trainable_parameters()` returns the predictor alone, and the default LoRA targets leave the encoder out (LCD-1232).
+
+- **Behaviour change:** Flow Matching's diffusion path computes its variance with `expm1` and draws training times up to 1 - 1e-5 (LCD-1233).
+
 - **Behaviour change:** MaskFormer and Mask2Former divide the mask and dice terms by the segments of the whole batch and take one weighted cross-entropy over every query of the batch, on every decoder stage. A batch of one image is unchanged; a batch with unequal segment counts gives a different loss (LCD-1224).
 
 - **Behaviour change:** EfficientDet divides both loss terms by the positive anchors of the whole batch plus one, instead of averaging per-image ratios. A batch of one image is unchanged (LCD-1224).
