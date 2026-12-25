@@ -128,6 +128,10 @@
     },
     {
       "kind": "module",
+      "module": "lucid._ops.composite._pow2"
+    },
+    {
+      "kind": "module",
       "module": "lucid._ops.composite._rounding"
     },
     {
@@ -13898,6 +13902,10 @@
     },
     {
       "kind": "module",
+      "module": "lucid.peft.tuners.lora._mutated_init"
+    },
+    {
+      "kind": "module",
       "module": "lucid.peft.tuners.lora._parameter"
     },
     {
@@ -18848,6 +18856,10 @@
     },
     {
       "kind": "module",
+      "module": "lucid.peft._task_models"
+    },
+    {
+      "kind": "module",
       "module": "lucid.peft.tuners._host"
     },
     {
@@ -19529,6 +19541,10 @@
     {
       "kind": "module",
       "module": "lucid.peft._peft_model"
+    },
+    {
+      "kind": "module",
+      "module": "lucid.peft.tuners.lora._mutated_init"
     }
   ],
   "lucid.peft._state_dict.set_peft_model_state_dict": [
