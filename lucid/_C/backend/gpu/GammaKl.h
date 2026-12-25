@@ -421,7 +421,592 @@ inline Du<N> excess(Du<N> x, Du<N> y, Du<N> d) {
     deviance_pair(x, y, d, h0, big0);
     return xk * big_far + far + gaps - x * big0;
 }
+
+// log(a / s), also where the quotient underflows.
+inline float log_quotient(float a, float s) {
+    float q = a / s;
+    return q < kTiny ? ln_(a) - ln_(s) : ln_(q);
+}
 )MSL";
+
+// The Dirichlet element: _dirichlet_kl_plain, one form.
+// Its statements are those of ../cpu/GammaKl.h in MSL, which cannot include that
+// header (no double, address spaces); the clone detector is told so.
+// jscpd:ignore-start
+inline constexpr const char* kDirichletSrc = R"MSL(
+#pragma clang fp contract(off)
+
+constant float kCentredFrom = 10.0f;
+constant float kShiftFrom = 1.0f;
+constant float kNearV = 0.5f;
+constant float kShareVClimb = 0.3f;
+
+// The work arrays of one column of K components.
+template <int KN>
+struct Column {
+    int k;
+    float a[KN], b[KN];    // the operands
+    float ga[KN], gb[KN];  // their cotangents
+    float share_a[KN], drem_a[KN], share_b[KN], drem_b[KN];
+    float w0[KN], w1[KN], w2[KN], w3[KN], w4[KN], w5[KN], w6[KN], w7[KN];
+};
+
+// The index of the largest of x, the first of equals.
+inline int dominant(const thread float* x, int k) {
+    int at = 0;
+    for (int i = 1; i < k; ++i)
+        if (x[i] > x[at])
+            at = i;
+    return at;
+}
+
+// The Stirling frame of one concentration vector: its totals, and on a centred
+// vector (positive, a finite total from 10) the log shares and R = log B - sum
+// x log(x/s) with the slopes a backward needs.
+struct Frame {
+    float total = 0.0f;
+    bool big = false;
+    int dom = 0;
+    float rest = 0.0f;  // the sum of all but the largest
+    float tail = 0.0f;
+    float tail_ds = 0.0f;
+};
+
+Frame frame(const thread float* x, int k, thread float* share, thread float* drem) {
+    Frame f;
+    for (int i = 0; i < k; ++i)
+        f.total += x[i];
+    float low = x[0];
+    for (int i = 1; i < k; ++i)
+        low = metal::min(low, x[i]);
+    f.big = low > 0.0f && metal::isfinite(f.total) && f.total >= kCentredFrom;
+    if (!f.big)
+        return f;
+
+    const float s = f.total;
+    f.dom = dominant(x, k);
+    for (int i = 0; i < k; ++i)
+        if (i != f.dom)
+            f.rest += x[i];
+    float shares = 0.0f, remainders = 0.0f;
+    for (int i = 0; i < k; ++i) {
+        const float z = x[i];
+        share[i] = i == f.dom ? log1p_f(-f.rest / s) : log_quotient(z, s);
+        shares += share[i];
+        const bool sub = z < kSeriesFrom && over_reciprocal(z);
+        float rem;
+        if (z >= kSeriesFrom)
+            rem = s_series_f(z);
+        else if (sub)
+            rem = -0.5f * ln_(z) - kHalfLog2Pi;
+        else
+            rem = lgamma_f(z) - ((z - 0.5f) * ln_(z) - z + kHalfLog2Pi);
+        remainders += rem;
+        if (z >= kShiftFrom)
+            drem[i] = -d_from_one(z);
+        else if (sub)
+            drem[i] = -0.5f / z;
+        else
+            drem[i] = digamma_f(z) - ln_(z) + 0.5f / z;
+    }
+    const float half_km = 0.5f * float(k - 1);
+    f.tail = -0.5f * shares + half_km * (kLog2Pi - ln_(s)) + remainders - s_series_f(s);
+    f.tail_ds = -half_km / s + d_from_one(s);
+    return f;
+}
+
+// Send the cotangent ``w`` of a centred frame's tail, and ``extra`` of its
+// shares (nullptr for none), to the components ``gx``.
+void frame_backward(const thread Frame& f,
+                    const thread float* x,
+                    int k,
+                    const thread float* drem,
+                    float w,
+                    const thread float* extra,
+                    thread float* gx) {
+    const float s = f.total;
+    const float u = -f.rest / s;
+    float to_s = w * f.tail_ds, to_rest = 0.0f;
+    for (int i = 0; i < k; ++i) {
+        gx[i] += w * drem[i];
+        const float c = (extra ? extra[i] : 0.0f) - 0.5f * w;
+        if (i == f.dom) {
+            const float through = c / (1.0f + u);
+            to_rest += through * (-1.0f / s);
+            to_s += through * (f.rest / (s * s));
+        } else {
+            gx[i] += c / x[i];
+            to_s -= c / s;
+        }
+    }
+    for (int i = 0; i < k; ++i)
+        gx[i] += i == f.dom ? to_s : to_s + to_rest;
+}
+
+// ``g`` times the slopes of log B(x), centred or plain, added to ``gx``.
+// ``share`` and ``drem`` are the frame's; ``work`` is k floats.
+void log_beta_backward(const thread Frame& f,
+                       const thread float* x,
+                       int k,
+                       const thread float* share,
+                       const thread float* drem,
+                       float g,
+                       thread float* work,
+                       thread float* gx) {
+    if (f.big) {
+        for (int i = 0; i < k; ++i) {
+            gx[i] += g * share[i];
+            work[i] = g * x[i];
+        }
+        frame_backward(f, x, k, drem, g, work, gx);
+        return;
+    }
+    const float total = g * digamma_f(f.total);
+    for (int i = 0; i < k; ++i)
+        gx[i] += g * digamma_f(x[i]) - total;
+}
+
+float
+log_beta_value(const thread Frame& f, const thread float* x, int k, const thread float* share) {
+    float out = 0.0f;
+    if (f.big) {
+        for (int i = 0; i < k; ++i)
+            out += x[i] * share[i];
+        return out + f.tail;
+    }
+    for (int i = 0; i < k; ++i)
+        out += lgamma_f(x[i]);
+    return out - lgamma_f(f.total);
+}
+
+// The share form: sum bd0(b_i, s_b a_i / s_a) + sum E(b_i, a_i) - E(s_b, s_a).
+template <int KN>
+float dirichlet_shares(thread Column<KN>& c, float g) {
+    const int k = c.k;
+    const thread float* a = c.a;
+    const thread float* b = c.b;
+    float sa = 0.0f, sb = 0.0f, sd = 0.0f;
+    for (int i = 0; i < k; ++i) {
+        sa += a[i];
+        sb += b[i];
+        sd += b[i] - a[i];
+    }
+    const int dom = dominant(a, k);
+    const float q = sd / sa;
+    float others = 0.0f;
+    for (int i = 0; i < k; ++i)
+        if (i != dom)
+            others += (b[i] - a[i]) - a[i] * q;
+
+    float value = 0.0f, excesses = 0.0f;
+    thread float* px = c.w0;
+    thread float* pm = c.w1;
+    thread float* pg = c.w2;
+    thread float* ex = c.w3;
+    thread float* ey = c.w4;
+    thread float* ed = c.w5;
+    for (int i = 0; i < k; ++i) {
+        const float d = b[i] - a[i];
+        const float gap = i == dom ? -others : d - a[i] * q;
+        const D3 dev = bd0_gap(var<3>(b[i], 0), var<3>(sb * (a[i] / sa), 1), var<3>(gap, 2));
+        const D3 e = excess(var<3>(a[i], 0), var<3>(b[i], 1), var<3>(d, 2));
+        value += dev.v;
+        excesses += e.v;
+        {
+            px[i] = g * dev.d[0];
+            pm[i] = g * dev.d[1];
+            pg[i] = g * dev.d[2];
+            ex[i] = g * e.d[0];
+            ey[i] = g * e.d[1];
+            ed[i] = g * e.d[2];
+        }
+    }
+    const D3 total = excess(var<3>(sa, 0), var<3>(sb, 1), var<3>(sd, 2));
+    // The plain form's order: the total's excess comes out last.
+    value = value + excesses - total.v;
+    {
+        const float at_dom = pg[dom];
+        // The means' cotangents against the share each component has in s_a: the
+        // dominant one's own is read as the share the others have.
+        float to_q = 0.0f, shared = 0.0f, others_share = 0.0f, to_sb = 0.0f, rest = 0.0f;
+        for (int i = 0; i < k; ++i) {
+            pg[i] = i == dom ? 0.0f : pg[i] - at_dom;
+            to_q -= pg[i] * a[i];
+            const float share = a[i] / sa;
+            shared += pm[i] * (sb / sa) * share;
+            to_sb += pm[i] * share;
+            if (i != dom) {
+                others_share += pm[i] * (sb / sa) * share;
+                rest += share;
+            }
+        }
+        const float t0 = g * total.d[0], t1 = g * total.d[1], t2 = g * total.d[2];
+        const float through_q = to_q / sa;
+        for (int i = 0; i < k; ++i) {
+            const float means =
+                i == dom ? pm[i] * (sb / sa) * rest - others_share : pm[i] * (sb / sa) - shared;
+            const float difference = pg[i] + (ed[i] - t2) + through_q;
+            c.ga[i] = -pg[i] * q - through_q * q + means + (ex[i] - t0) - difference;
+            c.gb[i] = px[i] + (ey[i] - t1) + to_sb + difference;
+        }
+    }
+    return value;
+}
+
+// D(z), for a row of the distant form.
+float distant_d(float z) {
+    if (z >= kSeriesFrom)
+        return d_series_f(z);
+    // Below 1, psi(z) = psi(1 + z) - 1/z keeps the slope finite.
+    if (z < 1.0f)
+        return ln_(z) + 0.5f / z - digamma_f(z + 1.0f);
+    return ln_(z) - 0.5f / z - digamma_f(z);
+}
+
+// ``c D'(z)`` of the same row, with c inside the divisions by z.
+float distant_d_cotangent(float c, float z) {
+    if (z >= kSeriesFrom)
+        return c * d_series(var<1>(z, 0)).d[0];
+    if (z < 1.0f)
+        return c / z - 0.5f * c / z / z - c * trigamma_f(z + 1.0f);
+    return c / z + 0.5f * c / z / z - digamma_cot(c, z);
+}
+
+// out[i] += times(cot_i, x_i) - times(sum cot, total) with cot = g (p - q): the dominant
+// component's own part of the sum is paired with its own term, so the two cancel.
+inline float cot_times(float cot, float z, bool closed) {
+    return closed ? digamma_cot(cot, z) : distant_d_cotangent(cot, z);
+}
+inline void add_against_total(thread float* out,
+                              const thread float* x,
+                              const thread float* p,
+                              const thread float* q,
+                              float g,
+                              int k,
+                              int dom,
+                              float total,
+                              bool closed) {
+    float others = 0.0f;
+    for (int i = 0; i < k; ++i)
+        if (i != dom)
+            others += g * (p[i] - q[i]);
+    float at_dom = g * (p[dom] - q[dom]);
+    float all = others + at_dom;
+    for (int i = 0; i < k; ++i)
+        if (i != dom)
+            out[i] += cot_times(g * (p[i] - q[i]), x[i], closed) - cot_times(all, total, closed);
+    out[dom] += (cot_times(at_dom, x[dom], closed) - cot_times(at_dom, total, closed)) -
+                cot_times(others, total, closed);
+}
+
+// The closed form ln B(b) - ln B(a) + sum (a_i - b_i)(psi(a_i) - psi(s_a)).
+template <int KN>
+float dirichlet_closed(thread Column<KN>& c, const thread Frame& fa, const thread Frame& fb, float g) {
+    const int k = c.k;
+    const thread float* a = c.a;
+    const thread float* b = c.b;
+    const float psi_a = digamma_f(fa.total);
+    float value = 0.0f;
+    for (int i = 0; i < k; ++i) {
+        value += (a[i] - b[i]) * (digamma_f(a[i]) - psi_a);
+    }
+    // Two plain log-betas are paired term by term: equal components cancel exactly.
+    if (!fa.big && !fb.big) {
+        for (int i = 0; i < k; ++i)
+            value += lgamma_f(b[i]) - lgamma_f(a[i]);
+        value -= lgamma_f(fb.total) - lgamma_f(fa.total);
+    } else {
+        value += log_beta_value(fb, b, k, c.share_b) - log_beta_value(fa, a, k, c.share_a);
+    }
+    {
+        // d/da_i = (a_i - b_i) psi'(a_i) - psi'(s_a) sum (a - b): the psi of ln B(a)
+        // and of the sum cancel.
+        for (int i = 0; i < k; ++i)
+            c.ga[i] = 0.0f;
+        add_against_total(c.ga, a, a, b, g, k, dominant(a, k), fa.total, true);
+        // d/db_i = psi(b_i) - psi(s_b) - (psi(a_i) - psi(s_a)).
+        if (fb.big) {
+            for (int i = 0; i < k; ++i)
+                c.gb[i] = -g * (digamma_f(a[i]) - psi_a);
+            log_beta_backward(fb, b, k, c.share_b, c.drem_b, g, c.w0, c.gb);
+        } else {
+            const float psi_b = digamma_f(fb.total);
+            for (int i = 0; i < k; ++i)
+                c.gb[i] = g * ((digamma_f(b[i]) - psi_b) - (digamma_f(a[i]) - psi_a));
+        }
+    }
+    return value;
+}
+
+// What the rows of the regrouped distant form share, and what they accumulate
+// for the reverse pass.
+struct Distant {
+    Frame fa, fb;
+    float sa = 0.0f, sb = 0.0f, rest_dom = 0.0f, mean_e = 0.0f, d_total = 0.0f;
+    float lowest = INFINITY;
+    float to_ebar = 0.0f, to_sb = 0.0f;
+};
+
+// The shares and the ratios against the dominant component's, into c.w0..w2.
+template <int KN>
+void distant_ratios(thread Column<KN>& c, thread Distant& s) {
+    const int k = c.k;
+    const int dom = s.fa.dom;
+    const thread float* a = c.a;
+    const thread float* b = c.b;
+    thread float* rho = c.w0;
+    thread float* r = c.w1;
+    thread float* e = c.w2;
+    for (int i = 0; i < k; ++i) {
+        rho[i] = a[i] / s.sa;
+        r[i] = b[i] / a[i];
+        s.lowest = metal::min(s.lowest, float(r[i]));
+        if (i != dom)
+            s.rest_dom += rho[i];
+    }
+    for (int i = 0; i < k; ++i) {
+        e[i] = r[i] - r[dom];
+        s.mean_e += rho[i] * e[i];
+    }
+}
+
+// bd0(b_i, mean) of one row and, with kGrad, its slopes.
+struct Deviance {
+    float value = 0.0f, by_b = 0.0f, by_mean = 0.0f, by_gap = 0.0f, by_share = 0.0f, by_sb = 0.0f;
+};
+
+Deviance distant_deviance(float b, float mean, float gap, float sb, float share) {
+    Deviance out;
+    if (mean < kTiny) {
+        const float logs = ln_(b) - ln_(sb) - share;
+        out.value = b * logs - gap;
+        out.by_b = logs + 1.0f;
+        out.by_sb = -b / sb;
+        out.by_share = -b;
+        out.by_gap = -1.0f;
+    } else {
+        const D3 dev = bd0_gap(var<3>(b, 0), var<3>(mean, 1), var<3>(gap, 2));
+        out.value = dev.v;
+        out.by_b = dev.d[0];
+        out.by_mean = dev.d[1];
+        out.by_gap = dev.d[2];
+    }
+    return out;
+}
+
+// The term of component i; with kGrad its slopes go to c.ga, c.gb and c.w3..w7.
+template <int KN>
+float distant_row(thread Column<KN>& c, thread Distant& s, int i, float g) {
+    const thread float* a = c.a;
+    const thread float* b = c.b;
+    const thread float* rho = c.w0;
+    const thread float* r = c.w1, *e = c.w2;
+    const float exact = a[i] * (e[i] - s.mean_e);
+    const float mean = s.sb * rho[i];
+    const bool is_exact = metal::isfinite(exact) && s.lowest > kRatioFloor;
+    const float gap = is_exact ? exact : b[i] - mean;
+    const float rest = i == s.fa.dom ? s.rest_dom : 1.0f - rho[i];
+    const float d_row = distant_d(a[i]);
+    const Deviance dev = distant_deviance(b[i], mean, gap, s.sb, c.share_a[i]);
+    {
+        thread float* to_e = c.w3;
+        thread float* to_rho = c.w4;
+        thread float* to_r = c.w5;
+        thread float* to_share = c.w6;
+        thread float* to_rest = c.w7;
+        const float slope = g * (d_row - s.d_total);
+        c.gb[i] += slope + g * dev.by_b;
+        c.ga[i] -= slope;
+        to_rest[i] = g * 0.5f * r[i];
+        to_r[i] = g * 0.5f * rest;
+        to_share[i] = g * dev.by_share;
+        s.to_sb += g * dev.by_sb;
+        const float to_gap = g * dev.by_gap;
+        float to_mean = g * dev.by_mean;
+        if (is_exact) {
+            c.ga[i] += to_gap * (e[i] - s.mean_e);
+            to_e[i] = to_gap * a[i];
+            s.to_ebar -= to_gap * a[i];
+        } else {
+            c.gb[i] += to_gap;
+            to_mean -= to_gap;
+            to_e[i] = 0.0f;
+        }
+        s.to_sb += to_mean * rho[i];
+        to_rho[i] = to_mean * s.sb;
+    }
+    return dev.value + 0.5f * r[i] * rest + (b[i] - a[i]) * (d_row - s.d_total);
+}
+
+// From the cotangents of the gaps, rests and means to those of r and rho.
+template <int KN>
+void distant_back_to_ratios(thread Column<KN>& c, const thread Distant& s) {
+    const int k = c.k;
+    const int dom = s.fa.dom;
+    const thread float* rho = c.w0;
+    const thread float* e = c.w2, *to_e = c.w3, *to_rest = c.w7;
+    thread float* to_rho = c.w4;
+    thread float* to_r = c.w5;
+    float to_r_dom = 0.0f;
+    // The dominant component's ratio is the one the others are read against.
+    for (int i = 0; i < k; ++i) {
+        const float whole = to_e[i] + s.to_ebar * rho[i];
+        to_rho[i] += s.to_ebar * e[i];
+        if (i != dom) {
+            to_r[i] += whole;
+            to_r_dom -= whole;
+        }
+    }
+    to_r[dom] += to_r_dom;
+    for (int i = 0; i < k; ++i) {
+        if (i != dom) {
+            to_rho[i] -= to_rest[i];
+            continue;
+        }
+        for (int j = 0; j < k; ++j)
+            if (j != dom)
+                to_rho[j] += to_rest[dom];
+    }
+}
+
+// The reverse pass past the rows: ratios, shares, D(s_a) and the two tails.
+template <int KN>
+void distant_backward(thread Column<KN>& c, const thread Distant& s, float g) {
+    const int k = c.k;
+    const thread float* a = c.a;
+    const thread float* b = c.b;
+    const thread float* rho = c.w0;
+    const thread float* r = c.w1, *to_rho = c.w4, *to_r = c.w5;
+    distant_back_to_ratios(c, s);
+    const int dom = s.fa.dom;
+    float shared = 0.0f, others_share = 0.0f;
+    for (int i = 0; i < k; ++i) {
+        shared += to_rho[i] * rho[i];
+        if (i != dom)
+            others_share += to_rho[i] * rho[i];
+    }
+    for (int i = 0; i < k; ++i) {
+        c.gb[i] += to_r[i] / a[i] + s.to_sb;
+        c.ga[i] -= to_r[i] * r[i] / a[i];
+        const float through_s =
+            i == dom ? to_rho[i] * s.rest_dom - others_share : to_rho[i] - shared;
+        c.ga[i] += through_s / s.sa;
+    }
+    add_against_total(c.ga, a, b, a, g, k, dom, s.sa, false);
+    frame_backward(s.fa, a, k, c.drem_a, -g, c.w6, c.ga);
+    if (s.fb.big) {
+        frame_backward(s.fb, b, k, c.drem_b, g, nullptr, c.gb);
+        return;
+    }
+    log_beta_backward(s.fb, b, k, c.share_b, c.drem_b, g, c.w0, c.gb);
+    for (int i = 0; i < k; ++i)
+        c.gb[i] -= g * ln_(b[i] / s.sb);
+}
+
+// Laws that are not close: the closed form, or from s_a = 10 its regrouping.
+template <int KN>
+float dirichlet_distant(thread Column<KN>& c, float g) {
+    const int k = c.k;
+    const thread float* a = c.a;
+    const thread float* b = c.b;
+    Distant s;
+    s.fa = frame(a, k, c.share_a, c.drem_a);
+    s.fb = frame(b, k, c.share_b, c.drem_b);
+    bool lanes = s.fa.big && metal::isfinite(s.fb.total);
+    for (int i = 0; lanes && i < k; ++i)
+        lanes = metal::isfinite(float(b[i]) / float(a[i]));
+    {
+        for (int i = 0; i < k; ++i)
+            c.ga[i] = 0.0f;
+        for (int i = 0; i < k; ++i)
+            c.gb[i] = 0.0f;
+    }
+
+    if (!lanes)
+        return dirichlet_closed(c, s.fa, s.fb, g);
+
+    s.sa = s.fa.total;
+    s.sb = s.fb.total;
+    distant_ratios(c, s);
+    s.d_total = distant_d(s.sa);
+    float value = 0.0f;
+    for (int i = 0; i < k; ++i)
+        value += distant_row(c, s, i, g);
+
+    const float half_km = 0.5f * float(k - 1);
+    float tail_b = s.fb.tail;
+    if (!s.fb.big) {
+        tail_b = log_beta_value(s.fb, b, k, c.share_b);
+        for (int i = 0; i < k; ++i)
+            tail_b -= b[i] * ln_(b[i] / s.sb);
+    }
+    value = value + tail_b - s.fa.tail - half_km;
+    distant_backward(c, s, g);
+    return value;
+}
+
+// The share form covers laws that are close in every component.
+template <int KN>
+bool share_lanes(const thread Column<KN>& c) {
+    float sa = 0.0f, sb = 0.0f;
+    bool lanes = true;
+    for (int i = 0; i < c.k; ++i) {
+        sa += c.a[i];
+        sb += c.b[i];
+        const float x = c.a[i], y = c.b[i];
+        const float window = x >= 6.0f && y >= 6.0f ? kNearV : kShareVClimb;
+        lanes = lanes && x > 0.0f && y > 0.0f && metal::fabs(y - x) < window * (x + y);
+    }
+    return lanes && metal::isfinite(sa) && metal::isfinite(sb);
+}
+
+
+// One batch element of _dirichlet_kl_plain: c.a and c.b hold the operands; c.ga
+// and c.gb receive g times the slopes.
+template <int KN>
+float dirichlet_element(thread Column<KN>& c, float g) {
+    const int k = c.k;
+    bool finite = true;
+    for (int i = 0; i < k; ++i)
+        finite = finite && c.a[i] >= 0.0f && c.b[i] >= 0.0f && metal::isfinite(c.a[i]) &&
+                 metal::isfinite(c.b[i]);
+    bool blown = false, paired = false;
+    float grows = 0.0f;
+    for (int i = 0; i < k; ++i) {
+        float a = c.a[i], b = c.b[i];
+        c.ga[i] = 0.0f;
+        c.gb[i] = 0.0f;
+        if (a == 0.0f && b == 0.0f) {
+            // One tiny number in both laws: the component drops out, no slope.
+            paired = true;
+            c.a[i] = c.b[i] = kStandIn;
+            continue;
+        }
+        if (!finite)
+            continue;
+        if (over_reciprocal(a) && metal::isinf(b / a)) {
+            blown = true;
+            grows += b / a;
+            c.gb[i] = g / a;
+            c.ga[i] = -g * (b / a) / a;
+        } else if (b == 0.0f && a > 0.0f) {
+            blown = true;
+            grows += a / b;
+            c.ga[i] = g / b;
+            c.gb[i] = -g * (a / b) / b;
+        }
+    }
+    if (blown)
+        return grows;
+    float value = share_lanes(c) ? dirichlet_shares(c, g) : dirichlet_distant(c, g);
+    if (paired)
+        for (int i = 0; i < k; ++i)
+            if (c.a[i] == kStandIn && c.b[i] == kStandIn)
+                c.ga[i] = c.gb[i] = 0.0f;
+    return value;
+}
+)MSL";
+// jscpd:ignore-end
 
 // The Gamma element: _gamma_kl_limits and _gamma_kl_plain, one branch.
 inline constexpr const char* kGammaSrc = R"MSL(
@@ -484,12 +1069,6 @@ inline D4 times_digamma_remainder(D4 c, D4 z) {
     for (int i = 0; i < 4; ++i)
         o.d[i] = times_slope(c.d[i], d) + times_slope(z.d[i], by_z);
     return o;
-}
-
-// log(a / s), also where the quotient underflows.
-inline float log_quotient(float a, float s) {
-    float q = a / s;
-    return q < kTiny ? ln_(a) - ln_(s) : ln_(q);
 }
 
 // bd0 with its exact slopes log(x/m) and 1 - x/m, read from t = (x - m)/m.
@@ -623,6 +1202,11 @@ inline const std::string& gamma_header() {
     return src;
 }
 
+inline const std::string& dirichlet_header() {
+    static const std::string src = lanczos_src() + kCommonSrc + kDirichletSrc;
+    return src;
+}
+
 inline mx::fast::CustomKernelFunction make(const char* name,
                                            const std::vector<std::string>& inputs,
                                            const std::vector<std::string>& outputs,
@@ -634,6 +1218,61 @@ inline mx::fast::CustomKernelFunction make(const char* name,
 }
 
 }  // namespace gamma_kl_detail
+
+namespace gamma_kl_detail {
+
+// ``a_`` / ``b_`` are (K, n); the column of element ``elem`` in thread memory.
+inline constexpr const char* kColumnSrc = R"MSL(
+    uint n = a_shape[1];
+    Column<KN> c;
+    c.k = KN;
+    for (int i = 0; i < KN; ++i) {
+        c.a[i] = a[i * n + elem];
+        c.b[i] = b[i * n + elem];
+    }
+)MSL";
+
+// The element index over the batch (the second axis of ``a``).
+inline constexpr const char* kBatchElemSrc = R"MSL(
+    uint elem = thread_position_in_grid.x + thread_position_in_grid.y * threads_per_grid.x;
+    if (elem >= uint(a_shape[1]))
+        return;
+)MSL";
+
+}  // namespace gamma_kl_detail
+
+// ``KL(Dir(a) || Dir(b))`` of float32 (K, n) arrays, and with ``grad`` (n) the cotangents.
+inline std::vector<::mlx::core::array> dirichlet_kl_kernel_call(
+    const ::mlx::core::array& a, const ::mlx::core::array& b, const ::mlx::core::array* grad) {
+    namespace mx = ::mlx::core;
+    const int components = a.shape(0);
+    const std::size_t n = a.size() / static_cast<std::size_t>(components);
+    static const auto value = mx::fast::metal_kernel(
+        "lucid_dirichlet_kl", {"a", "b"}, {"out"},
+        std::string(gamma_kl_detail::kBatchElemSrc) + gamma_kl_detail::kColumnSrc +
+            "    out[elem] = dirichlet_element(c, 0.0f);\n",
+        gamma_kl_detail::dirichlet_header(), true, false, mx::CompileOptions{});
+    static const auto slopes = mx::fast::metal_kernel(
+        "lucid_dirichlet_kl_grad", {"a", "b", "g"}, {"ga", "gb"},
+        std::string(gamma_kl_detail::kBatchElemSrc) + gamma_kl_detail::kColumnSrc + R"(
+    dirichlet_element(c, g[elem]);
+    for (int i = 0; i < KN; ++i) {
+        ga[i * n + elem] = c.ga[i];
+        gb[i * n + elem] = c.gb[i];
+    }
+)",
+        gamma_kl_detail::dirichlet_header(), true, false, mx::CompileOptions{});
+    const mx::Shape two{components, static_cast<mx::ShapeElem>(n)};
+    const auto launch = backend::metal_launch_1d(n);
+    std::vector<mx::array> ins{mx::reshape(a, two), mx::reshape(b, two)};
+    std::vector<std::pair<std::string, mx::fast::TemplateArg>> args{{"KN", components}};
+    if (grad == nullptr)
+        return value(ins, {mx::Shape{static_cast<mx::ShapeElem>(n)}}, {mx::float32}, launch.grid,
+                     launch.threadgroup, args, std::nullopt, false, {});
+    ins.push_back(mx::flatten(*grad));
+    return slopes(ins, {two, two}, {mx::float32, mx::float32}, launch.grid, launch.threadgroup,
+                  args, std::nullopt, false, {});
+}
 
 // ``KL(Gamma || Gamma)`` of float32 arrays of one shape; {ap, bp, aq, bq}.
 inline ::mlx::core::array gamma_kl_kernel(const std::vector<::mlx::core::array>& params) {

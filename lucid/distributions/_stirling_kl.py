@@ -336,10 +336,14 @@ _DIRICHLET_KERNEL_RANGE = (1e-12, 1e12)
 _GAMMA_KERNEL_RANGE = (1e-18, 1e18)
 
 
-def _runs_gamma_metal(x: Tensor) -> bool:
-    """Whether the Metal Gamma kernel answers: an eager float32 call.
+# The most components one Metal thread holds; more take the plain form.
+_METAL_MAX_COMPONENTS = 64
 
-    The kernel takes every parameter, the limits included, so nothing is read back to the host.
+
+def _runs_metal(x: Tensor) -> bool:
+    """Whether the Metal kernels answer: an eager float32 call.
+
+    They take every parameter, the limits included, so nothing is read back to the host.
     """
     return (
         x.device.type == "metal"
@@ -432,7 +436,9 @@ class _GammaKl(Function):
 def _dirichlet_kl_components(a: Tensor, b: Tensor) -> Tensor:
     """``KL(Dir(a) || Dir(b))`` of components ``(K, *batch)``."""
     # An event size of 0 has nothing for a kernel to loop over.
-    if not (a.shape[0] > 0 and _runs_kernel(_DIRICHLET_KERNEL_RANGE, a, b)):
+    k = a.shape[0]
+    metal = _runs_metal(a) and k <= _METAL_MAX_COMPONENTS
+    if not (k > 0 and (metal or _runs_kernel(_DIRICHLET_KERNEL_RANGE, a, b))):
         return _dirichlet_kl_plain(a, b)
     out = _DirichletKl.apply(a, b)
     assert isinstance(out, Tensor)
@@ -612,7 +618,7 @@ def _gamma_kl_plain(a_p: Tensor, b_p: Tensor, a_q: Tensor, b_q: Tensor) -> Tenso
 
 
 def _gamma_kl_impl(a_p: Tensor, b_p: Tensor, a_q: Tensor, b_q: Tensor) -> Tensor:
-    if not (_runs_gamma_metal(a_p) or _runs_kernel(_GAMMA_KERNEL_RANGE, a_p, b_p, a_q, b_q)):
+    if not (_runs_metal(a_p) or _runs_kernel(_GAMMA_KERNEL_RANGE, a_p, b_p, a_q, b_q)):
         return _gamma_kl_plain(a_p, b_p, a_q, b_q)
     out = _GammaKl.apply(a_p, b_p, a_q, b_q)
     assert isinstance(out, Tensor)

@@ -522,15 +522,35 @@ Storage GpuBackend::reduce_class_loss(const ::mlx::core::array& values,
     return ::mlx::core::reshape(scaled, grad_shape);
 }
 
-// Metal runs the Dirichlet / Beta KL as the plain-op form
-// (lucid/distributions/_stirling_kl.py): there is no kernel for it (LCD-1050).
-Storage GpuBackend::dirichlet_kl(const Storage&, const Storage&, const Shape&, Dtype) {
-    ErrorBuilder("gpu_backend::dirichlet_kl").not_implemented("no Metal kernel");
+Storage GpuBackend::dirichlet_kl(const Storage& a, const Storage& b, const Shape& shape, Dtype dt) {
+    if (dt != Dtype::F32 || shape.front() > gpu::kDirichletKlMaxComponents)
+        ErrorBuilder("gpu_backend::dirichlet_kl").not_implemented("float32, at most 64 components");
+    const Shape batch(shape.begin() + 1, shape.end());
+    const auto& x = *std::get<GpuStorage>(a).arr;
+    const auto& y = *std::get<GpuStorage>(b).arr;
+    const auto mlx_batch = gpu::to_mlx_shape(batch);
+    if (x.size() == 0)
+        return Storage{gpu::wrap_mlx_array(::mlx::core::zeros(mlx_batch, x.dtype()), dt)};
+    auto out = gpu::dirichlet_kl_kernel_call(x, y, nullptr)[0];
+    return Storage{gpu::wrap_mlx_array(
+        ::mlx::core::contiguous(::mlx::core::reshape(out, mlx_batch)), dt)};
 }
 
 std::vector<Storage> GpuBackend::dirichlet_kl_backward(
-    const Storage&, const Storage&, const Storage&, const Shape&, Dtype) {
-    ErrorBuilder("gpu_backend::dirichlet_kl_backward").not_implemented("no Metal kernel");
+    const Storage& a, const Storage& b, const Storage& grad, const Shape& shape, Dtype dt) {
+    if (dt != Dtype::F32 || shape.front() > gpu::kDirichletKlMaxComponents)
+        ErrorBuilder("gpu_backend::dirichlet_kl_backward")
+            .not_implemented("float32, at most 64 components");
+    const auto& x = *std::get<GpuStorage>(a).arr;
+    const auto& y = *std::get<GpuStorage>(b).arr;
+    std::vector<::mlx::core::array> grads{x, y};
+    if (x.size() != 0)
+        grads = gpu::dirichlet_kl_kernel_call(x, y, &*std::get<GpuStorage>(grad).arr);
+    std::vector<Storage> out;
+    for (const auto& g : grads)
+        out.emplace_back(gpu::wrap_mlx_array(
+            ::mlx::core::contiguous(::mlx::core::reshape(g, x.shape())), dt));
+    return out;
 }
 
 Storage GpuBackend::gamma_kl(const std::vector<Storage>& params, const Shape&, Dtype dt) {
