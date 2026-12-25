@@ -2736,6 +2736,7 @@ def real_copy(tmp_path_factory: pytest.TempPathFactory) -> Path:
     _clone(root, "tools", ".githooks", "scripts", ".github", "pyproject.toml", "lucid")
     _clone(root, ".gitignore", "setup.py")  # E-VERIFY-CPP's key and trigger read setup.py
     _clone(root, "web/scripts")  # D-SCRIPTS-LINT's scope: a glob that matches nothing is a finding
+    _clone(root, "web/src", "web/content")  # D-WEB-WORDS' scope, likewise
     finder = REPO / ".venv/lib/python3.14/site-packages/_lucid_worktree_finder.py"
     if finder.exists():  # a worktree's light venv pins lucid and tools to the worktree
         _clone(root, ".venv")
@@ -2759,6 +2760,7 @@ _SRC = "tools/check_source_rules.py"
 _NUM = "tools/check_numpy_h4.py"
 _CPP = "tools/check_cpp_layers.py"
 _WEB = "tools/check_web_scripts_lint.py"
+_API = "tools/check_api_surface.py"
 _TSR ="lucid/test/unit/test_source_rules.py"
 _TCC = "lucid/test/unit/test_check_cpp_layers.py"
 _QG = "tools/quality_gate/__main__.py"
@@ -2766,7 +2768,8 @@ _CODE = "tools/rules/registry/code.toml"
 _ENG = "tools/rules/registry/engine.toml"
 _META = "tools/rules/registry/meta.toml"
 _TRIGGER = (
-    'run = ["{py}", "tools/check_source_rules.py", "{changed}"]\ntrigger = ["lucid/**", "tools/**"]'
+    'run = ["{py}", "tools/check_source_rules.py", "{changed}"]\n'
+    'trigger = ["lucid/**", "tools/**", "web/src/**", "web/content/**"]'
 )
 _SKIP = "@pytest.mark.skip\n"
 _FULL = "    collectors = _pick(args.collectors, fast=args.fast)\n"
@@ -2841,7 +2844,7 @@ _REAL_MUTANTS = [
         "T1-source-rules-trigger-typo",
         _CODE,
         _TRIGGER,
-        _TRIGGER.replace('["lucid/**", "tools/**"]', '["nowhere/**"]'),
+        _TRIGGER.replace('["lucid/**", "tools/**", "web/src/**", "web/content/**"]', '["nowhere/**"]'),
         "source-rules",
         "source-rules: nowhere/** matches no file",
     ),
@@ -3054,7 +3057,7 @@ def test_each_real_seed_goes_red_and_a_tool_gone_green_would_show(tmp_path: Path
     proofs = SeedControl.prove_all(ws, seeds)
     assert [p.detail for p in proofs if p.outcome is not Exit.PASS] == []
     by_tool = {check.tool: (control, check) for control, check in seeds}
-    assert set(by_tool) == {_SRC, _NUM, _CPP, _WEB}, "a new seed needs a case here"
+    assert set(by_tool) == {_SRC, _API, _NUM, _CPP, _WEB}, "a new seed needs a case here"
     for number, (control, check) in enumerate(by_tool.values()):
         assert isinstance(control, SeedControl)
         root = (tmp_path / str(number)).resolve()
@@ -3070,9 +3073,14 @@ def test_each_real_seed_goes_red_and_a_tool_gone_green_would_show(tmp_path: Path
 def test_the_real_records_say_what_the_inventory_says() -> None:
     rules = _real().rules
     verdicts = {name: rule.verdict for name, rule in rules.items()}
-    enforced = dict.fromkeys(("H1", "H5", "H7", "H13", "S22", "D-SCRIPTS-LINT"), Verdict.ENFORCED)
+    enforced = dict.fromkeys(
+        ("H1", "H5", "H6", "H7", "H13", "S7", "S9", "S22", "D-SCRIPTS-LINT", "D-WEB-WORDS"),
+        Verdict.ENFORCED,
+    )
     partly = dict.fromkeys(
-        ("H4", "E-ABI-BUMP", "E-VERIFY-CPP", "E-GRAD-MASK", "T-TOLERANCE-FLOOR"), Verdict.PARTLY
+        ("H2", "H4", "H8", "H9", "S8", "T-XFAIL", "P-OUT-OF-SCOPE", "T-TOLERANCE-FLOOR")
+        + ("E-ABI-BUMP", "E-VERIFY-CPP", "E-GRAD-MASK"),
+        Verdict.PARTLY,
     )
     assert verdicts == {**enforced, **partly}
     # The C++ at push: judged where it leaves, and nowhere a worker could not satisfy it.

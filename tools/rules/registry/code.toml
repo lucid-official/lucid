@@ -603,7 +603,7 @@ scope = [
 ]
 doc = "global"
 gap = """
-A word list: a TorchScript-style graph or a non-Apple platform under another name is not seen."""
+A word list: a script-graph exporter or a non-Apple platform under another name is not seen."""
 enforce = [
     { level = "commit", check = "source-rules-staged" },
     { level = "push", check = "source-rules" },
