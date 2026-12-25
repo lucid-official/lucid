@@ -24,9 +24,11 @@ _EPS = {lucid.float32: 2.0**-23, lucid.float64: 2.0**-52}
 
 # Allowed |kernel - reference| of max(|reference|, floor); the floor is 1 for a value and ``1/p``
 # for the slope in ``p``.  float32 is computed in double and rounds once: 8 eps32.  float64 has no
-# wider reading to compare with: on ill-conditioned lopsided rows both forms sit up to about 1e-6
-# from the truth (checked against mpmath out of tree), from the rounding of far larger terms.
-_TOL = {lucid.float32: 1e-6, lucid.float64: 2e-7}
+# wider reading to compare with, so a Dirichlet slope is also allowed ``_ULPS`` roundings of the two
+# terms it is the difference of (:func:`_cancelled`): on a lopsided row they are 1e9 times the slope,
+# and how each rounds depends on the processor's math library.
+_TOL = {lucid.float32: 1e-6, lucid.float64: 1e-9}
+_ULPS = 16.0
 
 Rows = list[list[float]]
 Forward = Callable[..., lucid.Tensor]
@@ -64,11 +66,18 @@ def _near(rng: random.Random, x: float, low: float, high: float) -> float:
     return min(max(moved, 10.0**low), 10.0**high)
 
 
+def _cancelled(a: list[float], b: list[float]) -> list[float]:
+    """Per component, the size of the terms in ``(a - b) psi'(a) - (A - B) psi'(A)``."""
+
+    def trigamma(x: float) -> float:  # within a factor of 2
+        return 1.0 / x + 1.0 / x**2
+
+    whole = abs(sum(a) - sum(b)) * trigamma(sum(a))
+    return [abs(x - y) * trigamma(x) + whole for x, y in zip(a, b)]
+
+
 def _assert_matches(
-    kernel: Forward,
-    plain: Forward,
-    columns: Sequence[object],
-    dtype: lucid.dtype,
+    kernel: Forward, plain: Forward, columns: Sequence[object], dtype: lucid.dtype
 ) -> None:
     held = [lucid.tensor(c, dtype=dtype).to(lucid.float64).tolist() for c in columns]
     got = _value_and_slopes(kernel, held, dtype)
@@ -77,11 +86,16 @@ def _assert_matches(
     for row, (value, slopes) in enumerate(zip(*got)):
         params = [p for c in held for p in (c[row] if isinstance(c[row], list) else [c[row]])]
         floors = [1.0] + [1.0 / p for p in params]
-        pairs = zip([value, *slopes], [want[0][row], *want[1][row]], floors)
-        for slot, (x, y, floor) in enumerate(pairs):
+        slack = [0.0] * len(floors)
+        if dtype == lucid.float64 and isinstance(held[0][row], list):
+            terms = _cancelled(held[0][row], held[1][row])
+            slack[1 : 1 + len(terms)] = [_ULPS * _EPS[dtype] * term for term in terms]
+        pairs = zip([value, *slopes], [want[0][row], *want[1][row]], floors, slack)
+        for slot, (x, y, floor, extra) in enumerate(pairs):
             # Past the dtype's range only the infinity of the same sign will do.
             y = lucid.tensor(y, dtype=dtype).item()
-            if x != y and not abs(x - y) <= _TOL[dtype] * max(abs(y), floor):
+            allowed = _TOL[dtype] * max(abs(y), floor) + extra
+            if x != y and not abs(x - y) <= allowed:
                 bad.append((params, slot, x, y))
     assert not bad, f"{len(bad)} differ, first {bad[:3]}"
 
@@ -297,10 +311,7 @@ def _ones(*shape: int, dtype: lucid.dtype = lucid.float32, device: str = "cpu") 
 
 def test_the_engine_ops_refuse_what_they_cannot_read() -> None:
     a = _ones(3, 2)._impl
-    wrong = (
-        _ones(3, 3),
-        _ones(3, 2, dtype=lucid.float64),
-    )
+    wrong = (_ones(3, 3), _ones(3, 2, dtype=lucid.float64))
     for b in wrong:
         with pytest.raises(Exception):
             _C_engine.dirichlet_kl_value(a, b._impl)
