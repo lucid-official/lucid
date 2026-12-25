@@ -17,6 +17,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `Kumaraswamy.cdf` has the reference framework's slope at `value = 1` instead of `nan` (LCD-1214).
+
+- An infinite incoming gradient through `lucid.linalg.norm` no longer turns every entry into `nan`; the rescaling factor takes no gradient (LCD-1214).
+
+- `lucid.special.polygamma` is accurate to a few epsilons for large arguments (hundreds to thousands of epsilons before for order 8 in `float32` at `1e5`), and `float32` orders of 35 and above no longer answer `nan` (LCD-1214).
+
 - Operands of mixed dtypes are ranked before they are cast, so the result dtype matches the reference. `special.gammainc` and `gammaincc` of an integer beside a float16 or bfloat16 answer in that half dtype. `addcmul(int32, bool, bool)` is int32, not int64. `trapezoid` and `cumulative_trapezoid` of an integer `y` beside a half `x` are half. `poisson_nll_loss` of an integer input and a 0-d float64 target is float64 (LCD-1089, LCD-1100, LCD-1103).
 
 - `cosine_similarity` takes an integer or bool operand beside a floating one. Only a pair with no floating member, or a complex one, is refused (LCD-1084).
@@ -784,6 +790,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `lucid.repeat_interleave(repeats)` with one 1-D `int32` or `int64` tensor repeats each index `i` `repeats[i]` times (`[1, 2, 3]` gives `[0, 1, 1, 2, 2, 2]`), with `output_size`, as the reference framework does (LCD-1215).
+
 - `engine.compile.live_executable_count()` answers how many compiled graph executables the process holds. (LCD-1114)
 
 - `multi_margin_loss` and `multilabel_margin_loss` take a 0-d input, one sample of one class. `poisson_nll_loss(full=True)` takes a complex input beside a real target (LCD-1184).
@@ -1031,6 +1039,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The zoo's accept-side config guard (`test_the_zoo_matrix_shrunken_config_is_not_refused`) replays the compile-matrix shrink over every registered default in every domain, not only vision (LCD-1113).
 
 ### Changed
+
+- **Behaviour change:** `lucid.linalg.householder_product` of a wide input, more reflectors than columns or mismatched shapes raises `RuntimeError` (`ShapeMismatch`), not `ValueError` (LCD-1214).
+
+- **Behaviour change:** `lucid.nn.functional.prelu` refuses the weight shapes the reference framework refuses (two or more dimensions; more than one slope for a 0-d input; a count other than the number of channels, where a 1-D input has one channel) with `RuntimeError`. A `(1,)` weight beside a 0-d input returns shape `()` (LCD-1214).
+
+- **Behaviour change:** `Poisson`, `Binomial`, `NegativeBinomial` and `Multinomial` built with `validate_args=False` score counts below the support as their formula does (finite, with a finite slope), not `-inf` with a `nan` slope. With validation on such a value is still refused (LCD-1214).
+
+- **Behaviour change:** the order-0 norm (`lucid.linalg.norm(x, ord=0)` and `lucid.linalg.vector_norm(x, ord=0)`, and `pairwise_distance` / `dist` with `p=0`) now has a graph when `x` requires grad, as the reference framework's does: `backward()` runs and leaves `x.grad` at `None` instead of raising (LCD-1215).
 
 - **Behaviour change:** Mask R-CNN read the first image's feature levels for every image in a batch when it re-aligned the masks on the final boxes, so the masks of the second and later images were wrong. Each image now reads its own features (LCD-1220).
 
