@@ -779,14 +779,11 @@ Storage CpuBackend::hard_swish_backward(const Storage& a,
         float* qp = reinterpret_cast<float*>(ptr.get());
         for (std::size_t i = 0; i < n; ++i) {
             const float x = xp[i];
-            float dx;
-            if (x <= -3.f)
-                dx = 0.f;
-            else if (x >= 3.f)
-                dx = 1.f;
-            else
-                dx = x / 3.f + 0.5f;
-            qp[i] = dx * gp[i];
+            const float dx = x >= 3.f ? 1.f : x / 3.f + 0.5f;
+            const float passed = dx * gp[i];
+            // Flat at and below -3: selected, so an inf or NaN gradient gives 0.
+            // A NaN x is not below it, and keeps its NaN slope.
+            qp[i] = x <= -3.f ? 0.f : passed;
         }
     } else if (dt == Dtype::F64) {
         const double* xp = reinterpret_cast<const double*>(cs.ptr.get());
@@ -794,14 +791,11 @@ Storage CpuBackend::hard_swish_backward(const Storage& a,
         double* qp = reinterpret_cast<double*>(ptr.get());
         for (std::size_t i = 0; i < n; ++i) {
             const double x = xp[i];
-            double dx;
-            if (x <= -3.0)
-                dx = 0.0;
-            else if (x >= 3.0)
-                dx = 1.0;
-            else
-                dx = x / 3.0 + 0.5;
-            qp[i] = dx * gp[i];
+            const double dx = x >= 3.0 ? 1.0 : x / 3.0 + 0.5;
+            const double passed = dx * gp[i];
+            // Flat at and below -3: selected, so an inf or NaN gradient gives 0.
+            // A NaN x is not below it, and keeps its NaN slope.
+            qp[i] = x <= -3.0 ? 0.0 : passed;
         }
     } else {
         ErrorBuilder("cpu_backend::hard_swish_backward").not_implemented("dtype not supported");

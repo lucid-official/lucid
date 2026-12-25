@@ -361,6 +361,13 @@ Storage sign_storage(const Storage& s, std::size_t numel, Dtype dt, Device devic
     return backend::Dispatcher::for_device(device).sign(s, flat, dt);
 }
 
+Storage select_grad_storage(
+    const Storage& grad, const Storage& weight, std::size_t numel, Dtype dt, Device device) {
+    // relu's backward is this select: 0 where its second operand is <= 0.
+    const Shape flat{static_cast<std::int64_t>(numel)};
+    return backend::Dispatcher::for_device(device).relu_backward(grad, weight, flat, dt);
+}
+
 Storage in_range_mask_storage(const Storage& s,
                               double lo,
                               double hi,

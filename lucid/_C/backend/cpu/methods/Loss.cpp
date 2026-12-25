@@ -222,11 +222,13 @@ std::pair<Storage, Storage> CpuBackend::huber_loss_backward(const Storage& input
             const T go = elem ? gp[i] : gp[0];
             const T scale = (reduction == 1) ? (go / mean_scale) : go;
             const T r = xp[i] - tp[i];
+            // A NaN residual is not beyond delta: it is passed on, not read
+            // as a side.
             T dr;
-            if (std::abs(r) <= d)
-                dr = r;
-            else
+            if (std::abs(r) > d)
                 dr = (r > T{0}) ? d : -d;
+            else
+                dr = r;
             dxp[i] = dr * scale;
             dtp[i] = -dxp[i];
         }

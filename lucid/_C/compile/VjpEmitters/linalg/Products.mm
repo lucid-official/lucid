@@ -289,16 +289,8 @@ public:
                 NSArray<NSNumber*>* shape = x.shape;
                 MPSGraphTensor* r = [g coordinateAlongAxis:0 withShape:shape name:nil];
                 MPSGraphTensor* col = [g coordinateAlongAxis:1 withShape:shape name:nil];
-                MPSGraphTensor* eye = [g castTensor:[g equalWithPrimaryTensor:r
-                                                              secondaryTensor:col
-                                                                         name:nil]
-                                             toType:go.dataType
-                                               name:nil];
-                return [g multiplicationWithPrimaryTensor:eye
-                                          secondaryTensor:[g reshapeTensor:go
-                                                                 withShape:@[]
-                                                                      name:nil]
-                                                     name:@"trace_vjp"];
+                MPSGraphTensor* eye = [g equalWithPrimaryTensor:r secondaryTensor:col name:nil];
+                return select_grad(g, eye, [g reshapeTensor:go withShape:@[] name:nil]);
             });
     }
 };
@@ -342,7 +334,6 @@ public:
                                                     name:nil]
                               secondaryTensor:col
                                          name:nil];
-                MPSGraphTensor* mask = [g castTensor:on toType:go.dataType name:nil];
                 // g[t] sits at row t (offset ≥ 0) or column t (offset < 0).
                 const bool by_row = offset >= 0;
                 const long long span = by_row ? rows : cols;
@@ -352,9 +343,7 @@ public:
                 gp = [g reshapeTensor:gp
                             withShape:by_row ? @[ @(rows), @1 ] : @[ @1, @(cols) ]
                                  name:nil];
-                MPSGraphTensor* dx = [g multiplicationWithPrimaryTensor:mask
-                                                        secondaryTensor:gp
-                                                                   name:nil];
+                MPSGraphTensor* dx = select_grad(g, on, gp);
                 return swapped ? tr(g, dx) : dx;
             });
     }

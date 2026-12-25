@@ -47,6 +47,7 @@
 #include "../../core/Validate.h"
 #include "../../kernel/BinaryKernel.h"  // detail::broadcast_shapes
 #include "../../kernel/NaryKernel.h"
+#include "../bfunc/Compare.h"
 #include "../bfunc/Mul.h"
 #include "../bfunc/_BinaryOp.h"
 #include "../gfunc/Gfunc.h"
@@ -367,7 +368,7 @@ public:
         plane.push_back(rows);
         plane.push_back(cols);
         auto spread = broadcast_to_op(unsqueeze_op(by_column, nd - 2), plane);
-        auto placed = mul_op(spread, eye_op(rows, cols, offset_, dtype_, device_));
+        auto placed = select_grad_op(eye_op(rows, cols, offset_, dtype_, device_), spread);
 
         // ``placed`` holds the input's other axes in order, then axis1, axis2.
         std::vector<int> order;
@@ -855,5 +856,11 @@ TensorImplPtr masked_select_op(const TensorImplPtr& a, const TensorImplPtr& mask
 }
 
 LUCID_REGISTER_OP(FlipBackward)
+
+TensorImplPtr select_grad_op(const TensorImplPtr& keep, const TensorImplPtr& grad) {
+    const TensorImplPtr cond =
+        keep->dtype() == Dtype::Bool ? keep : greater_op(keep, zeros_like_op(keep));
+    return where_op(cond, grad, zeros_like_op(grad));
+}
 
 }  // namespace lucid

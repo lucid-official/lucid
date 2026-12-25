@@ -125,7 +125,10 @@ Storage GpuBackend::trace_backward(const Storage& grad_out, const Shape& input_s
     const std::int64_t M = input_shape[0];
     const std::int64_t N = input_shape[1];
     auto eye = eye_or_empty(static_cast<int>(M), static_cast<int>(N), 0, gpu::to_mlx_dtype(dt));
-    auto result = ::mlx::core::multiply(eye, *gg.arr);
+    // Off the diagonal the trace is flat: selected, not multiplied by 0.
+    auto on_diagonal = ::mlx::core::astype(eye, ::mlx::core::bool_);
+    auto result =
+        ::mlx::core::where(on_diagonal, *gg.arr, ::mlx::core::array(0.0, gpu::to_mlx_dtype(dt)));
     return Storage{gpu::wrap_mlx_array(std::move(result), dt)};
 }
 

@@ -189,6 +189,17 @@ Storage negate_storage(const Storage& s, std::size_t numel, Dtype dt, Device dev
 Storage
 multiply_storages(const Storage& a, const Storage& b, std::size_t numel, Dtype dt, Device device);
 
+// The gradient through a part of an op that may be flat: ``grad`` where
+// ``weight`` is above 0, and 0 where it is 0, whatever ``grad`` holds there.
+// ``weight`` is a mask or a non-negative share at ``grad``'s shape.
+//
+// A select, never a product: ``0 * inf`` and ``0 * nan`` are NaN, and the
+// reference answers 0 where its functions are flat.  A backward that knows an
+// element gets no gradient passes it through here (:func:`select_grad_op` is
+// the graph-mode form).
+Storage select_grad_storage(
+    const Storage& grad, const Storage& weight, std::size_t numel, Dtype dt, Device device);
+
 // Element-wise division: returns ``a / b``.
 //
 // Parameters

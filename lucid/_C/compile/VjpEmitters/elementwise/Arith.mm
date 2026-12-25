@@ -233,7 +233,6 @@ public:
                 MPSGraphTensor* lhs = IS_MAX ? c.a : c.b;
                 MPSGraphTensor* rhs = IS_MAX ? c.b : c.a;
                 const MPSDataType dt = c.go.dataType;
-                MPSGraphTensor* zero = [c.g constantWithScalar:0.0 dataType:dt];
                 MPSGraphTensor* one = [c.g constantWithScalar:1.0 dataType:dt];
                 MPSGraphTensor* half = [c.g constantWithScalar:0.5 dataType:dt];
                 MPSGraphTensor* tie = [c.g equalWithPrimaryTensor:lhs secondaryTensor:rhs name:nil];
@@ -243,11 +242,11 @@ public:
                                                                         name:nil];
                 auto share = [&](MPSGraphTensor* p, MPSGraphTensor* q) {
                     MPSGraphTensor* lost = [c.g lessThanWithPrimaryTensor:p secondaryTensor:q name:nil];
-                    MPSGraphTensor* w = [c.g selectWithPredicateTensor:lost
-                                                   truePredicateTensor:zero
-                                                  falsePredicateTensor:unless_lost
-                                                                  name:nil];
-                    return [c.g multiplicationWithPrimaryTensor:c.go secondaryTensor:w name:nil];
+                    MPSGraphTensor* passed =
+                        [c.g multiplicationWithPrimaryTensor:c.go
+                                             secondaryTensor:unless_lost
+                                                        name:nil];
+                    return select_grad(c.g, [c.g notWithTensor:lost name:nil], passed);
                 };
                 return {share(lhs, rhs), share(rhs, lhs)};
             });

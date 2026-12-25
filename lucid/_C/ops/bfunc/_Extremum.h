@@ -35,8 +35,9 @@ namespace lucid::bfunc_detail {
 
 // Eager weights at the output's shape.  ``first`` keeps
 // $1 - \tfrac12(\mathbb 1\{p < q\} + \mathbb 1\{q \ge p\})$ of the
-// gradient: 0 where ``p < q``, ½ on a tie, 1 where ``p > q`` or the pair
-// is unordered; ``second`` the same with ``p`` and ``q`` exchanged.
+// gradient: 0 where ``p < q`` (selected, so a loser gets 0 under an inf or
+// NaN gradient), ½ on a tie, 1 where ``p > q`` or the pair is unordered;
+// ``second`` the same with ``p`` and ``q`` exchanged.
 // Every term is 0, ½ or 1, so the weight is exact in any floating dtype.
 inline std::pair<Storage, Storage> extremum_grads(const Storage& grad_out,
                                                   const Storage& p,
@@ -50,7 +51,8 @@ inline std::pair<Storage, Storage> extremum_grads(const Storage& grad_out,
         Storage halves = add_storages(lost, not_won, n, dt, device);
         Storage weight =
             add_scalar_storage(mul_scalar_storage(halves, -0.5, n, dt, device), 1.0, n, dt, device);
-        return multiply_storages(grad_out, weight, n, dt, device);
+        Storage shared = multiply_storages(grad_out, weight, n, dt, device);
+        return select_grad_storage(shared, weight, n, dt, device);
     };
     return {share(p, q), share(q, p)};
 }

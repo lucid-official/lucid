@@ -426,9 +426,9 @@ std::vector<TensorImplPtr> EmbeddingBagBackward::apply_for_graph(const TensorImp
             ErrorBuilder("embedding_bag").not_implemented("create_graph=True for this dtype");
         const Shape grid{static_cast<std::int64_t>(n_bags), dim};
         CpuStorage rows = helpers::allocate_cpu(grid, Dtype::I32);
-        CpuStorage keep = helpers::allocate_cpu(grid, Dtype::F64);
+        CpuStorage keep = helpers::allocate_cpu(grid, Dtype::Bool);
         auto* row = reinterpret_cast<std::int32_t*>(rows.ptr.get());
-        auto* kept = reinterpret_cast<double*>(keep.ptr.get());
+        auto* kept = reinterpret_cast<bool*>(keep.ptr.get());
         for (std::size_t b = 0; b < n_bags; ++b)
             for (std::int64_t d = 0; d < dim; ++d) {
                 std::int64_t best = -1;
@@ -445,9 +445,9 @@ std::vector<TensorImplPtr> EmbeddingBagBackward::apply_for_graph(const TensorImp
                 }
                 const std::size_t at = b * static_cast<std::size_t>(dim) + d;
                 row[at] = static_cast<std::int32_t>(best < 0 ? 0 : best);
-                kept[at] = best < 0 ? 0.0 : 1.0;
+                kept[at] = best >= 0;
             }
-        auto src = mul_op(grad_out, constant_from_doubles(std::move(keep), grid, dtype_, device_));
+        auto src = select_grad_op(upload(std::move(keep), grid, Dtype::Bool), grad_out);
         return {scatter_add_op(base, upload(std::move(rows), grid, Dtype::I32), src, 0)};
     }
 

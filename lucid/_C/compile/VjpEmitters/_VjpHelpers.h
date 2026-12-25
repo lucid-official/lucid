@@ -34,6 +34,18 @@ namespace lucid::compile {
     return (__bridge void*)t;
 }
 
+// ``passed`` where ``keep`` holds and 0 elsewhere: eager's ``select_grad_op``.
+// A region without a slope drops the gradient instead of scaling it by 0, so
+// an infinite or NaN gradient there does not become NaN (LCD-1212).
+[[maybe_unused]] inline MPSGraphTensor*
+select_grad(MPSGraph* g, MPSGraphTensor* keep, MPSGraphTensor* passed) {
+    MPSGraphTensor* zero = [g constantWithScalar:0.0 dataType:passed.dataType];
+    return [g selectWithPredicateTensor:keep
+                    truePredicateTensor:passed
+                   falsePredicateTensor:zero
+                                   name:nil];
+}
+
 // Cast ``t`` to ``target`` if its dtype doesn't already match — no-op
 // otherwise.  Returns the (possibly-cast) tensor.  Used by VJPs to
 // reconcile mixed-dtype operands under autocast: every VJP convention

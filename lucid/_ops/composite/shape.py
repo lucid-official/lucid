@@ -1255,14 +1255,17 @@ def diag_embed(input: Tensor, offset: int = 0, dim1: int = -2, dim2: int = -1) -
 
     # Broadcast input (..., n) against the mask (size, size); for a nonzero
     # offset, pad it to (..., size) with zeros first.
-    diag_view = eye_n.reshape([1] * len(batch_shape) + [size, size])
+    on_diagonal = eye_n.reshape([1] * len(batch_shape) + [size, size]) != 0
+    # Selected, not multiplied by the identity: ``0 * inf`` would give the
+    # input a NaN from an off-diagonal gradient, and the result one from an
+    # infinite input.
     if offset == 0:
-        out = input.reshape(batch_shape + [n, 1]) * diag_view
+        out = lucid.where(on_diagonal, input.reshape(batch_shape + [n, 1]), 0)
     else:
         pad_before = zeros(*batch_shape, row_off)
         pad_after = zeros(*batch_shape, size - n - row_off)
         x_pad = lucid.cat([pad_before, input, pad_after], dim=-1)  # (..., size)
-        out = x_pad.reshape(batch_shape + [size, 1]) * diag_view
+        out = lucid.where(on_diagonal, x_pad.reshape(batch_shape + [size, 1]), 0)
     # The matrix sits in the last two dims; ``dim1`` / ``dim2`` place it.
     last = (out_ndim - 2, out_ndim - 1)
     return out if (rows, cols) == last else lucid.movedim(out, last, (rows, cols))

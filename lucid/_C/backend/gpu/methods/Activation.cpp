@@ -231,10 +231,9 @@ Storage GpuBackend::hard_sigmoid_backward(const Storage& a,
         ::mlx::core::array zero(0.0, gpu::to_mlx_dtype(dt));
         auto in_range =
             ::mlx::core::logical_and(::mlx::core::greater(x, m3), ::mlx::core::less(x, p3));
-        auto s_b = ::mlx::core::broadcast_to(s, x.shape());
-        auto z_b = ::mlx::core::broadcast_to(zero, x.shape());
-        auto deriv = ::mlx::core::where(in_range, s_b, z_b);
-        return ::mlx::core::multiply(deriv, g);
+        // Selected, not multiplied by a 0 slope: an inf or NaN gradient
+        // outside the band gives 0.
+        return ::mlx::core::where(in_range, ::mlx::core::multiply(s, g), zero);
     });
 }
 
@@ -264,11 +263,10 @@ Storage GpuBackend::hard_swish_backward(const Storage& a,
         auto mid_branch = ::mlx::core::add(::mlx::core::multiply(x, third), half);
         auto le_m3 = ::mlx::core::less_equal(x, m3);
         auto ge_p3 = ::mlx::core::greater_equal(x, p3);
-        auto z_b = ::mlx::core::broadcast_to(zero, x.shape());
         auto o_b = ::mlx::core::broadcast_to(one, x.shape());
-        auto step1 = ::mlx::core::where(ge_p3, o_b, mid_branch);
-        auto deriv = ::mlx::core::where(le_m3, z_b, step1);
-        return ::mlx::core::multiply(deriv, g);
+        auto slope = ::mlx::core::where(ge_p3, o_b, mid_branch);
+        // Flat at and below -3: selected, so an inf or NaN gradient gives 0.
+        return ::mlx::core::where(le_m3, zero, ::mlx::core::multiply(slope, g));
     });
 }
 

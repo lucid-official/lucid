@@ -281,12 +281,19 @@ public:
                                                                   name:nil]
                                       toType:count_dt
                                         name:nil];
-        MPSGraphTensor* share =
-            share_among_ties(g, mask, work.axes_ns(), nan_grad_of(node), x_e, y_k);
+        const NanGrad rule = nan_grad_of(node);
+        MPSGraphTensor* share = share_among_ties(g, mask, work.axes_ns(), rule, x_e, y_k);
         MPSGraphTensor* scaled =
             [g multiplicationWithPrimaryTensor:cast_if_needed(g, go_k, count_dt)
                                secondaryTensor:share
                                           name:IS_MAX ? @"max_vjp" : @"min_vjp"];
+        // ``max()`` drops the gradient of an element that is not the extreme;
+        // ``amax`` multiplies its share of 0, as each eager rule does.
+        if (rule == NanGrad::Element) {
+            MPSGraphTensor* none = [g constantWithScalar:0.0 dataType:count_dt];
+            scaled = select_grad(
+                g, [g notEqualWithPrimaryTensor:share secondaryTensor:none name:nil], scaled);
+        }
         MPSGraphTensor* dx = work.leave(g, cast_if_needed(g, scaled, go.dataType));
         bctx.accumulate_grad(node.inputs[0], from_tensor(dx));
         return true;

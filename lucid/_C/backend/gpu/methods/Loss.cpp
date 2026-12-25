@@ -137,10 +137,11 @@ std::pair<Storage, Storage> GpuBackend::huber_loss_backward(const Storage& input
     auto neg_d = gpu::mlx_scalar(-delta, mlx_dt);
     auto r = ::mlx::core::subtract(*x.arr, *t.arr);
     auto ar = ::mlx::core::abs(r);
-    auto cond = ::mlx::core::less(ar, d);
+    auto beyond = ::mlx::core::greater(ar, d);
     auto sgn_d =
         ::mlx::core::where(::mlx::core::greater(r, gpu::mlx_scalar(0.0, mlx_dt)), d, neg_d);
-    auto dr = ::mlx::core::where(cond, r, sgn_d);
+    // A NaN residual is not beyond delta: it is passed on, not read as a side.
+    auto dr = ::mlx::core::where(beyond, sgn_d, r);
     auto scaled = scale_loss_grad(*g.arr, reduction, shape_numel(shape), mlx_dt);
     if (reduction != 0)
         scaled = ::mlx::core::broadcast_to(scaled, gpu::to_mlx_shape(shape));
@@ -360,7 +361,9 @@ Storage GpuBackend::cross_entropy_backward(const Storage& saved_softmax,
     (void)vc;
     auto scaled = class_scaled_grad(*g.arr, class_valid_count(ig_mask), t_shape, reduction);
     auto scaled_full = ::mlx::core::broadcast_to(scaled, full_shape);
-    auto dx = ::mlx::core::multiply(::mlx::core::multiply(base, w_full), scaled_full);
+    auto product = ::mlx::core::multiply(::mlx::core::multiply(base, w_full), scaled_full);
+    // Selected: ``0 * inf`` would give an ignored sample a NaN gradient.
+    auto dx = ::mlx::core::where(ig_mask, product, ::mlx::core::array(0.0, product.dtype()));
     // PERF: pure elementwise multiply chain — contiguous output already.
     return Storage{gpu::wrap_mlx_array(narrow_to(dx, mlx_dt), dt)};
 }
@@ -415,8 +418,6 @@ Storage GpuBackend::nll_loss_backward(const Storage& target,
     ::mlx::core::Shape c_shape(full_shape.size(), 1);
     c_shape[1] = static_cast<int>(input_shape[1]);
     auto c_idx = ::mlx::core::reshape(c_range, c_shape);
-    auto onehot = ::mlx::core::astype(::mlx::core::equal(c_idx, t_idx), mlx_dt);
-    auto neg_onehot = ::mlx::core::negative(onehot);
     auto w_gather = class_weight_gather(weight, safe_t, t_shape, mlx_dt);
     w_gather = ::mlx::core::multiply(w_gather, ::mlx::core::astype(ig_mask, mlx_dt));
     auto w_full = ::mlx::core::broadcast_to(w_gather, full_shape);
@@ -424,7 +425,11 @@ Storage GpuBackend::nll_loss_backward(const Storage& target,
     (void)vc;
     auto scaled = class_scaled_grad(*g.arr, class_valid_count(ig_mask), t_shape, reduction);
     auto scaled_full = ::mlx::core::broadcast_to(scaled, full_shape);
-    auto dx = ::mlx::core::multiply(::mlx::core::multiply(neg_onehot, w_full), scaled_full);
+    auto weighted = ::mlx::core::negative(::mlx::core::multiply(w_full, scaled_full));
+    // Only a kept sample's target class takes a gradient: selected, as the CPU
+    // kernel writes only those, so no other position reads the incoming one.
+    auto taken = ::mlx::core::logical_and(::mlx::core::equal(c_idx, t_idx), ig_mask);
+    auto dx = ::mlx::core::where(taken, weighted, ::mlx::core::array(0.0, weighted.dtype()));
     return Storage{gpu::wrap_mlx_array(::mlx::core::contiguous(narrow_to(dx, mlx_dt)), dt)};
 }
 

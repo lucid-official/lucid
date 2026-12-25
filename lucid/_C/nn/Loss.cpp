@@ -466,8 +466,10 @@ std::vector<TensorImplPtr> HuberLossBackward::apply_for_graph(const TensorImplPt
         ErrorBuilder("huber_loss").fail("graph-mode backward is missing its saved inputs");
     auto residual = sub_op(x, t);
     auto delta = full_like_op(residual, delta_);
-    auto inside = less_op(abs_op(residual), delta);
-    auto slope = where_op(inside, residual, mul_op(sign_op(residual), delta));
+    // At |r| = delta the two arms agree and the quadratic one is kept, for its
+    // curvature; a NaN residual stays with it, as in the eager kernels.
+    auto beyond = greater_equal_op(abs_op(residual), delta);
+    auto slope = where_op(beyond, mul_op(sign_op(residual), delta), residual);
     auto dx = mul_op(slope, spread_loss_grad(grad_out, x, reduction_));
     return {dx, neg_op(dx)};
 }

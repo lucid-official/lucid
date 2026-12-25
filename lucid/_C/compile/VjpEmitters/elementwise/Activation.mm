@@ -252,8 +252,9 @@ public:
                 const MPSDataType dt = go.dataType;
                 x = [g castTensor:x toType:dt name:nil];
                 auto c = [&](double v) { return [g constantWithScalar:v dataType:dt]; };
-                auto as_f = [&](MPSGraphTensor* b) { return [g castTensor:b toType:dt name:nil]; };
                 MPSGraphTensor* slope = nil;
+                // Where the slope is flat the gradient is dropped, not scaled.
+                MPSGraphTensor* keep = nil;
                 if (KIND == HardAct::Relu6 || KIND == HardAct::HardSigmoid) {
                     const double lo = KIND == HardAct::Relu6 ? 0.0 : -3.0;
                     const double hi = KIND == HardAct::Relu6 ? 6.0 : 3.0;
@@ -266,11 +267,8 @@ public:
                                                                  secondaryTensor:c(hi)
                                                                             name:nil]
                                                                        name:nil];
-                    slope = as_f(inside);
-                    if (KIND == HardAct::HardSigmoid)
-                        slope = [g multiplicationWithPrimaryTensor:slope
-                                                   secondaryTensor:c(1.0 / 6.0)
-                                                              name:nil];
+                    keep = inside;
+                    slope = c(KIND == HardAct::HardSigmoid ? 1.0 / 6.0 : 1.0);
                 } else {
                     // x/3 + 1/2 inside; the outer pieces own both ends, so
                     // 0 for x <= -3 and 1 for x >= 3.  Selects, not a 0/1
@@ -290,12 +288,11 @@ public:
                                                      truePredicateTensor:c(1.0)
                                                     falsePredicateTensor:ramp
                                                                     name:nil];
-                    slope = [g selectWithPredicateTensor:at_most_m3
-                                     truePredicateTensor:c(0.0)
-                                    falsePredicateTensor:upper
-                                                    name:nil];
+                    slope = upper;
+                    keep = [g notWithTensor:at_most_m3 name:nil];
                 }
-                return [g multiplicationWithPrimaryTensor:go secondaryTensor:slope name:nil];
+                return select_grad(
+                    g, keep, [g multiplicationWithPrimaryTensor:go secondaryTensor:slope name:nil]);
             });
     }
 };

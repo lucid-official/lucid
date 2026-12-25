@@ -327,8 +327,8 @@ std::vector<TensorImplPtr> GridSampleBackward::apply_for_graph(const TensorImplP
         auto flat = add_op(mul_op(yi, full_like_op(yi, static_cast<double>(w), false)), xi);
         return contiguous_op(broadcast_to_op(spread(flat), Shape{n, ch, points}));
     };
-    const auto masked = [&](const TensorImplPtr& t, const TensorImplPtr& valid) {
-        return valid ? mul_op(t, valid) : t;
+    const auto in_image = [&](const TensorImplPtr& src, const TensorImplPtr& valid) {
+        return valid ? select_grad_op(spread(valid), src) : src;
     };
 
     auto dinput = zeros_op(Shape{n, ch, h * w}, dtype_, device_);
@@ -336,8 +336,7 @@ std::vector<TensorImplPtr> GridSampleBackward::apply_for_graph(const TensorImplP
         // Nearest: one source per point, a gradient only for the input.
         TensorImplPtr valid;
         auto idx = corner(round_op(ix), round_op(iy), valid);
-        auto src = valid ? mul_op(g_flat, spread(valid)) : g_flat;
-        dinput = scatter_add_op(dinput, idx, src, 2);
+        dinput = scatter_add_op(dinput, idx, in_image(g_flat, valid), 2);
         return {zero_derivative_through(reshape_op(dinput, {n, ch, h, w}), next_edges()[0]),
                 zeros_like_op(grid)};
     }
@@ -359,7 +358,7 @@ std::vector<TensorImplPtr> GridSampleBackward::apply_for_graph(const TensorImplP
 
     const auto scatter = [&](const TensorImplPtr& idx, const TensorImplPtr& weight,
                              const TensorImplPtr& valid) {
-        dinput = scatter_add_op(dinput, idx, mul_op(g_flat, spread(masked(weight, valid))), 2);
+        dinput = scatter_add_op(dinput, idx, in_image(mul_op(g_flat, spread(weight)), valid), 2);
     };
     scatter(ia, mul_op(gx, gy), va);
     scatter(ib, mul_op(gx, fy), vb);

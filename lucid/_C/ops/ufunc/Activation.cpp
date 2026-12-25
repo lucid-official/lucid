@@ -164,7 +164,7 @@ TensorImplPtr HardSigmoidBackward::grad_formula_impl(const TensorImplPtr& g,
     auto slope =
         where_op(above_low, where_op(below_high, full_like_op(x, 1.0 / 6.0), zeros_like_op(x)),
                  zeros_like_op(x));
-    return zero_derivative_through(mul_op(g, slope), x);
+    return zero_derivative_through(select_grad_op(slope, mul_op(g, slope)), x);
 }
 
 // hard_swish(x) = x * hard_sigmoid(x), so inside the band the derivative
@@ -178,11 +178,14 @@ TensorImplPtr HardSwishBackward::grad_formula_impl(const TensorImplPtr& g,
     auto high = greater_equal_op(x, full_like_op(x, 3.0));
     auto inside_value = mul_op(add_op(mul_op(x, full_like_op(x, 2.0)), full_like_op(x, 3.0)),
                                full_like_op(x, 1.0 / 6.0));
-    auto slope = where_op(low, zeros_like_op(x), where_op(high, ones_like_op(x), inside_value));
-    return mul_op(g, slope);
+    // Selected on ``low`` alone: a NaN input is not flat here, and its NaN
+    // slope reaches the gradient.
+    return where_op(low, zeros_like_op(g),
+                    mul_op(g, where_op(high, ones_like_op(x), inside_value)));
 }
 
-// relu6'(x) = 1 strictly inside (0, 6), 0 elsewhere — NaN included.
+// relu6'(x) = 1 strictly inside (0, 6), 0 elsewhere — NaN included, whatever
+// the incoming gradient holds.
 TensorImplPtr Relu6Backward::grad_formula_impl(const TensorImplPtr& g,
                                                const TensorImplPtr& x,
                                                const TensorImplPtr&) {
@@ -190,7 +193,7 @@ TensorImplPtr Relu6Backward::grad_formula_impl(const TensorImplPtr& g,
     auto below_high = less_op(x, full_like_op(x, 6.0));
     auto slope = where_op(above_low, where_op(below_high, ones_like_op(x), zeros_like_op(x)),
                           zeros_like_op(x));
-    return zero_derivative_through(mul_op(g, slope), x);
+    return zero_derivative_through(select_grad_op(slope, g), x);
 }
 
 TensorImplPtr relu_op(const TensorImplPtr& a) {
@@ -508,7 +511,7 @@ Storage Relu6Backward::grad_formula(const Storage& g) {
     // did.  This used the inclusive mask, so the same gradient came out
     // as 1 through ``backward()`` and 0 through ``grad(create_graph=True)``.
     Storage mask = in_range_mask_storage(saved_inputs_[0], 0.0, 6.0, n, dtype_, device_, false);
-    return multiply_storages(g, mask, n, dtype_, device_);
+    return select_grad_storage(g, mask, n, dtype_, device_);
 }
 
 TensorImplPtr relu6_op(const TensorImplPtr& a) {

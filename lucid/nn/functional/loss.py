@@ -486,12 +486,8 @@ def _class_nll(
 
     # Gathered with the clamped targets, not masked after a raw gather.
     #
-    # ``ignore_index`` defaults to -100, and those sentinels used to be
-    # handed straight to ``gather``, which read that far outside the
-    # logits and returned whatever was in memory; on the CPU, once
-    # ``gather`` learned to bounds-check, the same call raised.  The class
-    # weight was gathered with the raw index too, and with a rank-matched
-    # ``gather`` that refused a K-d target outright.
+    # An ``ignore_index`` sentinel handed to ``gather`` reads outside the
+    # logits or raises, so the class weight is taken at ``safe`` too.
     #
     # The value read at a clamped position is discarded by the mask below,
     # so which valid index is used does not matter; that it is valid does.
@@ -512,6 +508,10 @@ def _class_nll(
         sample_weight = keep if sample_weight is None else sample_weight * keep
     if sample_weight is not None:
         nll = nll * sample_weight
+    if keep is not None:
+        # Selected, not only scaled: an ignored row takes no gradient, and
+        # 0 * inf would be NaN over its whole row of log_softmax.
+        nll = _lucid.where(keep != 0, nll, 0.0)
 
     if label_smoothing > 0.0:
         # Smoothing term — uniform distribution NLL = -mean over classes
@@ -524,7 +524,7 @@ def _class_nll(
             w_shape = [1, num_classes] + [1] * (log_p.ndim - 2)
             smooth = -(log_p * weight.reshape(w_shape)).sum(dim=1) / num_classes
         if keep is not None:
-            smooth = smooth * keep
+            smooth = _lucid.where(keep != 0, smooth * keep, 0.0)
         nll = (1.0 - label_smoothing) * nll + label_smoothing * smooth
 
     return _reduce(nll, reduction, weight=sample_weight)

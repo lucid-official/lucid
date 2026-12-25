@@ -48,6 +48,7 @@
 #include "../ops/gfunc/Gfunc.h"
 #include "../ops/ufunc/Astype.h"
 #include "../ops/utils/Layout.h"
+#include "../ops/utils/Select.h"
 #include "../ops/utils/View.h"
 
 namespace lucid {
@@ -414,7 +415,7 @@ std::vector<TensorImplPtr> MaxPoolNdBackward<N>::apply_for_graph(const TensorImp
     auto zeros_idx = zeros_like_op(idx);
     auto mask = astype_op(greater_equal_op(idx, zeros_idx), this->dtype_);
     auto safe_idx = maximum_op(idx, zeros_idx);
-    auto src = mul_op(g, mask);
+    auto src = select_grad_op(mask, g);
 
     std::vector<std::int64_t> in_shape(xs.begin(), xs.end());
     auto base = zeros_op(Shape{planes, in_plane}, this->dtype_, this->device_);

@@ -738,6 +738,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - A compiled training step gives eager's gradient for `i0`, `special.entr`, `special.erfcx`, `special.ndtri`, `special.bessel_y0` / `bessel_y1` and the `modified_bessel_k0` / `k1` family at NaN, infinities, poles and outside the domain, where it gave 0 or NaN. A compiled `i0` step takes about 1.8 times as long (LCD-1211).
 
+- drop the gradient where a function is flat (LCD-1212)
+
 ### Added
 
 - `multi_margin_loss` and `multilabel_margin_loss` take a 0-d input, one sample of one class. `poisson_nll_loss(full=True)` takes a complex input beside a real target (LCD-1184).

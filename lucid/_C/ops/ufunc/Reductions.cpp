@@ -372,6 +372,10 @@ Storage extremum_grad(const Storage& x,
         widen(broadcast_back_for_reduce(grad_out, out_shape, in_shape, axes, keepdims, dt, device));
     Storage share = extremum_share_counted(widen(x), out_bcast, in_shape, axes, cdt, device, rule);
     Storage grad = multiply_storages(g_bcast, share, n, cdt, device);
+    // The reference's ``max()`` / ``min()`` (``Element``) places the gradient
+    // on the extrema; its ``amax`` and the norms multiply by their share.
+    if (rule == ExtremumNanGrad::Element)
+        grad = select_grad_storage(grad, share, n, cdt, device);
     return cdt == dt ? grad : be.astype(grad, flat, cdt, dt);
 }
 
@@ -394,6 +398,18 @@ TensorImplPtr extremum_share_graph(const TensorImplPtr& x,
                      ? div_op(mask, ties)
                      : div_op(mask, sub_op(add_op(ties, ones_like_op(mask)), mask));
     return cdt == dt ? share : astype_op(share, dt);
+}
+
+// The graph form of :func:`extremum_grad`'s product and its selection.
+TensorImplPtr extremum_grad_graph(const TensorImplPtr& g,
+                                  const TensorImplPtr& x,
+                                  const TensorImplPtr& out_bcast,
+                                  const std::vector<int>& axes,
+                                  Dtype dt,
+                                  ExtremumNanGrad rule) {
+    auto share = extremum_share_graph(x, out_bcast, axes, dt, rule);
+    auto grad = mul_op(g, share);
+    return rule == ExtremumNanGrad::Element ? select_grad_op(share, grad) : grad;
 }
 }  // namespace
 
@@ -625,8 +641,7 @@ TensorImplPtr MaxBackward::scale_graph_grad(const TensorImplPtr& g) {
     const auto& x = this->saved_impl_inputs_[0];
     auto out = max_op(x, this->reduce_axes_, /*keepdims=*/true);
     auto out_b = broadcast_to_op(out, this->full_input_shape_);
-    return mul_op(
-        g, extremum_share_graph(x, out_b, this->reduce_axes_, this->dtype_, this->nan_grad_));
+    return extremum_grad_graph(g, x, out_b, this->reduce_axes_, this->dtype_, this->nan_grad_);
 }
 
 namespace {
@@ -670,8 +685,7 @@ TensorImplPtr MinBackward::scale_graph_grad(const TensorImplPtr& g) {
     const auto& x = this->saved_impl_inputs_[0];
     auto out = min_op(x, this->reduce_axes_, /*keepdims=*/true);
     auto out_b = broadcast_to_op(out, this->full_input_shape_);
-    return mul_op(
-        g, extremum_share_graph(x, out_b, this->reduce_axes_, this->dtype_, this->nan_grad_));
+    return extremum_grad_graph(g, x, out_b, this->reduce_axes_, this->dtype_, this->nan_grad_);
 }
 
 TensorImplPtr min_op(const TensorImplPtr& a, const std::vector<int>& axes, bool keepdims) {
