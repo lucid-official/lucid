@@ -584,13 +584,18 @@ std::vector<Storage> GpuBackend::global_response_norm_backward(const Storage& x,
                     auto A = ::mlx::core::multiply(g_b, sum_gx);
                     // ``sum(A G) / (denom^2 C)``.  A tiny sample's A G and denom^2 are
                     // flushed (0 / 0), so A, G and denom are lifted together: the
-                    // factor cancels, and it is 1 for every other sample.
-                    auto lift = pnorm::lift_of(denom);
-                    auto AG = ::mlx::core::multiply(::mlx::core::multiply(A, lift),
-                                                    ::mlx::core::multiply(G, lift));
+                    // factor cancels, and it is 1 for every other sample.  ``denom`` is at
+                    // least ``eps``, so beside an ordinary one no sample is tiny.
+                    std::optional<::mlx::core::array> lift;
+                    if (eps < pnorm::kPlainEps)
+                        lift = pnorm::lift_of(denom);
+                    auto lifted = [&](const ::mlx::core::array& t) {
+                        return lift ? ::mlx::core::multiply(t, *lift) : t;
+                    };
+                    auto AG = ::mlx::core::multiply(lifted(A), lifted(G));
                     auto inner_sum = ::mlx::core::sum(AG, std::vector<int>{1}, true);
                     auto C_arr = gpu::mlx_scalar(static_cast<double>(C), acc_dt);
-                    auto denom_up = ::mlx::core::multiply(denom, lift);
+                    auto denom_up = lifted(denom);
                     auto denom_sq = ::mlx::core::multiply(denom_up, denom_up);
                     auto second =
                         ::mlx::core::divide(inner_sum, ::mlx::core::multiply(denom_sq, C_arr));
