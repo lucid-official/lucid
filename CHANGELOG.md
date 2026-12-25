@@ -17,6 +17,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Operands of mixed dtypes are ranked before they are cast, so the result dtype matches the reference. `special.gammainc` and `gammaincc` of an integer beside a float16 or bfloat16 answer in that half dtype. `addcmul(int32, bool, bool)` is int32, not int64. `trapezoid` and `cumulative_trapezoid` of an integer `y` beside a half `x` are half. `poisson_nll_loss` of an integer input and a 0-d float64 target is float64 (LCD-1089, LCD-1100, LCD-1103).
+
+- `cosine_similarity` takes an integer or bool operand beside a floating one. Only a pair with no floating member, or a complex one, is refused (LCD-1084).
+
 - A `lucid.compile` program given a complex64 operand no longer aborts the process. It did for `cumsum`, `cumprod`, `sort`, `argsort`, `topk`, `tile`, `Tensor.repeat`, `scatter`, pooling, and group and batch normalization. Others compiled to a different answer from eager (`clamp`, `tanh`, `div`, `log`, `sqrt` and more). Such a call now runs eagerly, with the usual fallback warning (LCD-1181).
 
 - A compiled training step whose gradient crosses a complex value runs eagerly. One case, a cast to real, compiled to a wrong gradient. `compiled_step`, which has no eager fallback, raises for such a model (LCD-1181).
@@ -648,8 +652,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - A complex `masked_fill` value tensor, complex bounds of `hardtanh_` and `rrelu`, a complex number scattered through an empty index, and `softplus` on a bool tensor answer or refuse as the reference does (LCD-1174)
 
-- rank operands before casting them; refuse as the reference
-
 ### Added
 
 - `sigmoid` and `silu` take complex64 and complex128 (Metal: complex64), with gradients. `sigmoid` stays finite for a large real part of either sign (LCD-1150).
@@ -877,6 +879,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Behaviour change:** `isclose` and `allclose` raise `RuntimeError` for a negative or NaN `rtol` or `atol` (LCD-1170).
+- **Behaviour change:** a Python int outside `[-2**63, 2**64)` used as a scalar operand, fill value or bound raises `OverflowError`; it was read as a float (LCD-1086).
+- **Behaviour change:** `multilabel_soft_margin_loss` refuses a 0-d input. `cross_entropy` raises `IndexError` for one, unless the target is a 0-d integer or bool, and `nll_loss` judges the input's rank before the target's dtype (LCD-1085).
 - **Behaviour change:** a complex operand raises `NotImplementedError` in `relu`, `relu6`, `leaky_relu`, `elu`, `celu`, `selu`, `mish`, `hardswish`, `hardsigmoid`, `rrelu`, `prelu`, `gelu`, `softplus`, `softmax`, `log_softmax`, `softmin`, `round`, `floor`, `ceil`, `trunc`, `sign` and `frac`, on both devices, as in the reference. Metal used to answer most of them (LCD-1150).
 - **Behaviour change:** `prepare_inputs_for_generation` on a PEFT model whose base has no such method raises `NotImplementedError` instead of `AttributeError` (LCD-968).
 - **Behaviour change:** a dilated max pool of an integer 1-D input without `return_indices` is refused, as the plain one is (LCD-1164).
