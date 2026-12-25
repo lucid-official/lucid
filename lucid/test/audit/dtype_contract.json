@@ -24,7 +24,7 @@
     "    python -m lucid.test.audit.tools.dtype_contract"
   ],
   "measured_against": "reference framework 2.13.0",
-  "measured_on": "2026-12-25",
+  "measured_on": "2026-12-26",
   "symbols": {
     "F.adaptive_avg_pool1d": [
       "float16",
@@ -4359,6 +4359,16 @@
       "float64"
     ],
     "Tensor.trace": [
+      "int8",
+      "int16",
+      "int32",
+      "int64",
+      "float16",
+      "float32",
+      "float64"
+    ],
+    "Tensor.transpose": [
+      "bool",
       "int8",
       "int16",
       "int32",
@@ -10142,7 +10152,6 @@
     "Tensor.squeeze_all",
     "Tensor.stft",
     "Tensor.sum_to_size",
-    "Tensor.transpose",
     "Tensor.type",
     "Tensor.untyped_storage",
     "lucid.Generator",
