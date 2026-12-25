@@ -77,6 +77,7 @@ TRACED_BACKWARD: frozenset[str] = frozenset(
         "_Pinv",
         "_Eigh",
         "_SlogdetFromLU",
+        "_Erfc",
     }
 )
 
