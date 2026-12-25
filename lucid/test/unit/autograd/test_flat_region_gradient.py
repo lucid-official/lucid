@@ -224,6 +224,18 @@ def test_nan_input_has_a_nan_slope(name, dtype, device):
     assert all(math.isfinite(v) for v in got[1::2]), got[:4]
 
 
+def test_count_below_the_support_keeps_its_nan_slope(device):
+    """``lgamma``'s argument is held at the pole there, not clamped flat."""
+    x = lucid.tensor([-2.0, -3.0] * 32, device=device, requires_grad=True)
+    dist.Distribution.set_default_validate_args(False)
+    try:
+        out = dist.Poisson(_scalar(x, 2.0)).log_prob(x)
+        (got,) = lucid.autograd.grad(out.sum(), [x])
+    finally:
+        dist.Distribution.set_default_validate_args(True)
+    assert all(math.isnan(v) for v in got.tolist()), got.tolist()[:4]
+
+
 # ── the hand-written form does not come back ────────────────────────────────
 
 # Products of the incoming gradient with a mask that the reference forms too.
