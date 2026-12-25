@@ -37,7 +37,12 @@ from lucid._tensor.tensor import Tensor
 from lucid.models._base import PretrainedModel
 from lucid.models._tasks import WorldModelingModel
 from lucid.models._output import ModelOutput
-from lucid.models.generative._common._pixel_nets import DenseHead, PixelDecoder, PixelEncoder
+from lucid.models.generative._common._pixel_nets import (
+    DenseHead,
+    PixelDecoder,
+    PixelEncoder,
+    check_reconstruction_frames,
+)
 from lucid.models.generative._common._rssm import RSSM, RSSMState, rssm_kl
 from lucid.models.generative.planet._config import PlaNetConfig
 
@@ -195,7 +200,9 @@ class PlaNetModel(PretrainedModel):
 
     def __init__(self, config: PlaNetConfig) -> None:
         super().__init__(config)
-        self.encoder = PixelEncoder(config.in_channels, config.cnn_depth, config.act_fn)
+        self.encoder = PixelEncoder(
+            config.in_channels, config.cnn_depth, config.act_fn, owner="PlaNet"
+        )
         self.rssm = RSSM(
             stoch_size=config.stoch_size,
             deter_size=config.deter_size,
@@ -540,6 +547,7 @@ class PlaNetForWorldModeling(WorldModelingModel):
     def forward(
         self, observations: Tensor, actions: Tensor, rewards: Tensor | None = None
     ) -> PlaNetOutput:
+        check_reconstruction_frames(self, observations)
         priors, posteriors = self.planet.observe(observations, actions)
         reconstruction = self.planet.decode(posteriors)
         predicted = self.planet.predict_reward(posteriors)

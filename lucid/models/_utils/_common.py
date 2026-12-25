@@ -162,6 +162,78 @@ def _check_bound(owner: str, fields: Mapping[str, _MaybeNumbers], *, strict: boo
                 raise ValueError(f"{owner}: {where} must be finite, got {entry}")
 
 
+def check_input_sides(owner: object, x: Tensor, *, minimum: int = 1, multiple: int = 1) -> None:
+    """Refuse spatial sides a model's down-sampling cannot take, by name.
+
+    Parameters
+    ----------
+    owner : object
+        The model, or its name, for the message.
+    x : Tensor
+        ``(B, C, *sides)``.  Only the sides are read.
+    minimum : int, default=1
+        The smallest side the stack can take.
+    multiple : int, default=1
+        Every side must be a multiple of this.
+
+    Raises
+    ------
+    ValueError
+        For a side below ``minimum`` or not a multiple of ``multiple``.
+
+    Examples
+    --------
+    >>> import lucid
+    >>> from lucid.models._utils._common import check_input_sides
+    >>> check_input_sides("net", lucid.zeros(1, 3, 32, 48), minimum=16, multiple=8)
+    """
+    sides = [int(s) for s in x.shape[2:]]
+    if all(side >= minimum and side % multiple == 0 for side in sides):
+        return
+    name = owner if isinstance(owner, str) else type(owner).__name__
+    rules: list[str] = []
+    if minimum > 1:
+        rules.append(f"of at least {minimum} px")
+    if multiple > 1:
+        rules.append(f"that are multiples of {multiple}")
+    raise ValueError(f"{name} takes sides {' and '.join(rules)}; got {'x'.join(map(str, sides))}")
+
+
+def unet_batch_time(
+    owner: object, sample: Tensor, t: Tensor, channel_mult: tuple[int, ...]
+) -> Tensor:
+    """Refuse sides a U-Net cannot halve, and give ``t`` one entry per sample.
+
+    Parameters
+    ----------
+    owner : object
+        The model, or its name, for the message.
+    sample : Tensor
+        ``(B, C, H, W)``.
+    t : Tensor
+        Diffusion time, a scalar or ``(B,)``.
+    channel_mult : tuple of int
+        One width multiplier per resolution; all but the first level halve.
+
+    Returns
+    -------
+    Tensor
+        ``t`` as ``(B,)``.
+
+    Examples
+    --------
+    >>> import lucid
+    >>> from lucid.models._utils._common import unet_batch_time
+    >>> x = lucid.zeros(2, 3, 8, 8)
+    >>> unet_batch_time("net", x, lucid.tensor(3), (1, 2, 2)).shape
+    (2,)
+    """
+    check_input_sides(owner, sample, multiple=1 << (len(channel_mult) - 1))
+    if t.ndim == 0:
+        return t.reshape((1,)).expand((int(sample.shape[0]),))
+    return t
+
+
 def check_positive(owner: str, **fields: _MaybeNumbers) -> None:
     """Refuse a size, count, or channel width that is zero or negative.
 

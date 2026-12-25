@@ -23,7 +23,12 @@ from lucid.models._base import PretrainedModel
 from lucid.models._utils._common import update_averages
 from lucid.models._tasks import WorldModelingModel
 from lucid.models._output import ModelOutput
-from lucid.models.generative._common._pixel_nets import DenseHead, PixelDecoder, PixelEncoder
+from lucid.models.generative._common._pixel_nets import (
+    DenseHead,
+    PixelDecoder,
+    PixelEncoder,
+    check_reconstruction_frames,
+)
 from lucid.models.generative._common import _returns
 from lucid.models.generative._common._rssm import RSSM, RSSMState, categorical_kl
 from lucid.models.generative.dreamer_v2._config import DreamerV2Config
@@ -270,7 +275,9 @@ class DreamerV2Model(PretrainedModel):
 
     def __init__(self, config: DreamerV2Config) -> None:
         super().__init__(config)
-        self.encoder = PixelEncoder(config.in_channels, config.cnn_depth, config.act_fn)
+        self.encoder = PixelEncoder(
+            config.in_channels, config.cnn_depth, config.act_fn, owner="DreamerV2"
+        )
         self.rssm = RSSM(
             stoch_size=config.stoch_size,
             deter_size=config.deter_size,
@@ -928,6 +935,7 @@ class DreamerV2ForWorldModeling(WorldModelingModel):
         ValueError
             If ``pcont`` is configured and ``discounts`` is omitted.
         """
+        check_reconstruction_frames(self, observations)
         model = self.dreamer_v2
         priors, posteriors = model.observe(observations, actions)
         reconstruction = model.decode(posteriors)

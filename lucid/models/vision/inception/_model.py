@@ -21,7 +21,7 @@ import lucid
 import lucid.nn as nn
 import lucid.nn.functional as F
 from lucid._tensor.tensor import Tensor
-from lucid.models._utils._common import transform_input_imagenet_to_tf
+from lucid.models._utils._common import transform_input_imagenet_to_tf, check_input_sides
 from lucid.models._base import PretrainedModel
 from lucid.models._tasks import ImageClassificationModel
 from lucid.models._utils._classification import BasicConvBnReLU2d as _ConvBnReLU
@@ -528,6 +528,7 @@ class InceptionV3(PretrainedModel, BackboneMixin):
 
     @override
     def forward_features(self, x: Tensor) -> Tensor:
+        check_input_sides(self, x, minimum=75)
         x = self.inception_a0(self.stem(x))
         x = self.inception_a2(self.inception_a1(x))
         x = self.inception_c0(self.reduction_a(x))
@@ -678,6 +679,7 @@ class InceptionV3ForImageClassification(ImageClassificationModel, Classification
 
     @override
     def forward(self, x: Tensor, labels: Tensor | None = None) -> InceptionV3Output:
+        check_input_sides(self, x, minimum=75)
         cfg = self.config
         assert isinstance(cfg, InceptionConfig)
         use_aux = cfg.aux_logits and self.training

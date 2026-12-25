@@ -43,6 +43,7 @@ from lucid.models._utils._generative import (
 )
 from lucid.models.generative._common._unet_blocks import TimestepResBlock
 from lucid.models.generative.flow_matching._config import FlowMatchingConfig
+from lucid.models._utils._common import unet_batch_time
 
 # What ``lucid.diffeq`` calls a state: one tensor, or a tuple of them when
 # more than one quantity is integrated at once.
@@ -395,8 +396,7 @@ class _VelocityField(nn.Module):
         Tensor
             ``(B, C, H, W)`` velocity.
         """
-        if t.ndim == 0:
-            t = t.reshape((1,)).expand((int(sample.shape[0]),))
+        t = unet_batch_time("Flow Matching", sample, t, self._config.channel_mult)
         t_emb = self.time_mlp(t * _TIME_SCALE)
 
         h = self.conv_in(sample)

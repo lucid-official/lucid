@@ -23,13 +23,22 @@ building block should not know which one it is being built from.
 
 from typing import final, override
 
+import lucid
 import lucid.nn as nn
 from lucid._tensor.tensor import Tensor
-from lucid.models._utils._generative import generative_activation
+from lucid.models._utils._generative import generative_activation, model_dtype
 from lucid.models.generative._common._config import WORLD_MODEL_IMAGE_SIZE, DenseInit
 from lucid.models.generative._common._init import initialise_linear_layers_
 
-__all__ = ["PixelEncoder", "PixelDecoder", "DenseHead", "pixel_embed_size", "PIXEL_IMAGE_SIZE"]
+__all__ = [
+    "PixelEncoder",
+    "PixelDecoder",
+    "DenseHead",
+    "pixel_embed_size",
+    "check_reconstruction_frames",
+    "recurrent_inputs",
+    "PIXEL_IMAGE_SIZE",
+]
 
 #: The only frame size the kernel schedule above produces.  Owned by
 #: :mod:`._config` so the configs can validate against it without
@@ -80,6 +89,124 @@ def _unfold(x: Tensor, b: int, t: int) -> Tensor:
     return x.reshape(b, t, *rest)
 
 
+def _encoded_side(side: int) -> int:
+    """A side after the encoder's four unpadded ``4x4`` stride-2 convolutions."""
+    for _ in range(4):
+        side = max((side - 4) // 2 + 1, 0)
+    return side
+
+
+def _check_encoder_sides(owner: str, x: Tensor) -> None:
+    """Refuse frames the convolutions do not reduce to the four positions.
+
+    The flat embedding is ``8 * cnn_depth`` channels over a ``2x2`` map, which
+    sides from 62 to 77 px reduce to.
+    """
+    height, width = (int(s) for s in x.shape[-2:])
+    if _encoded_side(height) * _encoded_side(width) == 4:
+        return
+    raise ValueError(
+        f"{owner} reads {PIXEL_IMAGE_SIZE}x{PIXEL_IMAGE_SIZE} frames (any sides "
+        f"from 62 to 77 px reduce to the same 2x2 map); got {height}x{width}"
+    )
+
+
+def check_reconstruction_frames(owner: object, observations: Tensor) -> None:
+    """Refuse frames the reconstruction loss cannot be compared with.
+
+    :class:`PixelDecoder` always emits ``64x64``.
+
+    Parameters
+    ----------
+    owner : object
+        The world model, for the message.
+    observations : Tensor
+        ``(B, T, C, H, W)``.
+
+    Raises
+    ------
+    ValueError
+        For any other frame size.
+
+    Examples
+    --------
+    >>> import lucid
+    >>> from lucid.models.generative._common._pixel_nets import (
+    ...     check_reconstruction_frames,
+    ... )
+    >>> check_reconstruction_frames("world model", lucid.zeros(1, 2, 3, 64, 64))
+    """
+    sides = tuple(int(s) for s in observations.shape[-2:])
+    if sides == (PIXEL_IMAGE_SIZE, PIXEL_IMAGE_SIZE):
+        return
+    name = owner if isinstance(owner, str) else type(owner).__name__
+    raise ValueError(
+        f"{name} reconstructs {PIXEL_IMAGE_SIZE}x{PIXEL_IMAGE_SIZE} frames, so its "
+        f"observations must be that size; got {sides[0]}x{sides[1]}"
+    )
+
+
+def recurrent_inputs(
+    module: nn.Module,
+    frames: Tensor,
+    feature: Tensor,
+    cell: nn.LSTMCell,
+    state: tuple[Tensor, Tensor] | None,
+    built: tuple[int, ...],
+) -> tuple[Tensor, tuple[Tensor, Tensor]]:
+    """Flatten per-frame features for a recurrent cell and give it a state.
+
+    Parameters
+    ----------
+    module : nn.Module
+        The network that owns ``cell``; its dtype is the start state's.
+    frames : Tensor
+        ``(B, C, H, W)`` input the features came from.
+    feature : Tensor
+        ``(B, ...)`` encoder output.
+    cell : nn.LSTMCell
+        The cell, sized when the network was built.
+    state : tuple of Tensor or None
+        ``(hidden, cell)``; ``None`` starts at zero.
+    built : tuple of int
+        The frame size the network was built for, for the message.
+
+    Returns
+    -------
+    (Tensor, tuple of Tensor)
+        ``(B, cell.input_size)`` features and the state to run from.
+
+    Raises
+    ------
+    ValueError
+        If the frames' features do not fit the cell.
+
+    Examples
+    --------
+    >>> import lucid
+    >>> import lucid.nn as nn
+    >>> from lucid.models.generative._common._pixel_nets import recurrent_inputs
+    >>> cell = nn.LSTMCell(8, 4)
+    >>> x = lucid.zeros(2, 3, 2, 2)
+    >>> flat, (h, c) = recurrent_inputs(cell, x, lucid.zeros(2, 2, 2, 2), cell, None, (2, 2))
+    >>> flat.shape, h.shape
+    ((2, 8), (2, 4))
+    """
+    batch = int(frames.shape[0])
+    flat = feature.reshape(batch, -1)
+    if int(flat.shape[1]) != cell.input_size:
+        raise ValueError(
+            f"DIAMOND's reward and actor-critic networks are sized for "
+            f"{'x'.join(map(str, built))} frames (sample_size); got "
+            f"{'x'.join(str(int(s)) for s in frames.shape[-2:])}"
+        )
+    if state is None:
+        shape = (batch, cell.hidden_size)  # start state in our dtype
+        zeros = lucid.zeros(shape, dtype=model_dtype(module), device=frames.device)
+        state = (zeros, zeros)
+    return flat, state
+
+
 @final
 class PixelEncoder(nn.Module):
     r"""Four stride-2 convolutions widening ``d, 2d, 4d, 8d``.
@@ -97,6 +224,8 @@ class PixelEncoder(nn.Module):
         Width of the first convolution; the stack widens from there.
     act_fn : {"silu", "swish", "relu", "gelu"}
         Activation after every convolution.
+    owner : str, default="PixelEncoder", keyword-only
+        The model named when a frame size is refused.
 
     Examples
     --------
@@ -118,9 +247,12 @@ class PixelEncoder(nn.Module):
     1024
     """
 
-    def __init__(self, in_channels: int, cnn_depth: int, act_fn: str) -> None:
+    def __init__(
+        self, in_channels: int, cnn_depth: int, act_fn: str, *, owner: str = "PixelEncoder"
+    ) -> None:
         """Initialise the encoder. See the class docstring for parameters."""
         super().__init__()
+        self._owner = owner
         self._act_name = act_fn
         self.embed_size = pixel_embed_size(cnn_depth)
         widths = (in_channels, cnn_depth, 2 * cnn_depth, 4 * cnn_depth, 8 * cnn_depth)
@@ -130,6 +262,7 @@ class PixelEncoder(nn.Module):
 
     @override
     def forward(self, x: Tensor) -> Tensor:
+        _check_encoder_sides(self._owner, x)
         h, b, t = _fold(x)
         for conv in self.convs:
             h = generative_activation(self._act_name, conv(h))

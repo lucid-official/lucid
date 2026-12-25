@@ -31,6 +31,7 @@ from lucid.models._tasks import ImageClassificationModel
 from lucid.models._mixins import BackboneMixin, ClassificationHeadMixin, FeatureInfo
 from lucid.models._output import BaseModelOutput, ImageClassificationOutput
 from lucid.models.vision.coatnet._config import CoAtNetConfig
+from lucid.models._utils._common import check_input_sides
 
 # ---------------------------------------------------------------------------
 # Squeeze-and-Excitation channel attention
@@ -716,6 +717,7 @@ class CoAtNet(PretrainedModel, BackboneMixin):
 
     @override
     def forward_features(self, x: Tensor) -> Tensor:
+        check_input_sides(self, x, minimum=31)
         x = self.stem(x)
         x = self.s1(x)
         x = self.s2(x)
@@ -835,6 +837,7 @@ class CoAtNetForImageClassification(ImageClassificationModel, ClassificationHead
 
     @override
     def forward(self, x: Tensor, labels: Tensor | None = None) -> ImageClassificationOutput:
+        check_input_sides(self, x, minimum=31)
         x = self.stem(x)
         x = self.s1(x)
         x = self.s2(x)

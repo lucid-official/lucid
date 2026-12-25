@@ -13,7 +13,7 @@ import lucid.nn as nn
 import lucid.nn.functional as F
 from lucid._tensor.tensor import Tensor
 from lucid.models.vision.senet._config import SENetConfig
-from lucid.models._utils._common import init_cnn_fan_out
+from lucid.models._utils._common import init_cnn_fan_out, check_input_sides
 from lucid.models._base import PretrainedModel
 from lucid.models._tasks import ImageClassificationModel
 from lucid.models._mixins import BackboneMixin, ClassificationHeadMixin, FeatureInfo
@@ -404,6 +404,8 @@ class SENet(PretrainedModel, BackboneMixin):
 
     def __init__(self, config: SENetConfig) -> None:
         super().__init__(config)
+        # The legacy stem pool is unpadded.
+        self._min_side = 5 if config.legacy_pool else 1
         conv1, bn1, pool, l1, l2, l3, l4, fi = _build_body(config)
         self.conv1 = conv1
         self.bn1 = bn1
@@ -421,6 +423,7 @@ class SENet(PretrainedModel, BackboneMixin):
 
     @override
     def forward_features(self, x: Tensor) -> Tensor:
+        check_input_sides(self, x, minimum=self._min_side)
         x = F.relu(self.bn1(self.conv1(x)))
         x = self.maxpool(x)
         x = self.layer1(x)
@@ -494,6 +497,8 @@ class SENetForImageClassification(ImageClassificationModel, ClassificationHeadMi
 
     def __init__(self, config: SENetConfig) -> None:
         super().__init__(config)
+        # The legacy stem pool is unpadded.
+        self._min_side = 5 if config.legacy_pool else 1
         conv1, bn1, pool, l1, l2, l3, l4, _ = _build_body(config)
         self.conv1 = conv1
         self.bn1 = bn1
@@ -516,6 +521,7 @@ class SENetForImageClassification(ImageClassificationModel, ClassificationHeadMi
 
     @override
     def forward(self, x: Tensor, labels: Tensor | None = None) -> ImageClassificationOutput:
+        check_input_sides(self, x, minimum=self._min_side)
         x = F.relu(self.bn1(self.conv1(x)))
         x = self.maxpool(x)
         x = self.layer1(x)

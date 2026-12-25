@@ -32,7 +32,7 @@ from typing import ClassVar, final, override
 import lucid.nn as nn
 import lucid.nn.functional as F
 from lucid._tensor.tensor import Tensor
-from lucid.models._utils._common import init_cnn_fan_out
+from lucid.models._utils._common import init_cnn_fan_out, check_input_sides
 from lucid.models._base import PretrainedModel
 from lucid.models._tasks import ImageClassificationModel
 from lucid.models._mixins import BackboneMixin, ClassificationHeadMixin, FeatureInfo
@@ -497,6 +497,7 @@ class Xception(PretrainedModel, BackboneMixin, _XceptionBody):
 
     @override
     def forward_features(self, x: Tensor) -> Tensor:
+        check_input_sides(self, x, minimum=7)
         return _xception_forward_features(self, x)
 
     @override
@@ -584,6 +585,7 @@ class XceptionForImageClassification(
 
     @override
     def forward(self, x: Tensor, labels: Tensor | None = None) -> XceptionOutput:
+        check_input_sides(self, x, minimum=7)
         pooled = self.avgpool(_xception_forward_features(self, x)).flatten(1)
         logits = self.classifier(pooled)
         loss = F.cross_entropy(logits, labels) if labels is not None else None

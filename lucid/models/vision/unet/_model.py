@@ -51,6 +51,7 @@ from lucid._tensor.tensor import Tensor
 from lucid.models._tasks import SemanticSegmentationModel
 from lucid.models._output import SemanticSegmentationOutput
 from lucid.models.vision.unet._config import UNetConfig
+from lucid.models._utils._common import check_input_sides
 
 # ---------------------------------------------------------------------------
 # Per-dim factories
@@ -395,6 +396,7 @@ class UNetForSemanticSegmentation(SemanticSegmentationModel):
     @override
     def forward(self, x: Tensor, targets: Tensor | None = None) -> SemanticSegmentationOutput:
         """Run U-Net forward pass."""
+        check_input_sides(self, x, minimum=2**self._cfg.depth)
         dim = self._cfg.dim
         in_spatial = tuple(int(s) for s in x.shape[2:])
 

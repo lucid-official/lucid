@@ -21,6 +21,7 @@ import lucid.nn as nn
 import lucid.nn.functional as F
 from lucid._tensor.tensor import Tensor
 from lucid.models.generative.ncsn._config import _REFINENET_DILATIONS
+from lucid.models._utils._common import check_input_sides
 
 
 @final
@@ -215,6 +216,7 @@ class _RefineNetScoreNet(nn.Module):
         self.pools = nn.ModuleList(
             [nn.AvgPool2d(2, stride=2) if d == 1 else nn.Identity() for d in dilations]
         )
+        self._min_side = 2 ** sum(d == 1 for d in dilations)
         # One refine step per skip below the deepest cascade, pairing the
         # width coming down with the width waiting at that level.
         self.refines = nn.ModuleList(
@@ -229,6 +231,7 @@ class _RefineNetScoreNet(nn.Module):
     @override
     def forward(self, sample: Tensor, sigma_idx: Tensor) -> Tensor:
         """Predict the score at ``sample`` for the given noise-level indices."""
+        check_input_sides("NCSN", sample, minimum=self._min_side)
         labels = sigma_idx.long()
         h = self.stem(sample)
 

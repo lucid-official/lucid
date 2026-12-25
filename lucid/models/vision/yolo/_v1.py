@@ -52,6 +52,7 @@ from lucid.models._utils._common import (
     check_non_negative,
     check_positive,
     reject_unavailable_pretrained,
+    check_input_sides,
 )
 from lucid.models._utils._targets import check_box_targets
 
@@ -389,6 +390,7 @@ class YOLOForObjectDetection(ObjectDetectionModel):
         Returns:
             (B_batch, S, S, num_boxes*5 + num_classes) raw predictions.
         """
+        check_input_sides(self, x, minimum=64 if self.config.tiny else 31)
         cfg = self.config
         S = cfg.split_size
         B_boxes = cfg.num_boxes

@@ -55,6 +55,7 @@ from lucid.models._utils._generative import (
 from lucid.models.generative._common._schedulers import DDPMScheduler
 from lucid.models.generative._common._unet_blocks import TimestepResBlock
 from lucid.models.generative.ddpm._config import DDPMConfig
+from lucid.models._utils._common import unet_batch_time
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Building blocks
@@ -233,9 +234,9 @@ class _DDPMUNet(nn.Module):
     (1, 3, 32, 32)
     """
 
-    def __init__(self, config: DDPMConfig) -> None:
+    def __init__(self, config: DDPMConfig, *, owner: str = "DDPM") -> None:
         super().__init__()
-        self._config = config
+        self._config, self._owner = config, owner
         L = len(config.channel_mult)
         base = config.base_channels
         time_dim = base * 4
@@ -352,8 +353,7 @@ class _DDPMUNet(nn.Module):
         Returns:
             ``(B, out_channels_effective, H, W)`` raw network output.
         """
-        if timestep.ndim == 0:
-            timestep = timestep.reshape((1,)).expand((int(sample.shape[0]),))
+        timestep = unet_batch_time(self._owner, sample, timestep, self._config.channel_mult)
         if self._timestep_scale != 1.0:
             # Improved-DDPM's ``rescale_timesteps``: a T != 1000 model is fed
             # ``t * (1000 / T)`` so the sinusoidal embedding still sees the

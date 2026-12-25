@@ -363,6 +363,22 @@ def _darknet_reorg(x: Tensor, block_size: int) -> Tensor:
 # ---------------------------------------------------------------------------
 
 
+def _check_passthrough_sides(owner: object, x: Tensor) -> None:
+    """Refuse a side the passthrough layer cannot fold onto the stride-32 map.
+
+    The reorg halves the stride-16 map, so that map needs an even side: the
+    input's ``side // 16``.
+    """
+    sides = [int(s) for s in x.shape[2:]]
+    if all(side >= 32 and side // 16 % 2 == 0 for side in sides):
+        return
+    raise ValueError(
+        f"{type(owner).__name__} takes sides of at least 32 px with side // 16 "
+        f"even (any multiple of 32, or up to 15 px above one); "
+        f"got {'x'.join(map(str, sides))}"
+    )
+
+
 class YOLOV2ForObjectDetection(ObjectDetectionModel):
     r"""YOLOv2 / YOLO9000 object detector (Redmon & Farhadi, CVPR 2017).
 
@@ -750,6 +766,7 @@ class YOLOV2ForObjectDetection(ObjectDetectionModel):
             - ``pred_boxes``: (B, fH*fW*A, 4) decoded xyxy pixel boxes
             - ``loss``:       scalar tensor when targets are provided, else None
         """
+        _check_passthrough_sides(self, x)
         check_box_targets(self, int(x.shape[0]), targets, range(self.config.num_classes))
         actual = (int(x.shape[2]), int(x.shape[3]))
         if image_size is not None and tuple(image_size) != actual:

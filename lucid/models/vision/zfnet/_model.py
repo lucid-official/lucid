@@ -23,6 +23,10 @@ from lucid.models._tasks import ImageClassificationModel
 from lucid.models._mixins import BackboneMixin, ClassificationHeadMixin, FeatureInfo
 from lucid.models._output import BaseModelOutput, ImageClassificationOutput
 from lucid.models.vision.zfnet._config import ZFNetConfig
+from lucid.models._utils._common import check_input_sides
+
+#: Below this the last pooling layer has nothing left to pool.
+_MIN_SIDE = 63
 
 
 def _build_features(cfg: ZFNetConfig) -> nn.Sequential:
@@ -147,6 +151,7 @@ class ZFNet(PretrainedModel, BackboneMixin):
 
     @override
     def forward_features(self, x: Tensor) -> Tensor:
+        check_input_sides(self, x, minimum=_MIN_SIDE)
         x = self.features(x)
         return self.avgpool(x)
 
@@ -227,6 +232,7 @@ class ZFNetForImageClassification(ImageClassificationModel, ClassificationHeadMi
 
     @override
     def forward(self, x: Tensor, labels: Tensor | None = None) -> ImageClassificationOutput:
+        check_input_sides(self, x, minimum=_MIN_SIDE)
         x = self.features(x)
         x = self.avgpool(x)
         x = x.flatten(1)

@@ -34,6 +34,7 @@ from lucid.models._output import BaseModelOutput, ImageClassificationOutput
 from lucid.models._tasks import ImageClassificationModel
 from lucid.models._utils._classification import BasicConvBnReLU2d as _ConvBnReLU
 from lucid.models.vision.inception_v4._config import InceptionV4Config
+from lucid.models._utils._common import check_input_sides
 
 # Width of the trunk's final feature map (Inception-C output).
 _NUM_FEATURES = 1536
@@ -465,6 +466,7 @@ class InceptionV4(PretrainedModel, BackboneMixin):
             Unpooled Inception-C output of shape ``(B, 1536, H', W')``
             (``8×8`` at the native ``299×299``).
         """
+        check_input_sides(self, x, minimum=75)
         return self.features(x)
 
     @override
@@ -576,6 +578,7 @@ class InceptionV4ForImageClassification(ImageClassificationModel, Classification
             ``logits`` of shape ``(B, num_classes)`` and ``loss`` (or
             ``None``).
         """
+        check_input_sides(self, x, minimum=75)
         feats = self.features(x)
         pooled = self.global_pool(feats).flatten(1)
         logits = self.last_linear(self.head_drop(pooled))

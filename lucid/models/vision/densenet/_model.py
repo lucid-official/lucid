@@ -40,6 +40,7 @@ from lucid.models._tasks import ImageClassificationModel
 from lucid.models._mixins import BackboneMixin, ClassificationHeadMixin, FeatureInfo
 from lucid.models._output import BaseModelOutput, ImageClassificationOutput
 from lucid.models.vision.densenet._config import DenseNetConfig
+from lucid.models._utils._common import check_input_sides
 
 # ---------------------------------------------------------------------------
 # Dense layer (bottleneck)
@@ -233,6 +234,15 @@ def _init_reference(model: nn.Module) -> None:
             nn.init.zeros_(m.bias)
 
 
+def _min_side(config: DenseNetConfig) -> int:
+    """The smallest input side the stem and the transitions leave non-empty.
+
+    The stem halves twice, rounding up, and each of the ``n - 1`` transitions
+    halves once, rounding down.
+    """
+    return 4 * ((1 << (len(config.block_config) - 1)) - 1) + 1
+
+
 class DenseNet(PretrainedModel, BackboneMixin):
     r"""DenseNet feature-extracting backbone (no classification head).
 
@@ -308,6 +318,7 @@ class DenseNet(PretrainedModel, BackboneMixin):
 
     def __init__(self, config: DenseNetConfig) -> None:
         super().__init__(config)
+        self._min_side = _min_side(config)
         self.features = _Features(config)
         self.avgpool = nn.AdaptiveAvgPool2d((1, 1))
 
@@ -342,6 +353,7 @@ class DenseNet(PretrainedModel, BackboneMixin):
 
     @override
     def forward_features(self, x: Tensor) -> Tensor:
+        check_input_sides(self, x, minimum=self._min_side)
         x = F.relu(self.features(x))
         return self.avgpool(x)
 
@@ -414,6 +426,7 @@ class DenseNetForImageClassification(ImageClassificationModel, ClassificationHea
 
     def __init__(self, config: DenseNetConfig) -> None:
         super().__init__(config)
+        self._min_side = _min_side(config)
         self.features = _Features(config)
         self.avgpool = nn.AdaptiveAvgPool2d((1, 1))
         self._build_classifier(self.features.num_features, config.num_classes)
@@ -428,6 +441,7 @@ class DenseNetForImageClassification(ImageClassificationModel, ClassificationHea
 
     @override
     def forward(self, x: Tensor, labels: Tensor | None = None) -> ImageClassificationOutput:
+        check_input_sides(self, x, minimum=self._min_side)
         x = F.relu(self.features(x))
         x = self.avgpool(x)
         x = x.flatten(1)

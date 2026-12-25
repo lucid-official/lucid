@@ -94,6 +94,25 @@ class StableDiffusionOutput(ModelOutput):
     loss: Tensor | None = None
 
 
+def _check_image_sides(config: StableDiffusionConfig, images: Tensor) -> None:
+    """Refuse an image whose latent the U-Net cannot halve and double back.
+
+    The first stage floors each side by ``downsample_factor``; every U-Net
+    down-sampling then has to find an even side, or the skip connections
+    come back one row or column longer than the decoder.
+    """
+    factor = config.downsample_factor
+    halvings = 2 ** (len(config.unet_block_out_channels) - 1)
+    latent = [int(s) // factor for s in images.shape[2:]]
+    if all(side > 0 and side % halvings == 0 for side in latent):
+        return
+    sides = "x".join(str(int(s)) for s in images.shape[2:])
+    raise ValueError(
+        f"StableDiffusion takes sides with side // {factor} a positive multiple "
+        f"of {halvings} (any multiple of {factor * halvings}); got {sides}"
+    )
+
+
 class StableDiffusionModel(PretrainedModel):
     r"""Latent diffusion: an autoencoder, a conditional U-Net, a sampler.
 
@@ -273,6 +292,7 @@ class StableDiffusionModel(PretrainedModel):
         StableDiffusionOutput
             Prediction, the noised latent, and optionally the loss.
         """
+        _check_image_sides(self.config, images)
         latent = self.encode_image(images)
         shape = tuple(int(s) for s in latent.shape)
         noise = lucid.randn(shape, device=latent.device.type, dtype=latent.dtype)

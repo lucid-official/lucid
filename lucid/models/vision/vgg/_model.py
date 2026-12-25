@@ -17,7 +17,7 @@ from typing import ClassVar, override
 import lucid.nn as nn
 import lucid.nn.functional as F
 from lucid._tensor.tensor import Tensor
-from lucid.models._utils._common import init_cnn_fan_out
+from lucid.models._utils._common import init_cnn_fan_out, check_input_sides
 from lucid.models._base import PretrainedModel
 from lucid.models._tasks import ImageClassificationModel
 from lucid.models._mixins import BackboneMixin, ClassificationHeadMixin, FeatureInfo
@@ -122,6 +122,7 @@ class VGG(PretrainedModel, BackboneMixin):
 
     def __init__(self, config: VGGConfig) -> None:
         super().__init__(config)
+        self._min_side = 1 << len(config.arch)  # one halving per stage
         self.features = _build_features(config)
         self.avgpool = nn.AdaptiveAvgPool2d((7, 7))
         self._feature_info = [
@@ -137,6 +138,7 @@ class VGG(PretrainedModel, BackboneMixin):
 
     @override
     def forward_features(self, x: Tensor) -> Tensor:
+        check_input_sides(self, x, minimum=self._min_side)
         x = self.features(x)
         return self.avgpool(x)
 
@@ -212,6 +214,7 @@ class VGGForImageClassification(ImageClassificationModel, ClassificationHeadMixi
 
     def __init__(self, config: VGGConfig) -> None:
         super().__init__(config)
+        self._min_side = 1 << len(config.arch)  # one halving per stage
         self.features = _build_features(config)
         self.avgpool = nn.AdaptiveAvgPool2d((7, 7))
         self.fc6 = nn.Linear(512 * 7 * 7, 4096)
@@ -223,6 +226,7 @@ class VGGForImageClassification(ImageClassificationModel, ClassificationHeadMixi
 
     @override
     def forward(self, x: Tensor, labels: Tensor | None = None) -> ImageClassificationOutput:
+        check_input_sides(self, x, minimum=self._min_side)
         feat = self.avgpool(self.features(x)).flatten(1)
         h = self.drop6(F.relu(self.fc6(feat)))
         h = self.drop7(F.relu(self.fc7(h)))

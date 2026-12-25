@@ -53,6 +53,7 @@ from lucid.models._utils._classification import BasicConvBnReLU2d as _ConvBnReLU
 from lucid.models._mixins import BackboneMixin, ClassificationHeadMixin, FeatureInfo
 from lucid.models._output import BaseModelOutput, ImageClassificationOutput
 from lucid.models.vision.inception_resnet._config import InceptionResNetConfig
+from lucid.models._utils._common import check_input_sides
 
 # ---------------------------------------------------------------------------
 # ConvBnReLU helper — .conv and .bn sub-modules (matches timm ConvNormAct)
@@ -530,6 +531,7 @@ class InceptionResNetV2(PretrainedModel, BackboneMixin):
 
     @override
     def forward_features(self, x: Tensor) -> Tensor:
+        check_input_sides(self, x, minimum=75)
         x = self._forward_stem(x)
         x = self.mixed_5b(x)
         x = self.repeat(x)
@@ -664,6 +666,7 @@ class InceptionResNetV2ForImageClassification(ImageClassificationModel, Classifi
 
     @override
     def forward(self, x: Tensor, labels: Tensor | None = None) -> InceptionResNetOutput:
+        check_input_sides(self, x, minimum=75)
         x = self._forward_stem(x)
         x = self.mixed_5b(x)
         x = self.repeat(x)

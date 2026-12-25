@@ -68,7 +68,12 @@ from lucid.models._utils._common import update_averages
 from lucid.models._tasks import WorldModelingModel
 from lucid.models._output import ModelOutput
 from lucid.models.generative._common._actor import Actor
-from lucid.models.generative._common._pixel_nets import DenseHead, PixelDecoder, PixelEncoder
+from lucid.models.generative._common._pixel_nets import (
+    DenseHead,
+    PixelDecoder,
+    PixelEncoder,
+    check_reconstruction_frames,
+)
 from lucid.models.generative._common import _returns
 from lucid.models.generative._common._rssm import RSSM, RSSMState
 from lucid.models.generative.dreamer_v3._config import DreamerV3Config
@@ -252,7 +257,9 @@ class DreamerV3Model(PretrainedModel):
 
     def __init__(self, config: DreamerV3Config) -> None:
         super().__init__(config)
-        self.encoder = PixelEncoder(config.in_channels, config.cnn_depth, config.act_fn)
+        self.encoder = PixelEncoder(
+            config.in_channels, config.cnn_depth, config.act_fn, owner="DreamerV3"
+        )
         self.rssm = RSSM(
             stoch_size=config.stoch_size,
             deter_size=config.deter_size,
@@ -1088,6 +1095,7 @@ class DreamerV3ForWorldModeling(WorldModelingModel):
         hundredths.  The reconstruction stays a squared error: pixels are
         already in a fixed range and have nothing to normalise away.
         """
+        check_reconstruction_frames(self, observations)
         model = self.dreamer_v3
         priors, posteriors = model.observe(observations, actions)
         reconstruction = model.decode(posteriors)

@@ -36,6 +36,7 @@ from lucid.models._base import PretrainedModel
 from lucid.models._output import ModelOutput
 from lucid.models._tasks import WorldModelingModel
 from lucid.models._utils._generative import model_dtype
+from lucid.models.generative._common._pixel_nets import recurrent_inputs
 from lucid.models.generative._common._returns import lambda_return
 from lucid.models.generative.diamond._config import DIAMONDConfig, _attention_heads, _norm_groups
 
@@ -818,14 +819,11 @@ class _RewardEndModel(nn.Module):
             Reward class logits ``(B, 3)``, termination class logits
             ``(B, 2)``, and the LSTM state to carry forward.
         """
-        batch = int(frames.shape[0])
         cond = self.action_embed(action)
         feature = self.encoder(frames, cond)
-        flat = feature.reshape(batch, -1)
-        if state is None:
-            shape = (batch, self.config.reward_lstm_dim)  # start state in our dtype
-            zeros = lucid.zeros(shape, dtype=model_dtype(self), device=frames.device)
-            state = (zeros, zeros)
+        flat, state = recurrent_inputs(
+            self, frames, feature, self.cell, state, self.config.frame_shape
+        )
         hidden, cell = self.cell(flat, state)
         out = self.head(hidden)
         return out[:, :3], out[:, 3:], (hidden, cell)
@@ -922,13 +920,10 @@ class _ActorCritic(nn.Module):
             Action logits ``(B, num_actions)``, state value ``(B,)``, and
             the LSTM state.
         """
-        batch = int(frame.shape[0])
         feature = self.encoder(frame)
-        flat = feature.reshape(batch, -1)
-        if state is None:
-            shape = (batch, self.config.actor_lstm_dim)  # start state in our dtype
-            zeros = lucid.zeros(shape, dtype=model_dtype(self), device=frame.device)
-            state = (zeros, zeros)
+        flat, state = recurrent_inputs(
+            self, frame, feature, self.cell, state, self.config.frame_shape
+        )
         hidden, cell = self.cell(flat, state)
         logits = self.actor_linear(hidden)
         value = self.critic_linear(hidden).reshape(-1)

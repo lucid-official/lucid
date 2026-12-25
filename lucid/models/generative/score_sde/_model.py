@@ -143,7 +143,8 @@ class ScoreSDEModel(PretrainedModel):
                 num_heads=config.num_heads,
                 dropout=config.dropout,
                 resnet_groups=config.resnet_groups,
-            )
+            ),
+            owner="Score SDE",
         )
         self._num_scales = config.num_scales
 

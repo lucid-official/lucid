@@ -163,7 +163,7 @@ class NCSNModel(PretrainedModel):
                 channel_mult=tuple(config.channel_mult),
             )
         else:
-            self.unet = _DDPMUNet(_to_unet_config(config))
+            self.unet = _DDPMUNet(_to_unet_config(config), owner="NCSN")
         sigmas = make_sigma_schedule(
             config.num_noise_levels, sigma_max=config.sigma_max, sigma_min=config.sigma_min
         )

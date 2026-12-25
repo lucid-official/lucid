@@ -46,6 +46,7 @@ from lucid.models._tasks import ImageClassificationModel
 from lucid.models._mixins import BackboneMixin, ClassificationHeadMixin, FeatureInfo
 from lucid.models._output import BaseModelOutput, ImageClassificationOutput
 from lucid.models.vision.alexnet._config import AlexNetConfig
+from lucid.models._utils._common import check_input_sides
 
 
 def _build_features(cfg: AlexNetConfig) -> nn.Sequential:
@@ -217,6 +218,7 @@ class AlexNet(PretrainedModel, BackboneMixin):
 
     @override
     def forward_features(self, x: Tensor) -> Tensor:
+        check_input_sides(self, x, minimum=63)
         x = self.features(x)
         return self.avgpool(x)
 
@@ -319,6 +321,7 @@ class AlexNetForImageClassification(ImageClassificationModel, ClassificationHead
 
     @override
     def forward(self, x: Tensor, labels: Tensor | None = None) -> ImageClassificationOutput:
+        check_input_sides(self, x, minimum=63)
         x = self.features(x)
         x = self.avgpool(x)
         x = x.flatten(1)

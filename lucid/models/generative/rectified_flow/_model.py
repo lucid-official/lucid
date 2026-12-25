@@ -55,6 +55,7 @@ from lucid.models.generative.rectified_flow._config import (
     TimeSchedule,
     _norm_groups,
 )
+from lucid.models._utils._common import unet_batch_time
 
 # What ``lucid.diffeq`` calls a state: one tensor, or a tuple of them when
 # more than one quantity is integrated at once.
@@ -606,8 +607,7 @@ class _VelocityField(nn.Module):
         Tensor
             ``(B, C, H, W)`` velocity.
         """
-        if t.ndim == 0:
-            t = t.reshape((1,)).expand((int(sample.shape[0]),))
+        t = unet_batch_time("Rectified Flow", sample, t, self._config.channel_mult)
         t_hidden = self.time_mlp_fc1(self._time_embedding(t))
         t_emb = self.time_mlp_fc2(generative_activation(self._act_name, t_hidden))
 

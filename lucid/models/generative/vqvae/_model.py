@@ -43,6 +43,7 @@ from lucid.models._tasks import ImageGenerationModel
 from lucid.models._output import GenerationOutput, ModelOutput
 from lucid.models._utils._generative import generative_activation, resolve_generation_device
 from lucid.models.generative.vqvae._config import VQVAEConfig
+from lucid.models._utils._common import check_input_sides
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Output dataclass
@@ -335,6 +336,7 @@ class VQVAEModel(PretrainedModel):
         super().__init__(config)
         self._latent_grid_size = config.latent_grid_size
         self._num_embeddings = config.num_embeddings
+        self._side_multiple = 2**config.num_downsample_layers
 
         self.encoder = _VQVAEEncoder(config)
         self.quantizer = nn.VectorQuantizer(
@@ -383,6 +385,7 @@ class VQVAEModel(PretrainedModel):
 
     @override
     def forward(self, x: Tensor) -> VQVAEOutput:
+        check_input_sides(self, x, multiple=self._side_multiple)
         q = self.quantize(self.encode(x))
         z_q, indices = q.quantized, q.indices
         codebook_loss, commitment_loss = q.codebook_loss, q.commitment_loss
@@ -478,6 +481,7 @@ class VQVAEForImageGeneration(ImageGenerationModel):
     def __init__(self, config: VQVAEConfig) -> None:
         super().__init__(config)
         self.vqvae = VQVAEModel(config)
+        self._side_multiple = 2**config.num_downsample_layers
         self._recon_loss = config.recon_loss
         self._latent_grid_size = config.latent_grid_size
         self._num_embeddings = config.num_embeddings
@@ -501,6 +505,7 @@ class VQVAEForImageGeneration(ImageGenerationModel):
 
     @override
     def forward(self, x: Tensor) -> VQVAEOutput:
+        check_input_sides(self, x, multiple=self._side_multiple)
         q = self.vqvae.quantize(self.vqvae.encode(x))
         recon = self.vqvae.decode(q.quantized)
 

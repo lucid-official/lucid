@@ -34,7 +34,7 @@ from typing import ClassVar, final, override
 import lucid.nn as nn
 import lucid.nn.functional as F
 from lucid._tensor.tensor import Tensor
-from lucid.models._utils._common import init_transformer_trunc_normal
+from lucid.models._utils._common import init_transformer_trunc_normal, check_input_sides
 from lucid.models._utils._classification import DropPath
 from lucid.models._base import PretrainedModel
 from lucid.models._tasks import ImageClassificationModel
@@ -365,6 +365,18 @@ def _build_pvt(
 # ---------------------------------------------------------------------------
 
 
+def _min_side(config: PVTConfig) -> int:
+    """The smallest input side every spatial-reduction convolution fits in.
+
+    Stage ``i`` sees a map of side ``ceil(((side - 1) // 4 + 1) / 2**i)``,
+    which its reduction of stride ``r`` needs to be at least ``r`` wide.
+    Linear attention pools instead, and takes any side.
+    """
+    if config.linear_sra:
+        return 1
+    return max(((r - 1) << (i + 2)) + 1 for i, r in enumerate(config.sr_ratios))
+
+
 class PVT(PretrainedModel, BackboneMixin):
     r"""PVT v2 backbone (Wang et al., 2022).
 
@@ -441,6 +453,7 @@ class PVT(PretrainedModel, BackboneMixin):
 
     def __init__(self, config: PVTConfig) -> None:
         super().__init__(config)
+        self._min_side = _min_side(config)
         self.patch_embed, self.stages, fi, _out_dim = _build_pvt(config)
         self._feature_info = fi
 
@@ -453,6 +466,7 @@ class PVT(PretrainedModel, BackboneMixin):
     @override
     def forward_features(self, x: Tensor) -> Tensor:
         # Stage 0: use top-level patch_embed then stage blocks
+        check_input_sides(self, x, minimum=self._min_side)
         tokens, H, W = self.patch_embed(x)
         x_spatial, H, W = self.stages[0].forward_tokens(tokens, H, W)
         # Stages 1-3: each stage calls its own downsample internally
@@ -533,6 +547,7 @@ class PVTForImageClassification(ImageClassificationModel, ClassificationHeadMixi
 
     def __init__(self, config: PVTConfig) -> None:
         super().__init__(config)
+        self._min_side = _min_side(config)
         self.patch_embed, self.stages, _, out_dim = _build_pvt(config)
         self._build_classifier(out_dim, config.num_classes)
         init_transformer_trunc_normal(self)
@@ -540,6 +555,7 @@ class PVTForImageClassification(ImageClassificationModel, ClassificationHeadMixi
     @override
     def forward(self, x: Tensor, labels: Tensor | None = None) -> ImageClassificationOutput:
         # Stage 0: use top-level patch_embed then stage blocks
+        check_input_sides(self, x, minimum=self._min_side)
         tokens, H, W = self.patch_embed(x)
         x_spatial, H, W = self.stages[0].forward_tokens(tokens, H, W)
         # Stages 1-3

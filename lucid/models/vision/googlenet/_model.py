@@ -38,7 +38,7 @@ import lucid
 import lucid.nn as nn
 import lucid.nn.functional as F
 from lucid._tensor.tensor import Tensor
-from lucid.models._utils._common import transform_input_imagenet_to_tf
+from lucid.models._utils._common import transform_input_imagenet_to_tf, check_input_sides
 from lucid.models._base import PretrainedModel
 from lucid.models._tasks import ImageClassificationModel
 from lucid.models._utils._classification import BasicConvBnReLU2d as _BasicConv2d
@@ -362,6 +362,7 @@ class GoogLeNet(PretrainedModel, BackboneMixin):
 
     @override
     def forward_features(self, x: Tensor) -> Tensor:
+        check_input_sides(self, x, minimum=31)
         if getattr(self.config, "transform_input", False):
             x = transform_input_imagenet_to_tf(x)
         x = self.conv1(x)
@@ -527,6 +528,7 @@ class GoogLeNetForImageClassification(ImageClassificationModel, ClassificationHe
 
     @override
     def forward(self, x: Tensor, labels: Tensor | None = None) -> GoogLeNetOutput:
+        check_input_sides(self, x, minimum=31)
         cfg = self.config
         assert isinstance(cfg, GoogLeNetConfig)
         use_aux = cfg.aux_logits and self.training

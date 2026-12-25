@@ -52,6 +52,7 @@ from lucid._tensor.tensor import Tensor
 from lucid.models._tasks import SemanticSegmentationModel
 from lucid.models._output import SemanticSegmentationOutput
 from lucid.models.vision.attention_unet._config import AttentionUNetConfig
+from lucid.models._utils._common import check_input_sides
 
 # ---------------------------------------------------------------------------
 # Building blocks
@@ -235,10 +236,10 @@ class _DecoderBlock(nn.Module):
         # The decoder's own upsample is also a fixed factor of 2, so pad it
         # up to the skip whenever the encoder's floor-division lost a row or
         # column.  Same guard the sibling U-Net applies.
-        sH, sW = int(gated_skip.shape[2]), int(gated_skip.shape[3])
-        uH, uW = int(x_up.shape[2]), int(x_up.shape[3])
-        if sH != uH or sW != uW:
-            x_up = F.pad(x_up, (0, sW - uW, 0, sH - uH))
+        lost = [int(s) - int(u) for s, u in zip(gated_skip.shape[2:], x_up.shape[2:], strict=True)]
+        if any(lost):
+            # ``F.pad`` takes the last axis first: (W_l, W_r, H_t, H_b, ...).
+            x_up = F.pad(x_up, tuple(w for d in reversed(lost) for w in (0, d)))
         combined: Tensor = lucid.cat([x_up, gated_skip], dim=1)
         return self.conv(combined)
 
@@ -403,6 +404,7 @@ class AttentionUNetForSemanticSegmentation(SemanticSegmentationModel):
         """
         # Rank-generic: the trailing axes are the spatial ones whatever the
         # rank, so the same body serves images and volumes.
+        check_input_sides(self, x, minimum=2**self._cfg.depth)
         spatial = tuple(int(v) for v in x.shape[2:])
 
         # Encoder path

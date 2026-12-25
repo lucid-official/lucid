@@ -48,7 +48,7 @@ from lucid.models._utils._detection import (
 )
 from lucid.models._utils._detection_results import merge_class_detections
 from lucid.models.vision.fast_rcnn._config import FastRCNNConfig
-from lucid.models._utils._common import host_floats, host_ints, host_rows
+from lucid.models._utils._common import host_floats, host_ints, host_rows, check_input_sides
 from lucid.models._utils._targets import check_box_targets
 
 # ---------------------------------------------------------------------------
@@ -498,6 +498,7 @@ class FastRCNNForObjectDetection(ObjectDetectionModel):
               ``pred_boxes`` : (Σ N_i, 4) decoded xyxy top-class boxes.
               ``loss``       : scalar multi-task loss (only with targets).
         """
+        check_input_sides(self, x, minimum=16)
         B = int(x.shape[0])
         iH = int(x.shape[2])
         iW = int(x.shape[3])

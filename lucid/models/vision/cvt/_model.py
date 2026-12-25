@@ -24,7 +24,7 @@ import lucid
 import lucid.nn as nn
 import lucid.nn.functional as F
 from lucid._tensor.tensor import Tensor
-from lucid.models._utils._common import init_transformer_trunc_normal
+from lucid.models._utils._common import init_transformer_trunc_normal, check_input_sides
 from lucid.models._base import PretrainedModel
 from lucid.models._tasks import ImageClassificationModel
 from lucid.models._utils._classification import DropPath
@@ -467,6 +467,7 @@ class CvT(PretrainedModel, BackboneMixin):
 
     @override
     def forward_features(self, x: Tensor) -> Tensor:
+        check_input_sides(self, x, minimum=3)
         cls: Tensor | None = None
         for stage in self.stages:
             out = stage(x)
@@ -559,6 +560,7 @@ class CvTForImageClassification(ImageClassificationModel, ClassificationHeadMixi
 
     @override
     def forward(self, x: Tensor, labels: Tensor | None = None) -> ImageClassificationOutput:
+        check_input_sides(self, x, minimum=3)
         cls: Tensor | None = None
         for stage in self.stages:
             out = stage(x)
