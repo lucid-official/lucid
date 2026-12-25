@@ -1738,3 +1738,23 @@ def test_a_tiny_component_does_not_swallow_the_beta_kl() -> None:
     assert math.isclose(value, 0.0512708229352, rel_tol=1e-3), value
     value, _ = _unchecked_kl(D.Beta, ((1e-30, 20.0), (0.001, 1e38)), "cpu")
     assert _within(value, 1.00000004433e27, lucid.float32, 8), value
+
+
+# A small divergence between laws of small total, just past the window the share form had: the
+# closed form's terms are thousands of times it.  60-digit mpmath, at the rounded parameters.
+_SMALL_TOTAL_KL = (
+    ((2.0, 3.0, 3.01, 4.51), 0.05661121829267669247),
+    ((0.005, 0.096, 0.005, 0.095), 5.2971209058397056153e-6),
+)
+
+
+@pytest.mark.parametrize("row", _SMALL_TOTAL_KL)
+def test_small_total_beta_kl_keeps_its_digits(
+    row: tuple[tuple[float, ...], float],
+) -> None:
+    """Was 81 eps and 3e5 eps of itself in float64 (LCD-1194)."""
+    args, want = row
+    value, _ = _value_and_grads(_beta_kl_of, args, "cpu", lucid.float64)
+    assert _within(value, want, lucid.float64, 1e3), (args, value, want)
+    if args[0] >= 1.0:
+        assert _within(value, want, lucid.float64, 64), (args, value, want)

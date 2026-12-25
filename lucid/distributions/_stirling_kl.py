@@ -37,12 +37,14 @@ from lucid.distributions._stirling_math import (
     _stirling_series,
 )
 
-# The share form of the KL is read where a Gamma shape reaches 1, or a Beta / Dirichlet total 0.9
-# (a total of 1 summed in floating point can come out an epsilon short).
+# The share form of the Gamma KL is read where a shape reaches 1.
 _KL_FROM = 1.0
-_KL_TOTAL_FROM = 0.9
 # The window of a pair whose ``E`` climbs: ``|b - a| < 0.2 (a + b)``, ``b / a`` within 1.5.
 _NEAR_V_CLIMB = 0.2
+# The Beta / Dirichlet one, ``b / a`` within 1.85: a small divergence just past 1.5 at a total
+# below 10 is a few thousandths of the closed form's terms (``Beta(2, 3) || Beta(3.01, 4.51)``
+# lost 720 eps).  Farther out the climb costs more digits than the closed form does.
+_SHARE_V_CLIMB = 0.3
 # Terms of ``B_S``'s series at the start of the climb (6 / 10): it is a ``1/(3 x)`` part of ``E``.
 _BREGMAN_TERMS_32, _BREGMAN_TERMS_64 = 4, 9
 
@@ -173,8 +175,7 @@ def _dirichlet_kl_shares(a: Tensor, b: Tensor) -> tuple[Tensor, Tensor]:
     never from a rounded mean or a rounded sum.
 
     The form covers valid lanes whose two laws are close in every component (``b_i / a_i`` within
-    3, or 1.5 where one of the two is below the series start) and whose totals are not both below
-    ``_KL_TOTAL_FROM``; elsewhere the mask is false and the value is not meaningful.  A distant
+    3, or 1.85 where one of the two is below the series start), whatever their totals; elsewhere the mask is false and the value is not meaningful.  A distant
     pair keeps the closed form: with ``b_i << a_i`` each ``B`` is of size ``a_i`` and ``B(s_b,
     s_a)`` takes that away again.
     """
@@ -186,10 +187,8 @@ def _dirichlet_kl_shares(a: Tensor, b: Tensor) -> tuple[Tensor, Tensor]:
     )
     lanes = (
         valid
-        & ((a.sum(dim=0) >= _KL_TOTAL_FROM) | (b.sum(dim=0) >= _KL_TOTAL_FROM))
-        # A factor of 3 where both are at the series start, else 1.5: the climb costs digits that
-        # a pair further apart does not need to spend.
-        & _close(a, b, lucid.where(_at_series_start(a, b), _NEAR_V, _NEAR_V_CLIMB))
+        # A factor of 3 where both are at the series start, else 1.85 (see ``_SHARE_V_CLIMB``).
+        & _close(a, b, lucid.where(_at_series_start(a, b), _NEAR_V, _SHARE_V_CLIMB))
         .to(a.dtype)
         .amin(dim=0)
         .to(lucid.bool_)
