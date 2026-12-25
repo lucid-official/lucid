@@ -17,6 +17,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A dilated max pool window that holds no input element answers `-inf` with index `-1`, instead of a value from elsewhere in the input. CPU max pooling of `int64` keeps every bit of a value above 2**53 (LCD-1164).
+
 - `linalg.ldl_solve`, `lu_solve`, `solve`, `solve_ex`, `lstsq` and `multi_dot` refuse a wrong operand with the reference's exception class and wording, in its order of checks. `lu_solve` with a 0-d or 1-D factor no longer raises a raw `IndexError` (LCD-1092, LCD-1093, LCD-1096, LCD-1097).
 
 - `linalg.det`, `slogdet`, `ldl_factor`, `ldl_factor_ex`, `matrix_exp`, `pinv`, `matrix_norm`, `lu`, `lu_factor` and `lu_factor_ex` judge a wrong shape before a wrong dtype; `eig` and `eigvals` judge the dtype first, as the reference does (LCD-1092).
@@ -780,6 +782,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Performance
 
+- `max_pool{1,2,3}d` with a dilation or `return_indices=True` runs in one engine kernel instead of a composite of windows. On an M4 Max the forward of a dilated 2-D pool goes from 36.7 to 0.37 ms on Metal and from 35.6 to 1.4 ms on the CPU; with indices the CPU goes from 55.6 to 3.1 ms (LCD-1164).
+
+- CPU max and average pooling use one parallel kernel each for 1, 2 and 3 spatial dimensions: 23.5 to 3.0 ms and 7.4 to 0.63 ms forward for a 3x3 window. `drop_block_mask` finds its blocks with a separable running maximum, so its cost no longer grows with the block area (LCD-1164).
+
 - CPU `F.normalize` over one `dim` and Global Response Normalization run their forward and backward in parallel and vectorised. On an M4 Max, `F.normalize` of a 64x256x28x28 input over its channels takes 0.79 ms instead of 15.4 (backward 2.7 instead of 17.9), and GRN of 32x64x56x56 takes 0.33 ms instead of 3.3 (backward 1.3 instead of 7.1). Results do not depend on the core count. They differ from before by rounding: float32 GRN gradients are closer to the exact value, and `F.normalize` with a non-integer order such as 1.3 is within 2.8 ulp, up from 1.5 (LCD-1153).
 
 - Drop the redundant Python `contiguous` call in `Tensor.copy_` so non-contiguous views pack straight into dense destinations (64 MiB `x.copy_(y.t())` peak rise drops from 64.16 MB to 0.11 MB on Mac Studio, and broadcast `x.copy_(y)` from 128.16 MB to 64.14 MB), while hardening overlapping CPU strided copies, `memmove` self-copies, Metal `SharedStorage` isolation, `write_into_shared` packing, and `assign_from` leaf tracking, and correcting six stale GPU-private engine comments (LCD-1016).
@@ -840,11 +846,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Metal `max_pool1d/2d/3d` and `avg_pool1d/2d/3d` forward is one kernel per op instead of a materialised `as_strided` window tensor reduced by MLX (and, for max, a nine-slice `where` chain over it to find each winner's index). The ResNet-18 stem max pool forward (`[16, 64, 112, 112]`, 3x3 stride 2 pad 1) was 11.0 ms on the Mac Studio against the reference's 0.34 ms, and the 2x2 tiling pool 2.8 ms against 0.35; they are now 0.52 ms and 0.44 ms (at the reference), the stem avg pool 0.88 → 0.38 ms, and a ResNet-18 batch-16 training step 50.1 → 39.0 ms (1.58× → 1.25× the reference, Mac Studio M4 Max, load 3.5) (LCD-1161). Values are bit-identical (a maximum is one of the inputs), ties still go to the first maximum in row-major window order, a NaN still beats every number and the first NaN wins, padding is skipped, and `ceil_mode`, `count_include_pad` and half-precision accumulation (float32 window sums) are unchanged. Empty tensors, windows of more than 256 elements and dtypes other than float16/bfloat16/float32 (max also int8..int64) keep the previous formulation.
 
-- drop_block mask as a separable running max (LCD-1164)
 
-- pool forwards as two parallel kernels (LCD-1164)
 
-- dilated and indexed max pool in the engine kernel (LCD-1164)
 
 ### Tooling
 
@@ -860,6 +863,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Behaviour change:** a dilated max pool of an integer 1-D input without `return_indices` is refused, as the plain one is (LCD-1164).
 - **Behaviour change:** `linalg.ldl_solve`, `lu_solve` (adjoint path) and `lstsq` refuse a right-hand side of another dtype. Some shapes used to be answered (LCD-1096, LCD-1097).
 - **Behaviour change:** `linalg.inv` and `inv_ex` refuse an empty non-square matrix, `multi_dot` refuses operands of more than two dimensions, and `lu_solve` refuses unbatched pivots beside a batched factor on the adjoint path (LCD-1117).
 - **Behaviour change:** `full`, `full_like`, `Tensor.new_full`, `arange` and the `base` of `logspace` raise `TypeError` for a tensor that requires grad. They read it as a number and dropped its gradient without a word (LCD-1176).
