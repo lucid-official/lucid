@@ -142,9 +142,10 @@ class ModelOutput:
 
         Examples
         --------
-        >>> out = BaseModelOutput(last_hidden_state=h)
-        >>> out.to_tuple()
-        (h,)
+        >>> import lucid
+        >>> out = BaseModelOutput(last_hidden_state=lucid.zeros(1, 2, 4))
+        >>> [tuple(t.shape) for t in out.to_tuple()]
+        [(1, 2, 4)]
         """
         return tuple(self)
 
