@@ -17,8 +17,10 @@ from fractions import Fraction
 import pytest
 
 import lucid
+from lucid._C import engine as _C_engine
+from lucid._ops.composite._erfc import _erfc_value
 from lucid.distributions import _stirling_kl, _stirling_math
-from lucid.test._fixtures.devices import device_dtype_params
+from lucid.test._fixtures.devices import device_dtype_params, metal_available
 
 _FLOATS = device_dtype_params([lucid.float32, lucid.float64])
 _F32 = device_dtype_params([lucid.float32])
@@ -153,6 +155,46 @@ def test_erfc_half_dtype_rounds_the_float32_answer_once(dtype: lucid.dtype) -> N
     want = lucid.erfc(x.to(lucid.float32)).to(dtype)
     assert lucid.erfc(x).dtype == dtype
     assert lucid.erfc(x).tolist() == want.tolist()
+
+
+@pytest.mark.parametrize("device,dtype", _FLOATS)
+def test_erfc_kernels_match_the_plain_ops(device: str, dtype: lucid.dtype) -> None:
+    # A compiled trace and create_graph take the graph form: it must not drift from eager.
+    x = lucid.tensor(
+        _points(-9.0, 9.0, 2000, lucid.float32), dtype=dtype, device=device, requires_grad=True
+    )
+    eager = lucid.erfc(x)
+    eager.sum().backward()
+    assert x.grad is not None
+    (graph,) = lucid.autograd.grad(lucid.erfc(x).sum(), x, create_graph=True)
+    bits = 1e-14 if dtype == lucid.float64 else 2e-6
+    for got, want in ((eager, _erfc_value(x.detach())), (x.grad, graph)):
+        apart = [
+            abs(a - b) - bits * abs(b) for a, b in zip(got.tolist(), want.tolist(), strict=True)
+        ]
+        assert max(apart) <= 1e-37, max(apart)
+
+
+@pytest.mark.parametrize("device", ["cpu", "metal"])
+@pytest.mark.parametrize("shape", [(), (0,), (3, 0), (4, 5)])
+def test_erfc_keeps_shapes_and_reads_views(device: str, shape: tuple[int, ...]) -> None:
+    if device == "metal" and not metal_available():
+        pytest.skip("metal unavailable")
+    x = lucid.full(shape, 0.5, device=device).requires_grad_()
+    y = lucid.erfc(x)
+    y.sum().backward()
+    assert x.grad is not None and y.shape == shape and x.grad.shape == shape
+    base = lucid.arange(20, dtype=lucid.float32, device=device).reshape(4, 5) * 0.2
+    for view in (base.t(), base[1:3], base[:, ::2]):
+        assert lucid.erfc(view).tolist() == lucid.erfc(view.contiguous()).tolist()
+
+
+def test_erfc_kernels_refuse_what_they_do_not_compute() -> None:
+    with pytest.raises(NotImplementedError):
+        _C_engine.erfc_value(lucid.arange(3)._impl)
+    x = lucid.ones(3)
+    with pytest.raises((ValueError, RuntimeError)):
+        _C_engine.erfc_backward(x._impl, lucid.ones(4)._impl)
 
 
 def test_erfc_second_derivative() -> None:

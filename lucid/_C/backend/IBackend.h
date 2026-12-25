@@ -492,6 +492,10 @@ public:
     virtual Storage log1p(const Storage& a, const Shape& shape, Dtype dt) = 0;
     virtual Storage erf(const Storage& a, const Shape& shape, Dtype dt) = 0;
     virtual Storage erfinv(const Storage& a, const Shape& shape, Dtype dt) = 0;
+    // erfc of a real floating storage, and ``grad * d erfc(a) / da``.
+    virtual Storage erfc(const Storage& a, const Shape& shape, Dtype dt) = 0;
+    virtual Storage
+    erfc_backward(const Storage& a, const Storage& grad, const Shape& shape, Dtype dt) = 0;
     virtual Storage reciprocal(const Storage& a, const Shape& shape, Dtype dt) = 0;
     virtual Storage square(const Storage& a, const Shape& shape, Dtype dt) = 0;
     virtual Storage cube(const Storage& a, const Shape& shape, Dtype dt) = 0;

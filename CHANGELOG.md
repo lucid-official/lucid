@@ -991,6 +991,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - one host copy to pickle or save a Metal tensor (LCD-1016)
 
+- native erfc kernels on both devices (LCD-1209)
+
 ### Tooling
 
 - The commit gate checks nine more rules: H2, H8, H9, S7, S8, S9, strict `xfail` pins, out-of-scope names, and the docs site's wording. H6 also sees the other GPU vendor's name inside an identifier. Sites that predate a check are dated exemptions, and one that no longer matches anything fails. H2 has none left: every engine import is bound as `_C_{name}` (LCD-841).

@@ -30,62 +30,30 @@
 
 #pragma once
 
-#include <bit>
 #include <cmath>
 #include <cstddef>
-#include <cstdint>
 
 #include "ErfPoly.h"
+#include "ExpNeg.h"
 
 namespace lucid::backend::cpu {
 
 // The standard normal density exp(-x^2 / 2) / sqrt(2 pi), in float32
-// arithmetic, branch-free so the loop around it vectorises four lanes wide.
-//
-//   exp(-s) = 2^n * e^r,   s = x^2 / 2,   n = -round(s / ln 2),   |r| <= ln2 / 2
-//
-// s is carried as two floats: s = h * a rounded (h = a / 2) and, negated,
-// what that rounding dropped, fma(-h, a, s), exact.  The low part joins the
-// reduced argument together with the low half of n * ln 2 (Cody-Waite:
-// n * ln2_hi is exact and s + n * ln2_hi cancels exactly), so r is rounded
-// once, at its own size.  e^r is 1 + r * P(r), P of degree 5 fitted to 3e-9.
-//
-// 2^n is added straight into the exponent field of e^r.  Adding 1.5 * 2^23
-// + 64 rounds -s / ln 2 to an integer and leaves n + 64 in the low bits, so
-// the scale is a shift and an integer add, and e^r * 2^(n + 64) is a normal
-// float for every n the clamp allows.  The 2^-64 is folded into the
-// 1 / sqrt(2 pi) of the last multiply, so a density that underflows
-// (|x| > 13.39) is rounded once, into the subnormals, instead of being
-// rounded there and then multiplied again.
+// arithmetic.  s = x^2 / 2 goes to exp_neg_scaled64_f32 (ExpNeg.h) as two
+// floats: h * a rounded (h = a / 2) and, negated, what that rounding dropped,
+// fma(-h, a, s), exact.
 //
 // |x| is clamped to 14.5, past the point where the density rounds to zero
 // (14.36), which keeps x^2 and n in range for any input: +-inf and NaN give
 // 0, as huge finite inputs do.
 inline float normal_pdf_f32(float x) noexcept {
-    // (e^r - 1) / r, degree 5.
-    constexpr float kP[] = {1.0f, 0.5f, 0.1666652f, 0.041666403f, 0.008368823f, 0.0013940529f};
-    constexpr float kLog2e = 1.44269504f;
-    constexpr float kShift = 12582976.0f;  // 1.5 * 2^23 + 64
-    constexpr float kLn2Hi = 0.693145751953125f;
-    constexpr float kLn2Lo = 1.42860677e-06f;
     constexpr float kScaledInvSqrt2Pi = 0.3989422804014327f * 0x1p-64f;
     constexpr float kClamp = 14.5f;
 
     const float a = std::fmin(std::fabs(x), kClamp);
     const float h = 0.5f * a;
     const float s = h * a;
-    const float s_lo_neg = std::fma(-h, a, s);      // -(a^2 / 2 - s), exactly
-    const float sh = std::fma(-s, kLog2e, kShift);  // 1.5 * 2^23 + 64 + n
-    const float n = sh - kShift;
-    const float r_hi_neg = std::fma(n, kLn2Hi, s);  // exact
-    const float r = std::fma(n, -kLn2Lo, s_lo_neg) - r_hi_neg;
-    float p = kP[5];
-    for (int k = 4; k >= 0; --k)
-        p = std::fma(p, r, kP[k]);
-    const float e = std::fma(r, p, 1.0f);
-    const std::uint32_t bits =
-        std::bit_cast<std::uint32_t>(e) + (std::bit_cast<std::uint32_t>(sh) << 23);
-    return std::bit_cast<float>(bits) * kScaledInvSqrt2Pi;
+    return exp_neg_scaled64_f32(s, std::fma(-h, a, s)) * kScaledInvSqrt2Pi;
 }
 
 // First pass over a tile: cdf[i] = Phi(x[i]) = (1 + erf(x[i] / sqrt 2)) / 2.

@@ -580,6 +580,10 @@ LUCID_INTERNAL void vexpm1_f64(const double* in, double* out, std::size_t n);
 // ----------
 // Accelerate.framework ``vverff``.
 LUCID_INTERNAL void verf_f32(const float* in, float* out, std::size_t n);
+LUCID_INTERNAL void verfc_f32(const float* in, float* out, std::size_t n);
+LUCID_INTERNAL void verfc_f64(const double* in, double* out, std::size_t n);
+LUCID_INTERNAL void verfc_grad_f32(const float* x, const float* g, float* out, std::size_t n);
+LUCID_INTERNAL void verfc_grad_f64(const double* x, const double* g, double* out, std::size_t n);
 
 // Double-precision error function.  Uses ``vverf``.
 //

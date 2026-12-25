@@ -1,5 +1,10 @@
 """``erfc``: a tail that never subtracts, and the slope that goes with it.
 
+Eager values and first gradients come from the engine's kernels
+(``backend/cpu/Erfc.h``, ``backend/gpu/Erfc.h``).  The forms below are the
+same arithmetic in plain ops, for what needs a graph: a compiled trace and a
+derivative of the derivative.
+
 Past the middle of the line the answer is ``exp(-z²)`` times a smooth factor.
 ``z²`` rounded once costs ``z²/2`` units in the last place, over 100 of them at
 the far end of float32 (LCD-1209), so both the value and the slope split the
@@ -11,6 +16,7 @@ from typing import final, override
 
 import lucid
 from lucid._C import engine as _C_engine
+from lucid._dispatch import _wrap
 from lucid._ops.composite._opmath import _in_float32, _real
 from lucid._tensor.tensor import Tensor
 from lucid.autograd.function import Function, FunctionCtx
@@ -160,14 +166,20 @@ def _erfc_slope(x: Tensor) -> Tensor:
     return head * (rest * _SLOPE_AT_ZERO)
 
 
+def _tracing() -> bool:
+    """Whether ``lucid.compile`` is recording, which needs the plain ops."""
+    return _C_engine.compile.current_tracer() is not None
+
+
 @final
 class _Erfc(Function):
     """``erfc`` with its own derivative.
 
     Differentiating the value's branches meets ``0 * inf`` at ±inf, and the
-    engine's ``erf`` backward squares ``x`` in one rounding.  The slope is plain
+    engine's ``erf`` backward squares ``x`` in one rounding.  Eager runs take
+    the engine's kernels; under ``create_graph`` the slope is plain
     differentiable ops, so every order above follows, and ``lucid.compile``
-    traces it as written here.
+    traces both directions as written here.
     """
 
     _traced_backward = True
@@ -176,13 +188,17 @@ class _Erfc(Function):
     @staticmethod
     def forward(ctx: FunctionCtx, x: Tensor) -> Tensor:
         ctx.save_for_backward(x)
-        return _erfc_value(x.detach())
+        if _tracing():
+            return _erfc_value(x.detach())
+        return _wrap(_C_engine.erfc_value(x.detach()._impl))
 
     @override
     @staticmethod
     def backward(ctx: FunctionCtx, grad: Tensor) -> Tensor:
         (x,) = ctx.saved_tensors
-        return grad * _erfc_slope(x)
+        if _tracing() or _C_engine.grad_enabled():
+            return grad * _erfc_slope(x)
+        return _wrap(_C_engine.erfc_backward(x._impl, grad.to(x.dtype)._impl))
 
 
 def _erfc_wide(x: Tensor) -> Tensor:

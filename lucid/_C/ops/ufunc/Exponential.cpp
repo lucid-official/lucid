@@ -8,7 +8,13 @@
 
 #include "../../autograd/Helpers.h"
 #include "../../backend/Dispatcher.h"
+#include "../../compile/Tracer.h"
+#include "../../core/Helpers.h"
 #include "../../core/OpRegistry.h"
+#include "../../core/Profiler.h"
+#include "../../core/Scope.h"
+#include "../../core/TensorImpl.h"
+#include "../../core/Validate.h"
 #include "../bfunc/Add.h"
 #include "../bfunc/Div.h"
 #include "../bfunc/Mul.h"
@@ -231,6 +237,43 @@ TensorImplPtr erf_op(const TensorImplPtr& a) {
     return ErfBackward::forward(a);
 }
 LUCID_REGISTER_OP(ErfBackward)
+
+namespace {
+
+void require_real_floating(const TensorImplPtr& a, const char* name) {
+    Validator::input(a, std::string(name) + ".a").non_null();
+    if (!is_floating_point(a->dtype()))
+        ErrorBuilder(name).not_implemented("only real floating dtypes are supported");
+}
+
+}  // namespace
+
+TensorImplPtr erfc_value_op(const TensorImplPtr& a) {
+    require_real_floating(a, "erfc_value");
+    OpScopeFull scope{"erfc_value", a->device(), a->dtype(), a->shape()};
+    auto& be = backend::Dispatcher::for_device(a->device());
+    auto out = helpers::fresh(be.erfc(a->storage(), a->shape(), a->dtype()), a->shape(), a->dtype(),
+                              a->device());
+    // A trace that reaches this has no emitter for it and says so by name.
+    if (auto* trc = ::lucid::compile::current_tracer())
+        trc->on_op_io({a}, out);
+    return out;
+}
+
+TensorImplPtr erfc_backward_op(const TensorImplPtr& a, const TensorImplPtr& grad) {
+    require_real_floating(a, "erfc_backward");
+    Validator::input(grad, "erfc_backward.grad").non_null();
+    if (grad->shape() != a->shape() || grad->dtype() != a->dtype() || grad->device() != a->device())
+        ErrorBuilder("erfc_backward").fail("grad must have the input's shape, dtype and device");
+    OpScopeFull scope{"erfc_backward", a->device(), a->dtype(), a->shape()};
+    auto& be = backend::Dispatcher::for_device(a->device());
+    auto out =
+        helpers::fresh(be.erfc_backward(a->storage(), grad->storage(), a->shape(), a->dtype()),
+                       a->shape(), a->dtype(), a->device());
+    if (auto* trc = ::lucid::compile::current_tracer())
+        trc->on_op_io({a, grad}, out);
+    return out;
+}
 
 // erfinv — AmpPolicy::Promote so float64 inputs remain float64.
 const OpSchema ErfinvBackward::schema_v1{"erfinv", 1, AmpPolicy::Promote, true, "", true};

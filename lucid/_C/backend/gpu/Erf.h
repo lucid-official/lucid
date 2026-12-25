@@ -79,10 +79,12 @@ inline mx::array run(const mx::fast::CustomKernelFunction& kernel,
     return x.dtype() == mx::float32 ? out : mx::astype(out, x.dtype());
 }
 
-inline mx::fast::CustomKernelFunction
-make(const char* name, const std::vector<std::string>& inputs, const std::string& body) {
+inline mx::fast::CustomKernelFunction make(const char* name,
+                                           const std::vector<std::string>& inputs,
+                                           const std::string& body,
+                                           const std::string& header = erf_src()) {
     return mx::fast::metal_kernel(
-        name, inputs, {"out"}, std::string(backend::unary_elem_index_src()) + body, erf_src(),
+        name, inputs, {"out"}, std::string(backend::unary_elem_index_src()) + body, header,
         /*ensure_row_contiguous=*/true, /*atomic_outputs=*/false, mx::CompileOptions{});
 }
 

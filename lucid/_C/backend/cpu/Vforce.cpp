@@ -24,12 +24,15 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
+#include <numbers>
 #include <type_traits>
 
 #include <Accelerate/Accelerate.h>
 #include <arm_neon.h>
 
 #include "ErfPoly.h"
+#include "Erfc.h"
 #include "Parallel.h"
 
 namespace lucid::backend::cpu {
@@ -348,6 +351,113 @@ void verf_f32(const float* in, float* out, std::size_t n) {
 }
 void verf_f64(const double* in, double* out, std::size_t n) {
     split_map(in, out, n, [](double x) { return std::erf(x); });
+}
+
+// float64 erfc is in three forms (libm's erfc is up to 6 ulp off above 0.47):
+// 1 - erf below the head, a fit of exp(z^2) erfc(z) up to 2.75, a continued
+// fraction from there, the last two times exp(-z^2).  The exponential is
+// vForce's, a tile at a time, and both it and the slope recover what z * z
+// rounded away with fma.  The same forms are written in plain ops in
+// ``lucid/_ops/composite/_erfc.py``.
+namespace {
+
+constexpr std::size_t kErfcTile = 512;
+// Below this erf < 1/2 and 1 - erf is exact to the last digit or two.
+constexpr double kErfcHead = 0.46875;
+
+// exp(z^2) erfc(z) for kErfcHead <= z <= kErfcBoundF64; NaN stays.
+double erfc_scaled_f64(double z) noexcept {
+    constexpr double kFar = 2.75;
+    constexpr double kMidCentre = 1.609375;
+    // exp(z^2) erfc(z) in z - kMidCentre, highest power first: a Chebyshev fit
+    // at 50 digits on [kHead, kFar].
+    constexpr double kMid[] = {
+        -2.9353092199098055e-14, 1.3289780592530822e-13,  -3.4470045326802984e-13,
+        1.4817164181878603e-12,  -7.186468933942973e-12,  3.015119817282227e-11,
+        -1.222565652572436e-10,  4.937483961010261e-10,   -1.9583495988008655e-09,
+        7.601158928648647e-09,   -2.8877050712890375e-08, 1.0727847720539292e-07,
+        -3.892304191902537e-07,  1.3773697717111471e-06,  -4.746701687034772e-06,
+        1.590344062040365e-05,   -5.170145916921874e-05,  0.00016272423920960012,
+        -0.0004945408887143886,  0.0014467986995738743,   -0.004059334767629673,
+        0.010873387990378968,    -0.027647695716090194,   0.06624228627384046,
+        -0.1480802230460973,     0.3045588952386533,
+    };
+    if (z < kFar) {
+        double poly = kMid[0];
+        for (std::size_t k = 1; k < std::size(kMid); ++k)
+            poly = std::fma(poly, z - kMidCentre, kMid[k]);
+        return poly;
+    }
+    double frac = 0.0;
+    for (int k = 36; k >= 1; --k)
+        frac = (0.5 * k) / (z + frac);
+    return std::numbers::inv_sqrtpi / (z + frac);
+}
+
+// z[i] = min(|x[i]|, kErfcBoundF64) and e[i] = exp(-z[i]^2), its square
+// rounded once: the caller multiplies by 1 - fma(z, z, -z * z).
+void exp_neg_square_tile(const double* x, double* z, double* e, std::size_t m) {
+    double neg[kErfcTile];
+    for (std::size_t i = 0; i < m; ++i) {
+        const double t = std::fabs(x[i]);
+        z[i] = t > kErfcBoundF64 ? kErfcBoundF64 : t;  // NaN stays
+        neg[i] = -(z[i] * z[i]);
+    }
+    const int count = static_cast<int>(m);
+    vvexp(e, neg, &count);
+}
+
+}  // namespace
+
+// erfc and its backward (Erfc.h): no vForce symbol either.
+void verfc_f32(const float* in, float* out, std::size_t n) {
+    parallel_for(n, kGrain, [&](std::size_t lo, std::size_t hi) {
+        const float* __restrict x = in;
+        float* __restrict y = out;
+        for (std::size_t i = lo; i < hi; ++i)
+            y[i] = erfc_f32(x[i]);
+    });
+}
+void verfc_f64(const double* in, double* out, std::size_t n) {
+    verf_f64(in, out, n);  // erf, what the head needs
+    parallel_for(n, kGrain, [&](std::size_t lo, std::size_t hi) {
+        double z[kErfcTile];
+        double e[kErfcTile];
+        for (std::size_t base = lo; base < hi; base += kErfcTile) {
+            const std::size_t m = std::min(kErfcTile, hi - base);
+            exp_neg_square_tile(in + base, z, e, m);
+            for (std::size_t i = 0; i < m; ++i) {
+                const double x = in[base + i];
+                if (z[i] < kErfcHead) {
+                    out[base + i] = 1.0 - out[base + i];
+                    continue;
+                }
+                const double q = erfc_scaled_f64(z[i]);
+                const double tail = e[i] * std::fma(-q, std::fma(z[i], z[i], -(z[i] * z[i])), q);
+                out[base + i] = x >= 0.0 ? tail : 2.0 - tail;
+            }
+        }
+    });
+}
+void verfc_grad_f32(const float* x, const float* g, float* out, std::size_t n) {
+    parallel_for(n, kGrain, [&](std::size_t lo, std::size_t hi) {
+        for (std::size_t i = lo; i < hi; ++i)
+            out[i] = g[i] * erfc_slope_f32(x[i]);
+    });
+}
+void verfc_grad_f64(const double* x, const double* g, double* out, std::size_t n) {
+    parallel_for(n, kGrain, [&](std::size_t lo, std::size_t hi) {
+        double z[kErfcTile];
+        double e[kErfcTile];
+        for (std::size_t base = lo; base < hi; base += kErfcTile) {
+            const std::size_t m = std::min(kErfcTile, hi - base);
+            exp_neg_square_tile(x + base, z, e, m);
+            for (std::size_t i = 0; i < m; ++i) {
+                const double rest = std::fma(z[i], z[i], -(z[i] * z[i]));
+                out[base + i] = g[base + i] * (std::fma(-e[i], rest, e[i]) * kErfcSlopeAtZero);
+            }
+        }
+    });
 }
 
 }  // namespace lucid::backend::cpu

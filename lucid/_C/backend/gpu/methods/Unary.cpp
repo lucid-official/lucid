@@ -76,6 +76,16 @@ Storage GpuBackend::erf(const Storage& a, const Shape& shape, Dtype dt) {
     return mlx_unary(a, shape, dt, [](auto& x) { return gpu::erf_kernel(x); });
 }
 
+Storage GpuBackend::erfc(const Storage& a, const Shape& shape, Dtype dt) {
+    return mlx_unary(a, shape, dt, [](auto& x) { return gpu::erfc_kernel(x); });
+}
+
+Storage GpuBackend::erfc_backward(const Storage& a, const Storage& grad, const Shape&, Dtype dt) {
+    const auto& ga = std::get<GpuStorage>(a);
+    const auto& gg = std::get<GpuStorage>(grad);
+    return Storage{gpu::wrap_mlx_array(gpu::erfc_grad_kernel(*ga.arr, *gg.arr), dt)};
+}
+
 Storage GpuBackend::erfinv(const Storage& a, const Shape& shape, Dtype dt) {
     return mlx_unary(a, shape, dt, [](auto& x) { return ::mlx::core::erfinv(x); });
 }

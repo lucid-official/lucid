@@ -278,6 +278,9 @@ public:
     Storage erf(const Storage& a, const Shape& shape, Dtype dt) override;
 
     Storage erfinv(const Storage& a, const Shape& shape, Dtype dt) override;
+    Storage erfc(const Storage& a, const Shape& shape, Dtype dt) override;
+    Storage
+    erfc_backward(const Storage& a, const Storage& grad, const Shape& shape, Dtype dt) override;
 
     Storage reciprocal(const Storage& a, const Shape& shape, Dtype dt) override;
 

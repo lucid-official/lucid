@@ -61,6 +61,14 @@ void bind_extremum(py::module_& m) {
     m.def("min", &min_with_nan_grad_op, py::arg("a"), py::arg("dim") = std::vector<int>{},
           py::arg("keepdims") = false, py::arg("nan_grad") = ExtremumNanGrad::Slice, "Reduce-min.");
 }
+
+// The kernels under lucid.erfc, whose derivative is written in Python.
+void bind_erfc(py::module_& m) {
+    m.def("erfc_value", &erfc_value_op, py::arg("a"),
+          "erfc of a floating tensor; no autograd node.");
+    m.def("erfc_backward", &erfc_backward_op, py::arg("a"), py::arg("grad"),
+          "grad * d erfc(a) / da; no autograd node.");
+}
 }  // namespace
 
 // Registers all unary, reduction, axis, and scan ops.
@@ -127,8 +135,7 @@ void register_ufunc(py::module_& m) {
     bind_unary<InvertBackward>(m, &invert_op);
     bind_unary<RsqrtBackward>(m, &rsqrt_op);
 
-    // Reduction ops share the (a, dim=[], keepdims=False) signature; empty
-    // `dim` means reduce over all dimensions.
+    // Reductions take (a, dim=[], keepdims=False); an empty `dim` is every dimension.
     bind_reduce<SumBackward>(m, &sum_op, "Reduce-sum along given dim (empty = all).");
     bind_reduce<MeanBackward>(m, &mean_op, "Reduce-mean.");
     bind_reduce<ProdBackward>(m, &prod_op, "Reduce-product.");
@@ -154,6 +161,7 @@ void register_ufunc(py::module_& m) {
     m.def("cummin", &cummin_op, py::arg("a"), py::arg("dim") = -1);
     bind_unary<ErfBackward>(m, &erf_op);
     bind_unary<ErfinvBackward>(m, &erfinv_op);
+    bind_erfc(m);
 
     // In-place variants.  These mutate `a` directly, bump its version counter,
     // and are not differentiable.  The underscore suffix follows reference convention.

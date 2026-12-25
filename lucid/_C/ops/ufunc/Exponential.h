@@ -418,6 +418,15 @@ LUCID_API TensorImplPtr rsqrt_op(const TensorImplPtr& a);
 // :class:`ErfBackward` — backward node.
 LUCID_API TensorImplPtr erf_op(const TensorImplPtr& a);
 
+// $y = \mathrm{erfc}(x)$ of a floating tensor, with no autograd node: the
+// derivative, its higher orders and the compiled form belong to
+// ``lucid/_ops/composite/_erfc.py``.
+LUCID_API TensorImplPtr erfc_value_op(const TensorImplPtr& a);
+
+// ``grad * d erfc(a) / da`` of floating tensors of one shape, dtype and
+// device, with no autograd node.
+LUCID_API TensorImplPtr erfc_backward_op(const TensorImplPtr& a, const TensorImplPtr& grad);
+
 // Autograd node for the element-wise inverse error function
 // $y = \mathrm{erfinv}(x)$.
 //

@@ -260,6 +260,38 @@ Storage CpuBackend::erf(const Storage& a, const Shape& shape, Dtype dt) {
                     });
 }
 
+Storage CpuBackend::erfc(const Storage& a, const Shape& shape, Dtype dt) {
+    if (detail::is_half_like(dt))
+        return detail::back_to_f16(erfc(detail::as_f32(a), shape, Dtype::F32), dt);
+    if (dt != Dtype::F32 && dt != Dtype::F64)
+        ErrorBuilder("cpu_backend::erfc").not_implemented("dtype not supported");
+    return unary_op(a, shape, dt, cpu::verfc_f32, cpu::verfc_f64,
+                    [](const std::int32_t*, std::int32_t*, std::size_t) {});
+}
+
+Storage
+CpuBackend::erfc_backward(const Storage& a, const Storage& grad, const Shape& shape, Dtype dt) {
+    if (detail::is_half_like(dt))
+        return detail::back_to_f16(
+            erfc_backward(detail::as_f32(a), detail::as_f32(grad), shape, Dtype::F32), dt);
+    if (dt != Dtype::F32 && dt != Dtype::F64)
+        ErrorBuilder("cpu_backend::erfc_backward").not_implemented("dtype not supported");
+    const auto& cs = std::get<CpuStorage>(a);
+    const auto& gs = std::get<CpuStorage>(grad);
+    const std::size_t n = shape_numel(shape);
+    const std::size_t nb = n * dtype_size(dt);
+    auto ptr = allocate_aligned_bytes(nb, Device::CPU);
+    if (dt == Dtype::F32)
+        cpu::verfc_grad_f32(reinterpret_cast<const float*>(cs.ptr.get()),
+                            reinterpret_cast<const float*>(gs.ptr.get()),
+                            reinterpret_cast<float*>(ptr.get()), n);
+    else
+        cpu::verfc_grad_f64(reinterpret_cast<const double*>(cs.ptr.get()),
+                            reinterpret_cast<const double*>(gs.ptr.get()),
+                            reinterpret_cast<double*>(ptr.get()), n);
+    return Storage{CpuStorage{ptr, nb, dt}};
+}
+
 Storage CpuBackend::erfinv(const Storage& a, const Shape& shape, Dtype dt) {
     // Accelerate has no half kernels, so the whole family widens at the door,
     // reuses the float path and rounds once on the way out.  as_f32 /

@@ -88,6 +88,10 @@ public:
     Storage log1p(const Storage&, const Shape&, Dtype dt) override { return phantom(dt); }
     Storage erf(const Storage&, const Shape&, Dtype dt) override { return phantom(dt); }
     Storage erfinv(const Storage&, const Shape&, Dtype dt) override { return phantom(dt); }
+    Storage erfc(const Storage&, const Shape&, Dtype dt) override { return phantom(dt); }
+    Storage erfc_backward(const Storage&, const Storage&, const Shape&, Dtype dt) override {
+        return phantom(dt);
+    }
     Storage reciprocal(const Storage&, const Shape&, Dtype dt) override { return phantom(dt); }
     Storage square(const Storage&, const Shape&, Dtype dt) override { return phantom(dt); }
     Storage cube(const Storage&, const Shape&, Dtype dt) override { return phantom(dt); }
