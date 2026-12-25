@@ -15,7 +15,11 @@ from lucid._dtype import _float32_or_wider
 from lucid._tensor.tensor import Tensor
 from lucid.models._output import MaskClassificationOutput
 from lucid.models._utils._common import host_floats, host_ints
-from lucid.models._utils._detection_results import check_per_image, detection_result
+from lucid.models._utils._detection_results import (
+    check_per_image,
+    detection_result,
+    panoptic_result,
+)
 
 __all__ = ["MaskClassificationPostprocessMixin", "SegmentationMode"]
 
@@ -147,11 +151,11 @@ def _panoptic(
             segmentation = lucid.where(
                 assigned, lucid.full_like(segmentation, segment), segmentation
             )
-    return {
-        "segmentation": segmentation,
-        "labels": lucid.tensor(labels, dtype=lucid.int64, device=dev),
-        "scores": lucid.tensor(scores, dtype=class_logits.dtype, device=dev),
-    }
+    return panoptic_result(
+        segmentation,
+        lucid.tensor(labels, dtype=lucid.int64, device=dev),
+        lucid.tensor(scores, dtype=class_logits.dtype, device=dev),
+    )
 
 
 class MaskClassificationPostprocessMixin:

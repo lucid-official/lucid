@@ -130,6 +130,35 @@ def empty_detection_result(
     return detection_result(lucid.zeros((0, 4), device=device), zeros, zeros, masks)
 
 
+def panoptic_result(segmentation: Tensor, labels: Tensor, scores: Tensor) -> dict[str, Tensor]:
+    """One image's panoptic result: a segment map and one entry per segment.
+
+    Parameters
+    ----------
+    segmentation : Tensor
+        ``(H, W)`` segment ids, 0 where no segment is.
+    labels : Tensor
+        ``(K,)`` class ids; segment ``i + 1`` has ``labels[i]``.
+    scores : Tensor
+        ``(K,)`` segment scores.
+
+    Returns
+    -------
+    dict[str, Tensor]
+        ``"segmentation"``, ``"labels"``, ``"scores"``; the integer fields are
+        int64, as in :func:`detection_result`.
+
+    Examples
+    --------
+    >>> import lucid
+    >>> from lucid.models._utils._detection_results import panoptic_result
+    >>> out = panoptic_result(lucid.zeros((2, 2)), lucid.zeros((0,)), lucid.zeros((0,)))
+    >>> out["labels"].dtype
+    lucid.int64
+    """
+    return {"segmentation": segmentation.long(), "labels": labels.long(), "scores": scores}
+
+
 def merge_class_detections(
     boxes: list[Tensor],
     scores: list[Tensor],
