@@ -998,7 +998,7 @@ The opposite ordering of :func:`repeat`: instead of replicating the
 whole block, each individual element (or sub-slice) is replicated
 contiguously before moving on.
 
-The function (not the method) also takes the counts alone:
+The counts may also be given alone:
 ``lucid.repeat_interleave(repeats)`` repeats each index ``i``
 ``repeats[i]`` times, so ``[1, 2, 3]`` gives ``[0, 1, 1, 2, 2, 2]``.
 
@@ -1009,8 +1009,7 @@ input : Tensor
     ``int64``, none negative.
 repeats : int or Tensor, optional
     Number of repeats per element: one for all, or one per element along
-    ``dim``.  The function lets it be left out,
-    and ``input`` is then the counts.
+    ``dim``.  Left out, ``input`` is the counts.
 dim : int, optional
     Axis along which to interleave.  ``None`` flattens first.
 output_size : int, keyword-only, optional

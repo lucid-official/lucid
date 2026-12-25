@@ -54,6 +54,43 @@ Examples
 >>> x.repeat(2, 2)
 tensor([[1, 2, 1, 2],
         [1, 2, 1, 2]], dtype=lucid.int64)""",
+    "Tensor.repeat_interleave": r"""Repeat each element ``repeats`` times along ``dim``.
+
+Where :meth:`repeat` copies the whole block, this copies each element (or
+sub-slice) in place before moving on.
+
+Parameters
+----------
+repeats : int or Tensor
+    One count for all elements, or one per element along ``dim``.
+dim : int, optional
+    Axis along which to interleave.  ``None`` flattens first.
+output_size : int, keyword-only, optional
+    The size the result must have along ``dim``; another is refused.
+
+Returns
+-------
+Tensor
+    A new tensor.  With an int ``repeats`` its size along ``dim`` is
+    ``repeats * self.size(dim)``, else the sum of the counts.
+
+Raises
+------
+RuntimeError
+    Negative counts, or a size that does not match ``dim`` or ``output_size``.
+
+See Also
+--------
+lucid.repeat_interleave : also takes the counts alone.
+
+Examples
+--------
+>>> import lucid
+>>> x = lucid.tensor([1, 2, 3])
+>>> x.repeat_interleave(2)
+tensor([1, 1, 2, 2, 3, 3], dtype=lucid.int64)
+>>> x.repeat_interleave(lucid.tensor([0, 1, 2]))
+tensor([2, 3, 3], dtype=lucid.int64)""",
     "Tensor.split": r"""Cut ``self`` into pieces along one dimension.
 
 Parameters

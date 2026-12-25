@@ -7962,24 +7962,15 @@ class Tensor:
         """
         ...
     def repeat_interleave(self, repeats: _int | Tensor, dim: _int | None = None, *, output_size: _int | None = None) -> Tensor:
-        r"""Repeat each element of ``input`` ``repeats`` times along ``dim``.
+        r"""Repeat each element ``repeats`` times along ``dim``.
 
-        Method form: ``x.repeat_interleave(...)`` is ``lucid.repeat_interleave(x, ...)``, so ``self`` is its ``input``.
-
-        The opposite ordering of :func:`repeat`: instead of replicating the
-        whole block, each individual element (or sub-slice) is replicated
-        contiguously before moving on.
-
-        The function (not the method) also takes the counts alone:
-        ``lucid.repeat_interleave(repeats)`` repeats each index ``i``
-        ``repeats[i]`` times, so ``[1, 2, 3]`` gives ``[0, 1, 1, 2, 2, 2]``.
+        Where :meth:`repeat` copies the whole block, this copies each element (or
+        sub-slice) in place before moving on.
 
         Parameters
         ----------
-        repeats : int or Tensor, optional
-            Number of repeats per element: one for all, or one per element along
-            ``dim``.  The function lets it be left out,
-            and ``input`` is then the counts.
+        repeats : int or Tensor
+            One count for all elements, or one per element along ``dim``.
         dim : int, optional
             Axis along which to interleave.  ``None`` flattens first.
         output_size : int, keyword-only, optional
@@ -7988,30 +7979,26 @@ class Tensor:
         Returns
         -------
         Tensor
-            Newly-allocated tensor with size ``repeats * x.size(dim)`` along
-            ``dim``.  The counts-only form returns the indices in the dtype of the counts.
+            A new tensor.  With an int ``repeats`` its size along ``dim`` is
+            ``repeats * self.size(dim)``, else the sum of the counts.
 
         Raises
         ------
         RuntimeError
-            Negative counts, counts that are not 1-D (the counts-only form), a size
-            that does not match ``dim`` or ``output_size``.
-        NotImplementedError
-            The counts-only form of a tensor that is not ``int32`` or ``int64``.
+            Negative counts, or a size that does not match ``dim`` or ``output_size``.
 
-        Notes
-        -----
-        Useful for upsampling tensors by integer factors without
-        interpolation (nearest-neighbour upsample = interleave + reshape).
+        See Also
+        --------
+        lucid.repeat_interleave : also takes the counts alone.
 
         Examples
         --------
         >>> import lucid
         >>> x = lucid.tensor([1, 2, 3])
-        >>> lucid.repeat_interleave(x, 2, dim=0)
+        >>> x.repeat_interleave(2)
         tensor([1, 1, 2, 2, 3, 3], dtype=lucid.int64)
-        >>> lucid.repeat_interleave(x)
-        tensor([0, 1, 1, 2, 2, 2], dtype=lucid.int64)
+        >>> x.repeat_interleave(lucid.tensor([0, 1, 2]))
+        tensor([2, 3, 3], dtype=lucid.int64)
         """
         ...
     def split(self, split_size: _int | list[_int], dim: _int = 0) -> list[Tensor]:
