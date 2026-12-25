@@ -81,7 +81,7 @@ from lucid.models.vision.faster_rcnn._model import (
     FasterRCNNForObjectDetection as _FasterRCNNForObjectDetection,
 )
 from lucid.models.vision.mask_rcnn._config import MaskRCNNConfig
-from lucid.models._utils._common import host_rows
+from lucid.models._utils._common import host_ints, host_rows
 from lucid.models._utils._targets import check_box_targets
 
 # ---------------------------------------------------------------------------
@@ -398,20 +398,69 @@ class MaskRCNNForObjectDetection(ObjectDetectionModel):
         target_parts: list[Tensor] = []
         offset = 0
         index_parts: list[int] = []
-        for props, _lab, mt, tgt in zip(proposals, labels, matched, targets, strict=False):
+        for props, lab, mt, tgt in zip(proposals, labels, matched, targets, strict=False):
             n = int(props.shape[0])
+            pos = [i for i, v in enumerate(host_ints(lab)) if v > 0]
             # No mask to crop from in an image without objects.
-            if "masks" in tgt and n > 0 and int(tgt["masks"].shape[0]) > 0:
-                target_parts.append(project_masks_on_boxes(tgt["masks"], props, mt, m))
-                index_parts.extend(range(offset, offset + n))
+            if "masks" in tgt and pos and int(tgt["masks"].shape[0]) > 0:
+                sel = lucid.tensor(pos, device=dev).long()
+                target_parts.append(project_masks_on_boxes(tgt["masks"], props[sel], mt[sel], m))
+                index_parts.extend(offset + i for i in pos)
             offset += n
 
         if not target_parts:
-            return lucid.zeros((), device=dev)
+            return mask_logits.new_zeros()
 
         keep = lucid.tensor(index_parts, device=dev).long()
         labels_cat = lucid.cat(labels, dim=0)[keep]
         return maskrcnn_loss(mask_logits[keep], labels_cat, lucid.cat(target_parts, dim=0))
+
+    def _mask_branch(
+        self,
+        features: list[Tensor],
+        scales: list[float],
+        proposals: list[Tensor],
+        labels: list[Tensor] | None,
+        class_logits: Tensor,
+    ) -> Tensor:
+        """``(sum(N_i), K, 28, 28)`` mask logits, one row per proposal.
+
+        With ``labels`` (a training step) only the positive RoIs are pooled
+        and run; the rows of the others are zero.
+        """
+        rois = proposals
+        rows: list[int] = []
+        total = 0
+        if labels is not None:
+            rois = []
+            for props, image_labels in zip(proposals, labels, strict=True):
+                pos = [i for i, v in enumerate(host_ints(image_labels)) if v > 0]
+                rois.append(props[lucid.tensor(pos, device=props.device).long()])
+                rows.extend(total + i for i in pos)
+                total += int(props.shape[0])
+
+        mask_feats = multiscale_roi_align(
+            features,
+            rois,
+            output_size=self._cfg.roi_mask_size,
+            spatial_scales=scales,
+            sampling_ratio=self._cfg.roi_sampling_ratio,
+            canonical_scale=self._cfg.canonical_scale,
+            canonical_level=self._cfg.canonical_level,
+        )
+        side = self._cfg.roi_mask_size * 2  # deconv stride-2 upsample (14 → 28)
+        K = self._cfg.num_classes
+        if int(mask_feats.shape[0]) > 0:
+            logits = self.roi_heads.predict_masks(mask_feats)
+        else:
+            logits = class_logits.new_zeros(0, K, side, side)
+        if labels is None:
+            return logits
+
+        full = logits.new_zeros(total, K, side, side)
+        if rows:
+            full.index_add_(0, lucid.tensor(rows, device=full.device).long(), logits)
+        return full
 
     @override
     def forward(
@@ -438,6 +487,9 @@ class MaskRCNNForObjectDetection(ObjectDetectionModel):
               ``logits``     : (Σ proposals, num_classes) class logits.
               ``pred_boxes`` : (Σ proposals, num_classes, 4) per-class boxes.
               ``pred_masks`` : (Σ proposals, num_classes, 28, 28) mask logits.
+                               With ``targets`` the proposals are the sampled
+                               minibatch and only its positive RoIs are run;
+                               the rows of the background RoIs are zero.
               ``loss``       : scalar sum of the five terms, or ``None``.
 
         Raises:
@@ -510,21 +562,9 @@ class MaskRCNNForObjectDetection(ObjectDetectionModel):
         # 5. Decode per-class boxes → (N, K, 4)
         pred_boxes = self._decode_per_class(proposals, box_deltas, (iH, iW))
 
-        # 6. Mask RoI Align (14×14) over the SAME proposals + level assignment.
-        mask_feats = multiscale_roi_align(
-            det_feats,
-            proposals,
-            output_size=self._cfg.roi_mask_size,
-            spatial_scales=det_scales,
-            sampling_ratio=self._cfg.roi_sampling_ratio,
-            canonical_scale=self._cfg.canonical_scale,
-            canonical_level=self._cfg.canonical_level,
-        )
-        mH = self._cfg.roi_mask_size * 2  # deconv stride-2 upsample (14 → 28)
-        if int(mask_feats.shape[0]) > 0:
-            mask_logits = self.roi_heads.predict_masks(mask_feats)
-        else:
-            mask_logits = lucid.zeros((0, K, mH, mH), device=dev)
+        # 6. Mask branch.  ``L_mask`` is defined on positive RoIs only (He 2017
+        #    §3), so a training step pools and convolves no others.
+        mask_logits = self._mask_branch(det_feats, det_scales, proposals, roi_labels, class_logits)
 
         loss: Tensor | None = None
         if targets is not None:

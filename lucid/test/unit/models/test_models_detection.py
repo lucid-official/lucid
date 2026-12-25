@@ -961,6 +961,50 @@ class TestMaskRCNNTraining:
         assert with_masks > without
         assert m(x).loss is None
 
+    @pytest.mark.parametrize("has_objects", [True, False])
+    def test_training_runs_the_mask_head_on_positive_rois_only(
+        self, has_objects: bool, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """``L_mask`` reads positive RoIs only, so no other RoI is run (LCD-1203)."""
+        lucid.manual_seed(0)
+        m = self._model()
+        targets = self._targets()
+        if not has_objects:
+            targets = [
+                {
+                    "boxes": lucid.zeros((0, 4)),
+                    "labels": lucid.zeros((0,)).long(),
+                    "masks": lucid.zeros((0, 128, 128)),
+                }
+            ]
+        ran: list[int] = []
+        labels: list[int] = []
+        predict = m.roi_heads.predict_masks
+        select = m._select_training_samples
+
+        def spy_predict(feats: Tensor) -> Tensor:
+            ran.append(int(feats.shape[0]))
+            return predict(feats)
+
+        def spy_select(*args: Any) -> Any:
+            out = select(*args)
+            labels.extend(out[1][0].tolist())
+            return out
+
+        monkeypatch.setattr(m.roi_heads, "predict_masks", spy_predict)
+        monkeypatch.setattr(m, "_select_training_samples", spy_select)
+        out = m(lucid.randn(1, 3, 128, 128), targets=targets)
+
+        positive = [i for i, v in enumerate(labels) if v > 0]
+        assert bool(positive) == has_objects
+        assert len(positive) < len(labels)
+        assert ran == ([len(positive)] if positive else [])
+        assert out.pred_masks.shape[0] == len(labels) == out.logits.shape[0]
+        per_row = out.pred_masks.detach().abs().sum(dim=(1, 2, 3)).tolist()
+        assert [i for i, v in enumerate(per_row) if v > 0] == positive
+        assert out.loss is not None
+        out.loss.backward()
+
     def test_mask_loss_is_defined_on_the_gt_class_only(self) -> None:
         """3: "other mask outputs do not contribute to the loss"."""
         from lucid.models._utils._detection import maskrcnn_loss
