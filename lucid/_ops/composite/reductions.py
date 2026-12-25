@@ -559,7 +559,8 @@ def logcumsumexp(input: Tensor, dim: int) -> Tensor:
     Parameters
     ----------
     input : Tensor
-        Floating-point input tensor.
+        Floating-point or complex input tensor.  A complex one is scanned one
+        term at a time, the terms ordered by their real parts.
     dim : int
         Dimension along which to compute the scan.
 
@@ -574,12 +575,20 @@ def logcumsumexp(input: Tensor, dim: int) -> Tensor:
     >>> lucid.logcumsumexp(lucid.tensor([0.0, 0.0]), dim=0)
     tensor([0., 0.6931])
     """
-    if not lucid.is_floating_point(input):
+    if not (lucid.is_floating_point(input) or input.is_complex()):
         raise _C_engine.NotImplementedError(f"logcumsumexp is not implemented for {input.dtype}")
     d = _wrap_dim(dim, input.ndim, "logcumsumexp")
     if input.ndim == 0 or input.shape[d] <= 1:
         return input.clone()
     n = int(input.shape[d])
+    if input.is_complex():
+        # One term at a time, in order: the branch of the imaginary part follows
+        # which operand had the larger real part at each step, so a doubling scan
+        # would answer another multiple of 2 pi.
+        scan = [input.select(d, 0)]
+        for i in range(1, n):
+            scan.append(lucid.logaddexp(input.select(d, i), scan[-1]))  # the term first
+        return lucid.stack(scan, dim=d)
     work_dt = lucid.float32 if input.dtype in (lucid.float16, lucid.bfloat16) else input.dtype
     acc = input.to(work_dt) if work_dt != input.dtype else input
     step = 1

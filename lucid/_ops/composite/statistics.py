@@ -25,6 +25,7 @@ from lucid._ops.composite._euclidean import _euclidean_cdist
 from lucid._ops.composite.indexing import _scatter_add
 from lucid._ops._dims import _wrap_dim
 from lucid._ops._reduce import (
+    _HALF,
     _corrected_variance,
     _p_norm,
     _reduction_axes,
@@ -1428,6 +1429,9 @@ def var_mean(input: Tensor, *args: object, **kwargs: object) -> tuple[Tensor, Te
     --------
     std_mean : standard-deviation + mean variant.
 
+    Of a complex ``input`` the variance is that of :math:`|x_i - \bar{x}|`,
+    a real tensor beside a complex mean.
+
     Examples
     --------
     >>> import lucid
@@ -1456,7 +1460,7 @@ def _moments(
     spread = _corrected_variance(xi, axes, correction, keepdim, name)
     if name == "std_mean":
         spread = _zero_safe_root(spread, 2)
-    if spread.dtype != xi.dtype:
+    if xi.dtype in _HALF:  # computed in float32; a complex one's spread stays real
         spread = _C_engine.astype(spread, xi.dtype)
     return _wrap(spread), _wrap(_C_engine.mean(xi, axes, keepdim))
 

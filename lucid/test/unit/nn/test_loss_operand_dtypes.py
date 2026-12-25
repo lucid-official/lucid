@@ -59,6 +59,10 @@ _ACCEPTS: dict[str, frozenset[str]] = {
     "floating": _FLOATS,
     "real": _FLOATS | _INTEGERS,
     "numeric": _FLOATS | _INTEGERS | {"bool"},
+    # The complex-taking kinds: these sweeps hold no complex dtype
+    # (``ops/test_complex_reductions_composed.py`` does).
+    "number": _FLOATS | _INTEGERS,
+    "any": _FLOATS | _INTEGERS | {"bool"},
     "index": _INTEGERS,
 }
 

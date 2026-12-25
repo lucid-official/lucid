@@ -19,7 +19,7 @@ from lucid._ops import _adapters as A  # accessor for every signature-normaliser
 from lucid._ops import _dim_adapters as DA  # the adapters that only read a dim
 from lucid._ops._aliases import ALIASES, OpAlias, narrowed
 from lucid._ops._masked import _masked_fill_adapter, _masked_select_adapter
-from lucid._ops._logaddexp import logaddexp as _logaddexp
+from lucid._ops._complex_reductions import logaddexp as _logaddexp
 from lucid._ops._reduce import _logical_not_adapter, _make_logical_adapter
 from lucid._ops._division import _make_div_adapter, _make_round_adapter
 from lucid._ops._products import _dot_adapter, _inner_adapter, _outer_adapter

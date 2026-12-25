@@ -63,6 +63,7 @@ import lucid as _lucid
 from lucid._tensor_args import GUARD_FRAMES
 from lucid import _promotion
 from lucid._C import engine as _C_engine
+from lucid._ops._real_lanes import _COMPLEX
 from lucid._dispatch import _unwrap
 from lucid._scalar_args import _as_int, _read_tensor_scalar
 from lucid._ops._bool_refusal import bool_refusal, refusal
@@ -277,9 +278,23 @@ _TARGET_SHAPE: dict[str, str] = {
 }
 
 
-def _check_target(x: Tensor, target: Tensor, op: str) -> tuple[int, ...]:
+#: What a complex pair needs of each loss that takes one in some calls only, as the
+#: reference does: without it, the call reaches a kernel that is real only.
+_COMPLEX_NEEDS: dict[str, str] = {
+    "mse_loss": "a weight",
+    "smooth_l1_loss": "beta=0",
+    "poisson_nll_loss": "full=False",  # Stirling's term orders the target
+}
+
+
+def _check_target(x: Tensor, target: Tensor, op: str, *, real: bool = False) -> tuple[int, ...]:
     """Check ``target``'s shape against ``x``'s by ``op``'s rule in
-    ``_TARGET_SHAPE``, and return the shape of the elementwise loss."""
+    ``_TARGET_SHAPE``, and return the shape of the elementwise loss.
+
+    With ``real`` the call is in a form of ``op`` that takes no complex pair.
+    """
+    if real and x.is_complex():
+        raise _C_engine.NotImplementedError(f"{op}: a {x.dtype} pair needs {_COMPLEX_NEEDS[op]}")
     x_shape, t_shape = _shape(x), _shape(target)
     if t_shape == x_shape:
         return x_shape
@@ -440,11 +455,15 @@ def _check_unit_interval(t: Tensor, what: str, op: str) -> None:
 #: - ``"floating"``: floating point only;
 #: - ``"real"``: floating point or integer, but not bool;
 #: - ``"numeric"``: floating point, integer or bool;
+#: - ``"number"``: ``"real"`` or complex;
+#: - ``"any"``: ``"numeric"`` or complex;
 #: - ``"index"``: integer class indices (no bool, no floating point).
 _KINDS: dict[str, frozenset[str]] = {
     "floating": frozenset({"floating"}),
     "real": frozenset({"floating", "integer"}),
     "numeric": frozenset({"floating", "integer", "bool"}),
+    "number": frozenset({"floating", "integer", "complex"}),
+    "any": frozenset({"floating", "integer", "bool", "complex"}),
     "index": frozenset({"integer"}),
 }
 
@@ -457,6 +476,8 @@ _DESCRIBE: dict[str, str] = {
     "floating": "a floating point",
     "real": "a floating point or integer (not bool)",
     "numeric": "a floating point, integer or bool",
+    "number": "a floating point, complex or integer (not bool)",
+    "any": "a floating point, complex, integer or bool",
     "index": "an integer (class index)",
 }
 
@@ -487,15 +508,15 @@ _OPERAND_DTYPES: dict[str, tuple[str, str]] = {
     "huber_loss": ("floating", "numeric"),
     "soft_margin_loss": ("floating", "numeric"),
     "multilabel_soft_margin_loss": ("floating", "real"),
-    "mse_loss": ("numeric", "numeric"),
-    "smooth_l1_loss": ("numeric", "numeric"),
-    "l1_loss": ("real", "real"),
-    "gaussian_nll_loss": ("real", "real"),
-    "poisson_nll_loss": ("numeric", "numeric"),
+    "mse_loss": ("any", "any"),
+    "smooth_l1_loss": ("any", "any"),
+    "l1_loss": ("number", "number"),
+    "gaussian_nll_loss": ("number", "number"),
+    "poisson_nll_loss": ("any", "any"),
     "margin_ranking_loss": ("real", "real"),
     "cosine_embedding_loss": ("numeric", "numeric"),
-    "triplet_margin_loss": ("real", ""),
-    "triplet_margin_with_distance_loss": ("real", ""),
+    "triplet_margin_loss": ("number", ""),
+    "triplet_margin_with_distance_loss": ("number", ""),
 }
 
 #: The regression losses: each takes a non-floating input or target, but
@@ -651,7 +672,7 @@ def _check_dtypes(op: str, target: Tensor | None = None, **inputs: Tensor) -> No
         return
     _check_kind(target, target_kind, "target", op)
     if op in _FLOATING_RESULT and not any(
-        t.is_floating_point() for t in (*inputs.values(), target)
+        t.is_floating_point() or t.is_complex() for t in (*inputs.values(), target)
     ):
         # Two operands of bool or integer dtypes: the reference has no kernel for the pair.
         raise refusal(op, _unwrap(next(iter(inputs.values()))).dtype_code)
@@ -767,7 +788,7 @@ def _operands(
     given = x
     if op in _MIN_RANK_DIM:
         _require_dimension(x, op, _MIN_RANK_DIM[op])
-    if log_input is not None and not x.is_floating_point():
+    if log_input is not None and not (x.is_floating_point() or x.is_complex()):
         x = _cast(x, _promotion.default_float(_unwrap(x).device))
     d = _loss_dtype(x, target, tiers=_tiers(op)) if promote else _loss_dtype(x)
     if log_input and given is not x:
@@ -872,12 +893,20 @@ def _gaussian_operands(
     has been aligned to ``x`` by then, a 0-d one beside a vector unsqueezed to rank 1, so the
     reference ranks it as a dimensioned operand (a bfloat16 0-d ``var`` beside float16 vectors is
     float32, not float16).  ``var`` is aligned after the first cast so that a Python number, which
-    takes ``x``'s dtype, takes the floating one."""
+    takes ``x``'s dtype, takes the floating one.
+
+    Beside a complex pair ``var`` stays real, of the pair's precision, so it can be clamped;
+    the reference takes no number for it there."""
     d = _loss_dtype(x, target)
     x, target = _cast(x, d), _cast(target, d)
+    if d in _COMPLEX and isinstance(var, (int, float)):
+        raise _C_engine.NotImplementedError(
+            "gaussian_nll_loss: a complex input takes var as a tensor, not as a number"
+        )
     var_t = _align_gaussian_var(x, var)
     d = _loss_dtype(x, target, var_t)
-    return _cast(x, d), _cast(target, d), _cast(var_t, d)
+    x, target = _cast(x, d), _cast(target, d)
+    return x, target, _cast(var_t, _unwrap(x.real).dtype if d in _COMPLEX else d)
 
 
 def _triplet_distances(

@@ -29,7 +29,9 @@ from lucid._C import engine as _C_engine
 from lucid._deprecation import _PACKAGE_DIR
 from lucid._dtype import _ENGINE_TO_DTYPE, to_engine_dtype
 from lucid._ops._autocast import _autocast_suspended
+from lucid._ops._complex_reductions import _complex_logsumexp, _complex_variance
 from lucid._ops._dims import _to_axes, _wrap_dims
+from lucid._ops._real_lanes import _COMPLEX
 from lucid._scalar_args import _as_int
 from lucid._tensor_args import require_tensor
 from lucid._types import DTypeLike, Scalar
@@ -395,7 +397,10 @@ def _corrected_variance(
     evaluate in float32 opmath without a float32 widening copy of ``x_impl``
     and round back to the half dtype once at the caller's boundary.
     """
-    biased = _C_engine.var(x_impl, axes, keepdim)
+    if x_impl.dtype in _COMPLEX:
+        biased = _complex_variance(x_impl, axes, keepdim)  # a real tensor
+    else:
+        biased = _C_engine.var(x_impl, axes, keepdim)
     return _bessel_correct(biased, x_impl, axes, correction, name)
 
 
@@ -829,6 +834,8 @@ def _logsumexp_adapter(
     axes = _reduction_axes(a_impl, dim, "logsumexp")
     if _promotion.is_integral(a_impl.dtype):
         a_impl = _C_engine.astype(a_impl, to_engine_dtype(None))
+    elif a_impl.dtype in _COMPLEX:
+        return _complex_logsumexp(a_impl, axes, bool(keepdim))
     return _C_engine.logsumexp(a_impl, axes, bool(keepdim))
 
 

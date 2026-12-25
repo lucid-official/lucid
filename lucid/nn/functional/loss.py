@@ -206,7 +206,7 @@ def mse_loss(
     x, target = _operands(op, input, target, weight=weight)
     # The fused kernel takes operands of one shape; a target that
     # broadcasts (as l1_loss's and the reference's do) is expanded first.
-    x, target = _broadcast_operands(x, target, _check_target(x, target, op))
+    x, target = _broadcast_operands(x, target, _check_target(x, target, op, real=weight is None))
     if weight is not None:
         sq = (x - target) ** 2 * weight
         return _reduce(sq, reduction, weight=weight)
@@ -370,7 +370,7 @@ def smooth_l1_loss(
     x, target = _operands(op, input, target)
     # Broadcast here, once, so the loss below sees operands of one shape
     # (and warns about the caller's shapes, not its own).
-    x, target = _broadcast_operands(x, target, _check_target(x, target, op))
+    x, target = _broadcast_operands(x, target, _check_target(x, target, op, real=beta != 0))
     if beta == 0.0:
         # The degenerate limit is plain L1, as the reference also answers.
         return l1_loss(x, target, reduction=reduction)
@@ -540,10 +540,10 @@ def _weighted_mean(nll: Tensor, sample_weight: Tensor) -> Tensor:
     #
     # Written without a comparison: a compiled autocast step makes a bare
     # scalar a float16 constant, and ``denom == 0.0`` against the float32
-    # denominator aborted the graph compiler.  ``1 - |sign(denom)|`` is 1
+    # denominator aborted the graph compiler.  ``1 - sign(|denom|)`` is 1
     # only for an empty batch; ``(denom - denom) / denom`` is NaN only
     # there, and carries no gradient to the losses.
-    safe_denom: Tensor = denom + (1.0 - denom.sign().abs())
+    safe_denom: Tensor = denom + (1.0 - denom.abs().sign())
     return total / safe_denom + (denom - denom) / denom
 
 
@@ -1591,7 +1591,7 @@ def poisson_nll_loss(
     reduction = _legacy_reduction(size_average, reduce, reduction, "poisson_nll_loss")
     _check_poisson_bools(input, target, log_input, full)
     x, target = _operands("poisson_nll_loss", input, target, log_input=log_input)
-    _check_target(x, target, "poisson_nll_loss")
+    _check_target(x, target, "poisson_nll_loss", real=full)
     xi, ti = _unwrap(x), _unwrap(target)
     if log_input:
         loss = _C_engine.sub(_C_engine.exp(xi), _C_engine.mul(ti, xi))
