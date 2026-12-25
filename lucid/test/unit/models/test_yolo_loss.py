@@ -73,13 +73,7 @@ def _targets(seed: int, n_per_image: list[int], ncls: int) -> list[dict]:
 
 def _stub(cls: type, cfg: object) -> object:
     """The loss/postprocess methods read only ``self.config``."""
-    names = (
-        "_compute_loss",
-        "_image_loss",
-        "_decode_boxes",
-        "_class_probabilities",
-        "postprocess",
-    )
+    names = ("_compute_loss", "_image_loss", "_decode_boxes", "_class_probabilities", "postprocess")
     ns = {k: getattr(cls, k) for k in names if hasattr(cls, k)}
     ns["config"] = cfg
     return type("Stub", (), ns)()

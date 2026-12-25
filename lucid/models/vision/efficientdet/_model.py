@@ -263,9 +263,7 @@ class _MBConv(nn.Module):
         else:
             self.se = None
 
-        self.project = nn.Sequential(
-            nn.Conv2d(mid_ch, out_ch, 1, bias=False), _batch_norm(out_ch)
-        )
+        self.project = nn.Sequential(nn.Conv2d(mid_ch, out_ch, 1, bias=False), _batch_norm(out_ch))
         self.use_skip = stride == 1 and in_ch == out_ch
 
     @override
