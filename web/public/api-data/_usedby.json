@@ -3348,6 +3348,10 @@
     },
     {
       "kind": "module",
+      "module": "lucid.models.generative.jit._model"
+    },
+    {
+      "kind": "module",
       "module": "lucid.models.generative.mean_flow._model"
     },
     {
@@ -3760,6 +3764,10 @@
     },
     {
       "kind": "module",
+      "module": "lucid.models.generative.jit._model"
+    },
+    {
+      "kind": "module",
       "module": "lucid.models.generative.mean_flow._model"
     },
     {
@@ -3795,6 +3803,10 @@
     {
       "kind": "module",
       "module": "lucid.models.generative.flow_matching._model"
+    },
+    {
+      "kind": "module",
+      "module": "lucid.models.generative.jit._model"
     },
     {
       "kind": "module",
@@ -4061,6 +4073,10 @@
     {
       "kind": "module",
       "module": "lucid.models.generative.genie._model"
+    },
+    {
+      "kind": "module",
+      "module": "lucid.models.generative.jit._model"
     },
     {
       "kind": "module",
@@ -4371,6 +4387,10 @@
     {
       "kind": "module",
       "module": "lucid.models.generative.genie._pretrained"
+    },
+    {
+      "kind": "module",
+      "module": "lucid.models.generative.jit._pretrained"
     },
     {
       "kind": "module",
@@ -5609,6 +5629,220 @@
     {
       "kind": "module",
       "module": "lucid.models.generative.genie"
+    }
+  ],
+  "lucid.models.generative.jit": [
+    {
+      "kind": "module",
+      "module": "lucid.models"
+    }
+  ],
+  "lucid.models.generative.jit._config.JiTConfig": [
+    {
+      "kind": "module",
+      "module": "lucid.models.generative.jit"
+    },
+    {
+      "kind": "module",
+      "module": "lucid.models.generative.jit._model"
+    },
+    {
+      "kind": "module",
+      "module": "lucid.models.generative.jit._pretrained"
+    }
+  ],
+  "lucid.models.generative.jit._model.JiTForImageGeneration": [
+    {
+      "kind": "module",
+      "module": "lucid.models.generative.jit"
+    },
+    {
+      "kind": "module",
+      "module": "lucid.models.generative.jit._pretrained"
+    }
+  ],
+  "lucid.models.generative.jit._model.JiTModel": [
+    {
+      "kind": "module",
+      "module": "lucid.models.generative.jit"
+    },
+    {
+      "kind": "module",
+      "module": "lucid.models.generative.jit._pretrained"
+    }
+  ],
+  "lucid.models.generative.jit._model.JiTOutput": [
+    {
+      "kind": "module",
+      "module": "lucid.models.generative.jit"
+    }
+  ],
+  "lucid.models.generative.jit._pretrained.jit_base_16": [
+    {
+      "kind": "module",
+      "module": "lucid.models.generative.jit"
+    }
+  ],
+  "lucid.models.generative.jit._pretrained.jit_base_16_gen": [
+    {
+      "kind": "module",
+      "module": "lucid.models.generative.jit"
+    }
+  ],
+  "lucid.models.generative.jit._pretrained.jit_base_32": [
+    {
+      "kind": "module",
+      "module": "lucid.models.generative.jit"
+    }
+  ],
+  "lucid.models.generative.jit._pretrained.jit_base_32_gen": [
+    {
+      "kind": "module",
+      "module": "lucid.models.generative.jit"
+    }
+  ],
+  "lucid.models.generative.jit._pretrained.jit_base_64": [
+    {
+      "kind": "module",
+      "module": "lucid.models.generative.jit"
+    }
+  ],
+  "lucid.models.generative.jit._pretrained.jit_base_64_gen": [
+    {
+      "kind": "module",
+      "module": "lucid.models.generative.jit"
+    }
+  ],
+  "lucid.models.generative.jit._pretrained.jit_giant_16": [
+    {
+      "kind": "module",
+      "module": "lucid.models.generative.jit"
+    }
+  ],
+  "lucid.models.generative.jit._pretrained.jit_giant_16_gen": [
+    {
+      "kind": "module",
+      "module": "lucid.models.generative.jit"
+    }
+  ],
+  "lucid.models.generative.jit._pretrained.jit_giant_32": [
+    {
+      "kind": "module",
+      "module": "lucid.models.generative.jit"
+    }
+  ],
+  "lucid.models.generative.jit._pretrained.jit_giant_32_gen": [
+    {
+      "kind": "module",
+      "module": "lucid.models.generative.jit"
+    }
+  ],
+  "lucid.models.generative.jit._pretrained.jit_huge_16": [
+    {
+      "kind": "module",
+      "module": "lucid.models.generative.jit"
+    }
+  ],
+  "lucid.models.generative.jit._pretrained.jit_huge_16_gen": [
+    {
+      "kind": "module",
+      "module": "lucid.models.generative.jit"
+    }
+  ],
+  "lucid.models.generative.jit._pretrained.jit_huge_32": [
+    {
+      "kind": "module",
+      "module": "lucid.models.generative.jit"
+    }
+  ],
+  "lucid.models.generative.jit._pretrained.jit_huge_32_gen": [
+    {
+      "kind": "module",
+      "module": "lucid.models.generative.jit"
+    }
+  ],
+  "lucid.models.generative.jit._pretrained.jit_large_16": [
+    {
+      "kind": "module",
+      "module": "lucid.models.generative.jit"
+    }
+  ],
+  "lucid.models.generative.jit._pretrained.jit_large_16_gen": [
+    {
+      "kind": "module",
+      "module": "lucid.models.generative.jit"
+    }
+  ],
+  "lucid.models.generative.jit._pretrained.jit_large_32": [
+    {
+      "kind": "module",
+      "module": "lucid.models.generative.jit"
+    }
+  ],
+  "lucid.models.generative.jit._pretrained.jit_large_32_gen": [
+    {
+      "kind": "module",
+      "module": "lucid.models.generative.jit"
+    }
+  ],
+  "lucid.models.generative.jit._weights.JiTBase16Weights": [
+    {
+      "kind": "module",
+      "module": "lucid.models.generative.jit"
+    },
+    {
+      "kind": "module",
+      "module": "lucid.models.generative.jit._pretrained"
+    }
+  ],
+  "lucid.models.generative.jit._weights.JiTBase32Weights": [
+    {
+      "kind": "module",
+      "module": "lucid.models.generative.jit"
+    },
+    {
+      "kind": "module",
+      "module": "lucid.models.generative.jit._pretrained"
+    }
+  ],
+  "lucid.models.generative.jit._weights.JiTHuge16Weights": [
+    {
+      "kind": "module",
+      "module": "lucid.models.generative.jit"
+    },
+    {
+      "kind": "module",
+      "module": "lucid.models.generative.jit._pretrained"
+    }
+  ],
+  "lucid.models.generative.jit._weights.JiTHuge32Weights": [
+    {
+      "kind": "module",
+      "module": "lucid.models.generative.jit"
+    },
+    {
+      "kind": "module",
+      "module": "lucid.models.generative.jit._pretrained"
+    }
+  ],
+  "lucid.models.generative.jit._weights.JiTLarge16Weights": [
+    {
+      "kind": "module",
+      "module": "lucid.models.generative.jit"
+    },
+    {
+      "kind": "module",
+      "module": "lucid.models.generative.jit._pretrained"
+    }
+  ],
+  "lucid.models.generative.jit._weights.JiTLarge32Weights": [
+    {
+      "kind": "module",
+      "module": "lucid.models.generative.jit"
+    },
+    {
+      "kind": "module",
+      "module": "lucid.models.generative.jit._pretrained"
     }
   ],
   "lucid.models.generative.mean_flow": [
@@ -13302,6 +13536,10 @@
     },
     {
       "kind": "module",
+      "module": "lucid.models.generative.jit._model"
+    },
+    {
+      "kind": "module",
       "module": "lucid.models.generative.mean_flow._model"
     },
     {
@@ -14296,6 +14534,10 @@
     },
     {
       "kind": "module",
+      "module": "lucid.models.generative._common._transformers"
+    },
+    {
+      "kind": "module",
       "module": "lucid.models.generative.ddpm._model"
     },
     {
@@ -14333,6 +14575,10 @@
     {
       "kind": "module",
       "module": "lucid.models.generative.genie._model"
+    },
+    {
+      "kind": "module",
+      "module": "lucid.models.generative.jit._model"
     },
     {
       "kind": "module",
@@ -23584,6 +23830,10 @@
     },
     {
       "kind": "module",
+      "module": "lucid.models.generative.jit._weights"
+    },
+    {
+      "kind": "module",
       "module": "lucid.models.generative.stable_diffusion._weights"
     },
     {
@@ -24645,6 +24895,14 @@
     {
       "kind": "module",
       "module": "lucid.models.generative.dit._weights"
+    },
+    {
+      "kind": "module",
+      "module": "lucid.models.generative.jit._pretrained"
+    },
+    {
+      "kind": "module",
+      "module": "lucid.models.generative.jit._weights"
     },
     {
       "kind": "module",
