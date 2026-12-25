@@ -10,7 +10,7 @@ import warnings
 import lucid
 from lucid._tensor.tensor import Tensor
 from lucid._ops.composite._gamma import _lgamma_positive
-from lucid.distributions._stirling_math import _beta_kl, _dirichlet_kl, _gamma_kl
+from lucid.distributions._stirling_kl import _beta_kl, _dirichlet_kl, _gamma_kl
 from lucid.distributions.bernoulli import Bernoulli
 from lucid.distributions.categorical import Categorical
 from lucid.distributions.continuous_extra import HalfNormal

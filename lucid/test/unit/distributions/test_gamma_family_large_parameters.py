@@ -1539,11 +1539,11 @@ def test_no_law_subtracts_two_lgamma_outside_the_owner() -> None:
     """The class guard: a new ``lgamma(a) + lgamma(b) - lgamma(a + b)`` in a law is the defect again.
 
     Every site goes through ``_log_beta`` / ``_log_multi_beta`` / ``_log_comb`` /
-    ``_log_multinomial_coeff`` or a centred kernel of ``_stirling_math``."""
+    ``_log_multinomial_coeff`` or a centred kernel of ``_stirling_math`` / ``_stirling_kl``."""
     root = pathlib.Path(D.__file__).parent
     found: set[tuple[str, str]] = set()
     for path in sorted(root.glob("*.py")):
-        if path.name != "_stirling_math.py":
+        if path.name not in ("_stirling_math.py", "_stirling_kl.py"):
             found |= _lgamma_differences(path)
     allowed = set(_PLAIN_DIFFERENCES)
     if not _ROUTED:  # Kumaraswamy's moments and Multinomial's coefficient, until the patch lands
