@@ -4,7 +4,7 @@
  "tools": {
   "clang-tidy": "22.1.8",
   "counters": "3",
-  "engine": "1",
+  "engine": "2",
   "jscpd": "5.4.0",
   "lizard": "1.24.0",
   "mypy": "2.3.0",
@@ -15,7 +15,7 @@
  "thresholds": {
   "clang_tidy_checks": "-*,bugprone-*,cppcoreguidelines-pro-bounds-*,cppcoreguidelines-init-variables,cppcoreguidelines-narrowing-conversions,readability-function-size,performance-*",
   "clang_tidy_header_filter": ".*lucid/_C/.*",
-  "engine_test_only_bindings": "_has_tensor_hooks,amp_policy_for,amp_policy_table,host_sync_count,metal_active_memory,metal_peak_memory,metal_reset_peak_memory,mlx_runtime_version,op_registry_all",
+  "engine_test_only_bindings": "_has_tensor_hooks,amp_policy_for,amp_policy_table,compile._hold_first_run_workers,compile._inspect_emitted_operations,compile.canonicalize_rank,compile.compile_trace,compile.first_run_budget_s,compile.first_run_status,compile.rank_canon_min_lead,compile.session_cache_bytes,compile.session_cache_set_max_bytes,compile.session_cache_size,compile.set_first_run_budget_s,host_sync_count,metal_active_memory,metal_peak_memory,metal_reset_peak_memory,mlx_runtime_version,op_registry_all",
   "function_ccn_max": 15,
   "function_length_max": 100,
   "internal_args_max": 7,
@@ -181,6 +181,11 @@
   {
    "date": "2026-12-25",
    "reason": "LCD-1080: clamp_max_ is now read by _clamp_inplace, so its whitelist line hides nothing",
+   "by": "chanlee"
+  },
+  {
+   "date": "2026-12-25",
+   "reason": "LCD-1186: the stub now has engine.compile, so its bindings are measured for the first time; 11 are test probes (listed), 4 are dead and tracked",
    "by": "chanlee"
   }
  ],
@@ -1178,7 +1183,7 @@
   },
   "engine": {
    "unbound": {
-    "lucid/_C/engine.pyi": 17
+    "lucid/_C/engine.pyi": 21
    }
   },
   "jscpd": {
