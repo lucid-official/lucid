@@ -75,7 +75,7 @@ def test_the_engines_NotImplementedError_is_the_builtin_one_too():
     """
     z = lucid.tensor(np.array([[1 + 2j]], dtype=np.complex64))
     with pytest.raises(NotImplementedError) as info:
-        lucid.sigmoid(z)
+        lucid.relu(z)
     exc = info.value
     assert isinstance(exc, RuntimeError)
     assert type(exc).__module__ == "lucid._C.engine"
