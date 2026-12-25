@@ -626,7 +626,7 @@ CpuBackend::mish_backward(const Storage& a, const Storage& grad, const Shape& sh
         const T* gp = reinterpret_cast<const T*>(gs.ptr.get());
         T* qp = reinterpret_cast<T*>(ptr.get());
         cpu::parallel_for(n, kTranscendentalGrain, [&](std::size_t lo, std::size_t hi) {
-            alignas(64) T tile[kTanhTile], sig_tile[kTanhTile];
+            alignas(64) T tile[kTanhTile], sig_tile[kTanhTile], sech_tile[kTanhTile];
             for (std::size_t base = lo; base < hi; base += kTanhTile) {
                 const std::size_t m = std::min(kTanhTile, hi - base);
                 for (std::size_t i = 0; i < m; ++i) {
@@ -639,13 +639,18 @@ CpuBackend::mish_backward(const Storage& a, const Storage& grad, const Shape& sh
                 for (std::size_t i = 0; i < m; ++i) {
                     const T x = xp[base + i];
                     tile[i] = std::max(x, T(0)) + std::log1p(tile[i]);
+                    sech_tile[i] = T(2) * tile[i];
                 }
+                // sech^2(sp) = 2 (1 + tanh sp) / (1 + e^{2 sp}): ``1 - tanh^2``
+                // cancels once tanh nears 1.
+                cpu::vexp(sech_tile, sech_tile, m);
                 cpu::vtanh(tile, tile, m);
                 for (std::size_t i = 0; i < m; ++i) {
                     const T x = xp[base + i];
                     const T t = tile[i];
                     const T sig = T(1) / (T(1) + sig_tile[i]);
-                    qp[base + i] = (t + x * (T(1) - t * t) * sig) * gp[base + i];
+                    const T sech2 = T(2) * (T(1) + t) / (T(1) + sech_tile[i]);
+                    qp[base + i] = (t + x * sech2 * sig) * gp[base + i];
                 }
             }
         });

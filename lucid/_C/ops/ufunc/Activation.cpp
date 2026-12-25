@@ -139,12 +139,16 @@ TensorImplPtr SeluBackward::grad_formula_impl(const TensorImplPtr& g,
 
 // mish(x) = x * tanh(softplus(x)).  Product rule, with sigmoid the
 // derivative of the inner softplus:
-//   mish' = tanh(sp) + x * (1 - tanh(sp)^2) * sigmoid(x)
+//   mish' = tanh(sp) + x * sech^2(sp) * sigmoid(x)
+// with sech^2 = 2 sigmoid(-2 sp) (1 + tanh sp): ``1 - tanh^2`` cancels once
+// tanh nears 1.
 TensorImplPtr MishBackward::grad_formula_impl(const TensorImplPtr& g,
                                               const TensorImplPtr& x,
                                               const TensorImplPtr&) {
-    auto t = tanh_op(softplus_op(x));
-    auto sech2 = sub_op(ones_like_op(x), mul_op(t, t));
+    auto sp = softplus_op(x);
+    auto t = tanh_op(sp);
+    auto tail = sigmoid_op(mul_op(full_like_op(x, -2.0), sp));
+    auto sech2 = mul_op(mul_op(full_like_op(x, 2.0), tail), add_op(ones_like_op(x), t));
     auto second = mul_op(mul_op(x, sech2), sigmoid_op(x));
     return mul_op(g, add_op(t, second));
 }
