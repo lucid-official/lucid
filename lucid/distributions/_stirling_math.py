@@ -425,14 +425,15 @@ def _dominant(a: Tensor) -> Tensor:
     return hit == hit.amax(dim=0)
 
 
-def _log_shares(a: Tensor, s: Tensor) -> Tensor:
+def _log_shares(a: Tensor, s: Tensor, dominant: Tensor | None = None) -> Tensor:
     """``log(a_i / s)`` for components ``(K, *batch)``; the largest (the first of equals) is ``log1p(-rest / s)``.
 
     ``a_i / s`` rounds to a relative ``eps``, which is an absolute ``eps`` in its logarithm; times
     ``a_i`` it is ``eps * s`` for the one share near 1.  ``rest``, the sum of the others, is
     exact where ``s - a_i`` is not.
     """
-    dominant = _dominant(a)
+    if dominant is None:
+        dominant = _dominant(a)
     rest = lucid.where(dominant, 0.0, a).sum(dim=0)
     return lucid.where(dominant, lucid.log1p(-rest / s), lucid.log(a / s))
 
@@ -460,7 +461,9 @@ class _Stirling:
         self.large: Tensor = valid & (self.total >= centred_from)
         self.a: Tensor = lucid.where(self.large, comps, _CENTRED_FROM / self.k)
         self.s: Tensor = self.a.sum(dim=0)
-        self.shares: Tensor = _log_shares(self.a, self.s)
+        #: The largest of the held components (``a``'s own where ``large``).
+        self.dom: Tensor = _dominant(self.a)
+        self.shares: Tensor = _log_shares(self.a, self.s, self.dom)
         self._lgamma: tuple[Tensor, Tensor] | None = None
         self._tail: Tensor | None = None
 
@@ -1089,15 +1092,86 @@ def _dirichlet_kl_shares(a: Tensor, b: Tensor) -> tuple[Tensor, Tensor]:
     return deviance + excess[:k].sum(dim=0) - excess[k], lanes
 
 
-def _dirichlet_kl_impl(alpha: Tensor, beta: Tensor) -> Tensor:
-    value, lanes = _dirichlet_kl_shares(_components(alpha), _components(beta))
-    total = alpha.sum(dim=-1, keepdim=True)
-    closed = (
-        _log_multi_beta(beta)
-        - _log_multi_beta(alpha)
-        + ((alpha - beta) * (_digamma_positive(alpha) - _digamma_positive(total))).sum(dim=-1)
+def _dirichlet_kl_distant(a: Tensor, b: Tensor) -> Tensor:
+    r"""``KL(Dir(a) || Dir(b))`` of laws that are not close, components ``(K, *batch)``.
+
+    The closed form is :math:`\ln B(b) - \ln B(a) + \sum_i (a_i - b_i)(\psi(a_i) - \psi(s_a))`.
+    Below ``s_a = sum a = 10`` it is read as it stands: ``ln B(a)`` and the digammas are small, and
+    a large ``ln B(b)`` only meets terms of its own sign.  From there on ``ln B(a)`` and
+    ``sum a_i psi(a_i)`` are both of size ``s_a`` and cancel, and with :math:`R(z) = \ln B(z) -
+    \sum_i z_i \ln(z_i / s_z)` (:attr:`_Stirling.tail`), :math:`\rho = a / s_a` and ``D`` of
+    :func:`_digamma_remainder` the same quantity is, exactly::
+
+        sum_i bd0(b_i, s_b rho_i)                                   the deviance of the shares
+          + sum_i [ b_i (1 - rho_i) / (2 a_i) + (b_i - a_i) D(a_i) ]
+          + (s_a - s_b) D(s_a) + R(b) - R(a) - (K - 1) / 2
+
+    No term is larger than the answer by more than a logarithm.  Both forms read one ``lgamma``
+    pass per law and one ``digamma`` pass.  The deviance's gap ``b_i - s_b rho_i`` is taken from
+    the ratios ``b_i / a_i`` against the dominant component's: it is exactly 0 for proportional
+    parameters, where the difference of the rounded numbers leaves ``eps s_b``.
+    """
+    fa, fb = _Stirling(a), _Stirling(b)
+    ratio = b.detach() / a.detach()
+    share = a.detach() / fa.total.detach()
+    lanes = (
+        fa.large
+        & (b.amin(dim=0) > 0.0)
+        & lucid.isfinite(fb.total)
+        # ``b_i / a_i`` and ``a_i / s_a`` have to be in the dtype's range.
+        & (lucid.where(lucid.isfinite(ratio) & (share > 0.0), 1.0, 0.0).amin(dim=0) > 0.0)
     )
-    return lucid.where(lanes, value, closed)
+    k = a.shape[0]
+    # One ``digamma`` pass over the components and the total: the closed form reads it, and so does
+    # ``D`` below the series' start.  A lane that reads the series alone holds 1 here.
+    rows = lucid.cat([a, fa.total.unsqueeze(0)], dim=0)
+    series_lane = lanes & (rows >= _SERIES_FROM)
+    psi = _digamma_positive(lucid.where(series_lane, 1.0, rows))
+    z = lucid.where(lanes & ~series_lane, rows, 1.0)
+    d_rows = lucid.where(
+        series_lane,
+        _digamma_series(lucid.where(series_lane, rows, _SERIES_FROM)),
+        lucid.log(z) - 0.5 / z - psi,
+    )
+    log_b = fb.log_beta()
+    closed = log_b - fa.log_beta() + ((a - b) * (psi[:k] - psi[k])).sum(dim=0)
+
+    ac, bc = lucid.where(lanes, a, 1.0), lucid.where(lanes, b, 1.0)
+    sa, sb = ac.sum(dim=0), bc.sum(dim=0)
+    rho = ac / sa
+    dom = fa.dom  # the components' own on every lane that reads it (``lanes`` implies ``fa.large``)
+    r = bc / ac
+    e = r - lucid.where(dom, r, 0.0).sum(dim=0)
+    exact = ac * (e - (rho * e).sum(dim=0))
+    mean = sb * rho
+    # A ratio near the bottom of the dtype's range has lost its digits (a GPU flushes it to 0).
+    floor = 1e-290 if _is_double(a) else 1e-30
+    gap = lucid.where(lucid.isfinite(exact) & (r.amin(dim=0) > floor), exact, bc - mean)
+    # ``1 - rho_i``, the dominant component's from the others' shares.
+    rest = lucid.where(dom, lucid.where(dom, 0.0, rho).sum(dim=0), 1.0 - rho)
+    # ``R(b)``: the frame's tail where it is centred, ``ln B`` less its main part where small.
+    small = lucid.where(fb.large, 1.0, bc)
+    tail_b = lucid.where(
+        fb.large, fb.tail, log_b - (small * lucid.log(small / small.sum(dim=0))).sum(dim=0)
+    )
+    regrouped = (
+        (_bd0_gap(bc, mean, gap) + 0.5 * r * rest + (bc - ac) * d_rows[:k]).sum(dim=0)
+        + (sa - sb) * d_rows[k]
+        + tail_b
+        - fa.tail
+        - 0.5 * (k - 1)
+    )
+    return lucid.where(lanes, regrouped, closed)
+
+
+def _dirichlet_kl_components(a: Tensor, b: Tensor) -> Tensor:
+    """The share form on the lanes of close laws, :func:`_dirichlet_kl_distant` on the others."""
+    value, lanes = _dirichlet_kl_shares(a, b)
+    return lucid.where(lanes, value, _dirichlet_kl_distant(a, b))
+
+
+def _dirichlet_kl_impl(alpha: Tensor, beta: Tensor) -> Tensor:
+    return _dirichlet_kl_components(_components(alpha), _components(beta))
 
 
 def _dirichlet_kl(alpha: Tensor, beta: Tensor) -> Tensor:
@@ -1112,22 +1186,16 @@ def _dirichlet_kl(alpha: Tensor, beta: Tensor) -> Tensor:
     \alpha_i) - E(s_\beta, s_\alpha)`: each term is non-negative and vanishes with
     :math:`\beta - \alpha` (derivation above).  That form is read where every
     :math:`\beta_i / \alpha_i` is within a factor of 3 (1.5 with a parameter below the series
-    start) and a total reaches 0.9; elsewhere the closed form is.
+    start) and a total reaches 0.9.  Elsewhere the closed form is read while
+    :math:`s_\alpha < 10`, and from there a regrouping of it whose terms stay of the answer's
+    size (:func:`_dirichlet_kl_distant`).
     """
     alpha, beta = _common(alpha, beta)
     return _in_float32(_dirichlet_kl_impl, alpha, beta)
 
 
 def _beta_kl_impl(a1: Tensor, a0: Tensor, b1: Tensor, b0: Tensor) -> Tensor:
-    value, lanes = _dirichlet_kl_shares(_pair(a1, a0), _pair(b1, b0))
-    total = a1 + a0
-    closed = (
-        _log_beta(b1, b0)
-        - _log_beta(a1, a0)
-        + (a1 - b1) * (_digamma_positive(a1) - _digamma_positive(total))
-        + (a0 - b0) * (_digamma_positive(a0) - _digamma_positive(total))
-    )
-    return lucid.where(lanes, value, closed)
+    return _dirichlet_kl_components(_pair(a1, a0), _pair(b1, b0))
 
 
 def _beta_kl(a1: Tensor, a0: Tensor, b1: Tensor, b0: Tensor) -> Tensor:
@@ -1173,18 +1241,45 @@ def _gamma_kl_impl(a_p: Tensor, b_p: Tensor, a_q: Tensor, b_q: Tensor) -> Tensor
     sp, sq = lucid.where(rest, a_p, one), lucid.where(rest, a_q, one)
     rp, rq = lucid.where(rest, b_p, one), lucid.where(rest, b_q, one)
     rate_ratio = rq / rp
+    # ``sq bd0(1, r) + (sp - sq)(r - 1)`` with ``r`` near 1; farther out it is ``sp (r - 1) - sq log r``,
+    # whose slopes stay in the dtype's range where those of ``bd0`` in ``r`` are ``sq / r``.
+    near_rate = (rate_ratio - 1.0).abs() < 0.5
+    held = lucid.where(near_rate, rate_ratio, 1.0)
+    rates = lucid.where(
+        near_rate,
+        sq * _bd0_impl(one, held) + (sp - sq) * (held - 1.0),
+        sp * (rate_ratio - 1.0) - sq * (lucid.log(rq) - lucid.log(rp)),
+    )
     regrouped = (
-        sq * _bd0_impl(one, rate_ratio)
-        + (sp - sq) * (rate_ratio - 1.0)
+        rates
         + _bd0_impl(sq, sp)
         + _bd0_impl(sp, sq) / (2.0 * sp)
         + _stirling_remainder_impl(sq)
         - _stirling_remainder_impl(sp)
         - (sp - sq) * _digamma_remainder_impl(sp)
     )
+    lg_q = _lgamma_positive(a_q)
+    # A large first shape against a small second one: ``bd0(a_q, a_p)`` and the rate terms above
+    # are of size ``a_p`` and cancel.  There ``lgamma(a_p)`` and ``a_p psi(a_p)`` are read through
+    # ``S`` and ``D``, and what is left is ``E_p[-log q]`` less ``p``'s entropy, term by term.
+    big = rest & (a_p >= _SERIES_FROM) & (a_q < _SERIES_FROM)
+    lp = lucid.where(big, a_p, _SERIES_FROM)
+    lq = lucid.where(big, a_q, 1.0)
+    lrp, lrq = lucid.where(big, b_p, one), lucid.where(big, b_q, one)
+    log_mean_rate = lucid.log(lp) + lucid.log(lrq) - lucid.log(lrp)
+    far = (
+        lp * (lrq / lrp)
+        + lucid.where(big, lg_q, 0.0)
+        - lq * log_mean_rate
+        + 0.5 * (lucid.log(lp) - _LOG_2PI - 1.0)
+        + lq / (2.0 * lp)
+        - (lp - lq) * _digamma_series(lp)
+        - _stirling_series(lp)
+    )
+    regrouped = lucid.where(big, far, regrouped)
     plain = (
         a_q * lucid.log(b_p / b_q)
-        + _lgamma_positive(a_q)
+        + lg_q
         - _lgamma_positive(a_p)
         + (a_p - a_q) * _digamma_positive(a_p)
         + (b_q - b_p) * (a_p / b_p)
@@ -1199,9 +1294,11 @@ def _gamma_kl(a_p: Tensor, b_p: Tensor, a_q: Tensor, b_q: Tensor) -> Tensor:
     b_p) a_p / b_p`` is a sum of terms of size ``a log a`` for an answer that is small between close
     laws.  It equals :math:`\mathrm{bd0}(a_q, a_p b_q / b_p) + E(a_q, a_p)` with :math:`E` as in
     :func:`_dirichlet_kl`: two non-negative terms, the first 0 for equal means.  It is read where a
-    shape reaches 1 and either both are at the series start or their ratio is within 1.5;
-    other valid parameters keep the Stirling regrouping, and parameters outside ``(0, inf)`` the
-    closed form (and its NaN / inf).
+    shape reaches 1 and either both are at the series start or their ratio is within 1.5.  A
+    first shape ``>= 10`` against a second one below it reads :math:`a_p r + \ln\Gamma(a_q) -
+    a_q \ln(a_p r) + \tfrac12\ln(a_p / 2\pi) - \tfrac12 + a_q / 2 a_p - (a_p - a_q) D(a_p) -
+    S(a_p)`, ``r = b_q / b_p``, where no term is of size ``a_p``.  Other valid parameters keep the
+    Stirling regrouping, and parameters outside ``(0, inf)`` the closed form (and its NaN / inf).
     """
     a_p, b_p, a_q, b_q = _common(a_p, b_p, a_q, b_q)
     return _in_float32(_gamma_kl_impl, a_p, b_p, a_q, b_q)

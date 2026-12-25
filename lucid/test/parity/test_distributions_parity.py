@@ -455,6 +455,40 @@ class TestKLParity:
         ).item()
         assert abs(l - r) < 1e-4
 
+    @pytest.mark.parametrize(
+        ("p", "q"),
+        [((40.0, 60.0), (2.0, 3.0)), ((2.0, 3.0), (400.0, 90.0)), ((2000.0, 500.0), (30.0, 700.0))],
+    )
+    def test_kl_beta_of_distant_laws(
+        self, p: tuple[float, float], q: tuple[float, float], ref: Any
+    ) -> None:
+        """Moderate totals in float64: the reference's closed form keeps 1e-12 here."""
+        a = lucid.tensor([p[0], p[1]], dtype=lucid.float64)
+        b = lucid.tensor([q[0], q[1]], dtype=lucid.float64)
+        ra = ref.tensor([p[0], p[1]], dtype=ref.float64)
+        rb = ref.tensor([q[0], q[1]], dtype=ref.float64)
+        for l, r in (
+            (
+                D.kl_divergence(D.Beta(a[0], a[1]), D.Beta(b[0], b[1])),
+                ref.distributions.kl_divergence(
+                    ref.distributions.Beta(ra[0], ra[1]), ref.distributions.Beta(rb[0], rb[1])
+                ),
+            ),
+            (
+                D.kl_divergence(D.Dirichlet(a), D.Dirichlet(b)),
+                ref.distributions.kl_divergence(
+                    ref.distributions.Dirichlet(ra), ref.distributions.Dirichlet(rb)
+                ),
+            ),
+            (
+                D.kl_divergence(D.Gamma(a[0], a[1]), D.Gamma(b[0], b[1])),
+                ref.distributions.kl_divergence(
+                    ref.distributions.Gamma(ra[0], ra[1]), ref.distributions.Gamma(rb[0], rb[1])
+                ),
+            ),
+        ):
+            assert abs(l.item() - r.item()) <= 1e-11 * abs(r.item()), (l.item(), r.item())
+
     def test_kl_mvn(self, ref: Any) -> None:
         loc1 = np.array([0.0, 0.0], dtype=np.float32)
         cov1 = np.array([[1.0, 0.0], [0.0, 1.0]], dtype=np.float32)

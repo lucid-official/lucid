@@ -672,6 +672,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `elu`, `selu` and `celu` keep small negative inputs, eager and compiled; `elu(-1e-8)` answered 0. The second derivative of `softplus` and `logsigmoid` is no longer 0 where the sigmoid had rounded to 1, from 17 on in float32. Compiled `softplus`, `logsigmoid` and `mish` no longer answer 0 or infinity at arguments where eager is finite and nonzero (LCD-1031).
 
+- keep the digits of distant-law KL (LCD-1190)
+
 ### Added
 
 - `lucid.linspace` takes complex ends and answers a complex tensor (LCD-1177).
