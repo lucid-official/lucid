@@ -152,10 +152,6 @@ def test_metal_special_values_are_the_cpu_ones(name: str) -> None:
             assert repr(got) == repr(want), value
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="LCD-1196: (x - m) ln 2 rounds before the exponential, 16 ulp at -28",
-)
 def test_metal_logaddexp2_far_tail_matches_float64() -> None:
     args = [_float32(v) for v in (-28.07, -26.54, -20.3, -5.0, 0.0, 5.0)]
     x = lucid.tensor(args, dtype=lucid.float32, device="metal")

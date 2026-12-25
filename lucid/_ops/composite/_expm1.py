@@ -155,7 +155,11 @@ def _logaddexp2(input: TensorOrScalar, other: TensorOrScalar) -> Tensor:
             f"logaddexp2: not implemented for {_wrap(a_impl).dtype}; cast to a floating dtype first"
         )
     a, b = _wrap(a_impl), _wrap(b_impl)
-    ln2 = math.log(2.0)
-    hi = lucid.maximum(a, b)
-    m = lucid.where(lucid.isfinite(hi), hi, lucid.zeros_like(hi)).detach()
-    return m + lucid.logaddexp((a - m) * ln2, (b - m) * ln2) * (1.0 / ln2)
+    # hi + log2(1 + 2^(lo - hi)): the gap goes to ``exp2`` as it is, not scaled by
+    # ln 2 first, which rounds before the exponential (16 ulp at a gap of -28).
+    larger = b > a
+    hi, lo = lucid.where(larger, b, a), lucid.where(larger, a, b)
+    # Two equal infinities have no gap: the smaller adds nothing.
+    alike = lucid.isinf(hi) & (lo == hi)
+    gap = lucid.where(alike, lucid.full_like(hi, -math.inf), lo - hi)
+    return hi + lucid.log1p(lucid.exp2(gap)) * (1.0 / math.log(2.0))
