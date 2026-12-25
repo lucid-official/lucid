@@ -51,6 +51,12 @@ TRACE_FORM: frozenset[str] = frozenset(
         "_Sgn",
         "_Angle",
         "_ComplexScalarPower",
+        # Complex elementary ops with the reference's value order and gradient (LCD-1167)
+        "_ComplexExp2",
+        "_ComplexExpm1",
+        "_ComplexLog10",
+        "_ComplexLog1p",
+        "_ComplexSinc",
     }
 )
 

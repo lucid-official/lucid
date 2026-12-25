@@ -11,6 +11,7 @@ that the term a formula drops is far below the width's precision.
 """
 
 import math
+from collections.abc import Callable
 from dataclasses import dataclass
 
 import lucid
@@ -174,3 +175,82 @@ def atanh_slope(z: Tensor) -> Tensor:
     x, y = z.real, z.imag
     # 1 / ((1-z)*(1+z)); a reciprocal of each factor keeps a huge z in range.
     return _reciprocal(1.0 - x, -y) * _reciprocal(1.0 + x, y)
+
+
+# ── Gradients ──────────────────────────────────────────────────────────────
+#
+# The reference's formulas, in its operation order: they differ from ``g * conj(f'(z))`` by the
+# accurate slopes above at a non-finite operand, at the branch points and in the sign of a zero
+# lane.  Each is taken wherever it is itself right (LCD-1167).  It is not where it reads the
+# wrong lip of a cut (``z * z`` and ``z + 1`` lose the sign of a zero), where it cancels next to
+# a branch point and where ``z * z`` overflows; there the accurate slope answers.
+
+
+def _complex_constant(z: Tensor, value: float) -> Tensor:
+    """``value + 0j`` of the shape of ``z``: adding it turns a ``-0`` imaginary lane into ``+0``.
+
+    Built from two real lanes: a one-element complex ``full_like`` on Metal reports its real
+    part as its imaginary part to ``.imag``, and so does a ``where`` that takes it.
+    """
+    lane = z.real
+    return lucid.complex(lucid.full_like(lane, value), lucid.zeros_like(lane))
+
+
+def _asinh_reference(grad: Tensor, z: Tensor) -> Tensor:
+    return grad * (z**2 + _complex_constant(z, 1.0)).rsqrt().conj()
+
+
+def _acosh_reference(grad: Tensor, z: Tensor) -> Tensor:
+    return (
+        grad
+        * (
+            (z + _complex_constant(z, 1.0)).rsqrt() * (z + _complex_constant(z, -1.0)).rsqrt()
+        ).conj()
+    )
+
+
+def _atanh_reference(grad: Tensor, z: Tensor) -> Tensor:
+    # ``g * 1 / conj(1 - z^2)``; the reference's ``1 - w`` is ``1 + (-1 + 0j) * w``.
+    return (grad * 1.0) / (_complex_constant(z, 1.0) + z**2 * -1.0).conj()
+
+
+def _gradient(
+    grad: Tensor,
+    z: Tensor,
+    accurate: Callable[[Tensor], Tensor],
+    reference: Callable[[Tensor, Tensor], Tensor],
+    branch: Tensor,
+) -> Tensor:
+    """``reference(grad, z)`` where its slope is the accurate one, else ``grad * conj(accurate(z))``.
+
+    ``branch`` marks the branch points, where the reference's infinity is the answer.
+    """
+    eps = lucid.finfo(z.real.dtype).eps
+    with lucid.no_grad():
+        held = z.detach()
+        exact = accurate(held)
+        written = reference(_complex_constant(held, 1.0), held).conj()
+        close = lucid.abs(written - exact) <= 64.0 * eps * lucid.abs(exact)
+        use = close | branch | ~(held.real.isfinite() & held.imag.isfinite())
+    # Each form runs on its own elements, so the other hands no inf or NaN to a second derivative.
+    stand_in = _complex_constant(z, 2.0)
+    out = reference(grad, lucid.where(use, z, stand_in))
+    return lucid.where(use, out, grad * accurate(lucid.where(use, stand_in, z)).conj())
+
+
+def asinh_gradient(grad: Tensor, z: Tensor) -> Tensor:
+    """The gradient of complex ``asinh`` for an upstream ``grad``; its branch points are ``+-i``."""
+    branch = (z.real == 0.0) & (z.imag.abs() == 1.0)
+    return _gradient(grad, z, asinh_slope, _asinh_reference, branch)
+
+
+def acosh_gradient(grad: Tensor, z: Tensor) -> Tensor:
+    """The gradient of complex ``acosh`` for an upstream ``grad``; its branch points are ``+-1``."""
+    branch = (z.imag == 0.0) & (z.real.abs() == 1.0)
+    return _gradient(grad, z, acosh_slope, _acosh_reference, branch)
+
+
+def atanh_gradient(grad: Tensor, z: Tensor) -> Tensor:
+    """The gradient of complex ``atanh`` for an upstream ``grad``; its branch points are ``+-1``."""
+    branch = (z.imag == 0.0) & (z.real.abs() == 1.0)
+    return _gradient(grad, z, atanh_slope, _atanh_reference, branch)

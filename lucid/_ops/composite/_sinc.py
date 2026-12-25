@@ -17,6 +17,16 @@ _SIN_OVER_SERIES: tuple[float, ...] = tuple(
 )
 
 
+def _sin_over_slope(u: Tensor) -> Tensor:
+    """``d/du sin(u) / u`` for ``|u| < 1``, the derivative of the series above."""
+    u2 = u * u
+    count = len(_SIN_OVER_SERIES) - 1
+    slope = u2 * (_SIN_OVER_SERIES[0] * 2 * count) + _SIN_OVER_SERIES[1] * 2 * (count - 1)
+    for k, c in zip(range(count - 2, 0, -1), _SIN_OVER_SERIES[2:-1], strict=True):
+        slope = slope * u2 + c * 2 * k
+    return slope * u
+
+
 def _sin_over(u: Tensor) -> Tensor:
     """``sin(u) / u``, 1 at 0, every derivative exact through the origin.
 
@@ -37,7 +47,9 @@ def _sin_over(u: Tensor) -> Tensor:
     safe = lucid.where(small, lucid.full_like(u, 1.0), u)
     val = lucid.sin(safe) / safe
     u2 = lucid.where(small, u, lucid.zeros_like(u)) ** 2
-    series = lucid.full_like(u, _SIN_OVER_SERIES[0])
-    for c in _SIN_OVER_SERIES[1:]:
+    # Horner from an arithmetic start, not ``full_like``: a one-element complex fill on
+    # Metal reports its real part to ``.imag``, and so does a ``where`` that takes it.
+    series = u2 * _SIN_OVER_SERIES[0] + _SIN_OVER_SERIES[1]
+    for c in _SIN_OVER_SERIES[2:]:
         series = series * u2 + c
     return lucid.where(small, series, val)

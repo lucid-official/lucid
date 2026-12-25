@@ -59,8 +59,16 @@ a non-finite input (LCD-1152, forward), and MLX's complex ``pow`` does for the e
 ``-1.5`` that the slopes of ``x ** -2`` and ``x ** -0.5`` take.  A gradient built from one of those
 is compared on the elements where that forward agrees (``_UnaryGradCase.metal_factor``); drop the
 field when the forward is fixed.
+
+``exp2``, ``expm1``, ``log10``, ``log1p``, ``sinc`` and the gradients of the inverse hyperbolic
+functions follow the reference too (LCD-1167).  The elements left different are asserted with
+their reason (``_Difference``): ``acosh`` of ``+-0 + nan j`` is the standard's ``nan + i pi / 2``;
+the reference reads ``asinh`` / ``acosh``'s slope on the wrong lip of a cut; ``expm1``'s slope at
+``-inf`` depends on the last bit of the platform's ``cos``; and the reference's ``complex64``
+``sinc`` signs one zero imaginary lane the other way.
 """
 
+import cmath
 import operator
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -125,6 +133,66 @@ def _assert_same_signed(got: np.ndarray, want: np.ndarray, name: str) -> None:
             f"{int(wrong.sum())} zero lanes of the {lane} part have the wrong sign, "
             f"first at {np.flatnonzero(wrong)[0]}: got {g[wrong][0]!r}, want {w[wrong][0]!r}"
         )
+
+
+def _where(*values: complex) -> np.ndarray:
+    """The elements of ``_VALUES`` that are one of ``values``, the sign of each zero lane included."""
+    mask = np.zeros(_N, dtype=bool)
+    for z in values:
+        same = np.ones(_N, dtype=bool)
+        for part, lane in ((_VALUES.real, z.real), (_VALUES.imag, z.imag)):
+            if np.isnan(lane):
+                same &= np.isnan(part)
+            else:
+                same &= (part == lane) & (np.signbit(part) == np.signbit(lane))
+        assert same.sum() == 1, z
+        mask |= same
+    return mask
+
+
+@dataclass(frozen=True)
+class _Difference:
+    """Elements of ``_VALUES`` where an op is not the reference, and what it is there.
+
+    ``check(got, z, upstream, name)`` receives Lucid's numbers at those elements.
+    """
+
+    reason: str
+    values: tuple[complex, ...]
+    check: Callable[[np.ndarray, np.ndarray, complex, str], None]
+
+
+def _lip_gradient(slope: Callable[[complex], complex]) -> Callable[..., None]:
+    """``g * conj(f'(z))`` with ``f'`` read on the lip the signs of ``z``'s zeros name."""
+
+    def check(got: np.ndarray, z: np.ndarray, upstream: complex, name: str) -> None:
+        conj = np.array([slope(complex(v)).conjugate() for v in z])
+        g = lucid.tensor(np.full(len(z), upstream), dtype=getattr(lucid, name))
+        want = g * lucid.tensor(conj, dtype=getattr(lucid, name))
+        _assert_same(got, _numpy(want), name)
+
+    return check
+
+
+def _acosh_slope_on_the_lip(z: complex) -> complex:
+    root = cmath.sqrt(complex(z.real - 1.0, z.imag)) * cmath.sqrt(complex(z.real + 1.0, z.imag))
+    return 1.0 / root
+
+
+def _asinh_slope_on_the_lip(z: complex) -> complex:
+    root = cmath.sqrt(complex(1.0 - z.imag, z.real)) * cmath.sqrt(complex(1.0 + z.imag, -z.real))
+    return 1.0 / root
+
+
+def _expm1_gradient_at_minus_infinity(
+    got: np.ndarray, z: np.ndarray, upstream: complex, name: str
+) -> None:
+    """``y + 1`` is 0 or one ulp by the platform's ``cos``: the slope is 0 to rounding, and an
+    infinite ``g`` gives NaN or inf."""
+    if np.isinf(upstream):
+        assert not np.isfinite(got).any()
+    else:
+        assert (np.abs(got) < 1e-6).all()
 
 
 def _index(lib: ModuleType, n: int, device: str) -> Any:
@@ -337,6 +405,7 @@ class _UnaryGradCase:
     #: ``pow`` gets wrong there.  On Metal the gradient is compared on the elements where this
     #: forward is the reference's, so the gradient formula is still checked everywhere it can be.
     metal_factor: Callable[[ModuleType, Any], Any] | None = None
+    differs: _Difference | None = None
 
 
 def _power(exponent: float) -> Callable[[ModuleType, Any], Any]:
@@ -364,6 +433,39 @@ _UNARY_GRAD_CASES = [
     _UnaryGradCase("atan", lambda lib, x: lib.atan(x)),
     _UnaryGradCase("log2", lambda lib, x: lib.log2(x)),
     _UnaryGradCase("sgn", lambda lib, x: lib.sgn(x)),
+    # LCD-1167
+    _UnaryGradCase("exp2", lambda lib, x: lib.exp2(x)),
+    _UnaryGradCase(
+        "expm1",
+        lambda lib, x: lib.expm1(x),
+        differs=_Difference(
+            "the last bit of cos at -inf",
+            (complex(-_INF, 0.0), complex(-_INF, -0.0), complex(-_INF, 1.0), complex(-_INF, -2.0)),
+            _expm1_gradient_at_minus_infinity,
+        ),
+    ),
+    _UnaryGradCase("log10", lambda lib, x: lib.log10(x)),
+    _UnaryGradCase("log1p", lambda lib, x: lib.log1p(x)),
+    _UnaryGradCase("sinc", lambda lib, x: lib.sinc(x)),
+    _UnaryGradCase(
+        "asinh",
+        lambda lib, x: lib.asinh(x),
+        differs=_Difference(
+            "the reference's z * z loses the sign of a zero lane and reads the other lip",
+            (complex(0.0, -2.0),),
+            _lip_gradient(_asinh_slope_on_the_lip),
+        ),
+    ),
+    _UnaryGradCase(
+        "acosh",
+        lambda lib, x: lib.acosh(x),
+        differs=_Difference(
+            "the reference's z + 1 turns -0 into +0 and reads the upper lip",
+            (complex(0.0, -0.0), complex(-0.0, -0.0)),
+            _lip_gradient(_acosh_slope_on_the_lip),
+        ),
+    ),
+    _UnaryGradCase("atanh", lambda lib, x: lib.atanh(x)),
     *(
         _UnaryGradCase(
             f"pow{e}", _power(e), metal_factor={-2: _power(-3), -0.5: _power(-1.5)}.get(e)
@@ -428,7 +530,82 @@ def test_complex_unary_gradient_matches_the_reference_at_every_special_value(
         keep = _agreeing(forward(lucid), forward(ref), name)
         assert keep.sum() >= 16, "the forward the gradient is built from agrees nowhere"
         got, want = got[keep], want[keep]
+    elif case.differs is not None:
+        apart = _where(*case.differs.values)
+        case.differs.check(got[apart], _VALUES[apart], upstream, name)
+        got, want = got[~apart], want[~apart]
     _assert_same_signed(got, want, name)
+
+
+def _acosh_of_nan_on_the_imaginary_axis(
+    got: np.ndarray, z: np.ndarray, upstream: complex, name: str
+) -> None:
+    assert np.isnan(got.real).all()
+    np.testing.assert_allclose(got.imag, np.pi / 2, **_TOL[name])
+
+
+def _zero_of_either_sign(got: np.ndarray, z: np.ndarray, upstream: complex, name: str) -> None:
+    assert (np.abs(got) < 1e-6).all() and (got.imag == 0).all()
+
+
+_VALUE_OPS = ["exp", "log", "exp2", "expm1", "log10", "log1p", "sinc", "asinh", "acosh", "atanh"]
+_VALUE_DIFFERENCES: dict[tuple[str, str], _Difference] = {
+    **{
+        ("acosh", name): _Difference(
+            "the standard's nan + i pi / 2 where the reference has nan + i nan (LCD-1149)",
+            (complex(0.0, _NAN), complex(-0.0, _NAN)),
+            _acosh_of_nan_on_the_imaginary_axis,
+        )
+        for name in ("complex64", "complex128")
+    },
+    ("sinc", "complex64"): _Difference(
+        "the reference's float32 sinc signs this zero imaginary lane the other way",
+        (complex(-2.0, 0.0),),
+        _zero_of_either_sign,
+    ),
+}
+
+
+@pytest.mark.parity
+@pytest.mark.parametrize("op", _VALUE_OPS)
+@pytest.mark.parametrize(("device", "dtype"), _PLACEMENTS)
+def test_complex_unary_value_matches_the_reference_at_every_special_value(
+    ref: ModuleType, op: str, device: str, dtype: lucid.dtype
+) -> None:
+    name = str(dtype).removeprefix("lucid.")
+    got = _numpy(getattr(lucid, op)(_tensor(lucid, _VALUES, name, device)))
+    want = _numpy(getattr(ref, op)(_tensor(ref, _VALUES, name, device)))
+    differs = _VALUE_DIFFERENCES.get((op, name))
+    if differs is not None:
+        apart = _where(*differs.values)
+        differs.check(got[apart], _VALUES[apart], 0j, name)
+        got, want = got[~apart], want[~apart]
+    _assert_same_signed(got, want, name)
+
+
+@pytest.mark.parametrize(("device", "dtype"), _PLACEMENTS)
+def test_complex_slopes_keep_their_digits_where_the_reference_formula_loses_them(
+    device: str, dtype: lucid.dtype
+) -> None:
+    """``expm1``'s ``y + 1`` cancels to 0 at a very negative real part, ``sinc``'s quotient
+    cancels next to 0 and ``z * z`` overflows: there the accurate slope answers."""
+    name = str(dtype).removeprefix("lucid.")
+
+    def grad(op: str, z: complex) -> complex:
+        x = lucid.tensor([z], dtype=dtype, device=device).requires_grad_(True)
+        g = lucid.tensor([1 + 0j], dtype=dtype, device=device)
+        return lucid.autograd.grad(getattr(lucid, op)(x), [x], grad_outputs=[g])[0].item()
+
+    rtol = _TOL[name]["rtol"]
+    z = complex(-40.0, 0.5)
+    np.testing.assert_allclose(grad("expm1", z), cmath.exp(z).conjugate(), rtol=rtol)
+    z = complex(1e-6, 2e-6)
+    np.testing.assert_allclose(
+        grad("sinc", z), (-(np.pi**2) * z / 3).conjugate(), rtol=max(rtol, 1e-9)
+    )
+    big = complex(1e20, 1e19)
+    np.testing.assert_allclose(grad("asinh", big), (1 / big).conjugate(), rtol=rtol)
+    np.testing.assert_allclose(grad("acosh", big), (1 / big).conjugate(), rtol=rtol)
 
 
 #: Ops of a complex tensor with a real output, whose upstream gradient is real.
@@ -481,6 +658,15 @@ _FINITE_GRAD_OPS: dict[str, Callable[[ModuleType, Any, Any], Any]] = {
     "atan": lambda lib, a, b: lib.atan(b),
     "log2": lambda lib, a, b: lib.log2(b),
     "sgn": lambda lib, a, b: lib.sgn(b),
+    # LCD-1167
+    "exp2": lambda lib, a, b: lib.exp2(b),
+    "expm1": lambda lib, a, b: lib.expm1(b),
+    "log10": lambda lib, a, b: lib.log10(b),
+    "log1p": lambda lib, a, b: lib.log1p(b),
+    "sinc": lambda lib, a, b: lib.sinc(b),
+    "asinh": lambda lib, a, b: lib.asinh(b),
+    "acosh": lambda lib, a, b: lib.acosh(b),
+    "atanh": lambda lib, a, b: lib.atanh(b),
     # ``x ** 0`` has the constant ``1``: its gradient is a plain zero tensor with nothing to differentiate.
     **{f"pow{e}": (lambda lib, a, b, e=e: b**e) for e in _POWER_ROWS if e != 0},
 }
@@ -787,3 +973,33 @@ def test_complex_quotient_and_roots_are_accurate_at_finite_operands(
     want = _numpy(fn(_tensor(ref, left, name, device), _tensor(ref, right, name, device)))
     assert np.isfinite(want).all()
     np.testing.assert_array_less(np.abs(got - want), _FINITE_REL_TOL[name] * np.abs(want) + 1e-300)
+
+
+@pytest.mark.parametrize("shape", [(1,), ()], ids=["one-element", "zero-d"])
+@pytest.mark.parametrize("op", [name for name in _VALUE_OPS if name not in ("exp", "log")])
+@pytest.mark.parametrize(("device", "dtype"), _PLACEMENTS)
+def test_one_element_value_and_gradient_are_those_of_a_longer_tensor(
+    device: str, op: str, shape: tuple[int, ...], dtype: lucid.dtype
+) -> None:
+    """A one-element complex fill on Metal reports its real part to ``.imag``, and so does a
+    ``where`` that takes it: the composites build their constants from two real lanes."""
+    name = str(dtype).removeprefix("lucid.")
+
+    def run(values: np.ndarray, shape: tuple[int, ...]) -> list[np.ndarray]:
+        x = _tensor(lucid, values, name, device).reshape(*shape).detach().requires_grad_(True)
+        out = getattr(lucid, op)(x)
+        seed = _tensor(lucid, values, name, device).reshape(*shape)
+        (gradient,) = lucid.autograd.grad(out, [x], grad_outputs=[seed])
+        return [_numpy(out), _numpy(gradient)]
+
+    # Ordinary points and both sides of ``sinc``'s and ``expm1``'s changes of form.
+    for z in (0.3 + 0.4j, 1e-3 + 2e-3j, -30.0 + 0.5j, -2.0 + 0j):
+        longer = run(np.full(3, z), (3,))
+        for got, want in zip(run(np.full(1, z), shape), longer, strict=True):
+            for lane in ("real", "imag"):
+                np.testing.assert_allclose(
+                    getattr(got.reshape(-1), lane),
+                    getattr(want[:1], lane),
+                    rtol=_TOL[name]["rtol"],
+                    atol=0,
+                )

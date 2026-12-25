@@ -179,7 +179,7 @@ class _Asinh(Function):
     def backward(ctx: FunctionCtx, grad: Tensor) -> Tensor:
         (x,) = ctx.saved_tensors
         if x.is_complex():
-            return grad * _complex.asinh_slope(x).conj()
+            return _complex.asinh_gradient(grad, x)
         return grad * _asinh_slope(x)
 
 
@@ -200,7 +200,7 @@ class _Acosh(Function):
     def backward(ctx: FunctionCtx, grad: Tensor) -> Tensor:
         (x,) = ctx.saved_tensors
         if x.is_complex():
-            return grad * _complex.acosh_slope(x).conj()
+            return _complex.acosh_gradient(grad, x)
         return grad * _acosh_slope(x)
 
 
@@ -221,7 +221,7 @@ class _Atanh(Function):
     def backward(ctx: FunctionCtx, grad: Tensor) -> Tensor:
         (x,) = ctx.saved_tensors
         if x.is_complex():
-            return grad * _complex.atanh_slope(x).conj()
+            return _complex.atanh_gradient(grad, x)
         return grad * _atanh_slope(x)
 
 

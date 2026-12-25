@@ -157,6 +157,37 @@ def _float_valued(engine_fn: _Unary, *, engine_promotes: bool = True) -> _Unary:
     return _op
 
 
+#: ``TensorImpl.dtype_code`` values, which are read in a quarter of the time ``dtype`` is.
+_COMPLEX_CODES = frozenset((int(_C_engine.C64), int(_C_engine.C128)))
+_REAL_FLOAT_CODES = frozenset(
+    int(d) for d in (_C_engine.F16, _C_engine.BF16, _C_engine.F32, _C_engine.F64)
+)
+
+
+def _complex_composed(engine_fn: _Unary, name: str) -> _Unary:
+    """A float-valued unary entry whose complex operand is composed in Python.
+
+    :mod:`lucid._ops.composite._complex_elementary` answers a complex tensor under ``name``
+    with the reference's value and gradient; a real operand takes ``engine_fn`` as
+    :func:`_float_valued` gives it, a bool or integer one cast to the default float.
+    """
+
+    def _op(input: _C_engine.TensorImpl, /) -> _C_engine.TensorImpl:
+        code = input.dtype_code
+        if code in _REAL_FLOAT_CODES:
+            return engine_fn(input)
+        if code in _COMPLEX_CODES:
+            # Imported here: the composite package reads this registry.
+            from lucid._ops.composite._complex_elementary import COMPLEX_UNARY
+
+            return _dispatch._unwrap(COMPLEX_UNARY[name](_dispatch._wrap(input)))
+        return engine_fn(_dispatch._float_operand(input))
+
+    A._keep_engine_signature(_op, engine_fn)
+    _op.__qualname__ = _op.__name__
+    return _op
+
+
 def _real(input: _C_engine.TensorImpl, /) -> _C_engine.TensorImpl:
     """real(input): a complex tensor's real part as a view, a real tensor itself.
 
@@ -481,9 +512,9 @@ _REGISTRY: list[OpEntry] = [
     # underlying primitive backward nodes; no new schemas are registered.
 
     # ── elementwise math compositions (unary) ───────────────────────────────
-    OpEntry("log10", _float_valued(_R.log10), 1, method_name="log10", free_fn_name="log10"),
-    OpEntry("log1p", _float_valued(_R.log1p, engine_promotes=False), 1, method_name="log1p", free_fn_name="log1p"),
-    OpEntry("exp2",  _float_valued(_R.exp2, engine_promotes=False),  1, method_name="exp2",  free_fn_name="exp2"),
+    OpEntry("log10", _complex_composed(_R.log10, "log10"), 1, method_name="log10", free_fn_name="log10"),
+    OpEntry("log1p", _complex_composed(_R.log1p, "log1p"), 1, method_name="log1p", free_fn_name="log1p"),
+    OpEntry("exp2",  _complex_composed(_R.exp2, "exp2"),  1, method_name="exp2",  free_fn_name="exp2"),
     OpEntry("trunc", _R.trunc, 1, method_name="trunc", free_fn_name="trunc"),
     OpEntry("frac",  _R.frac,  1, method_name="frac",  free_fn_name="frac"),
 

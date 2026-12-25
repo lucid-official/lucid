@@ -5,6 +5,7 @@ import math
 import lucid
 from lucid._C import engine as _C_engine
 from lucid._dispatch import _REAL_FLOATS, _binary_operands, _float_operand, _unwrap, _wrap
+from lucid._ops.composite._complex_elementary import _complex_expm1
 from lucid._ops.composite._complex_phase import _sgn_complex
 from lucid._tensor.tensor import Tensor
 from lucid._types import TensorOrScalar
@@ -15,7 +16,9 @@ def _expm1(input: Tensor) -> Tensor:
 
     The value is Kahan's form; the gradient is ``exp(x)``'s.
     """
-    if not input.is_floating_point() and not input.is_complex():
+    if not input.is_floating_point():
+        if input.is_complex():
+            return _complex_expm1(input)
         input = _wrap(_float_operand(_unwrap(input)))
     # Kahan's form: with u = exp(x), (u - 1) * x / log(u) cancels the rounding
     # of u against the same rounding in log(u), so it keeps full relative

@@ -27,6 +27,7 @@ from lucid._dispatch import _binary_operands, _float_input, _refuse_bool_subtrac
 from lucid._ops._adapters import _scale_by_alpha
 from lucid._ops._bool_refusal import refuse, refuse_bool, refuse_unlike
 from lucid._ops.composite import _bessel
+from lucid._ops.composite._complex_elementary import _complex_sinc
 from lucid._ops.composite._expm1 import _erfc_double, _erfc_single, _expm1, _logaddexp2, _sgn
 from lucid._ops.composite._gamma import _LogGamma, _polygamma
 from lucid._ops.composite._inverse_hyperbolic import _acosh, _asinh, _atanh
@@ -468,6 +469,8 @@ def sinc(input: Tensor) -> Tensor:
     >>> lucid.sinc(x)
     tensor([1., 0.6366, -0.2122])
     """
+    if input.is_complex():
+        return _complex_sinc(input)
     return _sin_over(input * math.pi)
 
 
