@@ -124,11 +124,19 @@
     },
     {
       "kind": "module",
+      "module": "lucid._ops.composite._erfc"
+    },
+    {
+      "kind": "module",
       "module": "lucid._ops.composite._euclidean"
     },
     {
       "kind": "module",
       "module": "lucid._ops.composite._expm1"
+    },
+    {
+      "kind": "module",
+      "module": "lucid._ops.composite._inverse_hyperbolic"
     },
     {
       "kind": "module",
@@ -836,6 +844,10 @@
     },
     {
       "kind": "module",
+      "module": "lucid.models._utils._roi_align"
+    },
+    {
+      "kind": "module",
       "module": "lucid.models.generative.flow_matching._model"
     },
     {
@@ -1100,6 +1112,10 @@
     },
     {
       "kind": "module",
+      "module": "lucid._ops.composite._erfc"
+    },
+    {
+      "kind": "module",
       "module": "lucid._ops.composite._gamma"
     },
     {
@@ -1203,6 +1219,10 @@
     {
       "kind": "module",
       "module": "lucid._ops.composite._complex_power"
+    },
+    {
+      "kind": "module",
+      "module": "lucid._ops.composite._erfc"
     },
     {
       "kind": "module",
