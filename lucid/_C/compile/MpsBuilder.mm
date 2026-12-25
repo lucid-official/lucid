@@ -229,7 +229,7 @@ inline bool result_is_a_host_constant(std::string_view name) {
 // autodiff fallback is taken only for a trace made entirely of these, and
 // anything else fails the compile and runs eager.  ``max_pool2d`` is left out since its
 // forward is a stencil with selects around it (an all -inf window stays -inf, LCD-916),
-// which autodiff aborts on, and so is ``mish``, whose softplus selects its small tail
+// which autodiff aborts on, and so is ``mish``, which selects a form for each side of 0
 // (LCD-1031).  ``tril`` and
 // ``broadcast_to`` are left out although their measured cases passed: an
 // off-diagonal ``tril`` and a ``broadcast_to`` of a slice did not.

@@ -682,6 +682,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - keep mish away from MPSGraph's autodiff (LCD-1031)
 
+- keep elu on Metal and compiled mish accurate (LCD-1031)
+
 ### Added
 
 - `sigmoid` and `silu` take complex64 and complex128 (Metal: complex64), with gradients. `sigmoid` stays finite for a large real part of either sign (LCD-1150).

@@ -279,10 +279,39 @@ public:
     std::string_view op_name() const override { return "mish"; }
     bool emit(BuilderContext& ctx, const OpNode& node) override {
         return emit_unary(ctx, node, [](MPSGraph* g, MPSGraphTensor* x) {
-            // mish(x) = x · tanh(softplus(x)) = x · tanh(log(1 + e^x)).
-            MPSGraphTensor* th = [g tanhWithTensor:softplus_graph(g, x) name:nil];
+            // mish(x) = x · tanh(log(1 + e^x)), and that tanh is a ratio of
+            // exponentials, n / (n + m) with e = e^-|x|:
+            //   x > 0:  n = 1 + 2e,     m = 2e²
+            //   x <= 0: n = e (2 + e),  m = 2
+            // Every term is positive.  MPSGraph's own tanh answers 0 for 1e-9.
+            MPSDataType dt = x.dataType;
+            MPSGraphTensor* one = [g constantWithScalar:1.0 dataType:dt];
+            MPSGraphTensor* two = [g constantWithScalar:2.0 dataType:dt];
+            MPSGraphTensor* right =
+                [g greaterThanWithPrimaryTensor:x
+                                secondaryTensor:[g constantWithScalar:0.0 dataType:dt]
+                                           name:nil];
+            const auto mul = [g](MPSGraphTensor* a, MPSGraphTensor* b) {
+                return [g multiplicationWithPrimaryTensor:a secondaryTensor:b name:nil];
+            };
+            const auto add = [g](MPSGraphTensor* a, MPSGraphTensor* b) {
+                return [g additionWithPrimaryTensor:a secondaryTensor:b name:nil];
+            };
+            const auto pick = [g, right](MPSGraphTensor* a, MPSGraphTensor* b) {
+                return [g selectWithPredicateTensor:right
+                                truePredicateTensor:a
+                               falsePredicateTensor:b
+                                               name:nil];
+            };
+            MPSGraphTensor* neg_abs =
+                [g negativeWithTensor:[g absoluteWithTensor:x name:nil] name:nil];
+            MPSGraphTensor* e = [g exponentWithTensor:neg_abs name:nil];
+            MPSGraphTensor* n = pick(add(one, mul(two, e)), mul(e, add(two, e)));
+            MPSGraphTensor* m = pick(mul(two, mul(e, e)), two);
             return [g multiplicationWithPrimaryTensor:x
-                                       secondaryTensor:th
+                                       secondaryTensor:[g divisionWithPrimaryTensor:n
+                                                                    secondaryTensor:add(n, m)
+                                                                               name:nil]
                                                   name:@"mish"];
         });
     }

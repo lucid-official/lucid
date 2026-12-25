@@ -155,7 +155,7 @@ Storage GpuBackend::elu(const Storage& a, const Shape& shape, Dtype dt, double a
         ::mlx::core::array zero(0.0, gpu::to_mlx_dtype(dt));
         ::mlx::core::array alpha_arr(alpha, gpu::to_mlx_dtype(dt));
         auto pos_mask = ::mlx::core::greater_equal(x, zero);
-        auto neg = ::mlx::core::multiply(alpha_arr, ::mlx::core::expm1(x));
+        auto neg = ::mlx::core::multiply(alpha_arr, expm1_nonpositive(x));
         return ::mlx::core::where(pos_mask, x, neg);
     });
 }
@@ -182,7 +182,7 @@ Storage GpuBackend::selu(const Storage& a, const Shape&, Dtype dt) {
         ::mlx::core::array s(kS, d);
         ::mlx::core::array sa(kS * kA, d);
         auto pos_branch = ::mlx::core::multiply(s, x);
-        auto neg_branch = ::mlx::core::multiply(sa, ::mlx::core::expm1(x));
+        auto neg_branch = ::mlx::core::multiply(sa, expm1_nonpositive(x));
         auto pos_mask = ::mlx::core::greater_equal(x, zero);
         return ::mlx::core::where(pos_mask, pos_branch, neg_branch);
     });
