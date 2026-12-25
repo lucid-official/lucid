@@ -685,7 +685,11 @@ class DreamerV3ForWorldModeling(WorldModelingModel):
         self._critic_slowreg = config.critic_slowreg
         self._replay_value_scale = config.replay_value_scale
         self._pcont_scale = config.pcont_scale
-        self._updates = 0
+        self.slow_critic_updates: Tensor
+        self.register_buffer("slow_critic_updates", lucid.zeros((), dtype=lucid.int64))
+        self.register_load_state_dict_pre_hook(
+            _returns.assume_updated_average("slow_critic_updates", "dreamer_v3.slow_value_head")
+        )
         self.returns = _ReturnNormaliser(
             decay=config.return_ema_decay, low=config.return_low, high=config.return_high
         )
@@ -739,10 +743,14 @@ class DreamerV3ForWorldModeling(WorldModelingModel):
         for the critic's loss to step over.  The first call copies
         outright, since a slow critic left at its initialisation is not
         something worth regressing toward.
+
+        The number of calls is the buffer ``slow_critic_updates``, so it is
+        saved with the weights and a resumed run keeps its slow critic.  A
+        checkpoint saved without it loads as already updated.
         """
-        mix = 1.0 if self._updates == 0 else self._critic_ema
+        mix = 1.0 if int(self.slow_critic_updates.item()) == 0 else self._critic_ema
         update_averages(self.dreamer_v3.value_head, [(self.dreamer_v3.slow_value_head, 1.0 - mix)])
-        self._updates += 1
+        self.slow_critic_updates.add_(1)
 
     # ── objectives ───────────────────────────────────────────────────────
 

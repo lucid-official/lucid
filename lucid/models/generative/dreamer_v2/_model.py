@@ -16,6 +16,7 @@ spend them correctly.
 from dataclasses import dataclass
 from typing import ClassVar, override
 
+import lucid
 import lucid.nn as nn
 import lucid.nn.functional as F
 from lucid._tensor.tensor import Tensor
@@ -659,7 +660,11 @@ class DreamerV2ForWorldModeling(WorldModelingModel):
         self._pcont_scale = config.pcont_scale
         self._slow_update = config.slow_target_update
         self._slow_fraction = config.slow_target_fraction
-        self._updates = 0
+        self.slow_target_updates: Tensor
+        self.register_buffer("slow_target_updates", lucid.zeros((), dtype=lucid.int64))
+        self.register_load_state_dict_pre_hook(
+            _returns.assume_updated_average("slow_target_updates", "dreamer_v2.target_value_head")
+        )
 
     # ── parameter groups ─────────────────────────────────────────────────
 
@@ -708,13 +713,19 @@ class DreamerV2ForWorldModeling(WorldModelingModel):
         ``slow_target_update`` of them.  The very first call copies
         outright whatever ``slow_target_fraction`` says, since a target
         left at its initialisation is not a useful thing to regress onto.
+
+        The number of calls is the buffer ``slow_target_updates``, so it is
+        saved with the weights and a resumed run keeps its target and its
+        place in the schedule.  A checkpoint saved without it loads as one
+        call old.
         """
-        if self._updates % self._slow_update == 0:
-            mix = 1.0 if self._updates == 0 else self._slow_fraction
+        updates = int(self.slow_target_updates.item())
+        if updates % self._slow_update == 0:
+            mix = 1.0 if updates == 0 else self._slow_fraction
             update_averages(
                 self.dreamer_v2.value_head, [(self.dreamer_v2.target_value_head, 1.0 - mix)]
             )
-        self._updates += 1
+        self.slow_target_updates.add_(1)
 
     # ── objectives ───────────────────────────────────────────────────────
 

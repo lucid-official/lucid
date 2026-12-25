@@ -22,7 +22,52 @@ __all__ = [
     "pcont_bce_loss",
     "world_model_parameters",
     "isolated_world_actor_value_backward",
+    "assume_updated_average",
 ]
+
+
+def assume_updated_average(count: str, average: str) -> Callable[..., None]:
+    r"""Load pre-hook for a checkpoint saved before the update count was kept.
+
+    Parameters
+    ----------
+    count : str
+        Name of the 0-d integer buffer counting the calls that move a slow
+        network.  A count of zero makes the next call copy the live network
+        over it outright.
+    average : str
+        Dotted path of that slow network inside the module.
+
+    Returns
+    -------
+    callable
+        A hook for ``register_load_state_dict_pre_hook``.  When the state
+        dict carries the slow network and no count, it supplies a count of
+        one — "already updated" — so the restored network is followed from
+        where it is and never overwritten.  A state dict without the slow
+        network is left alone.
+
+    Examples
+    --------
+    >>> import lucid
+    >>> from lucid.models.generative._common._returns import assume_updated_average
+    >>> hook = assume_updated_average("updates", "slow")
+    >>> state = {"slow.weight": lucid.zeros((2, 2))}
+    >>> hook(None, state, "")
+    >>> state["updates"].item()
+    1
+    """
+
+    def hook(
+        module: nn.Module, state_dict: dict[str, Tensor], prefix: str, *_hook_args: object
+    ) -> None:
+        del module
+        if f"{prefix}{count}" in state_dict:
+            return
+        if any(key.startswith(f"{prefix}{average}.") for key in state_dict):
+            state_dict[f"{prefix}{count}"] = lucid.ones((), dtype=lucid.int64)
+
+    return hook
 
 
 def lambda_return(
