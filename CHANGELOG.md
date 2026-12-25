@@ -698,15 +698,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `linalg.solve` casts both operands under autocast, `lu_solve(adjoint=True)` returns float32 there, and `linalg.eigh` and `eigvalsh` answer an empty bool or integer batch (LCD-1180).
 
-- require dim for the scans and normalisers (LCD-1193)
+- `mypy --strict` accepts a complex `alpha`, `beta`, `value`, fill value or number operand where the call runs on a complex tensor. `lucid.rsub` is not covered yet. (LCD-1081)
 
-- say where a parameter takes a complex number (LCD-1081)
+- The gradient of `log_prob` with respect to a concentration of Gamma, InverseGamma, Chi2, Beta and Dirichlet keeps its digits below 10 (up to 59 eps before, 9 after, for concentrations in [1, 10)). Values are unchanged bit for bit. Beta and Dirichlet forward plus backward on the CPU is about 12% slower. (LCD-1054)
 
-- keep the density slopes' digits below 10 (LCD-1054)
+- `kl_divergence` between Beta, Dirichlet, Gamma, Chi2 and InverseGamma laws no longer returns NaN, in value or slope, for parameters at the edges of the dtype: a subnormal parameter (which the GPU reads as 0), a mean that underflows, a value that overflows. The answer is the finite value or the signed infinity. (LCD-1194)
 
-- answer gamma-family KL limits, not NaN (LCD-1194)
+- `kl_divergence(Beta(...), Beta(...))` and the Dirichlet one returned a negative number (-62.7 for 1e27) when one concentration was tiny beside a huge one. (LCD-1194)
 
-- keep a small-total Beta KL's digits (LCD-1194)
+- A small Beta / Dirichlet divergence between laws of small total keeps its digits (worst float64 case on a grid of totals 0.1 to 100: 3.2e5 eps before, 619 after). (LCD-1194)
 
 ### Added
 
@@ -944,6 +944,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Behaviour change:** `dim` is now required, and `None` is refused, for `cumsum`, `cumprod`, `cummax`, `cummin`, `softmax`, `log_softmax`, `logsumexp` (function and `Tensor` method) and `Tensor.cumsum_` / `Tensor.cumprod_`, as in the reference. Code that relied on the old defaults passes `dim=-1` (`cumsum`, `cumprod`, `cummax`, `cummin`, `softmax`, `log_softmax`) or `dim=tuple(range(x.ndim))` (`logsumexp`). (LCD-1193)
+
+- The type stubs state the default each parameter actually has instead of `...`. (LCD-1193)
+
 - **Behaviour change:** `lucid.compile` no longer lowers `nn.LSTM`. A forward pass that uses one runs eagerly as a whole, and the fallback report says why. The LSTM takes 1.0-2.0x as long as the old lowering did, and the other layers of that forward pass lose compilation too. Training steps already ran eagerly (LCD-1195).
 
 - **Behaviour change:** the `linalg` factorisations, `solve`, `inv`, `det` and their variants refuse a bool operand with `RuntimeError`, where several raised `NotImplementedError`. `isin` refuses complex operands (LCD-1116, LCD-1071).
@@ -1129,7 +1133,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Behaviour change:** Swin's patch-embedding stem zero-pads right and bottom when height or width is not a multiple of `patch_size`, matching the `transformers` reference instead of silently dropping border pixels; inputs already on the patch grid are bit-identical (LCD-1115).
 - JEPA and CLIP configs use the shared range checks
 - The backward of `linalg.eig` and `eigvals` forms its complex products with one `matmul` each instead of four real products. The whole backward is 6–22% faster on the CPU (n = 2: 332 → 258 µs, n = 64: 1833 → 1725 µs) and 5–12% on Metal (LCD-1079).
-- give the gamma-family KL a module (LCD-1194)
+- The gamma-family `kl_divergence` rules live in a module of their own, `lucid/distributions/_stirling_kl.py`. (LCD-1194)
 
 ---
 

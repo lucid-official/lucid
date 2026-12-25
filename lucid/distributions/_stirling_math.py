@@ -132,8 +132,9 @@ _ENTROPY_FROM = 4.0
 
 # The slope of ``S`` for ``z >= 1``: ``D(z) = u^2 Q(u)`` with ``u = 1/z``, one polynomial (lowest
 # power first, fitted at 60 digits).  Float32's covers all of ``(0, 1]``, weighted for value and
-# derivative: each is under an epsilon of what it is added to.  Float64's covers ``[0.1, 1]`` (about an epsilon, its derivative 4; written in ``v = u - 0.5``)
-# and the asymptotic series takes over beyond ``z = 10``.
+# derivative: each is under an epsilon of what it is added to.  Float64's covers ``[0.1, 1]``
+# (about an epsilon, its derivative 4; written in ``v = u - 0.5``) and the asymptotic series takes
+# over beyond ``z = 10``.
 _D_POLY_32: tuple[float, ...] = (
     0.0833305418,
     5.6098881e-05,
