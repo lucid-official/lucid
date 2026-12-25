@@ -456,7 +456,7 @@ class ScoreSDEForImageGeneration(ImageGenerationModel):
                 return GenerationOutput(
                     samples=self._solve_ode(shape, resolved, dtype, count, guidance)
                 )
-            x = self.sde.prior_sampling(shape, resolved, dtype=dtype)
+            x = mean = self.sde.prior_sampling(shape, resolved, dtype=dtype)
             times = host_floats(self._timesteps(count, resolved))
             # The published sampler's step: the times run from 1 to the floor
             # and each update covers 1/N, so N of them integrate a time of 1.
