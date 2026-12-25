@@ -72,6 +72,10 @@
     },
     {
       "kind": "module",
+      "module": "lucid._ops._complex_reductions"
+    },
+    {
+      "kind": "module",
       "module": "lucid._ops._dim_adapters"
     },
     {
@@ -89,6 +93,10 @@
     {
       "kind": "module",
       "module": "lucid._ops._products"
+    },
+    {
+      "kind": "module",
+      "module": "lucid._ops._real_lanes"
     },
     {
       "kind": "module",
@@ -304,6 +312,10 @@
     },
     {
       "kind": "module",
+      "module": "lucid.compile._core.index_strict"
+    },
+    {
+      "kind": "module",
       "module": "lucid.compile._core.rebound_slots"
     },
     {
@@ -325,6 +337,10 @@
     {
       "kind": "module",
       "module": "lucid.compile._debug.diagnose"
+    },
+    {
+      "kind": "module",
+      "module": "lucid.compile._debug.trace_dump"
     },
     {
       "kind": "module",
@@ -373,6 +389,10 @@
     {
       "kind": "module",
       "module": "lucid.coreml._cache"
+    },
+    {
+      "kind": "module",
+      "module": "lucid.coreml._flex"
     },
     {
       "kind": "module",
