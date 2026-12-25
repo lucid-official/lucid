@@ -871,7 +871,7 @@ def _make_binary_inplace(name: str) -> Callable[[Tensor, TensorOrScalar], Tensor
 def _make_scan_inplace(name: str) -> Callable[..., Tensor]:
     op_name = name[:-1]
 
-    def method(self: Tensor, dim: int = -1, *, dtype: DTypeLike | None = None) -> Tensor:
+    def method(self: Tensor, dim: int, *, dtype: DTypeLike | None = None) -> Tensor:
         """Write the cumulative scan along ``dim`` into ``self`` in place."""
         import lucid
         from lucid._dtype import to_engine_dtype

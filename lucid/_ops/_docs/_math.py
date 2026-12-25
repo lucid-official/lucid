@@ -1157,8 +1157,8 @@ Parameters
 ----------
 input : Tensor
     Floating-point tensor, or any dtype that ``dtype`` casts from.
-dim : int, optional
-    Dimension to normalise over.  Default ``-1``.
+dim : int
+    Dimension to normalise over.
 dtype : lucid.dtype, optional
     Cast ``input`` to this dtype before the softmax; the result has it.
 
@@ -1182,10 +1182,10 @@ Examples
 --------
 >>> import lucid
 >>> x = lucid.tensor([[1.0, 1.0], [2.0, 2.0]])
->>> lucid.softmax(x)
+>>> lucid.softmax(x, dim=-1)
 tensor([[0.5, 0.5],
         [0.5, 0.5]])
->>> lucid.softmax(lucid.tensor([1, 1]), dtype=lucid.float32)
+>>> lucid.softmax(lucid.tensor([1, 1]), dim=0, dtype=lucid.float32)
 tensor([0.5, 0.5])""",
     "log_softmax": r"""Logarithm of the softmax along one dimension.
 
@@ -1196,8 +1196,8 @@ Parameters
 ----------
 input : Tensor
     Floating-point tensor, or any dtype that ``dtype`` casts from.
-dim : int, optional
-    Dimension to normalise over.  Default ``-1``.
+dim : int
+    Dimension to normalise over.
 dtype : lucid.dtype, optional
     Cast ``input`` to this dtype first; the result has it.
 
@@ -1214,7 +1214,7 @@ NotImplementedError
 Examples
 --------
 >>> import lucid
->>> lucid.log_softmax(lucid.tensor([1.0, 1.0]))
+>>> lucid.log_softmax(lucid.tensor([1.0, 1.0]), dim=0)
 tensor([-0.6931, -0.6931])""",
     "clamp_min": r"""Raise every element below ``min`` to ``min``.
 

@@ -325,6 +325,8 @@ def test_reduction_free_fn_and_method_parity(
     op_name: str, dt: DType, dim: int | None, keepdim: bool, device: str
 ) -> None:
     fn = getattr(lucid, op_name)
+    if op_name == "logsumexp" and dim is None:
+        dim = (0, 1, 2)  # logsumexp has no reduce-all default, as in the reference
     eager_x = lucid.ones((2, 3, 4), dtype=dt, device=device)
     refusal = engine_refusal(_ENGINE_OP.get(op_name, op_name), dt)
     if refusal is not None:

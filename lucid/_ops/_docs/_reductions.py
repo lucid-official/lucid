@@ -12,7 +12,7 @@ Parameters
 ----------
 input : Tensor
     Source tensor.
-dim : DimLike
+dim : int
     Dimension along which to accumulate.
 
 Returns
@@ -47,7 +47,7 @@ Parameters
 ----------
 input : Tensor
     Source tensor.
-dim : DimLike
+dim : int
     Dimension along which to accumulate.
 
 Returns
@@ -81,7 +81,7 @@ Parameters
 ----------
 input : Tensor
     Source tensor.
-dim : int, default -1
+dim : int
     Dimension to scan along.
 
 Returns
@@ -310,7 +310,7 @@ Parameters
 ----------
 input : Tensor
     Input tensor (real-valued).
-dim : int or sequence of int, optional
+dim : int or sequence of int
     Dimension(s) over which to reduce.
 keepdim : bool, default False
     Keep reduced dims with size 1 if ``True``.
@@ -1033,8 +1033,8 @@ Parameters
 ----------
 input : Tensor
     Input tensor.
-dim : int, optional
-    Dimension to scan.  Default ``-1``.
+dim : int
+    Dimension to scan.
 
 Returns
 -------
@@ -1047,7 +1047,7 @@ indices : Tensor
 Examples
 --------
 >>> import lucid
->>> values, indices = lucid.cummax(lucid.tensor([1, 3, 2, 4]))
+>>> values, indices = lucid.cummax(lucid.tensor([1, 3, 2, 4]), dim=0)
 >>> values
 tensor([1, 3, 3, 4], dtype=lucid.int64)
 >>> indices

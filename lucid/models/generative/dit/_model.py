@@ -59,7 +59,7 @@ def _beta_schedule(config: DiTConfig) -> Tensor:
 
 def _alpha_bar(betas: Tensor) -> Tensor:
     r""":math:`\bar\alpha_t = \prod_{s \le t} (1 - \beta_s)`, in ``betas``' dtype."""
-    return lucid.cumprod(1.0 - betas)
+    return lucid.cumprod(1.0 - betas, dim=0)
 
 
 def _reverse_step(

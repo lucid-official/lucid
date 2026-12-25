@@ -595,7 +595,7 @@ class Tensor:
     @overload
     def size(self, dim: int) -> int: ...
     @overload
-    def size(self, dim: None = ...) -> tuple[int, ...]:
+    def size(self, dim: None = None) -> tuple[int, ...]:
         r"""Return the size of a specific dimension, or the full shape tuple.
 
         Parameters
@@ -2903,7 +2903,7 @@ class Tensor:
     @overload
     def stride(self, dim: int) -> int: ...
     @overload
-    def stride(self, dim: None = ...) -> tuple[int, ...]:
+    def stride(self, dim: None = None) -> tuple[int, ...]:
         r"""Return the strides of the tensor in *element* counts.
 
         Parameters
@@ -4265,7 +4265,7 @@ class Tensor:
         tensor([1., 2., 3.])
         """
         ...
-    def round(self, *, decimals: _int = ...) -> Tensor:
+    def round(self, *, decimals: _int = 0) -> Tensor:
         r"""Round to the nearest value, ties to even.
 
         Method form: ``x.round(...)`` is ``lucid.round(x, ...)``, so ``self`` is its ``input``.
@@ -4988,7 +4988,7 @@ class Tensor:
         The arguments are those of ``x.ceil(...)``.
         """
         ...
-    def round_(self, *, decimals: _int = ...) -> Tensor:
+    def round_(self, *, decimals: _int = 0) -> Tensor:
         r"""In-place form of :meth:`Tensor.round`: ``self`` takes the result and is returned.
 
         Round to the nearest value, ties to even.
@@ -4996,7 +4996,7 @@ class Tensor:
         The arguments are those of ``x.round(...)``.
         """
         ...
-    def add(self, other: Tensor | _float, *, alpha: Scalar = ...) -> Tensor:
+    def add(self, other: Tensor | _float, *, alpha: Scalar = 1) -> Tensor:
         r"""Element-wise addition with broadcasting and dtype promotion.
 
         Method form: ``x.add(...)`` is ``lucid.add(x, ...)``, so ``self`` is its ``input``.
@@ -5035,7 +5035,7 @@ class Tensor:
         tensor([5., 7., 9.])
         """
         ...
-    def sub(self, other: Tensor | _float, *, alpha: Scalar = ...) -> Tensor:
+    def sub(self, other: Tensor | _float, *, alpha: Scalar = 1) -> Tensor:
         r"""Element-wise subtraction with broadcasting and dtype promotion.
 
         Method form: ``x.sub(...)`` is ``lucid.sub(x, ...)``, so ``self`` is its ``input``.
@@ -5113,7 +5113,7 @@ class Tensor:
         tensor([4., 10., 18.])
         """
         ...
-    def div(self, other: Tensor | _float, *, rounding_mode: str | None = ...) -> Tensor:
+    def div(self, other: Tensor | _float, *, rounding_mode: str | None = None) -> Tensor:
         r"""Element-wise division with broadcasting and dtype promotion, rounded as asked.
 
         Method form: ``x.div(...)`` is ``lucid.div(x, ...)``, so ``self`` is its ``input``.
@@ -5426,7 +5426,7 @@ class Tensor:
                 [6., 8.]])
         """
         ...
-    def add_(self, other: Tensor | _float, *, alpha: Scalar = ...) -> Tensor:
+    def add_(self, other: Tensor | _float, *, alpha: Scalar = 1) -> Tensor:
         r"""In-place form of :meth:`Tensor.add`: ``self`` takes the result and is returned.
 
         Element-wise addition with broadcasting and dtype promotion.
@@ -5434,7 +5434,7 @@ class Tensor:
         The arguments are those of ``x.add(...)``.
         """
         ...
-    def sub_(self, other: Tensor | _float, *, alpha: Scalar = ...) -> Tensor:
+    def sub_(self, other: Tensor | _float, *, alpha: Scalar = 1) -> Tensor:
         r"""In-place form of :meth:`Tensor.sub`: ``self`` takes the result and is returned.
 
         Element-wise subtraction with broadcasting and dtype promotion.
@@ -5450,7 +5450,7 @@ class Tensor:
         The arguments are those of ``x.mul(...)``.
         """
         ...
-    def div_(self, other: Tensor | _float, *, rounding_mode: str | None = ...) -> Tensor:
+    def div_(self, other: Tensor | _float, *, rounding_mode: str | None = None) -> Tensor:
         r"""In-place form of :meth:`Tensor.div`: ``self`` takes the result and is returned.
 
         Element-wise division with broadcasting and dtype promotion, rounded as asked.
@@ -5576,7 +5576,7 @@ class Tensor:
         (1, 2, 3)
         """
         ...
-    def unique(self, sorted: _bool = ..., return_inverse: _bool = ..., return_counts: _bool = ..., dim: _int | None = ...) -> Tensor:
+    def unique(self, sorted: _bool = True, return_inverse: _bool = False, return_counts: _bool = False, dim: _int | None = None) -> Tensor:
         r"""Return the sorted unique elements of ``input``.
 
         Method form: ``x.unique(...)`` is ``lucid.unique(x, ...)``, so ``self`` is its ``input``.
@@ -5617,7 +5617,7 @@ class Tensor:
         tensor([1, 2, 3, 4], dtype=lucid.int64)
         """
         ...
-    def unique_consecutive(self, return_inverse: _bool = ..., return_counts: _bool = ..., dim: _int | None = ...) -> Tensor:
+    def unique_consecutive(self, return_inverse: _bool = False, return_counts: _bool = False, dim: _int | None = None) -> Tensor:
         r"""Drop elements equal to the one before them.
 
         Method form: ``x.unique_consecutive(...)`` is ``lucid.unique_consecutive(x, ...)``, so ``self`` is its ``input``.
@@ -6004,7 +6004,7 @@ class Tensor:
         tensor([True, True, True], dtype=lucid.bool)
         """
         ...
-    def nan_to_num(self, nan: _float | None = ..., posinf: _float | None = ..., neginf: _float | None = ...) -> Tensor:
+    def nan_to_num(self, nan: _float | None = None, posinf: _float | None = None, neginf: _float | None = None) -> Tensor:
         r"""Replace NaN, positive and negative infinity entries with finite values.
 
         Method form: ``x.nan_to_num(...)`` is ``lucid.nan_to_num(x, ...)``, so ``self`` is its ``input``.
@@ -6434,7 +6434,7 @@ class Tensor:
         tensor([1., 2., 3.])
         """
         ...
-    def logsumexp(self, dim: _int | Sequence[_int] | None = ..., keepdim: _bool = ...) -> Tensor:
+    def logsumexp(self, dim: _int | Sequence[_int], keepdim: _bool = False) -> Tensor:
         r"""Compute the numerically stable log-sum-exp along ``dim``.
 
         Method form: ``x.logsumexp(...)`` is ``lucid.logsumexp(x, ...)``, so ``self`` is its ``input``.
@@ -6446,7 +6446,7 @@ class Tensor:
 
         Parameters
         ----------
-        dim : int or sequence of int, optional
+        dim : int or sequence of int
             Dimension(s) over which to reduce.
         keepdim : bool, default False
             Keep reduced dims with size 1 if ``True``.
@@ -7318,7 +7318,7 @@ class Tensor:
         tensor(1, dtype=lucid.int64)
         """
         ...
-    def cumsum(self, dim: _int = -1, *, dtype: DTypeLike = None) -> Tensor:
+    def cumsum(self, dim: _int, *, dtype: DTypeLike = None) -> Tensor:
         r"""Return the cumulative sum of elements along ``dim``.
 
         Method form: ``x.cumsum(...)`` is ``lucid.cumsum(x, ...)``, so ``self`` is its ``input``.
@@ -7329,7 +7329,7 @@ class Tensor:
 
         Parameters
         ----------
-        dim : DimLike
+        dim : int
             Dimension along which to accumulate.
 
         Returns
@@ -7355,7 +7355,7 @@ class Tensor:
         tensor([1., 3., 6., 10.])
         """
         ...
-    def cumprod(self, dim: _int = -1, *, dtype: DTypeLike = None) -> Tensor:
+    def cumprod(self, dim: _int, *, dtype: DTypeLike = None) -> Tensor:
         r"""Return the cumulative product of elements along ``dim``.
 
         Method form: ``x.cumprod(...)`` is ``lucid.cumprod(x, ...)``, so ``self`` is its ``input``.
@@ -7367,7 +7367,7 @@ class Tensor:
 
         Parameters
         ----------
-        dim : DimLike
+        dim : int
             Dimension along which to accumulate.
 
         Returns
@@ -7393,15 +7393,15 @@ class Tensor:
         tensor([1., 2., 6., 24.])
         """
         ...
-    def cummax(self, dim: _int | None = None) -> _ValuesIndices[Tensor]:
+    def cummax(self, dim: _int) -> _ValuesIndices[Tensor]:
         r"""Running maximum along one dimension, with the positions.
 
         Method form: ``x.cummax(...)`` is ``lucid.cummax(x, ...)``, so ``self`` is its ``input``.
 
         Parameters
         ----------
-        dim : int, optional
-            Dimension to scan.  Default ``-1``.
+        dim : int
+            Dimension to scan.
 
         Returns
         -------
@@ -7414,14 +7414,14 @@ class Tensor:
         Examples
         --------
         >>> import lucid
-        >>> values, indices = lucid.cummax(lucid.tensor([1, 3, 2, 4]))
+        >>> values, indices = lucid.cummax(lucid.tensor([1, 3, 2, 4]), dim=0)
         >>> values
         tensor([1, 3, 3, 4], dtype=lucid.int64)
         >>> indices
         tensor([0, 1, 1, 3], dtype=lucid.int64)
         """
         ...
-    def cummin(self, dim: _int | None = None) -> _ValuesIndices[Tensor]:
+    def cummin(self, dim: _int) -> _ValuesIndices[Tensor]:
         r"""Return the running minimum and indices of ``input`` along ``dim``.
 
         Method form: ``x.cummin(...)`` is ``lucid.cummin(x, ...)``, so ``self`` is its ``input``.
@@ -7432,7 +7432,7 @@ class Tensor:
 
         Parameters
         ----------
-        dim : int, default -1
+        dim : int
             Dimension to scan along.
 
         Returns
@@ -7727,7 +7727,7 @@ class Tensor:
         [(2,), (2,), (2,), (1,)]
         """
         ...
-    def softmax(self, dim: _int = -1, dtype: DTypeLike = None) -> Tensor:
+    def softmax(self, dim: _int, dtype: DTypeLike = None) -> Tensor:
         r"""Softmax along one dimension.
 
         Method form: ``x.softmax(...)`` is ``lucid.softmax(x, ...)``, so ``self`` is its ``input``.
@@ -7736,8 +7736,8 @@ class Tensor:
 
         Parameters
         ----------
-        dim : int, optional
-            Dimension to normalise over.  Default ``-1``.
+        dim : int
+            Dimension to normalise over.
         dtype : lucid.dtype, optional
             Cast ``input`` to this dtype before the softmax; the result has it.
 
@@ -7761,14 +7761,14 @@ class Tensor:
         --------
         >>> import lucid
         >>> x = lucid.tensor([[1.0, 1.0], [2.0, 2.0]])
-        >>> lucid.softmax(x)
+        >>> lucid.softmax(x, dim=-1)
         tensor([[0.5, 0.5],
                 [0.5, 0.5]])
-        >>> lucid.softmax(lucid.tensor([1, 1]), dtype=lucid.float32)
+        >>> lucid.softmax(lucid.tensor([1, 1]), dim=0, dtype=lucid.float32)
         tensor([0.5, 0.5])
         """
         ...
-    def log_softmax(self, dim: _int = -1, dtype: DTypeLike = None) -> Tensor:
+    def log_softmax(self, dim: _int, dtype: DTypeLike = None) -> Tensor:
         r"""Logarithm of the softmax along one dimension.
 
         Method form: ``x.log_softmax(...)`` is ``lucid.log_softmax(x, ...)``, so ``self`` is its ``input``.
@@ -7778,8 +7778,8 @@ class Tensor:
 
         Parameters
         ----------
-        dim : int, optional
-            Dimension to normalise over.  Default ``-1``.
+        dim : int
+            Dimension to normalise over.
         dtype : lucid.dtype, optional
             Cast ``input`` to this dtype first; the result has it.
 
@@ -7796,7 +7796,7 @@ class Tensor:
         Examples
         --------
         >>> import lucid
-        >>> lucid.log_softmax(lucid.tensor([1.0, 1.0]))
+        >>> lucid.log_softmax(lucid.tensor([1.0, 1.0]), dim=0)
         tensor([-0.6931, -0.6931])
         """
         ...
@@ -9977,10 +9977,10 @@ class Tensor:
         The arguments are those of ``x.xlogy(...)``.
         """
         ...
-    def cumsum_(self, dim: _int = -1, *, dtype: DTypeLike | None = None) -> Self:
+    def cumsum_(self, dim: _int, *, dtype: DTypeLike | None = None) -> Self:
         r"""Write the cumulative scan along ``dim`` into ``self`` in place."""
         ...
-    def cumprod_(self, dim: _int = -1, *, dtype: DTypeLike | None = None) -> Self:
+    def cumprod_(self, dim: _int, *, dtype: DTypeLike | None = None) -> Self:
         r"""Write the cumulative scan along ``dim`` into ``self`` in place."""
         ...
     def tril_(self, diagonal: _int = 0) -> Self:

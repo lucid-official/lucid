@@ -252,17 +252,21 @@ def _sums_to_one(out: np.ndarray) -> str:
 #: positional arguments; ``verify`` returns "" for pass or a reason.
 _EXTREME_CASES: dict[str, list[tuple[str, Any, Any]]] = {
     "softmax": [
-        ("logits +1000", lambda: (_f64([1000.0, 999.0, 998.0]),), _sums_to_one),
-        ("logits -1000", lambda: (_f64([-1000.0, -999.0, -998.0]),), _sums_to_one),
-        ("wide spread", lambda: (_f64([-800.0, 0.0, 800.0]),), _sums_to_one),
+        ("logits +1000", lambda: (_f64([1000.0, 999.0, 998.0]), 0), _sums_to_one),
+        ("logits -1000", lambda: (_f64([-1000.0, -999.0, -998.0]), 0), _sums_to_one),
+        ("wide spread", lambda: (_f64([-800.0, 0.0, 800.0]), 0), _sums_to_one),
     ],
     "log_softmax": [
-        ("logits +1000", lambda: (_f64([1000.0, 999.0, 998.0]),), _finite("log-probabilities")),
-        ("wide spread", lambda: (_f64([-800.0, 0.0, 800.0]),), _finite("log-probabilities")),
+        ("logits +1000", lambda: (_f64([1000.0, 999.0, 998.0]), 0), _finite("log-probabilities")),
+        ("wide spread", lambda: (_f64([-800.0, 0.0, 800.0]), 0), _finite("log-probabilities")),
     ],
     "logsumexp": [
-        ("all +1000", lambda: (_f64([1000.0, 1000.0]),), _close_to(1000.0 + float(np.log(2.0)))),
-        ("all -1000", lambda: (_f64([-1000.0, -1000.0]),), _close_to(-1000.0 + float(np.log(2.0)))),
+        ("all +1000", lambda: (_f64([1000.0, 1000.0]), 0), _close_to(1000.0 + float(np.log(2.0)))),
+        (
+            "all -1000",
+            lambda: (_f64([-1000.0, -1000.0]), 0),
+            _close_to(-1000.0 + float(np.log(2.0))),
+        ),
     ],
     "sigmoid": [
         ("+1000", lambda: (_f64([1000.0]),), _close_to(1.0)),

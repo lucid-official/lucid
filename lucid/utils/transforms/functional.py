@@ -1076,7 +1076,7 @@ def _equalize_channel(ch: Tensor, clip_limit: float | None = None) -> Tensor:
         clipped = lucid.clip(hist, 0.0, cap)
         excess = (hist - clipped).sum() / 256.0
         hist = clipped + excess
-    cdf = lucid.cumsum(hist)
+    cdf = lucid.cumsum(hist, dim=0)
     big = lucid.ones(256, dtype=lucid.float32, device=ch.device) * float(h * w + 1)
     cdf_min = lucid.min(lucid.where(cdf > 0.0, cdf, big))
     total = cdf[255]
@@ -1158,7 +1158,7 @@ def _clahe_lut(tile: Tensor, clip_limit: float) -> Tensor:
         clipped = lucid.clip(hist, 0.0, cap)
         excess = float((hist - clipped).sum().item())
         hist = clipped + excess / 256.0
-    cdf = lucid.cumsum(hist)
+    cdf = lucid.cumsum(hist, dim=0)
     lut = lucid.clip(cdf * (255.0 / float(n)), 0.0, 255.0) / 255.0
     return lut.reshape(1, 256)
 

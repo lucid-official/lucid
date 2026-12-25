@@ -520,14 +520,14 @@ def _prod_adapter(
     )
 
 
-def _cumsum_adapter(x_impl: _Impl, dim: int = -1, *, dtype: DTypeLike | None = None) -> _Impl:
-    """cumsum(x, dim=-1, *, dtype=None)."""
+def _cumsum_adapter(x_impl: _Impl, dim: int, *, dtype: DTypeLike | None = None) -> _Impl:
+    """cumsum(x, dim, *, dtype=None)."""
     axis = _as_int("cumsum", "dim", dim)
     return _run_with_dtype(x_impl, dtype, lambda xi: _C_engine.cumsum(xi, axis), op="cumsum")
 
 
-def _cumprod_adapter(x_impl: _Impl, dim: int = -1, *, dtype: DTypeLike | None = None) -> _Impl:
-    """cumprod(x, dim=-1, *, dtype=None)."""
+def _cumprod_adapter(x_impl: _Impl, dim: int, *, dtype: DTypeLike | None = None) -> _Impl:
+    """cumprod(x, dim, *, dtype=None)."""
     axis = _as_int("cumprod", "dim", dim)
     return _run_with_dtype(x_impl, dtype, lambda xi: _C_engine.cumprod(xi, axis), op="cumprod")
 
@@ -568,18 +568,18 @@ def _cumext_adapter(
     return _ValuesIndices((values, indices))
 
 
-def _cummax_adapter(x_impl: _Impl, dim: int = -1) -> _ValuesIndices[_Impl]:
-    """cummax(x, dim=-1) — ``(values, indices)`` along ``dim``."""
+def _cummax_adapter(x_impl: _Impl, dim: int) -> _ValuesIndices[_Impl]:
+    """cummax(x, dim) — ``(values, indices)`` along ``dim``."""
     return _cumext_adapter("cummax", _C_engine.cummax, x_impl, dim)
 
 
-def _cummin_adapter(x_impl: _Impl, dim: int = -1) -> _ValuesIndices[_Impl]:
-    """cummin(x, dim=-1) — ``(values, indices)`` along ``dim``."""
+def _cummin_adapter(x_impl: _Impl, dim: int) -> _ValuesIndices[_Impl]:
+    """cummin(x, dim) — ``(values, indices)`` along ``dim``."""
     return _cumext_adapter("cummin", _C_engine.cummin, x_impl, dim)
 
 
-def _softmax_adapter(x_impl: _Impl, dim: int = -1, dtype: DTypeLike | None = None) -> _Impl:
-    """softmax(x, dim=-1, dtype=None)."""
+def _softmax_adapter(x_impl: _Impl, dim: int, dtype: DTypeLike | None = None) -> _Impl:
+    """softmax(x, dim, dtype=None)."""
     axis = _as_int("softmax", "dim", dim)
     return _run_with_dtype(
         x_impl, dtype, lambda xi: _C_engine.softmax(xi, axis), op="softmax", floating_only=True
@@ -598,8 +598,8 @@ def _softmin_adapter(x_impl: _Impl, dim: int = -1, dtype: DTypeLike | None = Non
     )
 
 
-def _log_softmax_adapter(x_impl: _Impl, dim: int = -1, dtype: DTypeLike | None = None) -> _Impl:
-    """log_softmax(x, dim=-1, dtype=None)."""
+def _log_softmax_adapter(x_impl: _Impl, dim: int, dtype: DTypeLike | None = None) -> _Impl:
+    """log_softmax(x, dim, dtype=None)."""
     axis = _as_int("log_softmax", "dim", dim)
     return _run_with_dtype(
         x_impl,
@@ -827,10 +827,10 @@ def _all_adapter(
     return _logical_reduce("all", a_impl, dim, keepdim)
 
 
-def _logsumexp_adapter(
-    a_impl: _Impl, dim: int | Sequence[int] | None = None, keepdim: bool = False
-) -> _Impl:
-    """logsumexp(a, dim=None, keepdim=False) — accept axis/None like sum/mean."""
+def _logsumexp_adapter(a_impl: _Impl, dim: int | Sequence[int], keepdim: bool = False) -> _Impl:
+    """logsumexp(a, dim, keepdim=False) — ``dim`` is one axis or a sequence of axes."""
+    if dim is None:
+        raise TypeError("logsumexp(): argument 'dim' must be int or tuple of ints, not NoneType")
     axes = _reduction_axes(a_impl, dim, "logsumexp")
     if _promotion.is_integral(a_impl.dtype):
         a_impl = _C_engine.astype(a_impl, to_engine_dtype(None))

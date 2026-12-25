@@ -11,6 +11,7 @@ Output:
 
 import ast
 import inspect
+import math
 import re
 import sys
 import types
@@ -643,7 +644,7 @@ class Tensor:
     @overload
     def size(self, dim: int) -> int: ...
     @overload
-    def size(self, dim: None = ...) -> tuple[int, ...]: ...
+    def size(self, dim: None = None) -> tuple[int, ...]: ...
     def is_contiguous(self) -> bool: ...
     @property
     def grad(self) -> Tensor | None: ...
@@ -778,7 +779,7 @@ class Tensor:
     @overload
     def stride(self, dim: int) -> int: ...
     @overload
-    def stride(self, dim: None = ...) -> tuple[int, ...]: ...
+    def stride(self, dim: None = None) -> tuple[int, ...]: ...
     def data_ptr(self) -> int: ...
     def storage_offset(self) -> int: ...
     @property
@@ -943,8 +944,7 @@ def _method_param(param: inspect.Parameter, operand: bool) -> str:
         ptype = _SHADOWED_BUILTINS.sub(r"_\1", _stringify_annotation(param.annotation))
     else:
         ptype = _SHADOWED_BUILTINS.sub(r"_\1", _PARAM_TYPE_MAP.get(param.name, "object"))
-    default = "" if param.default is param.empty else " = ..."
-    return f"{param.name}: {ptype}{default}"
+    return f"{param.name}: {ptype}{_stub_default(param.default)}"
 
 
 def _registry_method_params(entry: object) -> list[inspect.Parameter] | None:
@@ -1051,10 +1051,10 @@ def gen_tensor_pyi() -> tuple[str, int]:
         "    def std(self, dim: DimLike = None, unbiased: _bool | None = None, keepdim: _bool = False, *, correction: _int | _float | None = None) -> Tensor: ...",
         "    def argmax(self, dim: _int | None = None, keepdim: _bool = False) -> Tensor: ...",
         "    def argmin(self, dim: _int | None = None, keepdim: _bool = False) -> Tensor: ...",
-        "    def cumsum(self, dim: _int = -1, *, dtype: DTypeLike = None) -> Tensor: ...",
-        "    def cumprod(self, dim: _int = -1, *, dtype: DTypeLike = None) -> Tensor: ...",
-        "    def cummax(self, dim: _int | None = None) -> _ValuesIndices[Tensor]: ...",
-        "    def cummin(self, dim: _int | None = None) -> _ValuesIndices[Tensor]: ...",
+        "    def cumsum(self, dim: _int, *, dtype: DTypeLike = None) -> Tensor: ...",
+        "    def cumprod(self, dim: _int, *, dtype: DTypeLike = None) -> Tensor: ...",
+        "    def cummax(self, dim: _int) -> _ValuesIndices[Tensor]: ...",
+        "    def cummin(self, dim: _int) -> _ValuesIndices[Tensor]: ...",
         "    def squeeze(self, dim: _int | list[_int] | None = None) -> Tensor: ...",
         "    def unsqueeze(self, dim: DimLike) -> Tensor: ...",
         "    def gather(self, dim: _int, index: Tensor, *, sparse_grad: _bool = False) -> Tensor: ...",
@@ -1062,8 +1062,8 @@ def gen_tensor_pyi() -> tuple[str, int]:
         "    def argsort(self, dim: _int = -1, descending: _bool = False, *, stable: _bool = False) -> Tensor: ...",
         "    def topk(self, k: _int, dim: _int = -1, largest: _bool = True, sorted: _bool = True) -> _ValuesIndices[Tensor]: ...",
         "    def chunk(self, chunks: _int, dim: _int = 0) -> list[Tensor]: ...",
-        "    def softmax(self, dim: _int = -1, dtype: DTypeLike = None) -> Tensor: ...",
-        "    def log_softmax(self, dim: _int = -1, dtype: DTypeLike = None) -> Tensor: ...",
+        "    def softmax(self, dim: _int, dtype: DTypeLike = None) -> Tensor: ...",
+        "    def log_softmax(self, dim: _int, dtype: DTypeLike = None) -> Tensor: ...",
         "    def clip(self, min: Tensor | Scalar | None = None, max: Tensor | Scalar | None = None) -> Tensor: ...",
         "    def clamp(self, min: Tensor | Scalar | None = None, max: Tensor | Scalar | None = None) -> Tensor: ...",
         "    def clamp_min(self, min: Tensor | Scalar) -> Tensor: ...",
@@ -1154,7 +1154,7 @@ def gen_tensor_pyi() -> tuple[str, int]:
         for m in _BINARY_INPLACE_TWINS
     )
     python_only.extend(
-        f"    def {m}(self, dim: _int = -1, *, dtype: DTypeLike | None = None) -> Self: ..."
+        f"    def {m}(self, dim: _int, *, dtype: DTypeLike | None = None) -> Self: ..."
         for m in _SCAN_INPLACE_TWINS
     )
     python_only.extend(
@@ -1228,12 +1228,31 @@ _STAR: dict[inspect._ParameterKind, str] = {
 
 
 def _stub_default(value: object) -> str:
-    """`` = <value>`` for a stub parameter's default: the literal, or ``...``."""
+    """`` = <value>`` for a stub parameter's default: the literal, or ``...``.
+
+    Every generated definition writes its defaults through this, so a stub
+    states the value the runtime binds (``lucid/test/unit/audit/test_stub_defaults.py``).
+    """
     if value is inspect.Parameter.empty:
         return ""
-    if value is None or type(value) in (bool, int, float, str):
+    if (
+        value is None
+        or type(value) in (bool, int, str)
+        or (type(value) is float and math.isfinite(value))
+    ):
         return f" = {value!r}"
     return " = ..."
+
+
+def _source_default(node: ast.expr | None) -> str:
+    """:func:`_stub_default` of the default written in a source ``def``."""
+    if node is None:
+        return ""
+    try:
+        value = ast.literal_eval(node)
+    except ValueError:
+        return " = ..."
+    return _stub_default(value)
 
 
 def _free_fn_method_sig(name: str) -> str:
@@ -1893,6 +1912,7 @@ def _free_fn_sig(entry: object) -> str:
         parts = []
         for pname, param in sig.parameters.items():
             kind = param.kind
+            default = _stub_default(param.default)
             ann = _annotation_for_param(pname, param.annotation, entry, kind)
             ann_str = f": {ann}" if ann else ""
             if kind == _inspect.Parameter.VAR_POSITIONAL:
@@ -1907,15 +1927,9 @@ def _free_fn_sig(entry: object) -> str:
                     p.startswith("*") and not p.startswith("**") for p in parts
                 ):
                     parts.append("*")
-                if param.default is _inspect.Parameter.empty:
-                    parts.append(f"{pname}{ann_str}")
-                else:
-                    parts.append(f"{pname}{ann_str} = ...")
+                parts.append(f"{pname}{ann_str}{default}")
             else:  # POSITIONAL_OR_KEYWORD / POSITIONAL_ONLY
-                if param.default is _inspect.Parameter.empty:
-                    parts.append(f"{pname}{ann_str}")
-                else:
-                    parts.append(f"{pname}{ann_str} = ...")
+                parts.append(f"{pname}{ann_str}{default}")
         ret = _RETURN_TYPE_MAP.get(name, "Tensor")
         return f"def {name}({', '.join(parts)}) -> {ret}: ..."
 
@@ -2281,13 +2295,13 @@ def _sig_from_callable(name: str, fn: object) -> str:
 
     for i, pname in enumerate(pos_kw_names[:n_posonly]):
         ptype = _PARAM_TYPE_MAP.get(pname, "object")
-        sfx = " = ..." if i >= default_offset else ""
+        sfx = _stub_default(defaults[i - default_offset]) if i >= default_offset else ""
         parts.append(f"{pname}: {ptype}{sfx}")
     if n_posonly:
         parts.append("/")
     for i, pname in enumerate(pos_kw_names[n_posonly:], n_posonly):
         ptype = _PARAM_TYPE_MAP.get(pname, "object")
-        sfx = " = ..." if i >= default_offset else ""
+        sfx = _stub_default(defaults[i - default_offset]) if i >= default_offset else ""
         parts.append(f"{pname}: {ptype}{sfx}")
 
     # *args are genuinely variadic only if the source truly has them; the
@@ -2301,7 +2315,7 @@ def _sig_from_callable(name: str, fn: object) -> str:
 
     for pname in kwonly_names:
         ptype = _PARAM_TYPE_MAP.get(pname, "object")
-        sfx = " = ..." if pname in kwdefaults else ""
+        sfx = _stub_default(kwdefaults[pname]) if pname in kwdefaults else ""
         parts.append(f"{pname}: {ptype}{sfx}")
 
     # **kwargs: skip entirely per H9 (fallback path only).
@@ -2391,7 +2405,7 @@ def _sig_from_ast(name: str, node: ast.FunctionDef | ast.AsyncFunctionDef) -> st
     for i, arg in enumerate(all_pos):
         ann = _ann(arg.annotation)
         ptype = ann if ann else _PARAM_TYPE_MAP.get(arg.arg, "object")
-        sfx = " = ..." if i >= default_offset else ""
+        sfx = _source_default(args.defaults[i - default_offset]) if i >= default_offset else ""
         parts.append(f"{arg.arg}: {ptype}{sfx}")
     if n_posonly:
         parts.append("/")
@@ -2415,7 +2429,7 @@ def _sig_from_ast(name: str, node: ast.FunctionDef | ast.AsyncFunctionDef) -> st
     for i, arg in enumerate(args.kwonlyargs):
         ann = _ann(arg.annotation)
         ptype = ann if ann else _PARAM_TYPE_MAP.get(arg.arg, "object")
-        sfx = " = ..." if kw_defaults[i] is not None else ""
+        sfx = _source_default(kw_defaults[i])
         parts.append(f"{arg.arg}: {ptype}{sfx}")
 
     # **kwargs — H9: omit entirely.

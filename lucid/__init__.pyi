@@ -3615,7 +3615,7 @@ def ceil(input: Tensor) -> Tensor:
     tensor([1., 2., 3.])
     """
     ...
-def round(input: Tensor, *, decimals: _int = ...) -> Tensor:
+def round(input: Tensor, *, decimals: _int = 0) -> Tensor:
     r"""Round to the nearest value, ties to even.
 
     Parameters
@@ -4098,7 +4098,7 @@ def contiguous(input: Tensor) -> Tensor:
     True
     """
     ...
-def add(input: Tensor, other: Tensor | Scalar, *, alpha: Scalar = ...) -> Tensor:
+def add(input: Tensor, other: Tensor | Scalar, *, alpha: Scalar = 1) -> Tensor:
     r"""Element-wise addition with broadcasting and dtype promotion.
 
     Computes ``input + other`` element-wise. Scalars are promoted to a tensor of matching dtype; tensors with different shapes are broadcast following the standard rules. Mixed-dtype operands are promoted to their common type prior to the operation.
@@ -4137,7 +4137,7 @@ def add(input: Tensor, other: Tensor | Scalar, *, alpha: Scalar = ...) -> Tensor
     tensor([5., 7., 9.])
     """
     ...
-def sub(input: Tensor, other: Tensor | Scalar, *, alpha: Scalar = ...) -> Tensor:
+def sub(input: Tensor, other: Tensor | Scalar, *, alpha: Scalar = 1) -> Tensor:
     r"""Element-wise subtraction with broadcasting and dtype promotion.
 
     Computes ``input - other`` element-wise. Broadcasting and dtype promotion follow the standard rules.
@@ -4215,7 +4215,7 @@ def mul(input: Tensor, other: Tensor | Scalar) -> Tensor:
     tensor([4., 10., 18.])
     """
     ...
-def div(input: Tensor, other: Tensor | Scalar, *, rounding_mode: str | None = ...) -> Tensor:
+def div(input: Tensor, other: Tensor | Scalar, *, rounding_mode: str | None = None) -> Tensor:
     r"""Element-wise division with broadcasting and dtype promotion, rounded as asked.
 
     Computes ``input / other`` element-wise.  With ``rounding_mode=None`` (true division) integer operands are promoted to a floating-point dtype, and division by zero produces ``+/-inf`` or ``NaN`` according to IEEE 754.  ``rounding_mode="trunc"`` rounds the quotient toward zero and ``"floor"`` toward negative infinity (:func:`lucid.floor_divide`); both keep an integer dtype for integer operands.
@@ -4459,7 +4459,7 @@ def matmul(input: Tensor, other: Tensor | Scalar) -> Tensor:
     tensor([[19., 22.], [43., 50.]])
     """
     ...
-def cumsum(input: Tensor, dim: _int = ..., *, dtype: DTypeLike | None = ...) -> Tensor:
+def cumsum(input: Tensor, dim: _int, *, dtype: DTypeLike | None = None) -> Tensor:
     r"""Return the cumulative sum of elements along ``dim``.
 
     The ``i``-th output along ``dim`` is the sum of all input values at
@@ -4470,7 +4470,7 @@ def cumsum(input: Tensor, dim: _int = ..., *, dtype: DTypeLike | None = ...) -> 
     ----------
     input : Tensor
         Source tensor.
-    dim : DimLike
+    dim : int
         Dimension along which to accumulate.
 
     Returns
@@ -4496,7 +4496,7 @@ def cumsum(input: Tensor, dim: _int = ..., *, dtype: DTypeLike | None = ...) -> 
     tensor([1., 3., 6., 10.])
     """
     ...
-def cumprod(input: Tensor, dim: _int = ..., *, dtype: DTypeLike | None = ...) -> Tensor:
+def cumprod(input: Tensor, dim: _int, *, dtype: DTypeLike | None = None) -> Tensor:
     r"""Return the cumulative product of elements along ``dim``.
 
     Produces a tensor of the same shape as the input whose ``i``-th element
@@ -4508,7 +4508,7 @@ def cumprod(input: Tensor, dim: _int = ..., *, dtype: DTypeLike | None = ...) ->
     ----------
     input : Tensor
         Source tensor.
-    dim : DimLike
+    dim : int
         Dimension along which to accumulate.
 
     Returns
@@ -4534,15 +4534,15 @@ def cumprod(input: Tensor, dim: _int = ..., *, dtype: DTypeLike | None = ...) ->
     tensor([1., 2., 6., 24.])
     """
     ...
-def cummax(input: Tensor, dim: _int = ...) -> _ValuesIndices[Tensor]:
+def cummax(input: Tensor, dim: _int) -> _ValuesIndices[Tensor]:
     r"""Running maximum along one dimension, with the positions.
 
     Parameters
     ----------
     input : Tensor
         Input tensor.
-    dim : int, optional
-        Dimension to scan.  Default ``-1``.
+    dim : int
+        Dimension to scan.
 
     Returns
     -------
@@ -4555,14 +4555,14 @@ def cummax(input: Tensor, dim: _int = ...) -> _ValuesIndices[Tensor]:
     Examples
     --------
     >>> import lucid
-    >>> values, indices = lucid.cummax(lucid.tensor([1, 3, 2, 4]))
+    >>> values, indices = lucid.cummax(lucid.tensor([1, 3, 2, 4]), dim=0)
     >>> values
     tensor([1, 3, 3, 4], dtype=lucid.int64)
     >>> indices
     tensor([0, 1, 1, 3], dtype=lucid.int64)
     """
     ...
-def cummin(input: Tensor, dim: _int = ...) -> _ValuesIndices[Tensor]:
+def cummin(input: Tensor, dim: _int) -> _ValuesIndices[Tensor]:
     r"""Return the running minimum and indices of ``input`` along ``dim``.
 
     Output ``i`` along ``dim`` is the minimum of elements ``0..i`` and the
@@ -4573,7 +4573,7 @@ def cummin(input: Tensor, dim: _int = ...) -> _ValuesIndices[Tensor]:
     ----------
     input : Tensor
         Source tensor.
-    dim : int, default -1
+    dim : int
         Dimension to scan along.
 
     Returns
@@ -4735,7 +4735,7 @@ def unsqueeze(input: Tensor, dim: DimLike) -> Tensor:
     (1, 3)
     """
     ...
-def flatten(input: Tensor, start_dim: _int = ..., end_dim: _int = ...) -> Tensor:
+def flatten(input: Tensor, start_dim: _int = 0, end_dim: _int = -1) -> Tensor:
     r"""Collapse a contiguous range of dimensions into a single dim.
 
     All dimensions from ``start_dim`` to ``end_dim`` (inclusive) are
@@ -4808,7 +4808,7 @@ def permute(input: Tensor, dims: _int | Sequence[_int]) -> Tensor:
     (4, 2, 3)
     """
     ...
-def transpose(input: Tensor, dim0: _int | None = ..., dim1: _int | None = ...) -> Tensor:
+def transpose(input: Tensor, dim0: _int | None = None, dim1: _int | None = None) -> Tensor:
     r"""Reverse the axes of ``input``, or swap the two named.
 
     Without axes this is NumPy's ``transpose``: the order of every axis is
@@ -4887,7 +4887,7 @@ def broadcast_to(input: Tensor, size: _int | Sequence[_int]) -> Tensor:
     tensor([[1., 2., 3.], [1., 2., 3.]])
     """
     ...
-def expand(input: Tensor, size: _int | Sequence[_int], *, implicit: _bool = ...) -> Tensor:
+def expand(input: Tensor, size: _int | Sequence[_int], *, implicit: _bool = False) -> Tensor:
     r"""Broadcast the singleton dimensions of ``input`` to new sizes.
 
     For each axis whose current size is 1, ``expand`` repeats it to the
@@ -4924,7 +4924,7 @@ def expand(input: Tensor, size: _int | Sequence[_int], *, implicit: _bool = ...)
     (3, 4)
     """
     ...
-def as_strided(input: Tensor, size: Sequence[_int], stride: Sequence[_int], storage_offset: _int | None = ...) -> Tensor:
+def as_strided(input: Tensor, size: Sequence[_int], stride: Sequence[_int], storage_offset: _int | None = None) -> Tensor:
     r"""View a tensor's storage through chosen sizes and strides.
 
     Element ``i`` of the result reads storage element
@@ -5091,7 +5091,7 @@ def flipud(input: Tensor) -> Tensor:
     tensor([[5, 6], [3, 4], [1, 2]], dtype=lucid.int64)
     """
     ...
-def roll(input: Tensor, shifts: _int | Sequence[_int], dims: _int | Sequence[_int] | None = ...) -> Tensor:
+def roll(input: Tensor, shifts: _int | Sequence[_int], dims: _int | Sequence[_int] | None = None) -> Tensor:
     r"""Cyclically shift the elements of ``input`` along ``dims``.
 
     Elements that would shift past the boundary wrap around to the other
@@ -5130,7 +5130,7 @@ def roll(input: Tensor, shifts: _int | Sequence[_int], dims: _int | Sequence[_in
     tensor([[5, 0, 1], [2, 3, 4]], dtype=lucid.int64)
     """
     ...
-def tril(input: Tensor, diagonal: _int = ...) -> Tensor:
+def tril(input: Tensor, diagonal: _int = 0) -> Tensor:
     r"""Return the lower-triangular part of a 2-D-or-higher tensor.
 
     Elements above the ``diagonal``-th diagonal (where ``j > i + diagonal``) are
@@ -5164,7 +5164,7 @@ def tril(input: Tensor, diagonal: _int = ...) -> Tensor:
     tensor([[1., 0., 0.], [1., 1., 0.], [1., 1., 1.]])
     """
     ...
-def triu(input: Tensor, diagonal: _int = ...) -> Tensor:
+def triu(input: Tensor, diagonal: _int = 0) -> Tensor:
     r"""Return the upper-triangular part of a 2-D-or-higher tensor.
 
     Elements below the ``diagonal``-th diagonal (where ``j < i + diagonal``) are
@@ -5196,7 +5196,7 @@ def triu(input: Tensor, diagonal: _int = ...) -> Tensor:
     tensor([[0., 1., 1.], [0., 0., 1.], [0., 0., 0.]])
     """
     ...
-def sort(input: Tensor, dim: _int = ..., descending: _bool = ..., *, stable: _bool = ...) -> _ValuesIndices[Tensor]:
+def sort(input: Tensor, dim: _int = -1, descending: _bool = False, *, stable: _bool = False) -> _ValuesIndices[Tensor]:
     r"""Sort ``input`` along ``dim`` and return ``(values, indices)``.
 
     The sort is stable: equal keys keep their input order.
@@ -5232,7 +5232,7 @@ def sort(input: Tensor, dim: _int = ..., descending: _bool = ..., *, stable: _bo
     tensor([3, 2, 1], dtype=lucid.int64)
     """
     ...
-def argsort(input: Tensor, dim: _int = ..., descending: _bool = ..., *, stable: _bool = ...) -> Tensor:
+def argsort(input: Tensor, dim: _int = -1, descending: _bool = False, *, stable: _bool = False) -> Tensor:
     r"""Return the indices that would sort ``input`` along ``dim``.
 
     Gathering ``input`` with the returned tensor along ``dim`` gives
@@ -5267,7 +5267,7 @@ def argsort(input: Tensor, dim: _int = ..., descending: _bool = ..., *, stable: 
     tensor([4, 2, 0, 1, 3], dtype=lucid.int64)
     """
     ...
-def nonzero(input: Tensor, *, as_tuple: _bool = ...) -> Tensor:
+def nonzero(input: Tensor, *, as_tuple: _bool = False) -> Tensor:
     r"""Return the indices of all non-zero (or True) elements.
 
     The output is a 2-D ``int64`` tensor of shape ``(N, input.ndim)``
@@ -5301,7 +5301,7 @@ def nonzero(input: Tensor, *, as_tuple: _bool = ...) -> Tensor:
     tensor([[0, 1], [1, 0]], dtype=lucid.int64)
     """
     ...
-def unique(input: Tensor, sorted: _bool = ..., return_inverse: _bool = ..., return_counts: _bool = ..., dim: _int | None = ...) -> Tensor:
+def unique(input: Tensor, sorted: _bool = True, return_inverse: _bool = False, return_counts: _bool = False, dim: _int | None = None) -> Tensor:
     r"""Return the sorted unique elements of ``input``.
 
     Duplicate values are removed and the output is sorted in ascending
@@ -5342,7 +5342,7 @@ def unique(input: Tensor, sorted: _bool = ..., return_inverse: _bool = ..., retu
     tensor([1, 2, 3, 4], dtype=lucid.int64)
     """
     ...
-def unique_consecutive(input: Tensor, return_inverse: _bool = ..., return_counts: _bool = ..., dim: _int | None = ...) -> Tensor:
+def unique_consecutive(input: Tensor, return_inverse: _bool = False, return_counts: _bool = False, dim: _int | None = None) -> Tensor:
     r"""Drop elements equal to the one before them.
 
     Unlike :func:`lucid.unique`, the input is not sorted: a value that returns
@@ -5377,7 +5377,7 @@ def unique_consecutive(input: Tensor, return_inverse: _bool = ..., return_counts
     tensor([2, 2, 1], dtype=lucid.int64)
     """
     ...
-def topk(input: Tensor, k: _int, dim: _int = ..., largest: _bool = ..., sorted: _bool = ...) -> _ValuesIndices[Tensor]:
+def topk(input: Tensor, k: _int, dim: _int = -1, largest: _bool = True, sorted: _bool = True) -> _ValuesIndices[Tensor]:
     r"""Return the ``k`` largest (or smallest) values along ``dim`` and their indices.
 
     Both outputs have size ``k`` along ``dim``; all other dims match
@@ -5427,7 +5427,7 @@ def topk(input: Tensor, k: _int, dim: _int = ..., largest: _bool = ..., sorted: 
     tensor([0, 4], dtype=lucid.int64)
     """
     ...
-def diagonal(input: Tensor, offset: _int = ..., dim1: _int = ..., dim2: _int = ...) -> Tensor:
+def diagonal(input: Tensor, offset: _int = 0, dim1: _int = -2, dim2: _int = -1) -> Tensor:
     r"""Return a diagonal of ``input`` as its last dimension.
 
     The dimensions ``dim1`` and ``dim2`` are removed and the chosen diagonal of
@@ -5679,7 +5679,7 @@ def less_equal(input: Tensor, other: Tensor | Scalar) -> Tensor:
     tensor([True, True, False], dtype=lucid.bool)
     """
     ...
-def where(condition: Tensor, input: TensorOrScalar | None = ..., other: TensorOrScalar | None = ...) -> Tensor:
+def where(condition: Tensor, input: TensorOrScalar | None = None, other: TensorOrScalar | None = None) -> Tensor:
     r"""Elementwise selection between ``input`` and ``other`` based on ``condition``.
 
     For each element position the result is ``input`` where ``condition`` is
@@ -5771,7 +5771,7 @@ def masked_fill(input: Tensor, mask: Tensor, value: _float | Tensor) -> Tensor:
     tensor([0., 2., 0.])
     """
     ...
-def cat(tensors: Sequence[Tensor], dim: DimLike = ...) -> Tensor:
+def cat(tensors: Sequence[Tensor], dim: DimLike = 0) -> Tensor:
     r"""Concatenate tensors along an existing dimension.
 
     All tensors must share the same shape *except* along ``dim``.  The
@@ -5809,7 +5809,7 @@ def cat(tensors: Sequence[Tensor], dim: DimLike = ...) -> Tensor:
     tensor([[1, 2], [3, 4]], dtype=lucid.int64)
     """
     ...
-def stack(tensors: Sequence[Tensor], dim: DimLike = ...) -> Tensor:
+def stack(tensors: Sequence[Tensor], dim: DimLike = 0) -> Tensor:
     r"""Stack tensors along a new dimension.
 
     All inputs must share the same shape.  The output has rank
@@ -5908,7 +5908,7 @@ def vstack(tensors: Sequence[Tensor]) -> Tensor:
     tensor([[1, 2, 3], [4, 5, 6]], dtype=lucid.int64)
     """
     ...
-def chunk(input: Tensor, chunks: _int, dim: _int = ...) -> list[Tensor]:
+def chunk(input: Tensor, chunks: _int, dim: _int = 0) -> list[Tensor]:
     r"""Split a tensor into at most ``chunks`` pieces along ``dim``.
 
     Each piece has size :math:`\lceil n / c \rceil` along ``dim`` except the
@@ -5946,7 +5946,7 @@ def chunk(input: Tensor, chunks: _int, dim: _int = ...) -> list[Tensor]:
     [(2,), (2,), (2,), (1,)]
     """
     ...
-def unbind(input: Tensor, dim: DimLike = ...) -> list[Tensor]:
+def unbind(input: Tensor, dim: DimLike = 0) -> list[Tensor]:
     r"""Remove ``dim`` and return the slices along it.
 
     Equivalent to ``[x.select(dim, i) for i in range(x.size(dim))]`` but
@@ -5979,7 +5979,7 @@ def unbind(input: Tensor, dim: DimLike = ...) -> list[Tensor]:
     tensor([3, 4], dtype=lucid.int64)
     """
     ...
-def softmax(input: Tensor, dim: _int = ..., dtype: DTypeLike | None = ...) -> Tensor:
+def softmax(input: Tensor, dim: _int, dtype: DTypeLike | None = None) -> Tensor:
     r"""Softmax along one dimension.
 
     Rescales the entries along ``dim`` to lie in :math:`(0, 1)` and sum to 1.
@@ -5988,8 +5988,8 @@ def softmax(input: Tensor, dim: _int = ..., dtype: DTypeLike | None = ...) -> Te
     ----------
     input : Tensor
         Floating-point tensor, or any dtype that ``dtype`` casts from.
-    dim : int, optional
-        Dimension to normalise over.  Default ``-1``.
+    dim : int
+        Dimension to normalise over.
     dtype : lucid.dtype, optional
         Cast ``input`` to this dtype before the softmax; the result has it.
 
@@ -6013,14 +6013,14 @@ def softmax(input: Tensor, dim: _int = ..., dtype: DTypeLike | None = ...) -> Te
     --------
     >>> import lucid
     >>> x = lucid.tensor([[1.0, 1.0], [2.0, 2.0]])
-    >>> lucid.softmax(x)
+    >>> lucid.softmax(x, dim=-1)
     tensor([[0.5, 0.5],
             [0.5, 0.5]])
-    >>> lucid.softmax(lucid.tensor([1, 1]), dtype=lucid.float32)
+    >>> lucid.softmax(lucid.tensor([1, 1]), dim=0, dtype=lucid.float32)
     tensor([0.5, 0.5])
     """
     ...
-def log_softmax(input: Tensor, dim: _int = ..., dtype: DTypeLike | None = ...) -> Tensor:
+def log_softmax(input: Tensor, dim: _int, dtype: DTypeLike | None = None) -> Tensor:
     r"""Logarithm of the softmax along one dimension.
 
     Equal to ``lucid.log(lucid.softmax(input, dim))`` in value, computed in one
@@ -6030,8 +6030,8 @@ def log_softmax(input: Tensor, dim: _int = ..., dtype: DTypeLike | None = ...) -
     ----------
     input : Tensor
         Floating-point tensor, or any dtype that ``dtype`` casts from.
-    dim : int, optional
-        Dimension to normalise over.  Default ``-1``.
+    dim : int
+        Dimension to normalise over.
     dtype : lucid.dtype, optional
         Cast ``input`` to this dtype first; the result has it.
 
@@ -6048,7 +6048,7 @@ def log_softmax(input: Tensor, dim: _int = ..., dtype: DTypeLike | None = ...) -
     Examples
     --------
     >>> import lucid
-    >>> lucid.log_softmax(lucid.tensor([1.0, 1.0]))
+    >>> lucid.log_softmax(lucid.tensor([1.0, 1.0]), dim=0)
     tensor([-0.6931, -0.6931])
     """
     ...
@@ -6085,7 +6085,7 @@ def rsqrt(input: Tensor) -> Tensor:
     tensor([1., 0.7071, 0.5774])
     """
     ...
-def any(input: Tensor, dim: _int | Sequence[_int] | None = ..., keepdim: _bool = ...) -> Tensor:
+def any(input: Tensor, dim: _int | Sequence[_int] | None = None, keepdim: _bool = False) -> Tensor:
     r"""Whether at least one element is true (non-zero).
 
     Parameters
@@ -6112,7 +6112,7 @@ def any(input: Tensor, dim: _int | Sequence[_int] | None = ..., keepdim: _bool =
     tensor([False, True], dtype=lucid.bool)
     """
     ...
-def all(input: Tensor, dim: _int | Sequence[_int] | None = ..., keepdim: _bool = ...) -> Tensor:
+def all(input: Tensor, dim: _int | Sequence[_int] | None = None, keepdim: _bool = False) -> Tensor:
     r"""Whether every element is true (non-zero).
 
     Parameters
@@ -6139,7 +6139,7 @@ def all(input: Tensor, dim: _int | Sequence[_int] | None = ..., keepdim: _bool =
     tensor([True, False], dtype=lucid.bool)
     """
     ...
-def clip(input: Tensor, min: TensorOrScalar | None = ..., max: TensorOrScalar | None = ...) -> Tensor:
+def clip(input: Tensor, min: TensorOrScalar | None = None, max: TensorOrScalar | None = None) -> Tensor:
     r"""Element-wise clamping to a closed interval.
 
     Clips each entry of ``input`` so that it lies within ``[min, max]``. Either bound
@@ -6278,7 +6278,7 @@ def isfinite(input: Tensor) -> Tensor:
     tensor([True, True, True], dtype=lucid.bool)
     """
     ...
-def nan_to_num(input: Tensor, nan: _float | None = ..., posinf: _float | None = ..., neginf: _float | None = ...) -> Tensor:
+def nan_to_num(input: Tensor, nan: _float | None = None, posinf: _float | None = None, neginf: _float | None = None) -> Tensor:
     r"""Replace NaN, positive and negative infinity entries with finite values.
 
     Returns a tensor identical to ``input`` except that ``NaN``, ``+inf`` and ``-inf``
@@ -6384,7 +6384,7 @@ def clone(input: Tensor) -> Tensor:
     False
     """
     ...
-def clamp(input: Tensor, min: TensorOrScalar | None = ..., max: TensorOrScalar | None = ...) -> Tensor:
+def clamp(input: Tensor, min: TensorOrScalar | None = None, max: TensorOrScalar | None = None) -> Tensor:
     r"""Alias of :func:`lucid.clip`.
 
     Element-wise clamping to a closed interval.
@@ -6922,7 +6922,7 @@ def nextafter(input: Tensor, other: Tensor | Scalar) -> Tensor:
     tensor([1., 2., 3.])
     """
     ...
-def logsumexp(input: Tensor, dim: _int | Sequence[_int] | None = ..., keepdim: _bool = ...) -> Tensor:
+def logsumexp(input: Tensor, dim: _int | Sequence[_int], keepdim: _bool = False) -> Tensor:
     r"""Compute the numerically stable log-sum-exp along ``dim``.
 
     Combines :func:`exp`, :func:`sum` and :func:`log` in a single fused
@@ -6934,7 +6934,7 @@ def logsumexp(input: Tensor, dim: _int | Sequence[_int] | None = ..., keepdim: _
     ----------
     input : Tensor
         Input tensor (real-valued).
-    dim : int or sequence of int, optional
+    dim : int or sequence of int
         Dimension(s) over which to reduce.
     keepdim : bool, default False
         Keep reduced dims with size 1 if ``True``.
@@ -7342,7 +7342,7 @@ def narrow(input: Tensor, dim: _int, start: _int, length: _int) -> Tensor:
     tensor([3, 4, 5, 6], dtype=lucid.int64)
     """
     ...
-def scatter(input: Tensor, dim: _int, index: Tensor, src: Tensor | Scalar, reduce: str | None = ...) -> Tensor:
+def scatter(input: Tensor, dim: _int, index: Tensor, src: Tensor | Scalar, reduce: str | None = None) -> Tensor:
     r"""Write ``src`` into ``input`` along ``dim`` at positions ``index``.
 
     Inverse of :func:`gather`.  For each entry of ``src`` the destination
@@ -7386,7 +7386,7 @@ def scatter(input: Tensor, dim: _int, index: Tensor, src: Tensor | Scalar, reduc
     tensor([[1., 0., 0., 4.], [0., 2., 0., 0.], [0., 0., 3., 0.]])
     """
     ...
-def kthvalue(input: Tensor, k: _int, dim: _int = ..., keepdim: _bool = ...) -> _ValuesIndices[Tensor]:
+def kthvalue(input: Tensor, k: _int, dim: _int = -1, keepdim: _bool = False) -> _ValuesIndices[Tensor]:
     r"""Return the ``k``-th smallest value along ``dim`` and its position.
 
     ``k`` is 1-based: ``k=1`` is the minimum, ``k=size(dim)`` the maximum.
@@ -7496,7 +7496,7 @@ def unflatten(input: Tensor, dim: _int, sizes: Sequence[_int]) -> Tensor:
     (2, 3, 4)
     """
     ...
-def histc(input: Tensor, bins: _int = ..., min: _float = ..., max: _float = ...) -> Tensor:
+def histc(input: Tensor, bins: _int = 100, min: _float = 0.0, max: _float = 0.0) -> Tensor:
     r"""Compute a histogram of ``input`` with ``bins`` equally-spaced bins.
 
     Bins span ``[min, max]`` inclusive of the upper edge; values outside
@@ -7571,7 +7571,7 @@ def cartesian_prod(*tensors: Tensor) -> Tensor:
     tensor([[1, 3], [1, 4], [2, 3], [2, 4]], dtype=lucid.int64)
     """
     ...
-def searchsorted(sorted_sequence: Tensor, input: Tensor | Scalar, *, out_int32: _bool = ..., right: _bool = ..., side: str | None = ..., sorter: Tensor | None = ...) -> Tensor:
+def searchsorted(sorted_sequence: Tensor, input: Tensor | Scalar, *, out_int32: _bool = False, right: _bool = False, side: str | None = None, sorter: Tensor | None = None) -> Tensor:
     r"""Find insertion points to maintain order in a sorted sequence.
 
     For each ``v = input[i]`` returns the smallest ``j`` such that
@@ -7610,7 +7610,7 @@ def searchsorted(sorted_sequence: Tensor, input: Tensor | Scalar, *, out_int32: 
     tensor([0, 1, 2, 3], dtype=lucid.int64)
     """
     ...
-def bucketize(input: Tensor | Scalar, boundaries: Tensor, *, out_int32: _bool = ..., right: _bool = ...) -> Tensor:
+def bucketize(input: Tensor | Scalar, boundaries: Tensor, *, out_int32: _bool = False, right: _bool = False) -> Tensor:
     r"""Return the bucket index of each element of ``input`` in ``boundaries``.
 
     For each ``v = values[i]`` returns the smallest ``j`` such that
@@ -8261,7 +8261,7 @@ def masked_select(input: Tensor, mask: Tensor) -> Tensor:
     tensor([3, 4], dtype=lucid.int64)
     """
     ...
-def isclose(input: Tensor | Scalar, other: Tensor | Scalar, rtol: _float = ..., atol: _float = ..., equal_nan: _bool = ...) -> Tensor:
+def isclose(input: Tensor | Scalar, other: Tensor | Scalar, rtol: _float = 1e-05, atol: _float = 1e-08, equal_nan: _bool = False) -> Tensor:
     r"""Element-wise approximate equality with absolute and relative tolerance.
 
     Returns a boolean tensor that is ``True`` where the two operands are equal up
@@ -8526,7 +8526,7 @@ def multiply(input: Tensor, other: Tensor | Scalar) -> Tensor:
     tensor([4., 10., 18.])
     """
     ...
-def subtract(input: Tensor, other: Tensor | Scalar, *, alpha: Scalar = ...) -> Tensor:
+def subtract(input: Tensor, other: Tensor | Scalar, *, alpha: Scalar = 1) -> Tensor:
     r"""Alias of :func:`lucid.sub`.
 
     Element-wise subtraction with broadcasting and dtype promotion.
@@ -8567,7 +8567,7 @@ def subtract(input: Tensor, other: Tensor | Scalar, *, alpha: Scalar = ...) -> T
     tensor([-3., -3., -3.])
     """
     ...
-def divide(input: Tensor, other: Tensor | Scalar, *, rounding_mode: str | None = ...) -> Tensor:
+def divide(input: Tensor, other: Tensor | Scalar, *, rounding_mode: str | None = None) -> Tensor:
     r"""Alias of :func:`lucid.div`.
 
     Element-wise division with broadcasting and dtype promotion, rounded as asked.
@@ -8859,7 +8859,7 @@ def row_stack(tensors: Sequence[Tensor]) -> Tensor:
     tensor([[1, 2, 3], [4, 5, 6]], dtype=lucid.int64)
     """
     ...
-def concat(tensors: Sequence[Tensor], dim: DimLike = ...) -> Tensor:
+def concat(tensors: Sequence[Tensor], dim: DimLike = 0) -> Tensor:
     r"""Alias of :func:`lucid.cat`.
 
     Concatenate tensors along an existing dimension.
@@ -9772,7 +9772,7 @@ def acosh(input: Tensor) -> Tensor:
     tensor([0., 1.317, 2.993])
     """
     ...
-def addbmm(input: Tensor, batch1: Tensor, batch2: Tensor, *, beta: _float = ..., alpha: _float = ...) -> Tensor:
+def addbmm(input: Tensor, batch1: Tensor, batch2: Tensor, *, beta: _float = 1, alpha: _float = 1) -> Tensor:
     r"""Batched matmul with reduction over the batch axis.
 
     Computes
@@ -9824,7 +9824,7 @@ def addbmm(input: Tensor, batch1: Tensor, batch2: Tensor, *, beta: _float = ...,
     tensor([[12., 12.], [12., 12.]])
     """
     ...
-def addcdiv(input: Tensor, tensor1: Tensor, tensor2: Tensor, *, value: _float = ...) -> Tensor:
+def addcdiv(input: Tensor, tensor1: Tensor, tensor2: Tensor, *, value: _float = 1) -> Tensor:
     r"""Element-wise fused divide-add.
 
     Computes :math:`\text{input} + \text{value} \cdot (t_1 / t_2)` in
@@ -9870,7 +9870,7 @@ def addcdiv(input: Tensor, tensor1: Tensor, tensor2: Tensor, *, value: _float = 
     tensor([2., 3.5])
     """
     ...
-def addcmul(input: Tensor, tensor1: Tensor, tensor2: Tensor, *, value: _float = ...) -> Tensor:
+def addcmul(input: Tensor, tensor1: Tensor, tensor2: Tensor, *, value: _float = 1) -> Tensor:
     r"""Element-wise fused multiply-add with a scalar weight.
 
     Computes :math:`\text{input} + \text{value} \cdot (t_1 \odot t_2)`
@@ -9925,7 +9925,7 @@ def addcmul(input: Tensor, tensor1: Tensor, tensor2: Tensor, *, value: _float = 
     tensor([5., 7., 9.])
     """
     ...
-def addmm(input: Tensor, mat1: Tensor, mat2: Tensor, *, beta: _float = ..., alpha: _float = ...) -> Tensor:
+def addmm(input: Tensor, mat1: Tensor, mat2: Tensor, *, beta: _float = 1, alpha: _float = 1) -> Tensor:
     r"""General matrix multiply with a scaled accumulator (GEMM).
 
     Computes :math:`\beta \cdot \text{input} + \alpha \cdot (\text{mat1} \times \text{mat2})`,
@@ -9990,7 +9990,7 @@ def addmm(input: Tensor, mat1: Tensor, mat2: Tensor, *, beta: _float = ..., alph
     tensor([[19., 22.], [43., 50.]])
     """
     ...
-def addmv(input: Tensor, mat: Tensor, vec: Tensor, *, beta: _float = ..., alpha: _float = ...) -> Tensor:
+def addmv(input: Tensor, mat: Tensor, vec: Tensor, *, beta: _float = 1, alpha: _float = 1) -> Tensor:
     r"""Matrix-vector multiply with a scaled accumulator (BLAS-2 gemv).
 
     Computes
@@ -10037,7 +10037,7 @@ def addmv(input: Tensor, mat: Tensor, vec: Tensor, *, beta: _float = ..., alpha:
     tensor([17., 39.])
     """
     ...
-def addr(input: Tensor, vec1: Tensor, vec2: Tensor, *, beta: _float = ..., alpha: _float = ...) -> Tensor:
+def addr(input: Tensor, vec1: Tensor, vec2: Tensor, *, beta: _float = 1, alpha: _float = 1) -> Tensor:
     r"""Rank-1 update of a matrix by an outer product (BLAS-2 ger).
 
     Computes
@@ -10129,7 +10129,7 @@ def adjoint(input: Tensor) -> Tensor:
     tensor([[1., 4.], [2., 5.], [3., 6.]])
     """
     ...
-def allclose(input: Tensor, other: Tensor, rtol: _float = ..., atol: _float = ..., equal_nan: _bool = ...) -> _bool:
+def allclose(input: Tensor, other: Tensor, rtol: _float = 1e-05, atol: _float = 1e-08, equal_nan: _bool = False) -> _bool:
     r"""Return ``True`` iff every element pair is close within tolerance.
 
     Closeness predicate:
@@ -10181,7 +10181,7 @@ def allclose(input: Tensor, other: Tensor, rtol: _float = ..., atol: _float = ..
     isclose : element-wise variant that returns a Tensor of bools.
     """
     ...
-def amax(input: Tensor, dim: _int | Sequence[_int] | None = ..., keepdim: _bool = ...) -> Tensor:
+def amax(input: Tensor, dim: _int | Sequence[_int] | None = None, keepdim: _bool = False) -> Tensor:
     r"""Reduce ``input`` to per-slice maxima along ``dim`` — values only.
 
     Multi-axis sibling of :func:`lucid.max` that returns *only* the
@@ -10211,7 +10211,7 @@ def amax(input: Tensor, dim: _int | Sequence[_int] | None = ..., keepdim: _bool 
     lucid.max : returns ``(values, indices)`` for a single axis.
     """
     ...
-def amin(input: Tensor, dim: _int | Sequence[_int] | None = ..., keepdim: _bool = ...) -> Tensor:
+def amin(input: Tensor, dim: _int | Sequence[_int] | None = None, keepdim: _bool = False) -> Tensor:
     r"""Reduce ``input`` to per-slice minima along ``dim`` — values only.
 
     Mirror image of :func:`amax`.  Accepts a tuple of axes for a fused
@@ -10240,7 +10240,7 @@ def amin(input: Tensor, dim: _int | Sequence[_int] | None = ..., keepdim: _bool 
     lucid.min : returns ``(values, indices)`` for a single axis.
     """
     ...
-def aminmax(input: Tensor, *, dim: _int | None = ..., keepdim: _bool = ...) -> _MinMax[Tensor]:
+def aminmax(input: Tensor, *, dim: _int | None = None, keepdim: _bool = False) -> _MinMax[Tensor]:
     r"""Compute the minimum and maximum of ``input``.
 
     Parameters
@@ -10676,7 +10676,7 @@ def atleast_3d(*tensors: Tensor) -> Tensor | tuple[Tensor, ...]:
     (1, 2, 1)
     """
     ...
-def baddbmm(input: Tensor, batch1: Tensor, batch2: Tensor, *, beta: _float = ..., alpha: _float = ...) -> Tensor:
+def baddbmm(input: Tensor, batch1: Tensor, batch2: Tensor, *, beta: _float = 1, alpha: _float = 1) -> Tensor:
     r"""Batched GEMM with a batched accumulator.
 
     Computes
@@ -10725,7 +10725,7 @@ def baddbmm(input: Tensor, batch1: Tensor, batch2: Tensor, *, beta: _float = ...
     (3, 2, 2)
     """
     ...
-def bartlett_window(window_length: _int, periodic: _bool = ..., *, dtype: DTypeLike = ..., device: DeviceLike = ..., requires_grad: _bool = ...) -> Tensor:
+def bartlett_window(window_length: _int, periodic: _bool = True, *, dtype: DTypeLike = None, device: DeviceLike = None, requires_grad: _bool = False) -> Tensor:
     r"""Bartlett (triangular) window, periodic by default.
 
     Parameters
@@ -10757,7 +10757,7 @@ def bartlett_window(window_length: _int, periodic: _bool = ..., *, dtype: DTypeL
     tensor([0., 0.5, 1., 0.5])
     """
     ...
-def bincount(input: Tensor, weights: Tensor | None = ..., minlength: _int = ...) -> Tensor:
+def bincount(input: Tensor, weights: Tensor | None = None, minlength: _int = 0) -> Tensor:
     r"""Count occurrences of each integer value in ``input``.
 
     One ``scatter_add`` into a zero tensor of the output's length.  That
@@ -10802,7 +10802,7 @@ def bincount(input: Tensor, weights: Tensor | None = ..., minlength: _int = ...)
     tensor([1., 5.])
     """
     ...
-def blackman_window(window_length: _int, periodic: _bool = ..., *, dtype: DTypeLike = ..., device: DeviceLike = ..., requires_grad: _bool = ...) -> Tensor:
+def blackman_window(window_length: _int, periodic: _bool = True, *, dtype: DTypeLike = None, device: DeviceLike = None, requires_grad: _bool = False) -> Tensor:
     r"""Blackman window, in the periodic form ``stft`` expects by default.
 
     Parameters
@@ -11009,7 +11009,7 @@ def can_cast(from_: dtype, to: dtype) -> _bool:
     False
     """
     ...
-def cdist(x1: Tensor, x2: Tensor, p: _float = ..., compute_mode: str = ...) -> Tensor:
+def cdist(x1: Tensor, x2: Tensor, p: _float = 2.0, compute_mode: str = 'use_mm_for_euclid_dist_if_necessary') -> Tensor:
     r"""Pairwise :math:`L_p` distance matrix between rows of ``x1`` and ``x2``.
 
     Specialised paths exist for ``p`` in :math:`\{1, 2, \infty, 0\}`;
@@ -11120,7 +11120,7 @@ def column_stack(tensors: Sequence[Tensor]) -> Tensor:
     tensor([[1., 2.]])
     """
     ...
-def combinations(input: Tensor, r: _int = ..., with_replacement: _bool = ...) -> Tensor:
+def combinations(input: Tensor, r: _int = 2, with_replacement: _bool = False) -> Tensor:
     r"""All ``r``-length combinations of the elements of a 1-D ``input``.
 
     The positions of every combination are built on the CPU, then read
@@ -11158,7 +11158,7 @@ def combinations(input: Tensor, r: _int = ..., with_replacement: _bool = ...) ->
     tensor([[1, 2], [1, 3], [2, 3]], dtype=lucid.int64)
     """
     ...
-def concatenate(tensors: Sequence[Tensor], dim: _int = ..., *, axis: _int | None = ...) -> Tensor:
+def concatenate(tensors: Sequence[Tensor], dim: _int = 0, *, axis: _int | None = None) -> Tensor:
     r"""Concatenate a sequence of tensors along an existing dimension (alias of :func:`lucid.cat`)."""
     ...
 def conj_physical(input: Tensor) -> Tensor:
@@ -11203,7 +11203,7 @@ def conj_physical(input: Tensor) -> Tensor:
     tensor([(1.-2.j), (3.+4.j)], dtype=lucid.complex64)
     """
     ...
-def constant_pad_nd(input: Tensor, pad: Sequence[_int], value: Scalar = ...) -> Tensor:
+def constant_pad_nd(input: Tensor, pad: Sequence[_int], value: Scalar = 0) -> Tensor:
     r"""Pad the trailing dimensions of ``input`` with constant ``value`` according to ``pad`` pairs."""
     ...
 def copysign(input: Tensor, other: TensorOrScalar) -> Tensor:
@@ -11256,7 +11256,7 @@ def corrcoef(input: Tensor) -> Tensor:
     cov : raw covariance matrix without the std-normalisation.
     """
     ...
-def count_nonzero(input: Tensor, dim: _int | Sequence[_int] | None = ...) -> Tensor:
+def count_nonzero(input: Tensor, dim: _int | Sequence[_int] | None = None) -> Tensor:
     r"""Count non-zero elements along ``dim`` (or whole tensor when ``None``).
 
     Parameters
@@ -11282,7 +11282,7 @@ def count_nonzero(input: Tensor, dim: _int | Sequence[_int] | None = ...) -> Ten
     reduction, from a time the CPU could not sum a bool.
     """
     ...
-def cov(input: Tensor, *, correction: _int = ..., fweights: Tensor | None = ..., aweights: Tensor | None = ...) -> Tensor:
+def cov(input: Tensor, *, correction: _int = 1, fweights: Tensor | None = None, aweights: Tensor | None = None) -> Tensor:
     r"""Covariance matrix of ``input``.
 
     Parameters
@@ -11316,7 +11316,7 @@ def cov(input: Tensor, *, correction: _int = ..., fweights: Tensor | None = ...,
     so the result is Hermitian, on either device.
     """
     ...
-def cumulative_trapezoid(y: Tensor, x: Tensor | None = ..., *, dx: _float | None = ..., dim: _int = ...) -> Tensor:
+def cumulative_trapezoid(y: Tensor, x: Tensor | None = None, *, dx: _float | None = None, dim: _int = -1) -> Tensor:
     r"""Compute the running trapezoidal integral of ``y`` along ``dim``.
 
     Parameters
@@ -11346,10 +11346,10 @@ def cumulative_trapezoid(y: Tensor, x: Tensor | None = ..., *, dx: _float | None
 def deg2rad(input: Tensor) -> Tensor:
     r"""Convert angles from degrees to radians element-wise (:math:`x \cdot \pi / 180`)."""
     ...
-def diag(input: Tensor, diagonal: _int = ...) -> Tensor:
+def diag(input: Tensor, diagonal: _int = 0) -> Tensor:
     r"""Extract a diagonal from a 2-D tensor or construct a 2-D diagonal matrix from a 1-D tensor."""
     ...
-def diag_embed(input: Tensor, offset: _int = ..., dim1: _int = ..., dim2: _int = ...) -> Tensor:
+def diag_embed(input: Tensor, offset: _int = 0, dim1: _int = -2, dim2: _int = -1) -> Tensor:
     r"""Embed the last dimension of ``input`` as the diagonal of a new matrix.
 
     Inverse of :func:`lucid.diagonal`.  For a 1-D input of length ``n``
@@ -11387,7 +11387,7 @@ def diag_embed(input: Tensor, offset: _int = ..., dim1: _int = ..., dim2: _int =
         ``dim1`` and ``dim2`` name the same dim.
     """
     ...
-def diagflat(input: Tensor, offset: _int = ...) -> Tensor:
+def diagflat(input: Tensor, offset: _int = 0) -> Tensor:
     r"""Flatten ``input`` to 1-D and construct a 2-D matrix with the elements placed on ``offset`` diagonal.
 
     Parameters
@@ -11398,7 +11398,7 @@ def diagflat(input: Tensor, offset: _int = ...) -> Tensor:
         Diagonal offset (default ``0``).
     """
     ...
-def diagonal_scatter(input: Tensor, src: Tensor, offset: _int = ..., dim1: _int = ..., dim2: _int = ...) -> Tensor:
+def diagonal_scatter(input: Tensor, src: Tensor, offset: _int = 0, dim1: _int = 0, dim2: _int = 1) -> Tensor:
     r"""Embed the values of ``src`` into ``input`` along the ``offset`` diagonal of ``(dim1, dim2)``."""
     ...
 def digamma(input: Tensor) -> Tensor:
@@ -11428,7 +11428,7 @@ def digamma(input: Tensor) -> Tensor:
     lgamma : :math:`\ln \Gamma(x)` itself.
     """
     ...
-def dist(input: Tensor, other: Tensor, p: _float = ...) -> Tensor:
+def dist(input: Tensor, other: Tensor, p: _float = 2.0) -> Tensor:
     r"""Compute the ``p``-norm of ``(input - other)`` across all elements.
 
     Parameters
@@ -11834,10 +11834,10 @@ def ger(input: Tensor, vec2: Tensor) -> Tensor:
     tensor([[4., 5.], [8., 10.], [12., 15.]])
     """
     ...
-def gradient(input: Tensor, *, spacing: _float | Sequence[_float | Tensor] | Tensor | None = ..., dim: _int | Sequence[_int] | None = ..., edge_order: _int = ...) -> tuple[Tensor, ...]:
+def gradient(input: Tensor, *, spacing: _float | Sequence[_float | Tensor] | Tensor | None = None, dim: _int | Sequence[_int] | None = None, edge_order: _int = 1) -> tuple[Tensor, ...]:
     r"""Estimate the numerical gradient of ``input`` along ``dim`` using second-order central differences."""
     ...
-def hamming_window(window_length: _int, periodic: _bool = ..., alpha: _float = ..., beta: _float = ..., *, dtype: DTypeLike = ..., device: DeviceLike = ..., requires_grad: _bool = ...) -> Tensor:
+def hamming_window(window_length: _int, periodic: _bool = True, alpha: _float = 0.54, beta: _float = 0.46, *, dtype: DTypeLike = None, device: DeviceLike = None, requires_grad: _bool = False) -> Tensor:
     r"""Hamming window, or the two-term cosine window ``alpha``/``beta`` give.
 
     Parameters
@@ -11875,7 +11875,7 @@ def hamming_window(window_length: _int, periodic: _bool = ..., alpha: _float = .
     tensor([0.08, 0.54, 1., 0.54])
     """
     ...
-def hann_window(window_length: _int, periodic: _bool = ..., *, dtype: DTypeLike = ..., device: DeviceLike = ..., requires_grad: _bool = ...) -> Tensor:
+def hann_window(window_length: _int, periodic: _bool = True, *, dtype: DTypeLike = None, device: DeviceLike = None, requires_grad: _bool = False) -> Tensor:
     r"""Hann window, in the periodic form ``stft`` expects by default.
 
     Parameters
@@ -11974,7 +11974,7 @@ def heaviside(input: Tensor, values: Tensor | Scalar) -> Tensor:
     tensor([0., 0.5, 1.])
     """
     ...
-def histogram(input: Tensor, bins: _int | Sequence[_float] | Tensor = ..., *, range: tuple[_float, _float] | None = ..., weight: Tensor | None = ..., density: _bool = ...) -> tuple[Tensor, Tensor]:
+def histogram(input: Tensor, bins: _int | Sequence[_float] | Tensor = 100, *, range: tuple[_float, _float] | None = None, weight: Tensor | None = None, density: _bool = False) -> tuple[Tensor, Tensor]:
     r"""Compute a 1-D histogram of ``input`` values.
 
     Everything happens on ``input``'s device, without reading a value back
@@ -12033,7 +12033,7 @@ def histogram(input: Tensor, bins: _int | Sequence[_float] | Tensor = ..., *, ra
     tensor([1., 1.75, 2.5, 3.25, 4.])
     """
     ...
-def histogram2d(x: Tensor, y: Tensor, bins: _int | tuple[_int, _int] = ..., range: tuple[tuple[_float, _float], tuple[_float, _float]] | None = ..., density: _bool = ...) -> tuple[Tensor, Tensor, Tensor]:
+def histogram2d(x: Tensor, y: Tensor, bins: _int | tuple[_int, _int] = 10, range: tuple[tuple[_float, _float], tuple[_float, _float]] | None = None, density: _bool = False) -> tuple[Tensor, Tensor, Tensor]:
     r"""Joint 2-D histogram of paired observations ``(x[i], y[i])``.
 
     Parameters
@@ -12079,7 +12079,7 @@ def histogram2d(x: Tensor, y: Tensor, bins: _int | tuple[_int, _int] = ..., rang
     [[1.0, 0.0], [0.0, 2.0]]
     """
     ...
-def histogramdd(input: Tensor, bins: _int | Sequence[_int] = ..., range: Sequence[tuple[_float, _float]] | None = ..., weight: Tensor | None = ..., density: _bool = ...) -> tuple[Tensor, list[Tensor]]:
+def histogramdd(input: Tensor, bins: _int | Sequence[_int] = 10, range: Sequence[tuple[_float, _float]] | None = None, weight: Tensor | None = None, density: _bool = False) -> tuple[Tensor, list[Tensor]]:
     r"""N-dimensional histogram for arbitrary sample dimension.
 
     Parameters
@@ -12209,7 +12209,7 @@ def i0(input: Tensor) -> Tensor:
         :math:`I_0(x)` element-wise; always positive.
     """
     ...
-def index_add(input: Tensor, dim: _int, index: Tensor, source: Tensor, *, alpha: _float = ...) -> Tensor:
+def index_add(input: Tensor, dim: _int, index: Tensor, source: Tensor, *, alpha: _float = 1.0) -> Tensor:
     r"""Return ``input`` with ``alpha * source`` accumulated at ``index`` positions along ``dim``.
 
     Differentiable through both ``input`` and ``source``.  ``alpha`` is
@@ -12367,7 +12367,7 @@ def index_fill(input: Tensor, dim: _int, index: Tensor, value: Tensor | _float) 
     tensor([[1., 0., 1.], [1., 0., 1.]])
     """
     ...
-def index_put(input: Tensor, indices: list[Tensor] | tuple[Tensor, ...], values: Tensor, accumulate: _bool = ...) -> Tensor:
+def index_put(input: Tensor, indices: list[Tensor] | tuple[Tensor, ...], values: Tensor, accumulate: _bool = False) -> Tensor:
     r"""Out-of-place advanced-indexing write.
 
     Equivalent to ``out = input.clone(); out[tuple(indices)] = values``
@@ -12420,7 +12420,7 @@ def index_put(input: Tensor, indices: list[Tensor] | tuple[Tensor, ...], values:
     tensor([0., 0., 5., 5.])
     """
     ...
-def index_put_(input: Tensor, indices: list[Tensor] | tuple[Tensor, ...], values: Tensor, accumulate: _bool = ...) -> Tensor:
+def index_put_(input: Tensor, indices: list[Tensor] | tuple[Tensor, ...], values: Tensor, accumulate: _bool = False) -> Tensor:
     r"""In-place variant of :func:`index_put`: writes into ``input``'s storage.
 
     The values land in ``input``'s own buffer, so a view of ``input`` (or
@@ -12634,7 +12634,7 @@ def is_storage(obj: object, /) -> _bool:
     False
     """
     ...
-def isin(elements: Tensor | TensorLike, test_elements: Tensor | TensorLike, *, assume_unique: _bool = ..., invert: _bool = ...) -> Tensor:
+def isin(elements: Tensor | TensorLike, test_elements: Tensor | TensorLike, *, assume_unique: _bool = False, invert: _bool = False) -> Tensor:
     r"""Per-element set-membership test.
 
     For each entry of ``elements``, checks whether the value appears
@@ -12799,7 +12799,7 @@ def isreal(input: Tensor) -> Tensor:
     [True, False, True]
     """
     ...
-def istft(input: Tensor, n_fft: _int, hop_length: _int | None = ..., win_length: _int | None = ..., window: Tensor | None = ..., center: _bool = ..., normalized: _bool = ..., onesided: _bool | None = ..., length: _int | None = ..., return_complex: _bool = ...) -> Tensor:
+def istft(input: Tensor, n_fft: _int, hop_length: _int | None = None, win_length: _int | None = None, window: Tensor | None = None, center: _bool = True, normalized: _bool = False, onesided: _bool | None = None, length: _int | None = None, return_complex: _bool = False) -> Tensor:
     r"""Inverse short-time Fourier transform.
 
     Inverts every frame of a spectrum ``stft`` produced, multiplies it by
@@ -12871,7 +12871,7 @@ def istft(input: Tensor, n_fft: _int, hop_length: _int | None = ..., win_length:
     True
     """
     ...
-def kaiser_window(window_length: _int, periodic: _bool = ..., beta: _float = ..., *, dtype: DTypeLike = ..., device: DeviceLike = ..., requires_grad: _bool = ...) -> Tensor:
+def kaiser_window(window_length: _int, periodic: _bool = True, beta: _float = 12.0, *, dtype: DTypeLike = None, device: DeviceLike = None, requires_grad: _bool = False) -> Tensor:
     r"""Kaiser window with shape parameter ``beta``, periodic by default.
 
     Parameters
@@ -13057,7 +13057,7 @@ def logdet(input: Tensor) -> Tensor:
     stays finite where ``det`` itself would overflow or underflow.
     """
     ...
-def logit(input: Tensor, eps: _float | None = ...) -> Tensor:
+def logit(input: Tensor, eps: _float | None = None) -> Tensor:
     r"""Logit function — inverse of the logistic sigmoid.
 
     Maps a probability in :math:`(0, 1)` to a log-odds value in
@@ -13144,7 +13144,7 @@ def masked_scatter(input: Tensor, mask: Tensor, source: Tensor) -> Tensor:
     tensor([[1., 0.], [2., 0.]])
     """
     ...
-def median(input: Tensor, dim: _int | None = ..., keepdim: _bool = ...) -> Tensor | tuple[Tensor, Tensor]:
+def median(input: Tensor, dim: _int | None = None, keepdim: _bool = False) -> Tensor | tuple[Tensor, Tensor]:
     r"""Median of a tensor along ``dim`` (or over the whole tensor when ``None``).
 
     Unlike :func:`nanmedian`, a ``NaN`` entry in a reduced slice propagates
@@ -13173,7 +13173,7 @@ def median(input: Tensor, dim: _int | None = ..., keepdim: _bool = ...) -> Tenso
     tensor(2.)
     """
     ...
-def mode(input: Tensor, dim: _int = ..., keepdim: _bool = ...) -> tuple[Tensor, Tensor]:
+def mode(input: Tensor, dim: _int = -1, keepdim: _bool = False) -> tuple[Tensor, Tensor]:
     r"""Return a ``(values, indices)`` pair of the modal value of each slice along ``dim``.
 
     Parameters
@@ -13264,7 +13264,7 @@ def msort(input: Tensor) -> Tensor:
     tensor([[2., 0.], [3., 1.]])
     """
     ...
-def multinomial(input: Tensor, num_samples: _int, replacement: _bool = ..., *, generator: _C_engine.Generator | None = ...) -> Tensor:
+def multinomial(input: Tensor, num_samples: _int, replacement: _bool = False, *, generator: _C_engine.Generator | None = None) -> Tensor:
     r"""Draw ``num_samples`` indices from the categorical distribution defined by ``input``.
 
     Non-differentiable — gradients of ``input`` are not propagated
@@ -13350,7 +13350,7 @@ def mv(input: Tensor, vec: Tensor) -> Tensor:
     tensor([17., 39.])
     """
     ...
-def nanmean(input: Tensor, dim: _int | Sequence[_int] | None = ..., keepdim: _bool = ..., *, dtype: DTypeLike | None = ...) -> Tensor:
+def nanmean(input: Tensor, dim: _int | Sequence[_int] | None = None, keepdim: _bool = False, *, dtype: DTypeLike | None = None) -> Tensor:
     r"""Mean of the tensor, ignoring NaN entries.
 
     A NaN-safe variant of :func:`lucid.mean`. Both the numerator (sum)
@@ -13399,7 +13399,7 @@ def nanmean(input: Tensor, dim: _int | Sequence[_int] | None = ..., keepdim: _bo
     tensor(2.)
     """
     ...
-def nanmedian(input: Tensor, dim: _int | None = ..., keepdim: _bool = ...) -> Tensor | tuple[Tensor, Tensor]:
+def nanmedian(input: Tensor, dim: _int | None = None, keepdim: _bool = False) -> Tensor | tuple[Tensor, Tensor]:
     r"""Median of a tensor, ignoring NaN entries.
 
     Computes the median over the requested axis (or the entire tensor
@@ -13464,7 +13464,7 @@ def nanmedian(input: Tensor, dim: _int | None = ..., keepdim: _bool = ...) -> Te
     tensor([0, 1], dtype=lucid.int64)
     """
     ...
-def nanquantile(input: Tensor, q: _float | Tensor, dim: _int | None = ..., keepdim: _bool = ..., *, interpolation: str = ...) -> Tensor:
+def nanquantile(input: Tensor, q: _float | Tensor, dim: _int | None = None, keepdim: _bool = False, *, interpolation: str = 'linear') -> Tensor:
     r"""NaN-aware quantile — same interface as :func:`quantile`, but
     every ``NaN`` is excluded from the sort and the per-axis quantile
     is computed over the remaining values.
@@ -13511,7 +13511,7 @@ def nanquantile(input: Tensor, q: _float | Tensor, dim: _int | None = ..., keepd
     quantile : NaN-unaware version (a single ``NaN`` poisons the slice).
     """
     ...
-def nansum(input: Tensor, dim: _int | Sequence[_int] | None = ..., keepdim: _bool = ..., *, dtype: DTypeLike | None = ...) -> Tensor:
+def nansum(input: Tensor, dim: _int | Sequence[_int] | None = None, keepdim: _bool = False, *, dtype: DTypeLike | None = None) -> Tensor:
     r"""Sum the tensor, treating NaN entries as zero.
 
     A NaN-safe variant of :func:`lucid.sum`. NaN values are replaced by
@@ -13598,7 +13598,7 @@ def numel(input: Tensor) -> _int:
     24
     """
     ...
-def poisson(input: Tensor, generator: _C_engine.Generator | None = ...) -> Tensor:
+def poisson(input: Tensor, generator: _C_engine.Generator | None = None) -> Tensor:
     r"""Sample element-wise from :math:`\mathrm{Poisson}(\text{rate} = \text{input}[i])`.
 
     Parameters
@@ -13778,7 +13778,7 @@ def promote_types(type1: dtype, type2: dtype) -> dtype:
     lucid.int64
     """
     ...
-def put(input: Tensor, index: Tensor, source: Tensor, accumulate: _bool = ...) -> Tensor:
+def put(input: Tensor, index: Tensor, source: Tensor, accumulate: _bool = False) -> Tensor:
     r"""Write ``source`` into ``input`` at the *flat* positions in ``index``.
 
     Mirrors the reference framework's ``Tensor.put`` semantics: indices
@@ -13821,7 +13821,7 @@ def put(input: Tensor, index: Tensor, source: Tensor, accumulate: _bool = ...) -
         on the CPU — an index is out of range; Metal drops such a write.
     """
     ...
-def quantile(input: Tensor, q: _float | Tensor, dim: _int | None = ..., keepdim: _bool = ..., *, interpolation: str = ...) -> Tensor:
+def quantile(input: Tensor, q: _float | Tensor, dim: _int | None = None, keepdim: _bool = False, *, interpolation: str = 'linear') -> Tensor:
     r"""Compute the *q*-th quantile of ``input``.
 
     Parameters
@@ -14029,7 +14029,7 @@ def result_type(tensor: Tensor | Scalar, other: Tensor | Scalar) -> dtype:
     lucid.float16
     """
     ...
-def rot90(input: Tensor, k: _int = ..., dims: Sequence[_int] = ...) -> Tensor:
+def rot90(input: Tensor, k: _int = 1, dims: Sequence[_int] = ...) -> Tensor:
     r"""Rotate a tensor by 90° in a chosen plane.
 
     Applies ``k`` successive 90° rotations in the plane spanned by the
@@ -14080,7 +14080,7 @@ def rot90(input: Tensor, k: _int = ..., dims: Sequence[_int] = ...) -> Tensor:
     tensor([[2., 4.], [1., 3.]])
     """
     ...
-def rsub(input: Tensor, other: Tensor | Scalar, *, alpha: _float = ...) -> Tensor:
+def rsub(input: Tensor, other: Tensor | Scalar, *, alpha: _float = 1) -> Tensor:
     r"""Reverse subtraction: :math:`b - \alpha \cdot a`.
 
     Useful when ``other`` is a Python scalar that cannot left-bind the ``-``
@@ -14122,7 +14122,7 @@ def rsub(input: Tensor, other: Tensor | Scalar, *, alpha: _float = ...) -> Tenso
     tensor([9., 8.])
     """
     ...
-def scatter_reduce(input: Tensor, dim: _int, index: Tensor, src: Tensor, reduce: str = ..., *, include_self: _bool = ...) -> Tensor:
+def scatter_reduce(input: Tensor, dim: _int, index: Tensor, src: Tensor, reduce: str = 'sum', *, include_self: _bool = True) -> Tensor:
     r"""Reduce ``src`` into ``input`` along ``dim`` at positions given by ``index``.
 
     Multi-reduction sibling of :func:`scatter_add`.  When several entries
@@ -14319,10 +14319,10 @@ def sinc(input: Tensor) -> Tensor:
     tensor([1., 0.6366, -0.2122])
     """
     ...
-def slice_scatter(input: Tensor, src: Tensor, dim: _int = ..., start: _int | None = ..., end: _int | None = ..., step: _int = ...) -> Tensor:
+def slice_scatter(input: Tensor, src: Tensor, dim: _int = 0, start: _int | None = None, end: _int | None = None, step: _int = 1) -> Tensor:
     r"""Embed the values of ``src`` into ``input`` along slice ``start:end:step`` of ``dim``."""
     ...
-def split_with_sizes(input: Tensor, split_sizes: Sequence[_int], dim: _int = ...) -> tuple[Tensor, ...]:
+def split_with_sizes(input: Tensor, split_sizes: Sequence[_int], dim: _int = 0) -> tuple[Tensor, ...]:
     r"""Split ``input`` into a tuple of views with the exact section lengths ``split_sizes`` along ``dim``."""
     ...
 def std_mean(input: Tensor, dim: _int | Sequence[_int] | None = None, unbiased: _bool | None = None, keepdim: _bool = False, *, correction: _int | _float | None = None) -> tuple[Tensor, Tensor]:
@@ -14376,7 +14376,7 @@ def std_mean(input: Tensor, dim: _int | Sequence[_int] | None = None, unbiased: 
     (tensor(1.118), tensor(2.5))
     """
     ...
-def stft(input: Tensor, n_fft: _int, hop_length: _int | None = ..., win_length: _int | None = ..., window: Tensor | None = ..., center: _bool = ..., pad_mode: str = ..., normalized: _bool = ..., onesided: _bool | None = ..., return_complex: _bool | None = ..., align_to_window: _bool | None = ...) -> Tensor:
+def stft(input: Tensor, n_fft: _int, hop_length: _int | None = None, win_length: _int | None = None, window: Tensor | None = None, center: _bool = True, pad_mode: str = 'reflect', normalized: _bool = False, onesided: _bool | None = None, return_complex: _bool | None = None, align_to_window: _bool | None = None) -> Tensor:
     r"""Short-time Fourier transform.
 
     Cuts ``input`` into frames of ``n_fft`` samples, ``hop_length`` apart,
@@ -14588,7 +14588,7 @@ def t(input: Tensor) -> Tensor:
     (2, 3)
     """
     ...
-def take_along_dim(input: Tensor, indices: Tensor, dim: _int | None = ...) -> Tensor:
+def take_along_dim(input: Tensor, indices: Tensor, dim: _int | None = None) -> Tensor:
     r"""Gather elements from ``input`` at positions ``indices`` along ``dim``.
 
     Advanced indexing primitive analogous to ``np.take_along_axis``:
@@ -14654,7 +14654,7 @@ def take_along_dim(input: Tensor, indices: Tensor, dim: _int | None = ...) -> Te
     tensor([[3., 1.], [5., 6.]])
     """
     ...
-def tensor_split(input: Tensor, indices_or_sections: _int | Sequence[_int], dim: _int = ...) -> list[Tensor]:
+def tensor_split(input: Tensor, indices_or_sections: _int | Sequence[_int], dim: _int = 0) -> list[Tensor]:
     r"""Split a tensor along ``dim``, permitting unequal final-piece sizes.
 
     More permissive than :func:`lucid.split`: when ``indices_or_sections``
@@ -14719,7 +14719,7 @@ def tensor_split(input: Tensor, indices_or_sections: _int | Sequence[_int], dim:
     [(5,), (0,), (8,), (0,)]
     """
     ...
-def trapezoid(y: Tensor, x: Tensor | None = ..., *, dx: _float | None = ..., dim: _int = ...) -> Tensor:
+def trapezoid(y: Tensor, x: Tensor | None = None, *, dx: _float | None = None, dim: _int = -1) -> Tensor:
     r"""Integrate ``y`` along ``dim`` using the composite trapezoidal rule.
 
     Parameters
@@ -14748,7 +14748,7 @@ def trapezoid(y: Tensor, x: Tensor | None = ..., *, dx: _float | None = ..., dim
     tensor(4.5)
     """
     ...
-def tril_indices(row: _int, col: _int | None = ..., offset: _int = ..., *, dtype: DTypeLike = ..., device: DeviceLike = ...) -> Tensor:
+def tril_indices(row: _int, col: _int | None = None, offset: _int = 0, *, dtype: DTypeLike = None, device: DeviceLike = None) -> Tensor:
     r"""Indices of the lower-triangular part of an ``(row, col)`` matrix.
 
     Parameters
@@ -14775,7 +14775,7 @@ def tril_indices(row: _int, col: _int | None = ..., offset: _int = ..., *, dtype
         column indices, in row-major order.
     """
     ...
-def triu_indices(row: _int, col: _int | None = ..., offset: _int = ..., *, dtype: DTypeLike = ..., device: DeviceLike = ...) -> Tensor:
+def triu_indices(row: _int, col: _int | None = None, offset: _int = 0, *, dtype: DTypeLike = None, device: DeviceLike = None) -> Tensor:
     r"""Indices of the upper-triangular part of an ``(row, col)`` matrix.
 
     Mirrors :func:`tril_indices` with the inequality flipped — keeps
@@ -14806,10 +14806,10 @@ def triu_indices(row: _int, col: _int | None = ..., offset: _int = ..., *, dtype
 def unravel_index(indices: Tensor, shape: _int | Sequence[_int]) -> tuple[Tensor, ...]:
     r"""Convert flat integer ``indices`` into a tuple of coordinate tensors for ``shape``."""
     ...
-def unsafe_chunk(input: Tensor, chunks: _int, dim: _int = ...) -> tuple[Tensor, ...]:
+def unsafe_chunk(input: Tensor, chunks: _int, dim: _int = 0) -> tuple[Tensor, ...]:
     r"""Split ``input`` into ``chunks`` pieces along ``dim`` (alias of :func:`lucid.chunk`)."""
     ...
-def unsafe_split(input: Tensor, split_size: _int | Sequence[_int], dim: _int = ...) -> tuple[Tensor, ...]:
+def unsafe_split(input: Tensor, split_size: _int | Sequence[_int], dim: _int = 0) -> tuple[Tensor, ...]:
     r"""Split ``input`` into sections along ``dim`` (alias of :func:`lucid.split`).
 
     Parameters
