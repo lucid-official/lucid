@@ -127,6 +127,7 @@ def test_a_negative_or_nan_tolerance_is_refused(
 def test_a_zero_or_infinite_tolerance_is_taken(value: float) -> None:
     x = lucid.tensor([1.0])
     assert lucid.allclose(x, x, rtol=value, atol=value, equal_nan=True)
+    assert lucid.isclose(x, x, rtol=value, atol=value).tolist() == [True]
 
 
 @pytest.mark.parametrize("scalar", [2**64, -(2**63) - 1])
