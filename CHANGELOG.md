@@ -17,6 +17,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `F.normalize` with `p < 1` returned `nan` gradients at zero elements (every element at `p=0`, whose value was also wrong for a single `dim`) (LCD-1229).
+
+- `lucid.cdist` and `pdist` with `p=0` are on the graph and `backward` leaves zero gradients; `pdist` of fewer than two rows no longer drops the graph (LCD-1229).
+
 - VAE and VQ-VAE with `recon_loss="bce"` now compute the cross-entropy from logits. A confidently wrong pixel gets its gradient, and float16 no longer gives NaN (LCD-1225).
 
 - The `ModelOutput.to_tuple` example runs (LCD-1224).
@@ -982,6 +986,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - semantic, instance and panoptic postprocess for mask segmenters (LCD-1227)
 
 ### Performance
+
+- `lucid.where` over tensors of one dtype costs about 2 us a call instead of 9 on small CPU inputs (LCD-1228).
 
 - CPU max and average pool backwards run in parallel, and the max pool forward picks the winner of a small window without branching. Values, indices and gradients are bit-identical to before. On an M4 Max, forward plus backward goes from 7.6 to 1.5 ms for a 3x3 average pool and from 3.8 to 1.9 ms for a 3x3 max pool (LCD-1183).
 
