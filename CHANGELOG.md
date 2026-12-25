@@ -728,13 +728,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `lucid.peft`'s PEANuT `gelu_fast` activation cancelled for negative inputs; it now calls the GELU op (LCD-1198).
 
-- float32 erfc and its slope to a few ulp (LCD-1209)
+- float32 `erfc` and its gradient are accurate to about 6 units in the last place (120 before), and half dtypes round the float32 answer once. On an M4 Max the forward pass is about 1.2x slower and forward plus backward about 1.4x. (LCD-1209)
 
-- digamma to a few ulp, finite slope near 0 (LCD-1208)
+- `digamma` is within a few epsilons of `max(|psi|, 1)` on the positive line in float64 (25 before, near 0.6) and float32; float64 trigamma likewise (16 before). (LCD-1208)
 
-- finite Beta density when a share underflows (LCD-1209)
-
-- keep erfc's second derivative at inf the reference's nan (LCD-1209)
+- `Beta` / `Dirichlet` log densities no longer answer NaN when a concentration's share of the total underflows, and a KL gradient no longer answers NaN where trigamma overflows. (LCD-1209)
 
 ### Added
 
@@ -962,8 +960,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `roi_align` (Fast / Faster / Mask R-CNN) no longer keeps a graph per box: it is one autograd node. Forward and backward of 200 boxes on 256 channels peak at 0.22 GB instead of 3.25 GB on the CPU (0.31 GB instead of 3.26 GB on Metal); on an idle M4 Max forward plus backward is 1.45x as fast on Metal and 1.05x on the CPU. Values are unchanged; feature gradients differ only by summation order (LCD-1203).
 
 - Mask R-CNN training runs the mask head on the positive RoIs only. Loss and gradients are unchanged; with `targets`, the rows of `pred_masks` for background RoIs are now zero. One 64x64 training step peaks at 0.24 GB instead of about 6 GB (LCD-1203).
-
-- pay erfc's inf lane only under create_graph (LCD-1209)
 
 ### Tooling
 
