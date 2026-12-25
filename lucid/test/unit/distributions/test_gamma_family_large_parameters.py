@@ -1656,3 +1656,85 @@ def test_parity_kl_divergences(ref: Any) -> None:
             getattr(ref.distributions, name)(*(ref.tensor(v, dtype=rf64) for v in q)),
         )
         np.testing.assert_allclose(mine.numpy(), theirs.numpy(), rtol=1e-9, atol=1e-11)
+
+
+# Parameters at the edges of the dtype (LCD-1194).  A GPU reads a subnormal as 0, so a law with
+# one is answered by its limit there and by its value on the CPU; neither may be NaN.
+def _unchecked_kl(law: Any, rows: tuple[Any, Any], device: str) -> tuple[Any, list[Any]]:
+    """``KL(law(*p) || law(*q))`` in float32 with ``validate_args=False``, and the four slopes."""
+    ts = [_t(v, device, lucid.float32, True) for side in rows for v in side]
+    out = kl_divergence(law(*ts[:2], validate_args=False), law(*ts[2:], validate_args=False))
+    out.sum().backward()
+    return out.tolist(), [t.grad.tolist() for t in ts]
+
+
+_EDGE_LAWS: tuple[tuple[Any, tuple[float, float], tuple[float, float]], ...] = (
+    (D.Beta, (20.0, 1e-40), (2.0, 3.0)),
+    (D.Beta, (2.0, 3.0), (20.0, 1e-40)),
+    (D.Beta, (1e-40, 3.0), (2.0, 3.0)),
+    (D.Gamma, (1e-40, 1.0), (2.0, 1.0)),
+    (D.Gamma, (2.0, 1.0), (1e-40, 1.0)),
+    (D.Gamma, (2.0, 1e-40), (2.0, 1.0)),
+    (D.Gamma, (2.0, 1.0), (2.0, 1e-40)),
+    (D.InverseGamma, (1e-40, 1.0), (2.0, 1.0)),
+    (D.InverseGamma, (2.0, 1.0), (2.0, 1e-40)),
+    (D.Gamma, (16.0, 1e-30), (2.0, 1e30)),
+)
+
+
+@pytest.mark.parametrize("device", ["cpu", "metal"])
+@pytest.mark.parametrize(("law", "p", "q"), _EDGE_LAWS)
+def test_kl_at_the_edges_of_the_dtype_is_not_nan(
+    law: Any, p: tuple[float, float], q: tuple[float, float], device: str
+) -> None:
+    value, slopes = _unchecked_kl(law, (p, q), device)
+    assert not math.isnan(value) and value >= 0.0, value
+    assert not any(math.isnan(g) for g in slopes), slopes
+
+
+@pytest.mark.parametrize("device", ["cpu", "metal"])
+def test_one_shape_kl_at_the_edges_is_not_nan(device: str) -> None:
+    """Chi2 has one parameter, Dirichlet a vector: the same limits."""
+    for p, q in ((1e-40, 2.0), (2.0, 1e-40)):
+        a, b = _t(p, device, lucid.float32, True), _t(q, device, lucid.float32, True)
+        out = kl_divergence(D.Chi2(a, validate_args=False), D.Chi2(b, validate_args=False))
+        out.backward()
+        assert not any(math.isnan(v) for v in (out.item(), a.grad.item(), b.grad.item()))
+    for p3, q3 in (((20.0, 1e-40, 2.0), (2.0, 3.0, 2.0)), ((2.0, 3.0, 2.0), (20.0, 1e-40, 2.0))):
+        a, b = _t(p3, device, lucid.float32, True), _t(q3, device, lucid.float32, True)
+        out = kl_divergence(
+            D.Dirichlet(a, validate_args=False), D.Dirichlet(b, validate_args=False)
+        )
+        out.backward()
+        assert not math.isnan(out.item()), (p3, q3)
+        assert not any(math.isnan(v) for v in a.grad.tolist() + b.grad.tolist()), (p3, q3)
+
+
+@pytest.mark.parametrize("device", ["cpu", "metal"])
+def test_kl_limits_at_the_edges(device: str) -> None:
+    """``E[log(1 - x)] = -1/b`` past the range is +inf; the underflowed mean of ``1e38 / 1e-38``
+    was NaN (``a_i / s_a`` is 0), as was the overflowing Gamma value's slope."""
+    for law, p, q in ((D.Beta, (20.0, 1e-40), (2.0, 3.0)), (D.Gamma, (16.0, 1e-30), (2.0, 1e30))):
+        value, _ = _unchecked_kl(law, (p, q), device)
+        assert value == math.inf, (p, q, value)
+    value, _ = _unchecked_kl(D.Beta, ((1e38, 1e-38), (3.0, 3.0)), device)
+    if device == "cpu":  # 1e-38 is subnormal: a GPU reads the limit
+        assert _within(value, 3e38, lucid.float32, 8), value
+        value, slopes = _unchecked_kl(D.Beta, ((2.0, 3.0), (20.0, 1e-40)), device)
+        assert _within(value, 112.338315759, lucid.float32, 8), value
+        assert slopes[3] == -math.inf, slopes
+    else:
+        assert value == math.inf, value
+
+
+def test_a_tiny_component_does_not_swallow_the_beta_kl() -> None:
+    """``D`` of the dominant component and of the total, summed apart, left -0.5 for 0.0513
+    (and -62.7 for 1e27): the KL is not negative."""
+    value = kl_divergence(
+        D.Beta(_t(1e-30, "cpu", lucid.float64), _t(20.0, "cpu", lucid.float64)),
+        D.Beta(_t(1e-30, "cpu", lucid.float64), _t(1e30, "cpu", lucid.float64)),
+    ).item()
+    # ``D(a_2) - D(s_a)`` is below the rounding of ``a_2 = s_a`` here: 4e-4 of the value is lost.
+    assert math.isclose(value, 0.0512708229352, rel_tol=1e-3), value
+    value, _ = _unchecked_kl(D.Beta, ((1e-30, 20.0), (0.001, 1e38)), "cpu")
+    assert _within(value, 1.00000004433e27, lucid.float32, 8), value

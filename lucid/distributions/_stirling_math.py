@@ -194,6 +194,20 @@ def _is_double(x: Tensor) -> bool:
     return x.dtype == lucid.float64
 
 
+def _overflowing_reciprocal(z: Tensor) -> Tensor:
+    """Where ``1 / z`` is beyond ``z``'s dtype (a subnormal, or 0): a slope in ``z`` there is
+    ``inf - inf``.  A GPU flushes such a ``z`` to 0, so it is tested by the division itself.
+    """
+    return lucid.isinf(1.0 / z.detach())
+
+
+def _log_quotient(a: Tensor, s: Tensor) -> Tensor:
+    """``log(a / s)`` for ``0 < a <= s``, also where the quotient underflows (``1e-38 / 1e38``)."""
+    q = a / s
+    low = q < lucid.finfo(a.dtype).tiny
+    return lucid.where(low, lucid.log(a) - lucid.log(s), lucid.log(lucid.where(low, 1.0, q)))
+
+
 def _stirling_series_value(z: Tensor) -> Tensor:
     r = 1.0 / z
     return r * _horner_float(_S_COEFFS[: _TERMS_64 if _is_double(z) else _TERMS_32], r * r)
@@ -543,17 +557,20 @@ def _dominant(a: Tensor) -> Tensor:
     return hit == hit.amax(dim=0)
 
 
-def _log_shares(a: Tensor, s: Tensor, dominant: Tensor | None = None) -> Tensor:
+def _log_shares(
+    a: Tensor, s: Tensor, dominant: Tensor | None = None, *, wide: bool = False
+) -> Tensor:
     """``log(a_i / s)`` for components ``(K, *batch)``; the largest (the first of equals) is ``log1p(-rest / s)``.
 
     ``a_i / s`` rounds to a relative ``eps``, which is an absolute ``eps`` in its logarithm; times
     ``a_i`` it is ``eps * s`` for the one share near 1.  ``rest``, the sum of the others, is
-    exact where ``s - a_i`` is not.
+    exact where ``s - a_i`` is not.  ``wide`` also covers a share below the dtype's range.
     """
     if dominant is None:
         dominant = _dominant(a)
     rest = lucid.where(dominant, 0.0, a).sum(dim=0)
-    return lucid.where(dominant, lucid.log1p(-rest / s), lucid.log(a / s))
+    others = _log_quotient(a, s) if wide else lucid.log(a / s)
+    return lucid.where(dominant, lucid.log1p(-rest / s), others)
 
 
 def _stirling_small(lg: Tensor, z: Tensor) -> Tensor:
@@ -577,8 +594,11 @@ class _Stirling:
         comps: Tensor,
         centred_from: float = _CENTRED_FROM,
         also: Tensor | None = None,
+        *,
+        wide: bool = False,
     ) -> None:
         self.comps: Tensor = comps
+        self.wide: bool = wide
         self.k: int = comps.shape[0]
         self.total: Tensor = comps.sum(dim=0)
         low = comps.amin(dim=0)
@@ -592,21 +612,25 @@ class _Stirling:
         self.s: Tensor = self.a.sum(dim=0)
         #: The largest of the held components (``a``'s own where ``large``).
         self.dom: Tensor = _dominant(self.a)
-        self.shares: Tensor = _log_shares(self.a, self.s, self.dom)
+        self.shares: Tensor = _log_shares(self.a, self.s, self.dom, wide=wide)
         self._lgamma: Tensor | None = None
         self._tail: Tensor | None = None
 
     def _small_lgamma(self) -> Tensor:
         """``lgamma`` of the ``K`` components and of the total, in one pass.
 
-        A component of a ``big`` lane that is ``>= _SERIES_FROM`` reads no ``lgamma`` and holds 1
-        here; every other component is its own raw value: a small one of a centred lane
+        A component of a ``big`` lane that is ``>= _SERIES_FROM`` (or, ``wide``, too small for
+        its reciprocal) reads no ``lgamma`` and holds 1 here; every other component is its own raw value: a small one of a centred lane
         (whose remainder is ``lgamma - closed part``) and every one of a plain lane (whose log-beta
         is the plain ``lgamma`` sum) share the one pass.  The total of a plain lane is the last row
         (a ``big`` lane holds 1: its remainder is the polynomial).
         """
         if self._lgamma is None:
             skip = self.big & (self.comps >= _SERIES_FROM)
+            if self.wide:
+                # Its remainder is formed without ``lgamma``, whose slope there is ``-inf`` and
+                # turns a zero cotangent into NaN.
+                skip = skip | (self.big & _overflowing_reciprocal(self.comps))
             held = lucid.cat(
                 [
                     lucid.where(skip, 1.0, self.comps),
@@ -624,12 +648,19 @@ class _Stirling:
             lg = self._small_lgamma()
             big = self.big & (self.comps >= _SERIES_FROM)
             # The small lane's closed part is read at a held operand: 1 on a lane it does not own.
-            held = lucid.where(self.large & ~big, self.comps, 1.0)
+            small = self.large & ~big
+            # ``psi(z) - log z + (z - 1/2)/z`` of a ``z`` whose reciprocal overflows is
+            # ``-inf + inf``; there ``S(z) = -log(z)/2 - log(2 pi)/2`` to the last bit.
+            sub = small & _overflowing_reciprocal(self.comps) if self.wide else None
+            held = lucid.where(small if sub is None else small & ~sub, self.comps, 1.0)
             remainders = lucid.where(
                 big,
                 _stirling_series(lucid.where(big, self.comps, _SERIES_FROM)),
                 _stirling_small(lg[: self.k], held),
             )
+            if sub is not None:
+                alone = -0.5 * lucid.log(lucid.where(sub, self.comps, 1.0)) - _HALF_LOG_2PI
+                remainders = lucid.where(sub, alone, remainders)
             # A component from 1 takes its slope from ``D``, like the total (held ``>= 2``).
             sloped = self.large & (self.comps >= 1.0)
             remainders = _slope_from_one(self.comps, remainders, sloped)
@@ -749,7 +780,7 @@ def _entropy_of(frame: _Stirling) -> Tensor:
 
 
 def _dirichlet_entropy_impl(alpha: Tensor) -> Tensor:
-    return _entropy_of(_Stirling(_components(alpha), _ENTROPY_FROM))
+    return _entropy_of(_Stirling(_components(alpha), _ENTROPY_FROM, wide=True))
 
 
 def _dirichlet_entropy(alpha: Tensor) -> Tensor:
@@ -763,7 +794,7 @@ def _dirichlet_entropy(alpha: Tensor) -> Tensor:
 
 
 def _beta_entropy_impl(a: Tensor, b: Tensor) -> Tensor:
-    return _entropy_of(_Stirling(_pair(a, b), _ENTROPY_FROM))
+    return _entropy_of(_Stirling(_pair(a, b), _ENTROPY_FROM, wide=True))
 
 
 def _beta_entropy(a: Tensor, b: Tensor) -> Tensor:
