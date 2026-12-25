@@ -728,6 +728,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `lucid.peft`'s PEANuT `gelu_fast` activation cancelled for negative inputs; it now calls the GELU op (LCD-1198).
 
+- float32 erfc and its slope to a few ulp (LCD-1209)
+
 ### Added
 
 - `multi_margin_loss` and `multilabel_margin_loss` take a 0-d input, one sample of one class. `poisson_nll_loss(full=True)` takes a complex input beside a real target (LCD-1184).
@@ -1176,6 +1178,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - JEPA and CLIP configs use the shared range checks
 - The backward of `linalg.eig` and `eigvals` forms its complex products with one `matmul` each instead of four real products. The whole backward is 6–22% faster on the CPU (n = 2: 332 → 258 µs, n = 64: 1833 → 1725 µs) and 5–12% on Metal (LCD-1079).
 - The gamma-family `kl_divergence` rules live in a module of their own, `lucid/distributions/_stirling_kl.py`. (LCD-1194)
+
 ---
 
 ## [3.16.4] — 2026-11-07

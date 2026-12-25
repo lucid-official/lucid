@@ -11095,11 +11095,10 @@ class Tensor:
         Computed directly, not as ``1 - erf(x)``: past ``x ≈ 4`` that
         difference is a few units of float32's spacing below one, so
         ``erfc(4)`` came back 0 where the answer is 1.54e-8 — and every tail
-        probability built on it inherited the zero.  The form used is the
-        Chebyshev fit from Numerical Recipes (``erfcc``), whose relative error
-        stays below 1.2e-7 for every ``input``, carried to negative ``input`` by
-        :math:`\text{erfc}(-x) = 2 - \text{erfc}(x)`.  A float64 ``input`` is
-        instead computed to a few units in the last place.
+        probability built on it inherited the zero.  Value and gradient are
+        accurate to a few units in the last place in float32 and float64, down
+        to underflow (on Metal to the smallest normal number).  A 16-bit
+        ``input`` is computed in float32 and rounded once.
 
         Returns
         -------

@@ -28,7 +28,8 @@ from lucid._ops._adapters import _scale_by_alpha
 from lucid._ops._bool_refusal import refuse, refuse_bool, refuse_unlike
 from lucid._ops.composite import _bessel
 from lucid._ops.composite._complex_elementary import _complex_sinc
-from lucid._ops.composite._expm1 import _erfc_double, _erfc_single, _expm1, _logaddexp2, _sgn
+from lucid._ops.composite._erfc import _erfc
+from lucid._ops.composite._expm1 import _expm1, _logaddexp2, _sgn
 from lucid._ops.composite._gamma import _LogGamma, _polygamma
 from lucid._ops.composite._inverse_hyperbolic import _acosh, _asinh, _atanh
 from lucid._ops.composite._opmath import _nan_quiet_pick, _promote_pair, _real
@@ -913,11 +914,10 @@ def erfc(input: Tensor) -> Tensor:
     Computed directly, not as ``1 - erf(x)``: past ``x ≈ 4`` that
     difference is a few units of float32's spacing below one, so
     ``erfc(4)`` came back 0 where the answer is 1.54e-8 — and every tail
-    probability built on it inherited the zero.  The form used is the
-    Chebyshev fit from Numerical Recipes (``erfcc``), whose relative error
-    stays below 1.2e-7 for every ``input``, carried to negative ``input`` by
-    :math:`\text{erfc}(-x) = 2 - \text{erfc}(x)`.  A float64 ``input`` is
-    instead computed to a few units in the last place.
+    probability built on it inherited the zero.  Value and gradient are
+    accurate to a few units in the last place in float32 and float64, down
+    to underflow (on Metal to the smallest normal number).  A 16-bit
+    ``input`` is computed in float32 and rounded once.
 
     Parameters
     ----------
@@ -935,16 +935,7 @@ def erfc(input: Tensor) -> Tensor:
     >>> abs(lucid.erfc(lucid.tensor(4.0)).item() - 1.5417e-08) < 1e-12
     True
     """
-    input = _real(input)
-    with lucid.no_grad():
-        accurate = _erfc_double(input) if input.dtype == lucid.float64 else _erfc_single(input)
-    # The value is the accurate one; the gradient is erf's, negated, which
-    # stays finite (and signed) at ±inf where differentiating either
-    # branch would multiply 0 by inf.
-    if not input.requires_grad:
-        return accurate
-    erf_val = lucid.erf(input)
-    return accurate + (erf_val.detach() - erf_val)
+    return _erfc(input)
 
 
 def copysign(input: Tensor, other: TensorOrScalar) -> Tensor:
