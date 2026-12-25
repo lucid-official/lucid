@@ -662,6 +662,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - round windows once; linspace takes complex ends (LCD-1177)
 
+- global_response_norm of a tiny input (LCD-1179)
+
 ### Added
 
 - `sigmoid` and `silu` take complex64 and complex128 (Metal: complex64), with gradients. `sigmoid` stays finite for a large real part of either sign (LCD-1150).

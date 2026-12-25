@@ -408,6 +408,33 @@ scaled_p_norm(const ::mlx::core::array& x, double p, const std::vector<int>& axe
     return mx::reshape(scaled_rows(flat, rows, cols, p), out_shape);
 }
 
+// The Euclidean norm of a float32 ``x`` over ``axes`` (kept at size 1) for a caller whose
+// ordinary bits are those of ``sqrt(sum(x * x))``: the kernel above rounds differently, by up
+// to 4 ulp.  A slice whose largest magnitude is below ``kTinyNorm`` is multiplied by
+// ``kTinyLift`` before it is squared and the norm divided by it after — both powers of two,
+// so exact, and every other slice is multiplied by 1.  Squares of a smaller magnitude are
+// subnormal, which Metal flushes to zero.  An overflowing square still gives inf.
+inline constexpr float kTinyNorm = 0x1p-40f;
+inline constexpr float kTinyLift = 0x1p80f;
+
+// ``kTinyLift`` where ``magnitude`` (float32, not negative) is below ``kTinyNorm``, else 1.
+inline ::mlx::core::array lift_of(const ::mlx::core::array& magnitude) {
+    namespace mx = ::mlx::core;
+    return mx::where(mx::less(magnitude, mx::array(kTinyNorm)), mx::array(kTinyLift),
+                     mx::array(1.0f));
+}
+
+inline ::mlx::core::array lifted_l2_norm(const ::mlx::core::array& x,
+                                         const std::vector<int>& axes) {
+    namespace mx = ::mlx::core;
+    // MLX has no maximum of nothing, and the norm of nothing is 0.
+    if (x.size() == 0)
+        return mx::sqrt(mx::sum(mx::square(x), axes, true));
+    const auto lift = lift_of(mx::max(mx::abs(x), axes, true));
+    const auto lifted = mx::multiply(x, lift);
+    return mx::divide(mx::sqrt(mx::sum(mx::square(lifted), axes, true)), lift);
+}
+
 }  // namespace pnorm
 }  // namespace backend
 }  // namespace lucid

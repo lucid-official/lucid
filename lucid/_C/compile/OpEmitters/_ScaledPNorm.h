@@ -260,6 +260,43 @@ quasi_p_norm_keepdim(MPSGraph* g, MPSGraphTensor* x, NSArray<NSNumber*>* axes, d
                                          name:@"p_norm_quasi_vjp"];
 }
 
+// The Euclidean norm of ``x`` over ``axes`` (kept) with the bits of
+// ``sqrt(sum(x * x))``, the graph form of eager Metal's ``pnorm::lifted_l2_norm``
+// (``backend/gpu/PNorm.h``; the same two constants): a float32 slice whose largest
+// magnitude is below 2^-40 is multiplied by 2^80 before it is squared and its norm
+// divided by it, so its squares do not flush to zero.  An ``x`` with no entries has no
+// largest magnitude and takes none.
+[[maybe_unused]] inline MPSGraphTensor*
+lifted_l2_norm_keepdim(MPSGraph* g, MPSGraphTensor* x, NSArray<NSNumber*>* axes) {
+    MPSGraphTensor* lift = nil;
+    MPSGraphTensor* lifted = x;
+    bool empty = false;
+    for (NSNumber* extent in x.shape)
+        empty = empty || extent.integerValue == 0;
+    if (x.dataType == MPSDataTypeFloat32 && !empty) {
+        const MPSDataType dt = x.dataType;
+        MPSGraphTensor* top = [g reductionMaximumWithTensor:[g absoluteWithTensor:x name:nil]
+                                                       axes:axes
+                                                       name:nil];
+        MPSGraphTensor* tiny = [g lessThanWithPrimaryTensor:top
+                                            secondaryTensor:[g constantWithScalar:0x1p-40
+                                                                         dataType:dt]
+                                                       name:nil];
+        lift = [g selectWithPredicateTensor:tiny
+                        truePredicateTensor:[g constantWithScalar:0x1p80 dataType:dt]
+                       falsePredicateTensor:[g constantWithScalar:1.0 dataType:dt]
+                                       name:nil];
+        lifted = [g multiplicationWithPrimaryTensor:x secondaryTensor:lift name:nil];
+    }
+    MPSGraphTensor* sum = [g reductionSumWithTensor:[g squareWithTensor:lifted name:nil]
+                                               axes:axes
+                                               name:nil];
+    MPSGraphTensor* norm = [g squareRootWithTensor:sum name:nil];
+    if (lift == nil)
+        return norm;
+    return [g divisionWithPrimaryTensor:norm secondaryTensor:lift name:nil];
+}
+
 // What a recorded ``p_norm`` node says: the order and the axes it reduced.
 struct PNormSpec {
     double p = 2.0;

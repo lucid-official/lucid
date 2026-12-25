@@ -236,3 +236,69 @@ def test_grn_bits_do_not_depend_on_the_split() -> None:
         one_y, one_dx, _, _ = _grn_run(x[i : i + 1], gamma, beta, g[i : i + 1], "cpu")
         np.testing.assert_array_equal(y[i : i + 1], one_y)
         np.testing.assert_array_equal(dx[i : i + 1], one_dx)
+
+
+# ── GRN of tiny values (LCD-1179) ───────────────────────────────────────────
+
+_TINY_EPS = 1e-30
+
+
+def _grn_eps(x: Tensor, gamma: Tensor, beta: Tensor, eps: float) -> Tensor:
+    return _wrap(_C_engine.nn.global_response_norm(_unwrap(x), _unwrap(gamma), _unwrap(beta), eps))
+
+
+@pytest.mark.parametrize("value", [1e-20, 1e-18, 1e-14, 1e-12])
+def test_grn_of_a_tiny_input_with_a_tiny_eps(device: str, value: float) -> None:
+    """Every plane norm is ``2 |x|`` and so is the mean: ``y = 2x`` and ``dx = 2``.
+
+    ``1e-40``, the square of the first value, is subnormal and Metal flushes it.
+    """
+    x = lucid.full((1, 2, 2, 2), value, device=device, requires_grad=True)
+    one = lucid.ones((2,), device=device)
+    y = _grn_eps(x, one, one, _TINY_EPS)
+    y.sum().backward()
+    np.testing.assert_allclose(y.numpy(), np.full((1, 2, 2, 2), 2 * value), rtol=2e-5)
+    np.testing.assert_allclose(x.grad.numpy(), np.full((1, 2, 2, 2), 2.0), rtol=2e-5)
+
+
+@pytest.mark.parametrize("shape", [(2, 3, 5, 5), (1, 4, 40, 40)])
+def test_grn_at_a_tiny_scale_is_the_unit_scale_answer(device: str, shape: tuple[int, ...]) -> None:
+    """With ``eps`` negligible, ``y`` scales with ``x`` and ``dx`` does not change."""
+    scale = 1e-18
+    x, gamma, beta, g = _grn_inputs(shape)
+    norm = np.sqrt((x.astype(np.float64) ** 2).sum(axis=(2, 3), keepdims=True))
+    nx = norm / norm.mean(axis=1, keepdims=True)
+    ga, be = gamma.reshape(1, -1, 1, 1), beta.reshape(1, -1, 1, 1)
+    dot = (g * x.astype(np.float64)).sum(axis=(2, 3), keepdims=True) * ga
+    mean = norm.mean(axis=1, keepdims=True)
+    slope = dot / mean - (dot * nx).mean(axis=1, keepdims=True) / mean
+
+    leaf = lucid.tensor(x * np.float32(scale), device=device, requires_grad=True)
+    y = _grn_eps(leaf, lucid.tensor(gamma, device=device), lucid.tensor(beta, device=device), 0.0)
+    y.backward(lucid.tensor(g, device=device))
+    assert_close_to_scale(y.numpy() / scale, ga * x * nx + be * x, rtol=2e-5, floor=2e-5)
+    assert_close_to_scale(
+        leaf.grad.numpy(), ga * nx * g + be * g + slope * x / norm, rtol=2e-5, floor=2e-5
+    )
+
+
+@pytest.mark.parametrize("eps", [1e-30, 1e-6])
+def test_grn_of_zeros(device: str, eps: float) -> None:
+    x = lucid.zeros((2, 2, 3, 3), device=device, requires_grad=True)
+    one = lucid.ones((2,), device=device)
+    y = _grn_eps(x, one, one, eps)
+    y.sum().backward()
+    np.testing.assert_array_equal(y.numpy(), 0.0)
+    np.testing.assert_array_equal(x.grad.numpy(), 1.0)
+
+
+@pytest.mark.parametrize("value", [1e-20, 1.0])
+def test_grn_of_a_tiny_input_compiled(value: float) -> None:
+    def run(x: Tensor, gamma: Tensor) -> Tensor:
+        return _grn_eps(x, gamma, gamma, _TINY_EPS)
+
+    compiled = lucid.compile(run, fullgraph=True)
+    one = lucid.ones((2,), device="metal")
+    for _ in range(2):
+        y = compiled(lucid.full((1, 2, 2, 2), value, device="metal"), one)
+        np.testing.assert_allclose(y.numpy(), np.full((1, 2, 2, 2), 2 * value), rtol=2e-5)

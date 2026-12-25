@@ -545,8 +545,8 @@ std::vector<Storage> GpuBackend::global_response_norm_forward(const Storage& x,
                                                               Dtype dt) {
     const int C = static_cast<int>(x_shape[1]), B = static_cast<int>(x_shape[0]);
     const auto xw = widen_gpu(x);
-    auto G =
-        ::mlx::core::sqrt(::mlx::core::sum(::mlx::core::square(xw), std::vector<int>{2, 3}, true));
+    // Range-safe at the small end: the plain square of 1e-20 is flushed to zero.
+    auto G = pnorm::lifted_l2_norm(xw, std::vector<int>{2, 3});
     auto m = ::mlx::core::mean(G, std::vector<int>{1}, true);
     auto denom = ::mlx::core::add(m, gpu::mlx_scalar(eps, G.dtype()));
     auto Nx = ::mlx::core::divide(G, denom);
@@ -576,22 +576,29 @@ std::vector<Storage> GpuBackend::global_response_norm_backward(const Storage& x,
     return {grad_mask.make(
                 0,
                 [&] {
-                    auto G = ::mlx::core::sqrt(
-                        ::mlx::core::sum(::mlx::core::square(xw), std::vector<int>{2, 3}, true));
+                    auto G = pnorm::lifted_l2_norm(xw, std::vector<int>{2, 3});
                     auto m_b = ::mlx::core::mean(G, std::vector<int>{1}, true);
                     auto denom = ::mlx::core::add(m_b, gpu::mlx_scalar(eps, acc_dt));
                     auto g_b = ::mlx::core::reshape(widen_gpu(gamma), {1, C, 1, 1});
                     auto sum_gx = ::mlx::core::sum(gx_prod, std::vector<int>{2, 3}, true);
                     auto A = ::mlx::core::multiply(g_b, sum_gx);
-                    auto AG = ::mlx::core::multiply(A, G);
+                    // ``sum(A G) / (denom^2 C)``.  A tiny sample's A G and denom^2 are
+                    // flushed (0 / 0), so A, G and denom are lifted together: the
+                    // factor cancels, and it is 1 for every other sample.
+                    auto lift = pnorm::lift_of(denom);
+                    auto AG = ::mlx::core::multiply(::mlx::core::multiply(A, lift),
+                                                    ::mlx::core::multiply(G, lift));
                     auto inner_sum = ::mlx::core::sum(AG, std::vector<int>{1}, true);
                     auto C_arr = gpu::mlx_scalar(static_cast<double>(C), acc_dt);
-                    auto denom_sq = ::mlx::core::multiply(denom, denom);
+                    auto denom_up = ::mlx::core::multiply(denom, lift);
+                    auto denom_sq = ::mlx::core::multiply(denom_up, denom_up);
                     auto second =
                         ::mlx::core::divide(inner_sum, ::mlx::core::multiply(denom_sq, C_arr));
                     auto dG = ::mlx::core::subtract(::mlx::core::divide(A, denom), second);
-                    auto eps_g = gpu::mlx_scalar(1e-12, acc_dt);
-                    auto G_safe = ::mlx::core::maximum(G, eps_g);
+                    // x / G is a unit vector's entry at any scale; a zero plane has none.
+                    auto G_safe =
+                        ::mlx::core::where(::mlx::core::greater(G, gpu::mlx_scalar(0.0, acc_dt)), G,
+                                           gpu::mlx_scalar(1.0, acc_dt));
                     auto dG_term = ::mlx::core::divide(::mlx::core::multiply(dG, xw), G_safe);
                     auto bb_b = ::mlx::core::reshape(widen_gpu(beta), {1, C, 1, 1});
                     auto dx = ::mlx::core::add(

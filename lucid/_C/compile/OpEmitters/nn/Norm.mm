@@ -562,13 +562,8 @@ public:
         NSArray<NSNumber*>* x_sh = x.shape;
         if (x_sh.count != 4) return false;
         NSNumber* C = x_sh[1];
-        MPSGraphTensor* x_sq = [g squareWithTensor:x name:nil];
-        MPSGraphTensor* sum_sp =
-            [g reductionSumWithTensor:x_sq axes:@[@2, @3] name:nil];
-        sum_sp = [g reshapeTensor:sum_sp
-                        withShape:@[x_sh[0], C, @1, @1]
-                             name:nil];
-        MPSGraphTensor* Gx = [g squareRootWithTensor:sum_sp name:nil];
+        // Range-safe at the small end, as eager Metal is.
+        MPSGraphTensor* Gx = lifted_l2_norm_keepdim(g, x, @[@2, @3]);
         MPSGraphTensor* mean = [g meanOfTensor:Gx axes:@[@1] name:nil];
         mean = [g reshapeTensor:mean
                       withShape:@[x_sh[0], @1, @1, @1]
