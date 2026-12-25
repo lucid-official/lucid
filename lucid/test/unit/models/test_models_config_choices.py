@@ -40,6 +40,7 @@ from lucid.models._utils._generative import (
     make_beta_schedule,
     trace_probe,
 )
+from lucid.models._utils._reconstruction import image_reconstruction_loss
 from lucid.models._utils._text import text_activation
 from lucid.models.generative._common._config import TraceMethod
 from lucid.models.generative.dit._model import DiTModel, _CrossAttentionBlock, _PlainBlock
@@ -638,7 +639,8 @@ def _probe_recon_loss(site: _Site) -> None:
         lucid.manual_seed(1)
         target = lucid.rand(2, 3, 4, 4)
         recon = lucid.rand(2, 3, 4, 4)
-        seen[value] = _fingerprint(model._reconstruction_loss(recon, target).reshape(1))
+        loss = image_reconstruction_loss(recon, target, model._recon_loss)
+        seen[value] = _fingerprint(loss.reshape(1))
     _all_different(seen)
 
 
