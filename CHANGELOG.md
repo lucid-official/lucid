@@ -758,15 +758,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `special.polygamma` of order 2 and above is accurate to about 3 float64 eps on [0.05, 12], where it was 22 to 29 eps off (LCD-1210).
 
-- train one-unit classifiers with squared error (LCD-1216)
+- Score SDE `generate(steps=0)` ran the default number of steps. A `steps` below 1 now raises `ValueError`, as DiT, MeanFlow and TVM do. (LCD-1219)
 
-- drop class labels only in training (LCD-1217)
-
-- keep the Dreamer slow critic across a resume (LCD-1218)
-
-- YOLOv1/v2 boxes, Score SDE steps, EfficientDet BN (LCD-1219)
-
-- one YOLO postprocess and class offsets that hold for negative boxes (LCD-1219)
+- Per-class suppression of detections keeps classes apart when a box has negative coordinates; before, such a box could remove one of another class. (LCD-1219)
 
 ### Added
 
@@ -1009,6 +1003,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The zoo's accept-side config guard (`test_the_zoo_matrix_shrunken_config_is_not_refused`) replays the compile-matrix shrink over every registered default in every domain, not only vision (LCD-1113).
 
 ### Changed
+
+- **Behaviour change:** a text sequence classifier built with `num_labels=1`, and an image classifier built with `num_classes=1`, is now a regression head. Its loss is the mean squared error between the output and one value per sample, taken in the logits' dtype. Before, the loss was softmax cross-entropy over one class, which is always zero, so nothing trained, and a label such as `2.7` raised `IndexError`. Pass one number per sample as `labels`; a binary classifier needs two output units (`num_labels=2`) and class indices. BERT's sequence classifier already did this. Heads with two or more units compute the same loss and gradient as before. (LCD-1216)
+
+- **Behaviour change:** DiT, MeanFlow and TVM drop class labels to the null token only in training mode. A loss computed after `model.eval()` now uses the labels you pass. To get an unconditional loss in eval mode, pass `labels=None`, or the null index `num_classes` for every sample. The random stream of a training step is unchanged; an eval-mode forward no longer draws the dropout numbers, so a seeded eval loss differs from before. (LCD-1217)
+
+- **Behaviour change:** DreamerV2 and DreamerV3 world-model wrappers keep their slow-critic update count in the state dict, as the buffers `slow_target_updates` and `slow_critic_updates`. A checkpoint saved before this change still loads, with `strict=True` too, and counts as already updated: the first update follows the restored slow critic and no longer copies the live head over it. A checkpoint saved by this version has a key that older releases do not know; load it there with `strict=False`. (LCD-1218)
+
+- **Behaviour change:** YOLOv1 and YOLOv2 `postprocess` takes `image_sizes=[(height, width), ...]`, one per image and required, as YOLOv3 and YOLOv4 do. The old `image_size` argument is gone: for a batch of equal images write `[(height, width)] * batch`. Boxes are clipped to the image and detections come back best score first. A list whose length is not the batch size raises `ValueError` in all YOLO versions. (LCD-1219)
+
+- **Behaviour change:** EfficientDet's batch norms use `eps=1e-3` and `momentum=0.01`, as the paper trains them, where they used `1e-5` and `0.1`. No pretrained weights are published for EfficientDet. Weights you trained with the old constants will give slightly different outputs in eval mode; to reproduce them, set `eps=1e-5` on each `BatchNorm2d` in `model.modules()`. (LCD-1219)
 
 - **Behaviour change:** `lucid.transpose(x)` and `x.transpose()` raise `TypeError`. Write `x.T` to reverse every axis, or name two: `x.transpose(0, 1)` (LCD-1200).
 
