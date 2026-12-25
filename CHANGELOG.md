@@ -764,6 +764,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `engine.compile.live_executable_count()` answers how many compiled graph executables the process holds. (LCD-1114)
+
 - `multi_margin_loss` and `multilabel_margin_loss` take a 0-d input, one sample of one class. `poisson_nll_loss(full=True)` takes a complex input beside a real target (LCD-1184).
 
 - Documentation for 19 public functions that had none anywhere, among them `softmax`, `abs`, `pow` and `round`. An alias such as `lucid.multiply` shows the text of the op it names (LCD-1187).
@@ -989,9 +991,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Mask R-CNN training runs the mask head on the positive RoIs only. Loss and gradients are unchanged; with `targets`, the rows of `pred_masks` for background RoIs are now zero. One 64x64 training step peaks at 0.24 GB instead of about 6 GB (LCD-1203).
 
-- one host copy to pickle or save a Metal tensor (LCD-1016)
+- Pickling or saving a Metal tensor makes one host copy instead of two. (LCD-1016)
 
-- native erfc kernels on both devices (LCD-1209)
+- `lucid.erfc` runs as one native kernel per device, for the value and the first gradient, where it ran about 35 engine operations. It is within 5.5 units in the last place in float32 and 3.6 in float64, a little tighter than before, so the last bits of a result can change. Compiled traces and second derivatives use the plain form as before. (LCD-1209)
 
 ### Tooling
 
@@ -1246,8 +1248,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - JEPA and CLIP configs use the shared range checks
 - The backward of `linalg.eig` and `eigvals` forms its complex products with one `matmul` each instead of four real products. The whole backward is 6–22% faster on the CPU (n = 2: 332 → 258 µs, n = 64: 1833 → 1725 µs) and 5–12% on Metal (LCD-1079).
 - The gamma-family `kl_divergence` rules live in a module of their own, `lucid/distributions/_stirling_kl.py`. (LCD-1194)
-- drop dead compile bindings, count executables
-- drop engine.transpose and the last traces of the dead step (LCD-1189)
+- The engine no longer binds `transpose`, nor `compile_fused_training_step`, `OptimizerSpec`, `OptimizerKind`, `use_manual_vjp`, `use_manual_vjp_require` and `use_manual_vjp_debug` under `compile`. Nothing in Lucid called them, and the Python API is unchanged. (LCD-1189)
 
 ---
 
