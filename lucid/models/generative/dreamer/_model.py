@@ -884,6 +884,8 @@ class DreamerForWorldModeling(WorldModelingModel):
         ...     model.actor_parameters(), model.value_parameters())]
         >>> out = model(lucid.randn((1, 3, 3, 64, 64)),
         ...             lucid.randn((1, 3, 2)), lucid.randn((1, 3)))
+        >>> for opt in opts:
+        ...     opt.zero_grad()
         >>> model.backward(out)
         >>> for opt in opts:
         ...     opt.step()

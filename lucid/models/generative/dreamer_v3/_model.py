@@ -1036,6 +1036,8 @@ class DreamerV3ForWorldModeling(WorldModelingModel):
         >>> opts = [optim.Adam(g, lr=1e-4) for g in groups]
         >>> out = model(lucid.randn((1, 3, 3, 64, 64)),
         ...             lucid.randn((1, 3, 2)), lucid.randn((1, 3)))
+        >>> for opt in opts:
+        ...     opt.zero_grad()
         >>> model.backward(out)
         >>> [all(p.grad is not None for p in g) for g in groups]
         [True, True, True]

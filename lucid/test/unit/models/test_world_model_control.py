@@ -269,6 +269,7 @@ def _train_dreamer(seed: int = 0) -> list[float]:
     for step in range(TRAIN_STEPS):
         batch = replay.sample(BATCH, LENGTH)
         out = model(batch.observations, batch.actions, batch.rewards)
+        model.zero_grad()
         model.backward(out)
         _clip(model)
         for opt in optimisers:
@@ -416,6 +417,7 @@ def _train_dreamer_v2(seed: int = 0) -> tuple[list[float], float, float]:
         out = model(batch.observations, batch.actions, batch.rewards)
         assert out.behavior is not None
         entropies.append(float(out.behavior.entropy.item()))
+        model.zero_grad()
         model.backward(out)
         _clip(model)
         for opt in optimisers:
@@ -638,6 +640,7 @@ def _train_v3(steps: int = 60, world: bool = True, seed: int = 0, shift: float =
     for _ in range(steps):
         batch = replay.sample(BATCH, LENGTH)
         out = model(batch.observations, batch.actions, batch.rewards + shift)
+        model.zero_grad()
         model.backward(out)
         _clip(model)
         if world:

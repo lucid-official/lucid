@@ -254,6 +254,7 @@ class TestTargetCritic:
         moved = []
         for _ in range(6):
             out = model(*batch)
+            model.zero_grad()
             model.backward(out)
             optimiser.step()
             before = float(model.dreamer_v2.predict_value(posteriors, target=True).mean().item())
@@ -496,6 +497,7 @@ class TestTrainingStep:
             pair = (float(out.recon_loss.item()), float(out.reward_loss.item()))
             first = pair if step == 0 else first
             last = pair
+            model.zero_grad()
             model.backward(out)
             for opt in optimisers:
                 opt.step()

@@ -393,6 +393,7 @@ class TestDreamerV3ReadsTheGoal:
         for step in range(_STEPS):
             batch = replay.sample(16, 15)
             out = model(batch.observations, batch.actions, batch.rewards)
+            model.zero_grad()
             model.backward(out)
             _clip(model)
             for opt in optimisers:

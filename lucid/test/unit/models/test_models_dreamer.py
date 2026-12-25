@@ -781,6 +781,7 @@ class TestTrainingStep:
             if step == 0:
                 first = (float(out.recon_loss.item()), float(out.reward_loss.item()))
             last = (float(out.recon_loss.item()), float(out.reward_loss.item()))
+            model.zero_grad()
             model.backward(out)
             for opt in optimisers:
                 opt.step()
