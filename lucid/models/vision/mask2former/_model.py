@@ -39,7 +39,6 @@ from lucid._tensor.tensor import Tensor
 from lucid.models._tasks import SemanticSegmentationModel
 from lucid.models._output import SemanticSegmentationOutput
 from lucid.models._utils._detection import multi_scale_deformable_attention, solve_assignment
-from lucid.models._utils._detection_results import check_per_image
 from lucid.models._utils._segmentation import (
     dice_loss,
     pairwise_dice,
@@ -53,6 +52,7 @@ from lucid.models.vision._common._mask_pixel_decoder import PIXEL_DECODER_NORM_G
 from lucid.models.vision._common._padding import pad_to_patch_multiple
 from lucid.models.vision._common._position import SinePositionEmbedding
 from lucid.models.vision.mask2former._config import Mask2FormerConfig
+from lucid.models._utils._targets import check_mask_targets
 
 # ---------------------------------------------------------------------------
 # Swin backbone (reference SwinModel key layout)
@@ -1346,7 +1346,9 @@ class Mask2FormerForSemanticSegmentation(SemanticSegmentationModel):
 
         Args:
             x:       (B, C, H, W) image batch.
-            targets: Optional per-image ``{"labels": (M,) class ids,
+            targets: Optional per-image ``{"labels": (M,) 0-based class ids,
+                     ``0`` to ``num_classes - 1`` (a bad target raises
+                     ``ValueError``),
                      "masks": (M, H, W) binary}``.  When given, §3.2.2's
                      objective is computed — Hungarian matching plus the
                      class / mask-BCE / dice terms, all mask terms on
@@ -1359,7 +1361,7 @@ class Mask2FormerForSemanticSegmentation(SemanticSegmentationModel):
             semantic post-processing), upsampled to the input resolution.
         """
         b, _, iH, iW = (int(d) for d in x.shape)
-        check_per_image(type(self).__name__, b, targets=targets)
+        check_mask_targets(self, b, targets, range(self._cfg.num_classes))
 
         # 1. Pixel-level module → (mask features, 3 multi-scale memory levels)
         mask_features, multi_scale_features = self.pixel_level_module(x)

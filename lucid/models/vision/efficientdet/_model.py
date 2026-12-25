@@ -64,8 +64,9 @@ from lucid.models._utils._detection import (
     decode_boxes,
     encode_boxes,
 )
-from lucid.models._utils._detection_results import check_per_image, merge_class_detections
+from lucid.models._utils._detection_results import merge_class_detections
 from lucid.models.vision.efficientdet._config import EfficientDetConfig
+from lucid.models._utils._targets import check_box_targets
 
 # ---------------------------------------------------------------------------
 # Depthwise-separable convolution (BiFPN building block)
@@ -696,7 +697,11 @@ class EfficientDetForObjectDetection(ObjectDetectionModel):
 
         Args:
             x:       (B, C, H, W) image batch.
-            targets: Optional training targets.
+            targets: Optional training targets, one mapping per image with
+                     ``"boxes"`` ``(M, 4)`` xyxy pixels and ``"labels"``
+                     ``(M,)``.  Labels are 1-based, ``1`` to ``num_classes``,
+                     as ``postprocess`` returns them.  A bad target raises
+                     ``ValueError``.
 
         Returns:
             ``ObjectDetectionOutput``:
@@ -707,7 +712,7 @@ class EfficientDetForObjectDetection(ObjectDetectionModel):
         B = int(x.shape[0])
         iH = int(x.shape[2])
         iW = int(x.shape[3])
-        check_per_image(type(self).__name__, B, targets=targets)
+        check_box_targets(self, B, targets, range(1, self._cfg.num_classes + 1))
         _check_input_size(iH, iW)
 
         # 1. Backbone → (P3, P4, P5)

@@ -500,6 +500,7 @@ class GPTForSequenceClassification(SequenceClassificationModel):
     ) -> SequenceClassificationOutput:
         outputs = self.transformer(input_ids, attention_mask=attention_mask)
         hidden = outputs.last_hidden_state  # (B, T, H)
+        assert isinstance(self.config, GPTConfig)
         pooled = last_real_token(
             type(self).__name__,
             hidden,

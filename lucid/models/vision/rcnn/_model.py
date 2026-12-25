@@ -45,9 +45,10 @@ from lucid.models._utils._detection import (
     clip_boxes_to_image,
     decode_boxes,
 )
-from lucid.models._utils._detection_results import check_per_image, merge_class_detections
+from lucid.models._utils._detection_results import merge_class_detections
 from lucid.models.vision.rcnn._config import RCNNConfig
 from lucid.models._utils._common import host_rows
+from lucid.models._utils._targets import check_box_targets
 
 # ---------------------------------------------------------------------------
 # CNN backbone (AlexNet-style, applied per RoI crop)
@@ -445,7 +446,7 @@ class RCNNForObjectDetection(ObjectDetectionModel):
             proposals: list of B tensors, each (N_i, 4) xyxy region proposals.
                        Pass ``None`` to return empty detections.
             targets:   Optional per-image ``{"boxes": (M, 4) xyxy, "labels":
-                       (M,) 1-based class ids}``.  When given, the stage-1
+                       (M,) 1-based ids ``1``..``num_classes``}``.  When given, the stage-1
                        and stage-3 losses are computed; the stage-2 SVMs are
                        an offline pass and are not part of this model — see
                        :class:`RCNNConfig`.
@@ -476,7 +477,7 @@ class RCNNForObjectDetection(ObjectDetectionModel):
                     "empty set."
                 )
             proposals = [lucid.zeros((0, 4), device=dev) for _ in range(B)]
-        check_per_image(type(self).__name__, B, proposals=proposals, targets=targets)
+        check_box_targets(self, B, targets, range(1, self._num_classes + 1), proposals)
 
         all_logits: list[Tensor] = []
         all_boxes: list[Tensor] = []

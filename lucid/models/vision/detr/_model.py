@@ -68,12 +68,12 @@ from lucid.models._utils._detection import (
     solve_assignment,
 )
 from lucid.models._utils._detection_results import (
-    check_per_image,
     detection_result,
     empty_detection_result,
 )
 from lucid.models.vision._common._position import SinePositionEmbedding
 from lucid.models.vision.detr._config import DETRConfig
+from lucid.models._utils._targets import check_box_targets
 
 # The reference DETR backbone freezes its BatchNorm with eps = 1e-5, where
 # the R-CNN trunks sharing these blocks use 0.
@@ -609,7 +609,9 @@ class DETRForObjectDetection(ObjectDetectionModel):
                      and converts internally for the L1 term — feeding
                      cxcywh here trains against the wrong corners
                      silently.  Ported reference training loops must
-                     convert their targets first.
+                     convert their targets first.  ``labels`` are 0-based,
+                     ``0`` to ``num_classes - 1``; the "no object" column is
+                     not a target.  A bad target raises ``ValueError``.
 
         Returns:
             ``ObjectDetectionOutput``:
@@ -618,7 +620,7 @@ class DETRForObjectDetection(ObjectDetectionModel):
               ``loss``      : set-prediction loss when targets provided.
         """
         B = int(x.shape[0])
-        check_per_image(type(self).__name__, B, targets=targets)
+        check_box_targets(self, B, targets, range(self._cfg.num_classes))
 
         # 1. Backbone + projection → (B, d, H', W')
         feat: Tensor = self.backbone(x)

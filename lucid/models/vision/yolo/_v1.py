@@ -47,7 +47,6 @@ from lucid.models._registry import register_model
 from lucid.models._utils._detection import batched_nms, box_iou
 from lucid.models.vision._common._yolo import check_yolo_head
 from lucid.models._utils._detection_results import (
-    check_per_image,
     detection_result,
     empty_detection_result,
 )
@@ -57,6 +56,7 @@ from lucid.models._utils._common import (
     check_positive,
     reject_unavailable_pretrained,
 )
+from lucid.models._utils._targets import check_box_targets
 
 if TYPE_CHECKING:
     pass
@@ -631,7 +631,9 @@ class YOLOForObjectDetection(ObjectDetectionModel):
             targets:    Optional list of B dicts for training loss computation.
                         Each dict has:
                         - ``"boxes"``:  (M_i, 4) xyxy boxes normalised to [0, 1].
-                        - ``"labels"``: (M_i,) integer class indices.
+                        - ``"labels"``: (M_i,) integer class indices,
+                          0-based (``0`` to ``num_classes - 1``).  A bad
+                          target raises ``ValueError``.
             image_size: (H, W) of the input in pixels (used for box decoding).
                         Defaults to 448×448 (the original paper resolution).
 
@@ -641,7 +643,7 @@ class YOLOForObjectDetection(ObjectDetectionModel):
             - ``pred_boxes``: (B, S·S·num_boxes, 4) xyxy pixel boxes
             - ``loss``:       scalar tensor when targets are provided, else None
         """
-        check_per_image(type(self).__name__, int(x.shape[0]), targets=targets)
+        check_box_targets(self, int(x.shape[0]), targets, range(self.config.num_classes))
         raw = self._forward_features(x)
         logits, pred_boxes, objectness = self._decode_predictions(raw, image_size)
 

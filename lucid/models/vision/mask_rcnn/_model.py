@@ -70,7 +70,6 @@ from lucid.models._utils._detection import (
     select_training_samples,
 )
 from lucid.models._utils._detection_results import (
-    check_per_image,
     detection_result,
     empty_detection_result,
 )
@@ -86,6 +85,7 @@ from lucid.models.vision.faster_rcnn._model import (
 )
 from lucid.models.vision.mask_rcnn._config import MaskRCNNConfig
 from lucid.models._utils._common import host_rows
+from lucid.models._utils._targets import check_box_targets
 
 # ---------------------------------------------------------------------------
 # Mask branch building blocks
@@ -428,7 +428,7 @@ class MaskRCNNForObjectDetection(ObjectDetectionModel):
         Args:
             x:         (B, C, H, W) resized + normalised image batch.
             targets:   Optional per-image ``{"boxes": (M, 4) xyxy, "labels":
-                       (M,), "masks": (M, H, W) binary}``.  When given, the
+                       (M,) ids 1..num_classes-1, "masks": (M, H, W) binary}``.  When given, the
                        five-term loss ``L_rpn_obj + L_rpn_reg + L_cls +
                        L_box + L_mask`` is computed.  ``"masks"`` may be
                        omitted, in which case ``L_mask`` is zero and only
@@ -448,7 +448,7 @@ class MaskRCNNForObjectDetection(ObjectDetectionModel):
         """
         B, _, iH, iW = (int(d) for d in x.shape)
         dev = x.device.type
-        check_per_image(type(self).__name__, B, targets=targets, proposals=proposals)
+        check_box_targets(self, B, targets, range(1, self._cfg.num_classes), proposals=proposals)
 
         # 1. Backbone + FPN → [P2, P3, P4, P5, pool]
         features = self.backbone(x)

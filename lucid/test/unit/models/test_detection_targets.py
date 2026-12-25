@@ -1,4 +1,5 @@
-"""Every detector trains through an image with no objects (LCD-1202).
+"""Every detector refuses a target it would train on wrongly (LCD-1201), and
+trains through an image with no objects (LCD-1202).
 
 The families number their classes differently: the R-CNNs and EfficientDet
 from 1, DETR, YOLO and the mask formers from 0.
@@ -116,6 +117,17 @@ _CASES = [
     ),
 ]
 
+#: ``yolo/_v3.py`` was held by another branch when the check went in.
+_V3 = pytest.mark.xfail(strict=True, reason="LCD-1201: the call in yolo/_v3.py is still owed")
+
+
+def _params(cases: list[_Case]) -> list[object]:
+    return [
+        pytest.param(c, id=c.factory, marks=[_V3] if c.factory.startswith("yolo_v3") else [])
+        for c in cases
+    ]
+
+
 @pytest.fixture(scope="module")
 def models() -> Iterator[dict[str, nn.Module]]:
     built: dict[str, nn.Module] = {}
@@ -186,3 +198,56 @@ def test_an_image_without_objects_trains(
     grads = [p.grad for p in model.parameters() if p.grad is not None]
     assert grads
     assert all(bool(lucid.isfinite(g).all().item()) for g in grads)
+
+
+@pytest.mark.parametrize("case", [pytest.param(c, id=c.factory) for c in _CASES])
+def test_the_ends_of_the_class_range_are_accepted(
+    case: _Case, models: dict[str, nn.Module]
+) -> None:
+    model = _model(case, models)
+    out = _call(case, model, [_target(case, [case.first, case.last])])
+    assert math.isfinite(out.loss.item())
+
+
+@pytest.mark.parametrize("case", _params(_CASES))
+@pytest.mark.parametrize("outside", ["below", "above"])
+def test_a_class_id_outside_the_range_is_refused(
+    case: _Case, outside: str, models: dict[str, nn.Module]
+) -> None:
+    if case.kind == "class-map" and outside == "below":
+        pytest.skip("a negative pixel id is an ignore value")
+    bad = case.first - 1 if outside == "below" else case.last + 1
+    model = _model(case, models)
+    good = _target(case, [case.first])
+    with pytest.raises(ValueError, match=rf"class id {bad}; valid ids are"):
+        _call(case, model, [good, _target(case, [bad])])
+
+
+_BOXED = [c for c in _CASES if c.kind == "boxes"]
+
+
+@pytest.mark.parametrize("case", _params(_BOXED))
+def test_a_bad_box_target_is_refused_before_any_state_changes(
+    case: _Case, models: dict[str, nn.Module]
+) -> None:
+    model = _model(case, models)
+    scale = 1.0 if case.normalised else float(case.side)
+    mid = 0.5 * scale
+    good = _target(case, [case.first])
+    one = lucid.tensor([case.first]).long()
+    bad: list[tuple[object, str]] = [
+        (_target(case, [case.first], [[mid, mid, mid, mid]]), "x2 > x1"),
+        (_target(case, [case.first], [[mid, mid, 0.0, 0.0]]), "x2 > x1"),
+        (_target(case, [case.first], [[0.0, 0.0, math.inf, mid]]), "finite"),
+        (_target(case, [case.first], [[math.nan, 0.0, mid, mid]]), "finite"),
+        ({"boxes": lucid.tensor([_box(case)]), "labels": lucid.tensor([1, 1])}, "1 boxes but 2"),
+        ({"boxes": lucid.tensor(_box(case)), "labels": one}, r"shape \(M, 4\)"),
+        ({"boxes": lucid.tensor([_box(case)]), "labels": one.float()}, "1-D integer"),
+        ({"labels": one}, r"\['boxes'\] must be a Tensor"),
+    ]
+    buffers = {k: v.clone() for k, v in model.named_buffers()}
+    for target, message in bad:
+        with pytest.raises(ValueError, match=message):
+            _call(case, model, [good, target])
+    for name, value in model.named_buffers():
+        assert bool((value == buffers[name]).all().item()), name

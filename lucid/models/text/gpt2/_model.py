@@ -548,6 +548,7 @@ class GPT2ForSequenceClassification(SequenceClassificationModel):
         self, input_ids: Tensor, attention_mask: Tensor | None = None, labels: Tensor | None = None
     ) -> SequenceClassificationOutput:
         outputs = self.transformer(input_ids, attention_mask=attention_mask)
+        assert isinstance(self.config, GPT2Config)
         pooled = last_real_token(
             type(self).__name__,
             outputs.last_hidden_state,

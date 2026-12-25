@@ -54,6 +54,7 @@ from lucid.models._output import SemanticSegmentationOutput
 from lucid.models.vision._common._mask_pixel_decoder import PIXEL_DECODER_NORM_GROUPS
 from lucid.models.vision._common._position import SinePositionEmbedding
 from lucid.models.vision.maskformer._config import MaskFormerConfig
+from lucid.models._utils._targets import check_class_map
 
 # Relative weight of the "no object" class in the classification loss —
 # paper §4.1 (following DETR), and ``NO_OBJECT_WEIGHT: 0.1`` in the official
@@ -858,7 +859,10 @@ class MaskFormerForSemanticSegmentation(SemanticSegmentationModel):
 
         Args:
             x:       (B, C, H, W) image batch.
-            targets: Optional dict with ``"masks"`` (B, H, W) integer masks.
+            targets: Optional dict with ``"masks"`` (B, H, W) integer masks
+                     of 0-based class ids, ``0`` to ``num_classes - 1``.  A
+                     negative id, or 255 when it is not a class, is ignored;
+                     any other raises ``ValueError``.
 
         Returns:
             ``SemanticSegmentationOutput``:
@@ -870,6 +874,13 @@ class MaskFormerForSemanticSegmentation(SemanticSegmentationModel):
         B = int(x.shape[0])
         iH = int(x.shape[2])
         iW = int(x.shape[3])
+        if targets is not None:
+            check_class_map(
+                type(self).__name__,
+                targets.get("masks"),
+                batch=B,
+                num_classes=self._cfg.num_classes,
+            )
 
         # 1. Pixel-level module → (C5 feature, per-pixel mask embedding)
         image_features, pixel_embeddings = self.pixel_level_module(x)

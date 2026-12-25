@@ -76,7 +76,6 @@ from lucid.models._output import ObjectDetectionOutput
 from lucid.models._registry import register_model
 from lucid.models._utils._detection import batched_nms, box_iou
 from lucid.models._utils._detection_results import (
-    check_per_image,
     detection_result,
     empty_detection_result,
 )
@@ -84,6 +83,7 @@ from lucid.models.vision.yolo._v1 import _threshold_by_class
 from lucid.models.vision.yolo._weights import YOLOV2Weights
 from lucid.models._utils._common import apply_overrides, check_non_negative, check_positive
 from lucid.models.vision._common._yolo import check_yolo_head
+from lucid.models._utils._targets import check_box_targets
 import lucid.weights as weights_mod
 
 if TYPE_CHECKING:
@@ -737,7 +737,9 @@ class YOLOV2ForObjectDetection(ObjectDetectionModel):
             targets:    Optional list of B dicts for training loss.
                         Each dict has:
                         - ``"boxes"``:  (M_i, 4) xyxy boxes normalised to [0,1].
-                        - ``"labels"``: (M_i,) integer class indices.
+                        - ``"labels"``: (M_i,) integer class indices,
+                          0-based (``0`` to ``num_classes - 1``).  A bad
+                          target raises ``ValueError``.
             image_size: (H, W) of the input image in pixels.  Defaults to
                         ``x``'s own spatial size; pass it only to assert
                         the resolution you expect.  Boxes are decoded in
@@ -751,7 +753,7 @@ class YOLOV2ForObjectDetection(ObjectDetectionModel):
             - ``pred_boxes``: (B, fH*fW*A, 4) decoded xyxy pixel boxes
             - ``loss``:       scalar tensor when targets are provided, else None
         """
-        check_per_image(type(self).__name__, int(x.shape[0]), targets=targets)
+        check_box_targets(self, int(x.shape[0]), targets, range(self.config.num_classes))
         actual = (int(x.shape[2]), int(x.shape[3]))
         if image_size is not None and tuple(image_size) != actual:
             raise ValueError(

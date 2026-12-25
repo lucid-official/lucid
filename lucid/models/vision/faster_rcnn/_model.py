@@ -67,12 +67,12 @@ from lucid.models._utils._detection import (
     select_training_samples,
 )
 from lucid.models._utils._detection_results import (
-    check_per_image,
     detection_result,
     empty_detection_result,
 )
 from lucid.models.vision.faster_rcnn._config import FasterRCNNConfig
 from lucid.models._utils._common import host_floats, host_rows
+from lucid.models._utils._targets import check_box_targets
 
 
 def _level_strides(image_height: int, features: list[Tensor]) -> list[int]:
@@ -477,10 +477,10 @@ class FasterRCNNForObjectDetection(ObjectDetectionModel):
         Args:
             x:         (B, C, H, W) resized + normalised image batch.
             targets:   Optional per-image ``{"boxes": (M, 4) xyxy pixel
-                       boxes, "labels": (M,) class ids in 1..K-1}``.  When
-                       given, the four-term training loss is computed and
-                       the box head runs on a sampled minibatch rather than
-                       on every proposal.
+                       boxes, "labels": (M,) class ids in 1..K-1}`` (``K`` is
+                       ``num_classes``; ``0`` is background).  When given, the
+                       four-term training loss is computed and the box head
+                       runs on a sampled minibatch rather than on every one.
             proposals: Optional precomputed per-image proposals.  When
                        ``None`` the RPN generates them.
 
@@ -497,7 +497,7 @@ class FasterRCNNForObjectDetection(ObjectDetectionModel):
         """
         B, _, iH, iW = (int(d) for d in x.shape)
         dev = x.device.type
-        check_per_image(type(self).__name__, B, proposals=proposals, targets=targets)
+        check_box_targets(self, B, targets, range(1, self._cfg.num_classes), proposals)
 
         # 1. Backbone + FPN → [P2, P3, P4, P5, pool]
         features = self.backbone(x)

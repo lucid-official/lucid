@@ -46,9 +46,10 @@ from lucid.models._utils._detection import (
     encode_boxes,
     roi_pool,
 )
-from lucid.models._utils._detection_results import check_per_image, merge_class_detections
+from lucid.models._utils._detection_results import merge_class_detections
 from lucid.models.vision.fast_rcnn._config import FastRCNNConfig
 from lucid.models._utils._common import host_floats, host_ints, host_rows
+from lucid.models._utils._targets import check_box_targets
 
 # ---------------------------------------------------------------------------
 # VGG16 convolutional backbone  (pool5 removed — replaced by RoI Pool)
@@ -487,7 +488,9 @@ class FastRCNNForObjectDetection(ObjectDetectionModel):
             x:         (B, C, H, W) image batch.
             proposals: list of B tensors, each (N_i, 4) xyxy proposals.
             targets:   Optional training targets (list of dicts with
-                       "boxes" and "labels").
+                       "boxes" ``(M, 4)`` xyxy and "labels" ``(M,)``).  Labels
+                       are 1-based, ``1`` to ``num_classes`` (``0`` is
+                       background).  A bad target raises ``ValueError``.
 
         Returns:
             ``ObjectDetectionOutput``:
@@ -501,7 +504,7 @@ class FastRCNNForObjectDetection(ObjectDetectionModel):
 
         if proposals is None:
             proposals = [x.new_zeros(0, 4) for _ in range(B)]
-        check_per_image(type(self).__name__, B, proposals=proposals, targets=targets)
+        check_box_targets(self, B, targets, range(1, self._num_classes + 1), proposals)
 
         # 1. Shared feature extraction (one forward pass for the whole batch)
         feat_map = self.backbone(x)  # (B, 512, H/16, W/16)

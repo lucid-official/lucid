@@ -75,7 +75,7 @@ from lucid.models.vision.yolo._v3 import (
 )
 from lucid.models._utils._common import apply_overrides, check_positive
 from lucid.models.vision._common._yolo import check_yolo_head
-from lucid.models._utils._detection_results import check_per_image
+from lucid.models._utils._targets import check_box_targets
 
 _IGNORE_IOU_THRESH = 0.7
 
@@ -979,7 +979,10 @@ class YOLOV4ForObjectDetection(ObjectDetectionModel):
 
         Args:
             x:       (B, C, H, W) image batch.
-            targets: Optional list of target dicts per image.
+            targets: Optional list of target dicts per image: ``"boxes"``
+                ``(M, 4)`` xyxy pixels and ``"labels"`` ``(M,)`` 0-based
+                class ids (``0`` to ``num_classes - 1``).  A bad target
+                raises ``ValueError``.
 
         Returns:
             ``ObjectDetectionOutput``:
@@ -988,7 +991,7 @@ class YOLOV4ForObjectDetection(ObjectDetectionModel):
               ``loss``      : loss scalar when targets provided.
         """
         cfg = self._cfg
-        check_per_image(type(self).__name__, int(x.shape[0]), targets=targets)
+        check_box_targets(self, int(x.shape[0]), targets, range(cfg.num_classes))
 
         # Backbone
         p3, p4, p5 = self.backbone(x)

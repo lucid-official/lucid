@@ -271,7 +271,7 @@ CASES: list[Any] = [
 # -- wants them in its own shape --------------------------------------------
 
 
-def _boxes(side: int, *, normalised: bool) -> Callable[[], Inputs]:
+def _boxes(side: int, *, normalised: bool, first: int = 0) -> Callable[[], Inputs]:
     """One box and label per image, ``xyxy`` — in pixels or in [0, 1]."""
 
     def make() -> Inputs:
@@ -279,7 +279,8 @@ def _boxes(side: int, *, normalised: bool) -> Callable[[], Inputs]:
         scale = 1.0 if normalised else float(side)
         box = lucid.tensor([[0.25, 0.25, 0.75, 0.75]]) * scale
         targets = [
-            {"boxes": box, "labels": lucid.randint(0, _CLASSES, (1,))} for _ in range(_BATCH)
+            {"boxes": box, "labels": lucid.randint(first, _CLASSES + first, (1,))}
+            for _ in range(_BATCH)
         ]
         return (x,), {"targets": targets}
 
@@ -334,7 +335,7 @@ CASES += [
             "fpn_repeats": 1,
             "head_repeats": 1,
         },
-        _boxes(256, normalised=False),
+        _boxes(256, normalised=False, first=1),  # EfficientDet ids are 1-based
     ),
     (
         "unet",
