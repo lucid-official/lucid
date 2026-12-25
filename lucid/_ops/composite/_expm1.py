@@ -69,16 +69,71 @@ def _erfc_single(input: Tensor) -> Tensor:
     return lucid.where(input >= 0.0, tail, 2.0 - tail)
 
 
+# Where float64 erfc changes form: below the head ``erf < 1/2`` and ``1 - erf``
+# is exact to the last digit or two; from the far end the continued fraction
+# converges; between them ``exp(z²) erfc(z)`` is a polynomial in ``z - 1.609375``.
+_ERFC_HEAD = 0.46875
+_ERFC_FAR = 2.75
+_ERFC_MID_CENTRE = 1.609375
+# Highest power first: a Chebyshev fit at 50 digits on [0.46875, 2.75]; 1.5 ulp in Horner.
+_ERFC_MID = (
+    -2.9353092199098055e-14,
+    1.3289780592530822e-13,
+    -3.4470045326802984e-13,
+    1.4817164181878603e-12,
+    -7.186468933942973e-12,
+    3.015119817282227e-11,
+    -1.222565652572436e-10,
+    4.937483961010261e-10,
+    -1.9583495988008655e-09,
+    7.601158928648647e-09,
+    -2.8877050712890375e-08,
+    1.0727847720539292e-07,
+    -3.892304191902537e-07,
+    1.3773697717111471e-06,
+    -4.746701687034772e-06,
+    1.590344062040365e-05,
+    -5.170145916921874e-05,
+    0.00016272423920960012,
+    -0.0004945408887143886,
+    0.0014467986995738743,
+    -0.004059334767629673,
+    0.010873387990378968,
+    -0.027647695716090194,
+    0.06624228627384046,
+    -0.1480802230460973,
+    0.3045588952386533,
+)
+
+
 def _erfc_double(x: Tensor) -> Tensor:
-    """erfc in float64 (1 - erf below 3, continued fraction above)."""
+    """erfc in float64 to a few ulp: ``1 - erf``, a fit, or a continued fraction.
+
+    ``1 - erf(z)`` cancels as erfc gets small (6.6e-13 off at 2.75 while it
+    ran up to 3, LCD-1032), so only small ``z`` takes it.  Beyond that the
+    answer is ``exp(-z²)`` times a smooth factor, and ``z²`` rounded once
+    costs up to 700 ulp in the far tail: the exponent is split into ``hi²``,
+    exact because ``hi`` has few bits, and the rest.
+    """
     z = lucid.where(x >= 0.0, x, -x)
-    head = 1.0 - lucid.erf(lucid.clamp(z, max=3.0))
-    far = lucid.clamp(z, min=3.0)
+    head = 1.0 - lucid.erf(z)
+
+    mid = lucid.clamp(z, min=_ERFC_HEAD, max=_ERFC_FAR) - _ERFC_MID_CENTRE
+    poly = lucid.full_like(mid, _ERFC_MID[0])
+    for c in _ERFC_MID[1:]:
+        poly = poly * mid + c
+
+    far = lucid.clamp(z, min=_ERFC_FAR)
     frac = lucid.zeros_like(far)
-    for k in range(60, 0, -1):
+    for k in range(36, 0, -1):
         frac = (0.5 * k) / (far + frac)
-    tail = lucid.exp(-far * far) / (math.sqrt(math.pi) * (far + frac))
-    value = lucid.where(z < 3.0, head, tail)
+    scaled = lucid.where(z < _ERFC_FAR, poly, 1.0 / (math.sqrt(math.pi) * (far + frac)))
+
+    # erfc is 0 from 27.3 on; the clamp keeps ``inf - inf`` out of the split.
+    s = lucid.clamp(z, max=30.0)
+    hi = lucid.floor(s * 128.0) / 128.0
+    tail = lucid.exp(-hi * hi) * (lucid.exp((hi - s) * (hi + s)) * scaled)
+    value = lucid.where(z < _ERFC_HEAD, head, tail)
     return lucid.where(x >= 0.0, value, 2.0 - value)
 
 

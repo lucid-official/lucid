@@ -913,7 +913,8 @@ def erfc(input: Tensor) -> Tensor:
     probability built on it inherited the zero.  The form used is the
     Chebyshev fit from Numerical Recipes (``erfcc``), whose relative error
     stays below 1.2e-7 for every ``input``, carried to negative ``input`` by
-    :math:`\text{erfc}(-x) = 2 - \text{erfc}(x)`.
+    :math:`\text{erfc}(-x) = 2 - \text{erfc}(x)`.  A float64 ``input`` is
+    instead computed to a few units in the last place.
 
     Parameters
     ----------
