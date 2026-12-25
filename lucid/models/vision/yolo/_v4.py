@@ -54,6 +54,7 @@ from typing import ClassVar, final, override
 import lucid
 import lucid.nn as nn
 import lucid.nn.functional as F
+from lucid._dtype import _float32_or_wider
 from lucid._tensor.tensor import Tensor
 from lucid.models._base import ModelConfig
 from lucid.models._tasks import ObjectDetectionModel
@@ -667,6 +668,12 @@ def _ciou_loss(pred_boxes: Tensor, gt_boxes: Tensor) -> Tensor:
     if N == 0:
         return pred_boxes.new_zeros(1)
 
+    # float32 or wider: float16 rounds the 1e-9 guards below to zero, and two
+    # identical or empty boxes then divide 0 by 0.
+    out = pred_boxes.dtype
+    work = _float32_or_wider(out)
+    pred_boxes, gt_boxes = pred_boxes.to(work), gt_boxes.to(work)
+
     # Vectorised and differentiable.  The previous per-box Python-float form
     # rebuilt each term with ``lucid.tensor``, so the box-regression channels
     # received exactly zero gradient while the loss value still looked right.
@@ -695,7 +702,7 @@ def _ciou_loss(pred_boxes: Tensor, gt_boxes: Tensor) -> Tensor:
     # detached exactly as in the reference CIoU implementation.
     alpha = (v / (1.0 - iou + v + 1e-9)).detach()
 
-    return (1.0 - (iou - d_sq / c_sq - alpha * v)).mean()
+    return (1.0 - (iou - d_sq / c_sq - alpha * v)).mean().to(out)
 
 
 # ---------------------------------------------------------------------------

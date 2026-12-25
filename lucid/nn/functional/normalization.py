@@ -822,6 +822,20 @@ def _lrn_body(
     return _C_engine.div(xi, scale)
 
 
+def _eps_in_dtype(eps: float, dtype: _C_engine.Dtype) -> float:
+    """``eps`` as an operand of ``dtype`` holds it.
+
+    A kernel that computes a half operand in float32 would otherwise keep an
+    ``eps`` the dtype rounds to zero, and answer a finite number where the
+    other backend (and the reference) answer ``nan``.  Only float16 rounds a
+    usual ``eps`` away: its smallest subnormal is ``2 ** -24``, and half of
+    that or less ties to zero.
+    """
+    if dtype == _C_engine.F16 and abs(eps) <= 2.0**-25:
+        return 0.0
+    return eps
+
+
 @number_arguments("p")
 def normalize(input: Tensor, p: float = 2.0, dim: DimLike = 1, eps: float = 1e-12) -> Tensor:
     r"""Normalize a tensor to unit :math:`L_p` norm along a dimension.
@@ -872,7 +886,8 @@ def normalize(input: Tensor, p: float = 2.0, dim: DimLike = 1, eps: float = 1e-1
     # The kernel takes ``eps`` as a number; a tensor that requires grad divides
     # through the graph instead, as the several-dims case does.
     if isinstance(dim, int) and not _tracks_grad(eps):
-        return _wrap(_C_engine.nn.lp_normalize(xi, p, dim, eps))
+        floor = _eps_in_dtype(eps, xi.dtype)
+        return _wrap(_C_engine.nn.lp_normalize(xi, p, dim, floor))
     # Several dims, or all of them, have no kernel: the norm over them,
     # kept for broadcasting, divides as the kernel's does.  ``normalize`` has
     # no autocast row (nor has the reference's ``Tensor.norm`` it divides

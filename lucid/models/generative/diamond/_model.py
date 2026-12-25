@@ -1921,9 +1921,9 @@ class DIAMONDForWorldModeling(WorldModelingModel):
 
         for _ in range(horizon):
             logits, value, actor_state = self.diamond.step_actor_critic(history[:, -1], actor_state)
-            probs = lucid.softmax(logits, dim=-1)
+            probs = lucid.softmax(logits.to(_float32_or_wider(logits.dtype)), dim=-1)
             action = lucid.multinomial(probs, num_samples=1).reshape(-1)
-            log_prob = lucid.log(probs + 1e-8)
+            log_prob = lucid.log(probs + 1e-8)  # float32+: half rounds 1e-8 to zero
             # Picked out with a one-hot rather than advanced indexing: the
             # gradient path is the same and it does not depend on how the
             # backend handles a pair of index tensors.

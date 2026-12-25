@@ -338,7 +338,7 @@ def discretized_gaussian_log_likelihood(x: Tensor, *, means: Tensor, log_scales:
     in rather than reading a density at a point.
     """
     centered = x - means
-    inv_stdv = (-log_scales).exp()
+    inv_stdv = (-log_scales.to(_float32_or_wider(x.dtype))).exp()  # half: 1e-12 is zero
     # Half a bin either side: 1/255 in [-1, 1] coordinates.
     plus_in = inv_stdv * (centered + 1.0 / 255.0)
     min_in = inv_stdv * (centered - 1.0 / 255.0)
@@ -353,7 +353,7 @@ def discretized_gaussian_log_likelihood(x: Tensor, *, means: Tensor, log_scales:
     # first bin, everything above 0.999 in the last.
     return lucid.where(
         x < -0.999, log_cdf_plus, lucid.where(x > 0.999, log_one_minus_cdf_min, log_cdf_delta)
-    )
+    ).to(x.dtype)
 
 
 def _mean_flat(x: Tensor) -> Tensor:

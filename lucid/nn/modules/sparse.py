@@ -4,6 +4,7 @@ Sparse / embedding modules.
 
 from typing import NamedTuple, Self, override
 
+from lucid._dtype import _float32_or_wider
 from lucid._tensor.tensor import Tensor
 from lucid._types import DeviceLike, DTypeLike
 from lucid.nn.module import Module
@@ -774,9 +775,12 @@ class VectorQuantizer(Module):
         codebook_loss = ((hard - x.detach()) ** 2).mean()
         commitment_loss = ((x - hard.detach()) ** 2).mean()
 
-        onehot = one_hot(indices.reshape(-1), num_classes=self.num_embeddings).to(x.dtype)
+        # float32 or wider: float16 rounds the 1e-10 to zero (an unused code
+        # then gives 0 * -inf) and saturates the mean of a large batch.
+        work = _float32_or_wider(x.dtype)
+        onehot = one_hot(indices.reshape(-1), num_classes=self.num_embeddings).to(work)
         probs = onehot.mean(dim=0)
-        perplexity = _lucid.exp(-(probs * (probs + 1e-10).log()).sum())
+        perplexity = _lucid.exp(-(probs * (probs + 1e-10).log()).sum()).to(x.dtype)
 
         return VectorQuantizerOutput(
             quantized=straight_through(hard, x),

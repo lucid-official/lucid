@@ -25,6 +25,7 @@ import lucid.autograd
 import lucid.diffeq
 import lucid.nn as nn
 import lucid.nn.functional as F
+from lucid._dtype import _float32_or_wider
 from lucid._tensor.tensor import Tensor
 from lucid.models._base import PretrainedModel
 from lucid.models._tasks import ImageGenerationModel
@@ -106,7 +107,9 @@ def _path_coefficients(
         # this paper's time direction (t = 0 noise, t = 1 data), so the
         # usual schedule is evaluated at 1 - t.
         span = beta_max - beta_min
-        s = 1.0 - t
+        # float32 or wider: float16 rounds the 1e-12 floor below to zero.
+        out = t.dtype
+        s = 1.0 - t.to(_float32_or_wider(out))
         # T(s) = ∫_0^s beta(r) dr with beta linear.
         total = beta_min * s + 0.5 * span * s * s
         a = lucid.exp(-0.5 * total)
@@ -118,7 +121,7 @@ def _path_coefficients(
         # d/dt a(1 - t) = +½ beta(1 - t) a, since d/ds a = -½ beta(s) a.
         a_dot = 0.5 * beta_s * a
         sigma_dot = -0.5 * beta_s * a * a / sigma
-        return a, sigma, a_dot, sigma_dot
+        return a.to(out), sigma.to(out), a_dot.to(out), sigma_dot.to(out)
 
     raise ValueError(f"path must be 'ot' or 'diffusion', got {path!r}")
 
