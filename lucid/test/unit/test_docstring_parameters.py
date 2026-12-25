@@ -4,8 +4,8 @@ LCD-410 renamed parameters to the reference's names and the docstrings
 kept the old ones: ``tril``'s ``Parameters`` still listed ``k``,
 ``where``'s ``cond`` / ``x`` / ``y``, ``searchsorted``'s ``sorted_seq``,
 and ``lucid.triu(A, k=1)`` stood in an example that now raises.  The
-registry ops' docstrings live in ``lucid/__init__.pyi`` (``tools/gen_pyi``
-carries them over), so nothing that runs code read them.
+registry ops' docstrings lived only in the stub, so nothing that runs code
+read them.
 
 Held here: each name in the ``Parameters`` / ``Other Parameters`` section
 of a public function's or class's docstring — in the stubs, and on the

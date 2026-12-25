@@ -33,6 +33,7 @@ from lucid import _promotion
 from lucid._C import engine as _C_engine
 from lucid._dispatch import _unwrap, _wrap
 from lucid._tensor_args import require_tensor, require_tensors, slot_name
+from lucid._ops._docs import op_doc
 from lucid._ops._registry import OpEntry, _REGISTRY, _bind_leading
 
 
@@ -323,6 +324,7 @@ def _make_free_fn(name: str) -> object:
 
         _fn_list.__name__ = fn_name
         _fn_list.__qualname__ = fn_name
+        _fn_list.__doc__ = op_doc(fn_name)
         _fn_list.__signature__ = _signature_for_entry(e)  # type: ignore[attr-defined]
         return _fn_list
 
@@ -353,6 +355,7 @@ def _make_free_fn(name: str) -> object:
 
     _fn.__name__ = fn_name
     _fn.__qualname__ = fn_name
+    _fn.__doc__ = op_doc(fn_name)
     _fn.__signature__ = _signature_for_entry(e)  # type: ignore[attr-defined]
     return _fn
 

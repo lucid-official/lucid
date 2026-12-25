@@ -132,9 +132,6 @@ def _as_method(name: str, fn: Callable[..., object]) -> Callable[..., object]:
     method.__dict__["__signature__"] = own.replace(parameters=[self_param, *rest])
     method.__name__ = name
     method.__qualname__ = f"Tensor.{name}"
-    method.__doc__ = (
-        f"Method form of :func:`lucid.{name}`: ``x.{name}(...)`` is " f"``lucid.{name}(x, ...)``."
-    )
     return method
 
 

@@ -116,7 +116,6 @@ def _fixed_arity_method(e: OpEntry, tensor_cls: type) -> object:
         return a
 
     def method(self: Tensor, *args: object, **kwargs: object) -> Tensor:
-        """Standard-arity method body for registry-driven Tensor methods."""
         if spreads and (len(args) > 1 or not (args or kwargs)):
             args = (args,)
         if kwargs and binds:
@@ -847,7 +846,6 @@ def _make_unary_inplace(name: str) -> Callable[[Tensor], Tensor]:
     op_name = name[:-1]
 
     def method(self: Tensor) -> Tensor:
-        """Write the unary op result into ``self`` in place."""
         import lucid
 
         fn = getattr(lucid, op_name)
@@ -861,7 +859,6 @@ def _make_binary_inplace(name: str) -> Callable[[Tensor, TensorOrScalar], Tensor
     op_name = name[:-1]
 
     def method(self: Tensor, other: TensorOrScalar) -> Tensor:
-        """Write the binary op result into ``self`` in place."""
         import lucid
 
         fn = getattr(lucid, op_name)
@@ -899,7 +896,6 @@ def _make_tri_inplace(name: str) -> Callable[..., Tensor]:
     op_name = name[:-1]
 
     def method(self: Tensor, diagonal: int = 0) -> Tensor:
-        """Write the triangular mask result into ``self`` in place."""
         import lucid
 
         fn = getattr(lucid, op_name)

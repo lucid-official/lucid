@@ -1215,7 +1215,9 @@ def gen_tensor_pyi() -> tuple[str, int]:
     content += "\n".join(python_only) + "\n\n"
     content += "    # ── free functions as methods (_free_fn_methods.py) ────────────\n"
     content += "\n".join(_free_fn_method_sig(name) for name in FREE_FN_METHODS) + "\n"
-    return content, count
+    import lucid
+
+    return _attach_docstrings(content, lucid.Tensor, scope="Tensor"), count
 
 
 #: How a variadic parameter is spelled in a stub.
@@ -1784,74 +1786,81 @@ def randperm(
 """
 
 
-def _format_with_docstring(
-    sig_line: str, fn_name: str, doc_map: dict[str, tuple[str, bool]]
-) -> str:
-    """Attach a preserved docstring (if any) to a ``def foo(...) -> R: ...`` line.
+# ── Docstrings ────────────────────────────────────────────────────────────────
+# A stub's docstrings are the runtime's: ``obj.__doc__`` is the one owner of
+# an object's text (the ``def`` it is written on, or ``lucid._ops._docs`` for
+# an op the registry builds), so nothing is read back from the old stub.
 
-    If ``doc_map`` has an entry for ``fn_name``, emit the multi-line form:
 
-        def foo(...) -> R:
-            r\"\"\"...preserved docstring...\"\"\"
-            ...
+def _runtime_doc(owner: object, name: str) -> str | None:
+    """The cleaned ``__doc__`` of the public callable ``owner.<name>``."""
+    import lucid
 
-    Otherwise return the single-line form unchanged.  ``doc_map`` values are
-    ``(docstring_text, is_raw_string)`` tuples — when ``is_raw_string=True``
-    the docstring is emitted with the ``r`` prefix so LaTeX backslashes
-    survive.
+    if name.startswith("_") or (owner is lucid and name not in lucid.__all__):
+        return None
+    obj = inspect.getattr_static(owner, name, None)
+    if isinstance(obj, property):
+        obj = obj.fget
+    elif isinstance(owner, type) or obj is None:
+        obj = getattr(owner, name, None)
+    if not callable(obj):
+        return None
+    return inspect.getdoc(obj)
+
+
+def _attach_docstrings(content: str, owner: object, scope: str | None = None) -> str:
+    """Write the runtime docstring into each public definition of ``content``.
+
+    Parameters
+    ----------
+    content : str
+        A stub whose definitions have ``...`` bodies or bare class bodies.
+    owner : object
+        Where the names are looked up: the ``lucid`` module or ``Tensor``.
+    scope : str, optional
+        The class whose members are meant; ``None`` for the module's own.
+
+    Returns
+    -------
+    str
+        ``content`` with a docstring on the last definition of each name — the
+        last overload, or a property's getter.
     """
-    if fn_name not in doc_map:
-        return sig_line
-    doc_text, is_raw = doc_map[fn_name]
-    # sig_line ends with ': ...'; strip the trailing ' ...' and add body.
-    if sig_line.endswith(": ..."):
-        head = sig_line[:-4]  # keep the colon
-    else:
-        head = sig_line
-    indent = "    "
-    prefix = "r" if is_raw else ""
-    # Re-indent the docstring body
-    body_lines = [indent + l for l in doc_text.split("\n")]
-    body = "\n".join(body_lines)
-    return f'{head}\n{indent}{prefix}"""{body}\n{indent}"""\n{indent}...'
-
-
-def _load_existing_docstrings(path: Path) -> dict[str, tuple[str, bool]]:
-    """Parse an existing ``.pyi`` file and return ``{fn_name: (doc, is_raw)}``.
-
-    Preserves manually-written docstrings across regenerations of the stub.
-    Detects raw-string prefixes by re-scanning the source text (AST loses
-    that information).
-    """
-    import ast as _ast
-    import re as _re
-
-    try:
-        src = path.read_text(encoding="utf-8")
-    except Exception:
-        return {}
-    try:
-        tree = _ast.parse(src)
-    except Exception:
-        return {}
-    # Map (line of docstring constant) → was-raw-prefixed?
-    raw_at_line: dict[int, bool] = {}
-    for m in _re.finditer(r'^[ \t]*([rR])?"""', src, _re.MULTILINE):
-        # convert byte offset to line number (1-based)
-        line = src.count("\n", 0, m.start()) + 1
-        raw_at_line[line] = bool(m.group(1))
-    out: dict[str, tuple[str, bool]] = {}
-    for node in _ast.walk(tree):
-        if not isinstance(node, _ast.FunctionDef):
+    body = ast.parse(content).body
+    if scope is not None:
+        body = next(n for n in body if isinstance(n, ast.ClassDef) and n.name == scope).body
+    targets: dict[str, ast.FunctionDef | ast.ClassDef] = {}
+    for node in body:
+        if not isinstance(node, (ast.FunctionDef, ast.ClassDef)):
             continue
-        doc = _ast.get_docstring(node)
-        if not doc:
+        if isinstance(node, ast.FunctionDef) and any(
+            isinstance(d, ast.Attribute) and d.attr == "setter" for d in node.decorator_list
+        ):
             continue
-        # Body's first stmt is the docstring Expr; check its line for raw-ness
+        targets[node.name] = node
+
+    lines = content.split("\n")
+    # Bottom up, so the line numbers of the definitions above stay right.
+    for name, node in sorted(targets.items(), key=lambda t: -t[1].body[0].lineno):
+        doc = _runtime_doc(owner, name)
+        if doc is None:
+            continue
+        if '"""' in doc or doc.endswith("\\"):
+            raise ValueError(f"the docstring of {name} cannot be written as a raw string")
         first = node.body[0]
-        is_raw = raw_at_line.get(first.lineno, False)
-        out[node.name] = (doc, is_raw)
-    return out
+        indent = " " * (node.col_offset + 4)
+        text = "\n".join(indent + line for line in doc.split("\n"))
+        # A closing quote on a line of its own leaves a one-line docstring
+        # with that line's indent when it is read back.
+        close = f"\n{indent}" if "\n" in doc else ""
+        quoted = f'{indent}r"""{text}{close}"""'
+        row = first.lineno - 1
+        head = lines[row][: first.col_offset].rstrip()
+        if head:  # ``def f() -> R: ...`` on one line.
+            lines[row : first.end_lineno] = [head, quoted, f"{indent}..."]
+        else:
+            lines.insert(row, quoted)
+    return "\n".join(lines)
 
 
 def _free_fn_sig(entry: object) -> str:
@@ -2453,12 +2462,6 @@ def _simplify_annotation(ann: object) -> str:
 def gen_init_pyi() -> tuple[str, int]:
     from lucid._ops._registry import _REGISTRY
 
-    # Preserve any manually-written docstrings in the existing __init__.pyi.
-    # Without this, each regeneration would wipe out hand-crafted NumPy-style
-    # docstrings that the docs site (web/) relies on for the lucid.ops /
-    # lucid.creation / lucid.ops.composite pages.
-    _existing_docs = _load_existing_docstrings(ROOT / "lucid/__init__.pyi")
-
     # Names whose signatures are hand-crafted in the ``overrides`` list below.
     # Exclude them from the registry loop so the correct stub wins (registry
     # introspection yields pybind11 TensorImpl signatures, not Tensor).
@@ -2499,9 +2502,7 @@ def gen_init_pyi() -> tuple[str, int]:
         if fn is None or fn in seen or fn in _OVERRIDE_NAMES or not hasattr(lucid, fn):
             continue
         seen.add(fn)
-        lines.append(
-            _format_with_docstring(_avoid_dtype_shadow(_free_fn_sig(entry)), fn, _existing_docs)
-        )
+        lines.append(_avoid_dtype_shadow(_free_fn_sig(entry)))
         count += 1
 
     # Also include reference-compatible overrides defined directly in _ops/__init__.py.
@@ -2552,7 +2553,7 @@ def gen_init_pyi() -> tuple[str, int]:
             continue
         seen.add(n)
         line = _COMPOSITE_SIGNATURES.get(n) or _sig_from_callable(n, fn)
-        composite_lines.append(_format_with_docstring(_avoid_dtype_shadow(line), n, _existing_docs))
+        composite_lines.append(_avoid_dtype_shadow(line))
 
     # ── nn.functional / linalg / method aliases ───────────────────────────────
     import lucid
@@ -2568,23 +2569,12 @@ def gen_init_pyi() -> tuple[str, int]:
             if fn is None:
                 continue
             seen.add(n)
-            group.append(
-                _format_with_docstring(
-                    _avoid_dtype_shadow(_sig_from_callable(n, fn)), n, _existing_docs
-                )
-            )
+            group.append(_avoid_dtype_shadow(_sig_from_callable(n, fn)))
         if group:
             alias_lines.append(f"\n# ── {group_label} ─────────────────")
             alias_lines.extend(group)
 
-    # Attach preserved docstrings to the hand-crafted overrides too (sum,
-    # mean, prod, var, std, argmax, argmin, squeeze, repeat, split, ...).
-    overrides = [
-        _format_with_docstring(
-            _avoid_dtype_shadow(line), re.findall(r"def (\w+)\(", line)[-1], _existing_docs
-        )
-        for line in overrides
-    ]
+    overrides = [_avoid_dtype_shadow(line) for line in overrides]
 
     content = _INIT_HEADER + "\n".join(lines) + "\n\n"
     content += "# ── Reference-compatible overrides (see _ops/__init__.py) ───────────\n"
@@ -2594,6 +2584,7 @@ def gen_init_pyi() -> tuple[str, int]:
     # _DType is a private alias (= dtype) used in source annotations but not
     # exported in __init__.pyi — replace with the public ``dtype`` name.
     content = content.replace("_DType", "dtype")
+    content = _attach_docstrings(content, lucid)
 
     total = count + len([l for l in composite_lines + alias_lines if l.startswith("def ")])
     return content, total
@@ -2603,6 +2594,8 @@ def gen_init_pyi() -> tuple[str, int]:
 
 
 def main() -> None:
+    if sys.flags.optimize >= 2:
+        raise SystemExit("gen_pyi reads docstrings; run it without -OO")
     engine_content, n_engine = gen_engine_pyi()
     tensor_content, n_tensor_methods = gen_tensor_pyi()
     init_content, n_free_fns = gen_init_pyi()

@@ -538,6 +538,7 @@ def _load_method_aliases() -> dict[str, object]:
     """
     import inspect
 
+    from lucid._ops._docs import op_doc
     from lucid._tensor.tensor import Tensor as _T
     from lucid._tensor_args import require_tensor
 
@@ -551,10 +552,7 @@ def _load_method_aliases() -> dict[str, object]:
 
         _fn.__name__ = method_name
         _fn.__qualname__ = method_name
-        _fn.__doc__ = (
-            f"Free-function alias for ``Tensor.{method_name}``. "
-            f"Equivalent to ``input.{method_name}(*args, **kwargs)``."
-        )
+        _fn.__doc__ = op_doc(method_name)
         # The method's parameters, ``self`` read as ``input``: what the
         # forwarding body accepts, for ``inspect`` and ``help()``.
         own = inspect.signature(getattr(_T, method_name))
@@ -732,3 +730,19 @@ def _attach_free_fn_methods() -> None:
 
 
 _attach_free_fn_methods()
+
+
+def _document_tensor_methods() -> None:
+    """Give the ``Tensor`` methods made at runtime their docstrings.
+
+    Last of all, once every method and the function each one is named after
+    exist (:mod:`lucid._ops._docs`).
+    """
+    import sys
+
+    from lucid._ops._docs import document_methods
+
+    document_methods(Tensor, sys.modules[__name__])
+
+
+_document_tensor_methods()

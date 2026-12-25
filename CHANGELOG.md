@@ -674,6 +674,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `kl_divergence` between distant Beta or Dirichlet laws keeps its digits when the first law's total is large, and is never negative. In float32, `KL(Beta(1355809.49, 1752978.19) || Beta(1.2698, 1.9444))` was 5.375 for 6.4976. The Gamma KL of a large first shape against a small second one is in range too (LCD-1190).
 
+- document every public function and method at runtime
+
 ### Added
 
 - `lucid.linspace` takes complex ends and answers a complex tensor (LCD-1177).
