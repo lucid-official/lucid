@@ -283,7 +283,7 @@ _TARGET_SHAPE: dict[str, str] = {
 _COMPLEX_NEEDS: dict[str, str] = {
     "mse_loss": "a weight",
     "smooth_l1_loss": "beta=0",
-    "poisson_nll_loss": "full=False",  # Stirling's term orders the target
+    "poisson_nll_loss": "a real target with full=True",  # Stirling's term orders it
 }
 
 
@@ -598,8 +598,9 @@ def _check_kind(
     is of ``kind`` (see ``_KINDS``).
 
     A bool or an integer is refused as every op refuses one (:func:`refusal`: the
-    reference's class, and a cast to name); any other dtype with a ``TypeError`` that
-    names it.  A bool or integer *target* or ``var`` beside a floating input is a dtype
+    reference's class, and a cast to name).  A complex operand is a
+    ``NotImplementedError``, as for every op with no complex kernel, and a floating
+    operand where class indices go a dtype mismatch; both name the dtype.  A bool or integer *target* or ``var`` beside a floating input is a dtype
     mismatch whatever the loss's own class (``_TARGETS``), and so is a bool or integer
     operand the call says is (``mismatch``, or an input beside the ``beside`` target of
     another dtype, for the losses in ``_MISMATCH_BESIDE_TARGET``)."""
@@ -619,7 +620,10 @@ def _check_kind(
                 or (check is not None and beside is not None and check(t, beside))
             ),
         )
-    raise TypeError(f"{op}: expected {_DESCRIBE[kind]} {what}, got {t.dtype}")
+    message = f"{op}: expected {_DESCRIBE[kind]} {what}, got {t.dtype}"
+    if found == "complex":
+        raise _C_engine.NotImplementedError(message)
+    raise _C_engine.DtypeMismatch(message)
 
 
 def _ctc_lengths(lengths: Tensor | Sequence[int], name: str, op: str) -> Tensor:
@@ -653,6 +657,11 @@ def _check_gaussian_var(var: Tensor, x: Tensor, op: str) -> None:
     one)."""
     _check_kind(var, "floating", "var", op)
     _check_device(op, input=x, var=var)
+
+
+def _one_class(t: Tensor) -> Tensor:
+    """A 0-d operand of a margin loss as the reference reads it: one sample of one class."""
+    return t.reshape([1]) if t.ndim == 0 else t
 
 
 def _check_dtypes(op: str, target: Tensor | None = None, **inputs: Tensor) -> None:
@@ -833,7 +842,7 @@ def _check_cross_entropy_target(
     elif _kind_of(target) in ("bool", "integer"):
         raise refusal(op, _unwrap(target).dtype_code, "target", mismatch=True)
     elif not target.is_floating_point():
-        raise TypeError(
+        raise _C_engine.DtypeMismatch(
             f"{op}: a target of the input's shape holds class probabilities "
             f"and must be floating point, got {target.dtype}"
         )
@@ -929,7 +938,13 @@ def _triplet_distances(
 
 
 def _poisson_stirling(ti: _C_engine.TensorImpl) -> _C_engine.TensorImpl:
-    """Stirling's approximation to ``log(target!)`` for :func:`poisson_nll_loss`."""
+    """Stirling's approximation to ``log(target!)`` for :func:`poisson_nll_loss`.
+
+    A complex ``ti`` is a real target cast to the input's complex dtype: the term is of its
+    real part, in that complex dtype.
+    """
+    if _promotion.is_complex(ti.dtype):
+        return _C_engine.astype(_poisson_stirling(_C_engine.real(ti)), ti.dtype)
     # ``full`` was accepted and did nothing: passing it changed the
     # answer by exactly zero.  The term it names is Stirling's
     # approximation to the ``log(target!)`` that the non-full form

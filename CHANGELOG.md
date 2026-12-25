@@ -680,6 +680,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - refuse ints past int64 with ValueError (LCD-1184)
 
+- finish the operand rules for complex, 0-d and empty (LCD-1184)
+
 ### Added
 
 - `lucid.linspace` takes complex ends and answers a complex tensor (LCD-1177).

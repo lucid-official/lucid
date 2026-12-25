@@ -54,12 +54,12 @@ def _real(x: Tensor) -> Tensor:
 
     Raises
     ------
-    TypeError
-        If ``x`` is complex.
+    NotImplementedError
+        If ``x`` is complex, the reference's class for a missing complex kernel.
     """
     x = _float_input(x)
     if lucid.is_complex(x):
-        raise TypeError(f"expected a real input to a function of a real variable, got {x.dtype}")
+        raise _C_engine.NotImplementedError(f"expected a real input to a function of a real variable, got {x.dtype}")
     return x
 
 
@@ -94,7 +94,9 @@ def _real_pair(op: str, a: TensorOrScalar, b: TensorOrScalar) -> tuple[Tensor, T
     Raises
     ------
     TypeError
-        If neither operand is a tensor, or either is complex.
+        If neither operand is a tensor.
+    NotImplementedError
+        If either operand is complex.
     """
     if not (_is_tensor(a) or _is_tensor(b)):
         raise TypeError(

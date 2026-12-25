@@ -50,6 +50,7 @@ from lucid.nn.functional._loss_checks import (
     _num_classes,
     _operands,
     _pair_operands,
+    _one_class,
     _poisson_stirling,
     _refuse_mixed_bce,
     _shape,
@@ -1551,7 +1552,7 @@ def poisson_nll_loss(
         Include the Stirling approximation term
         :math:`\log(y!) \approx y\log y - y + \tfrac{1}{2}\log(2\pi y)`
         in the loss, where ``target > 1`` (at 0 and 1 the true
-        :math:`\log(y!)` is 0).  Has no effect on gradients (constant in
+        :math:`\log(y!)` is 0).  A complex ``target`` has no order to mask by.  Has no effect on gradients (constant in
         ``input``) but yields the correct log-likelihood value.
     eps : float, optional
         Small constant added before :math:`\log` when
@@ -1590,8 +1591,9 @@ def poisson_nll_loss(
     """
     reduction = _legacy_reduction(size_average, reduce, reduction, "poisson_nll_loss")
     _check_poisson_bools(input, target, log_input, full)
+    unordered = full and target.is_complex()  # asked before the cast to a complex pair
     x, target = _operands("poisson_nll_loss", input, target, log_input=log_input)
-    _check_target(x, target, "poisson_nll_loss", real=full)
+    _check_target(x, target, "poisson_nll_loss", real=unordered)
     xi, ti = _unwrap(x), _unwrap(target)
     if log_input:
         loss = _C_engine.sub(_C_engine.exp(xi), _C_engine.mul(ti, xi))
@@ -1883,14 +1885,12 @@ def _multi_margin_per_sample(
     x: Tensor, target: Tensor, p: int, margin: float, weight: Tensor | None, op: str
 ) -> Tensor:
     _check_dtypes(op, target, input=x)
-    # Any other power was computed as written; the reference defines these
-    # two.
     _check_multi_margin(p, weight, op)
+    x = _one_class(x)
     num_classes: int = _num_classes(x, op, max_ndim=2)
     _check_class_weight(weight, num_classes, x, target, op)
     _check_class_target(x, target, op)
-    # An unbatched (C,) input is one sample; its loss takes the target's
-    # shape, () or (1,), as in the reference.  It raised in the gather.
+    # An unbatched (C,) input is one sample, its loss of the target's shape: () or (1,).
     unbatched: bool = x.ndim == 1
     target_shape: list[int] = list(target.shape)
     if unbatched:
@@ -1907,9 +1907,7 @@ def _multi_margin_per_sample(
         hinge = hinge**2.0
 
     if weight is not None:
-        # The weight of each sample's true class.  This was a gather of a
-        # (1, C) weight with an (N, 1) index, which the CPU refused for any
-        # N > 1 ("index is larger than the operand on a non-gathered axis").
+        # The weight of each sample's true class.
         hinge = hinge * _lucid.index_select(weight, 0, safe).reshape([-1, 1])
 
     # The true class is not one of its own competitors.
@@ -1948,8 +1946,8 @@ def multi_margin_loss(
     input : Tensor
         Class scores of shape :math:`(N, C)`, or :math:`(C,)` for one
         unbatched sample (the ``"none"`` loss then takes the target's
-        shape, ``()`` or ``(1,)``).  Any other rank raises
-        ``ValueError``.
+        shape, ``()`` or ``(1,)``).  A 0-d input is one sample of one
+        class.  A rank above 2 raises ``ValueError``.
     target : Tensor
         Integer class indices of shape :math:`(N,)`; any other shape
         raises ``ValueError``.  An index outside :math:`[0, C)` raises
@@ -2003,6 +2001,8 @@ def multi_margin_loss(
 
 def _multilabel_margin_per_sample(x: Tensor, target: Tensor, op: str) -> Tensor:
     _check_dtypes(op, target, input=x)
+    if x.ndim == 0:
+        x, target = _one_class(x), _one_class(target)
     num_classes: int = _num_classes(x, op, max_ndim=2)
     # A target of another shape was read column by column against x's
     # classes, and scored whatever lined up.
@@ -2064,8 +2064,8 @@ def multilabel_margin_loss(
     Parameters
     ----------
     input : Tensor
-        Class scores of shape :math:`(N, C)` or :math:`(C,)`; any other
-        rank raises ``ValueError``.
+        Class scores of shape :math:`(N, C)` or :math:`(C,)`; a 0-d input is
+        one sample of one class, and a rank above 2 raises ``ValueError``.
     target : Tensor
         Same shape as ``input`` (any other raises ``ValueError``), any
         integer dtype.  The entries before the first negative one are

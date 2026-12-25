@@ -65,12 +65,17 @@ def test_zeta_is_differentiable_through_the_tensor_operand() -> None:
 
 
 @pytest.mark.parametrize(
-    "call",
-    [lambda: lucid.special.zeta(2.0, 1.0), lambda: lucid.special.zeta(lucid.tensor([2.0]), 1j)],
+    ("call", "error"),
+    [
+        (lambda: lucid.special.zeta(2.0, 1.0), TypeError),
+        (lambda: lucid.special.zeta(lucid.tensor([2.0]), 1j), NotImplementedError),
+    ],
     ids=["two-numbers", "complex-number"],
 )
-def test_zeta_refuses_what_the_reference_refuses(call: Callable[[], object]) -> None:
-    with pytest.raises(TypeError):
+def test_zeta_refuses_what_the_reference_refuses(
+    call: Callable[[], object], error: type[Exception]
+) -> None:
+    with pytest.raises(error):
         call()
 
 

@@ -282,16 +282,6 @@ _SPECIFIC: list[Bad] = [
         )
         for tag, value in (("above-1", 1.5), ("negative", -0.1), ("nan", math.nan))
     ),
-    *(
-        Bad(
-            name,
-            "input-0d",
-            _set(input=lambda d: lucid.tensor(0.5, device=d), target=lambda d: _class_target(d)),
-            match="input",
-            stricter="the reference takes a 0-d input: one class, a loss of 0",
-        )
-        for name in ("multi_margin_loss", "multilabel_margin_loss")
-    ),
     Bad(
         "multilabel_margin_loss",
         "target-narrower",

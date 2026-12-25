@@ -1,6 +1,6 @@
 """NaN-safe reductions composed from ``where`` + standard reductions."""
 
-from typing import Sequence, TYPE_CHECKING
+from typing import NoReturn, Sequence, TYPE_CHECKING
 
 import lucid
 from lucid import _promotion
@@ -673,33 +673,43 @@ def _align_trapezoid_x(name: str, yw: Tensor, x: Tensor, d: int) -> tuple[Tensor
     raise RuntimeError(f"{name}: There must be one `x` value for each sample point")
 
 
+def _refuse_0d_trapezoid(name: str, x: Tensor | None, dim: int) -> NoReturn:
+    """Refuse a 0-d ``y``, after the checks the reference makes before it does."""
+    _wrap_dim(dim, 1, name)
+    if name == "trapezoid":
+        raise IndexError(f"Dimension specified as {dim} but tensor has no dimensions")
+    if x is not None and x.dtype == lucid.bool:
+        raise RuntimeError(f"{name}: received a bool input for `x`, but bool is not supported")
+    raise IndexError("slice() cannot be applied to a 0-dim tensor.")
+
+
 def _trapezoid_operands(
     name: str, y: Tensor, x: Tensor | None, dx: float | None, dim: int
 ) -> tuple[Tensor, Tensor | None, int]:
-    if y.dtype == lucid.bool:
-        raise RuntimeError(f"{name}: received a bool input for `y`, but bool is not supported")
     if x is not None and dx is not None:
         raise TypeError(
             f"{name}() received an invalid combination of arguments - "
             "cannot specify both `x` and `dx`"
         )
+    # The two differ in which check comes first, as in the reference: ``cumulative_trapezoid``
+    # reads the dtype of ``y`` before the dim, ``trapezoid`` wraps the dim before any dtype.
+    bool_y = f"{name}: received a bool input for `y`, but bool is not supported"
+    cumulative = name == "cumulative_trapezoid"
+    if cumulative and y.dtype == lucid.bool:
+        raise RuntimeError(bool_y)
     if y.ndim == 0:
-        msg = (
-            f"Dimension specified as {dim} but tensor has no dimensions"
-            if name == "trapezoid"
-            else "slice() cannot be applied to a 0-dim tensor."
-        )
-        raise IndexError(msg)
+        _refuse_0d_trapezoid(name, x, dim)
     d = _wrap_dim(dim, y.ndim, name)
+    if y.dtype == lucid.bool:
+        raise RuntimeError(bool_y)
+    # The reference answers zero samples before it ranks ``y`` with ``x``: ``y``'s own dtype.
+    zero = not cumulative and int(y.shape[d]) == 0
     is_inexact = lucid.is_floating_point(y) or lucid.is_complex(y)
-    yw = y if is_inexact else y.to(lucid.get_default_dtype())
+    yw = y if zero or is_inexact else y.to(lucid.get_default_dtype())
     if x is None:
         return yw, None, d
     aligned, xw = _align_trapezoid_x(name, y, x, d)
-    if name == "trapezoid" and int(yw.shape[d]) == 0:
-        # The reference answers zero samples before it ranks ``y`` with ``x``: ``y``'s own dtype.
-        return yw, xw, d
-    return aligned, xw, d
+    return (yw if zero else aligned), xw, d
 
 
 def _trapezoid_areas(
@@ -737,7 +747,8 @@ def trapezoid(
     Returns
     -------
     Tensor
-        Definite trapezoidal integral with ``dim`` reduced.
+        Definite trapezoidal integral with ``dim`` reduced.  With no samples
+        along ``dim`` it is zeros of ``y``'s own dtype, an integer one kept.
 
     Examples
     --------
@@ -746,7 +757,10 @@ def trapezoid(
     tensor(4.5)
     """
     areas, d = _trapezoid_areas("trapezoid", y, x, dx, dim)
-    return lucid.sum(areas, dim=d)
+    out = lucid.sum(areas, dim=d)
+    if lucid.is_floating_point(areas) or areas.is_complex():
+        return out
+    return out.to(areas.dtype)  # zero samples of an integer ``y``: ``sum`` widens to int64
 
 
 def cumulative_trapezoid(

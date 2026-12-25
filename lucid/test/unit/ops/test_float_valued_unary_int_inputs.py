@@ -210,5 +210,5 @@ def test_floating_input_is_not_cast(name: str, device: str) -> None:
 def test_complex_input_to_a_real_special_function_is_refused(name: str) -> None:
     # The cast that promoted an integer also dropped a complex input's
     # imaginary part, so ``i0e(1+1j)`` answered ``i0e(1)``.
-    with pytest.raises(TypeError, match="real"):
+    with pytest.raises(NotImplementedError, match="real"):
         _attr(lucid.special, name)(lucid.tensor([1 + 1j]))
