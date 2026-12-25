@@ -1,0 +1,237 @@
+{
+  "comment": [
+    "Cells of test_linalg_refusal_grid.py where Lucid's outcome is not the reference's (CPU, 2.13.0).",
+    "All are complex or half operands: factorisations with no complex or half kernel, and empty",
+    "operands the reference answers without one.  Bool cells are never listed."
+  ],
+  "deviations": {
+    "cholesky": [
+      "batch0/bfloat16",
+      "batch0/complex64",
+      "batch0/float16",
+      "empty/bfloat16",
+      "empty/complex64",
+      "empty/float16",
+      "ok/complex64"
+    ],
+    "cholesky_ex": [
+      "batch0/bfloat16",
+      "batch0/complex64",
+      "batch0/float16",
+      "empty/bfloat16",
+      "empty/complex64",
+      "empty/float16",
+      "ok/complex64"
+    ],
+    "cond": [
+      "batch0/complex64",
+      "empty/complex64",
+      "ok/complex64",
+      "rect/complex64"
+    ],
+    "det": [
+      "batch0/bfloat16",
+      "batch0/complex64",
+      "batch0/float16",
+      "empty/bfloat16",
+      "empty/complex64",
+      "empty/float16",
+      "ok/complex64"
+    ],
+    "eig": [
+      "batch0/complex64",
+      "empty/complex64",
+      "ok/complex64"
+    ],
+    "eigh": [
+      "batch0/bfloat16",
+      "batch0/complex64",
+      "batch0/float16",
+      "empty/bfloat16",
+      "empty/complex64",
+      "empty/float16",
+      "ok/complex64"
+    ],
+    "eigvals": [
+      "batch0/complex64",
+      "empty/complex64",
+      "ok/complex64"
+    ],
+    "eigvalsh": [
+      "batch0/bfloat16",
+      "batch0/complex64",
+      "batch0/float16",
+      "empty/bfloat16",
+      "empty/complex64",
+      "empty/float16",
+      "ok/complex64"
+    ],
+    "inv": [
+      "batch0/bfloat16",
+      "batch0/complex64",
+      "batch0/float16",
+      "empty/bfloat16",
+      "empty/float16",
+      "ok/bfloat16",
+      "ok/complex64",
+      "ok/float16"
+    ],
+    "inv_ex": [
+      "batch0/bfloat16",
+      "batch0/complex64",
+      "batch0/float16",
+      "empty/bfloat16",
+      "empty/float16",
+      "ok/bfloat16",
+      "ok/complex64",
+      "ok/float16"
+    ],
+    "ldl_factor": [
+      "batch0/bfloat16",
+      "batch0/float16",
+      "empty/bfloat16",
+      "empty/float16"
+    ],
+    "ldl_factor_ex": [
+      "batch0/bfloat16",
+      "batch0/float16",
+      "empty/bfloat16",
+      "empty/float16"
+    ],
+    "logdet": [
+      "batch0/bfloat16",
+      "batch0/complex64",
+      "batch0/float16",
+      "empty/bfloat16",
+      "empty/complex64",
+      "empty/float16",
+      "ok/bfloat16",
+      "ok/complex64",
+      "ok/float16"
+    ],
+    "lu": [
+      "batch0/bfloat16",
+      "batch0/float16",
+      "empty/bfloat16",
+      "empty/float16"
+    ],
+    "lu_factor": [
+      "batch0/bfloat16",
+      "batch0/float16",
+      "empty/bfloat16",
+      "empty/float16"
+    ],
+    "matrix_rank": [
+      "batch0/bfloat16",
+      "batch0/complex64",
+      "batch0/float16",
+      "empty/bfloat16",
+      "empty/complex64",
+      "empty/float16",
+      "ok/bfloat16",
+      "ok/complex64",
+      "ok/float16",
+      "rect/bfloat16",
+      "rect/complex64",
+      "rect/float16"
+    ],
+    "matrix_rank_hermitian": [
+      "batch0/bfloat16",
+      "batch0/complex64",
+      "batch0/float16",
+      "empty/bfloat16",
+      "empty/complex64",
+      "empty/float16",
+      "ok/bfloat16",
+      "ok/complex64",
+      "ok/float16"
+    ],
+    "pinv": [
+      "batch0/bfloat16",
+      "batch0/complex64",
+      "batch0/float16",
+      "empty/bfloat16",
+      "empty/complex64",
+      "empty/float16",
+      "ok/bfloat16",
+      "ok/complex64",
+      "ok/float16",
+      "rect/bfloat16",
+      "rect/complex64",
+      "rect/float16"
+    ],
+    "pinv_hermitian": [
+      "batch0/bfloat16",
+      "batch0/complex64",
+      "batch0/float16",
+      "empty/bfloat16",
+      "empty/complex64",
+      "empty/float16",
+      "ok/bfloat16",
+      "ok/complex64",
+      "ok/float16"
+    ],
+    "qr": [
+      "batch0/complex64",
+      "empty/complex64",
+      "ok/complex64",
+      "rect/complex64"
+    ],
+    "slogdet": [
+      "batch0/bfloat16",
+      "batch0/complex64",
+      "batch0/float16",
+      "empty/bfloat16",
+      "empty/complex64",
+      "empty/float16",
+      "ok/bfloat16",
+      "ok/complex64",
+      "ok/float16"
+    ],
+    "solve": [
+      "batch0/bfloat16",
+      "batch0/complex64",
+      "batch0/float16",
+      "empty/bfloat16",
+      "empty/complex64",
+      "empty/float16",
+      "ok/complex64"
+    ],
+    "solve_ex": [
+      "batch0/bfloat16",
+      "batch0/complex64",
+      "batch0/float16",
+      "empty/bfloat16",
+      "empty/complex64",
+      "empty/float16",
+      "ok/complex64"
+    ],
+    "svd": [
+      "batch0/bfloat16",
+      "batch0/complex64",
+      "batch0/float16",
+      "empty/bfloat16",
+      "empty/complex64",
+      "empty/float16",
+      "ok/complex64",
+      "rect/complex64"
+    ],
+    "svdvals": [
+      "batch0/bfloat16",
+      "batch0/complex64",
+      "batch0/float16",
+      "empty/bfloat16",
+      "empty/complex64",
+      "empty/float16",
+      "ok/complex64",
+      "rect/complex64"
+    ],
+    "tensorinv": [
+      "empty/bfloat16",
+      "empty/float16",
+      "ok/bfloat16",
+      "ok/complex64",
+      "ok/float16"
+    ]
+  }
+}
