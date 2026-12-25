@@ -136,10 +136,10 @@ _DECLARED: Final[dict[str, _Rule]] = {
     # Guards on the dtype of a table / operand, integers only: a bool table is still answered.
     "embedding_bag": (_GUARD, _FLOATING, _INTS),
     "scaled_dot_product_attention": (_GUARD, _FLOATING, _INTS),
-    "det": (_GUARD, _FLOATING, _INTS),
-    "inv": (_GUARD, _FLOATING, _INTS),
-    "solve": (_GUARD, _FLOATING, _INTS),
-    "lu_solve": (_GUARD, _FLOATING, _INTS),
+    "det": (_GUARD, _FLOATING, _BOOL | _INTS),
+    "inv": (_GUARD, _FLOATING, _BOOL | _INTS),
+    "solve": (_GUARD, _FLOATING, _BOOL | _INTS),
+    "lu_solve": (_GUARD, _FLOATING, _BOOL | _INTS),
     # The reference's nextafter has a kernel for floats only.
     "nextafter": (_KERNEL, _FLOATING, _BOOL | _INTS | _COMPLEX),
 }
@@ -313,8 +313,8 @@ _CALLS: Final[dict[str, _Call]] = {
     "nextafter": lambda x, real: _E.nextafter(x(3), x(3)),
 }
 
-#: The solvers with no schema (cholesky, eig, ldl_factor, pinv, qr, svd) take their integer
-#: refusal from one helper; an integer is the reference's dtype guard, ``DtypeMismatch``.
+#: The solvers with no schema (cholesky, eig, ldl_factor, pinv, qr, svd) take their bool and
+#: integer refusal from one helper; both are the reference's dtype guard, ``DtypeMismatch``.
 _SOLVERS: Final[dict[str, Callable[[object], object]]] = {
     "cholesky": lambda a: _E.linalg.cholesky(a, False),
     "eig": _E.linalg.eig,
@@ -678,12 +678,12 @@ def test_the_indices_of_an_embedding_bag_are_integers_by_contract(device: str) -
 
 
 @pytest.mark.parametrize("name", sorted(_SOLVERS))
-@pytest.mark.parametrize("dtype", sorted(_INTS, key=int), ids=lambda d: _NAME[d])
-def test_a_solver_with_no_schema_refuses_an_integer_as_a_dtype_guard(
+@pytest.mark.parametrize("dtype", sorted(_BOOL | _INTS, key=int), ids=lambda d: _NAME[d])
+def test_a_solver_with_no_schema_refuses_an_integral_dtype_as_a_dtype_guard(
     name: str, dtype: _C_engine.Dtype, device: str
 ) -> None:
-    # One helper (``linalg_detail::require_solver_dtype``): an integer is the reference's dtype
-    # guard.  What else the kernels do not take keeps its not-implemented error.
+    # One helper (``linalg_detail::require_solver_dtype``): a bool or integer is the reference's
+    # dtype guard.  What else the kernels do not take keeps its not-implemented error.
     a = _builder(_LUCID[dtype], device).eye(3)
     with pytest.raises(_C_engine.DtypeMismatch) as caught:
         _SOLVERS[name](a)
