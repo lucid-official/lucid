@@ -734,9 +734,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `Beta` / `Dirichlet` log densities no longer answer NaN when a concentration's share of the total underflows, and a KL gradient no longer answers NaN where trigamma overflows. (LCD-1209)
 
-- compiled inverse-hyperbolic slopes match eager (LCD-1197)
+- A compiled training step gives eager's gradient for `asinh`, `acosh` and `atanh` at NaN, at the poles, at infinity and outside the domain, where it gave 0 or NaN. The slope of `acosh` at -1 is `+inf`, as in the reference (it was `-inf`), and its second derivative at -1 and 1 is `-inf` and `+inf` (it was NaN) (LCD-1197).
 
-- compiled slopes at the ends of the domain match eager (LCD-1211)
+- A compiled training step gives eager's gradient for `i0`, `special.entr`, `special.erfcx`, `special.ndtri`, `special.bessel_y0` / `bessel_y1` and the `modified_bessel_k0` / `k1` family at NaN, infinities, poles and outside the domain, where it gave 0 or NaN. A compiled `i0` step takes about 1.8 times as long (LCD-1211).
 
 ### Added
 
