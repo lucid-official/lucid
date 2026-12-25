@@ -238,23 +238,54 @@ double dirichlet_shares(Column& c, double g) noexcept {
     value = value + excesses - val(total);
     if constexpr (kGrad) {
         const double at_dom = pg[dom];
-        double to_q = 0.0, to_sa = 0.0, to_sb = 0.0;
+        // The means' cotangents against the share each component has in s_a: the
+        // dominant one's own is read as the share the others have.
+        double to_q = 0.0, shared = 0.0, others_share = 0.0, to_sb = 0.0, rest = 0.0;
         for (std::size_t i = 0; i < k; ++i) {
             pg[i] = i == dom ? 0.0 : pg[i] - at_dom;
             to_q -= pg[i] * a[i];
-            to_sa -= pm[i] * (sb / sa) * (a[i] / sa);
-            to_sb += pm[i] * a[i] / sa;
+            const double share = a[i] / sa;
+            shared += pm[i] * (sb / sa) * share;
+            to_sb += pm[i] * share;
+            if (i != dom) {
+                others_share += pm[i] * (sb / sa) * share;
+                rest += share;
+            }
         }
-        const double to_sd = to_q / sa - g * total.d[2];
-        to_sa += -to_q * q / sa - g * total.d[0];
-        to_sb -= g * total.d[1];
+        const double t0 = g * total.d[0], t1 = g * total.d[1], t2 = g * total.d[2];
+        const double through_q = to_q / sa;
         for (std::size_t i = 0; i < k; ++i) {
-            const double to_d = pg[i] + ed[i] + to_sd;
-            c.ga[i] = -pg[i] * q + pm[i] * sb / sa + ex[i] + to_sa - to_d;
-            c.gb[i] = px[i] + ey[i] + to_sb + to_d;
+            const double means =
+                i == dom ? pm[i] * (sb / sa) * rest - others_share : pm[i] * (sb / sa) - shared;
+            const double difference = pg[i] + (ed[i] - t2) + through_q;
+            c.ga[i] = -pg[i] * q - through_q * q + means + (ex[i] - t0) - difference;
+            c.gb[i] = px[i] + (ey[i] - t1) + to_sb + difference;
         }
     }
     return value;
+}
+
+// ``out[i] += cot(i) f(x_i) - (sum cot) f(s)``, where ``times(c, z)`` is ``c f(z)``.
+// The dominant component's own part of the sum is paired with its own term, so
+// the two cancel where ``x`` is all of ``s``.
+template <class Cot, class Times>
+void add_against_total(double* out,
+                       const double* x,
+                       std::size_t k,
+                       std::size_t dom,
+                       double total,
+                       Cot cot,
+                       Times times) noexcept {
+    double others = 0.0;
+    for (std::size_t i = 0; i < k; ++i)
+        if (i != dom)
+            others += cot(i);
+    const double all = others + cot(dom);
+    for (std::size_t i = 0; i < k; ++i) {
+        if (i != dom)
+            out[i] += times(cot(i), x[i]) - times(all, total);
+    }
+    out[dom] += (times(cot(dom), x[dom]) - times(cot(dom), total)) - times(others, total);
 }
 
 // D(z), for a row of the distant form.
@@ -284,10 +315,9 @@ double dirichlet_closed(Column& c, const Frame<T>& fa, const Frame<T>& fb, doubl
     const std::size_t k = c.k;
     const double *a = c.a, *b = c.b;
     const double psi_a = digamma_positive(fa.total);
-    double value = 0.0, difference = 0.0;
+    double value = 0.0;
     for (std::size_t i = 0; i < k; ++i) {
         value += (a[i] - b[i]) * (digamma_positive(a[i]) - psi_a);
-        difference += a[i] - b[i];
     }
     // Two plain log-betas are paired term by term: equal components cancel exactly.
     if (!fa.big && !fb.big) {
@@ -300,18 +330,19 @@ double dirichlet_closed(Column& c, const Frame<T>& fa, const Frame<T>& fb, doubl
     if constexpr (kGrad) {
         // d/da_i = (a_i - b_i) psi'(a_i) - psi'(s_a) sum (a - b): the psi of ln B(a)
         // and of the sum cancel.
-        const double to_total = digamma_cotangent(-g * difference, fa.total);
-        for (std::size_t i = 0; i < k; ++i)
-            c.ga[i] = digamma_cotangent(g * (a[i] - b[i]), a[i]) + to_total;
+        std::fill_n(c.ga, k, 0.0);
+        add_against_total(
+            c.ga, a, k, dominant(a, k), fa.total, [&](std::size_t i) { return g * (a[i] - b[i]); },
+            [](double cot, double z) { return digamma_cotangent(cot, z); });
         // d/db_i = psi(b_i) - psi(s_b) - (psi(a_i) - psi(s_a)).
         if (fb.big) {
             for (std::size_t i = 0; i < k; ++i)
                 c.gb[i] = -g * (digamma_positive(a[i]) - psi_a);
             log_beta_backward<T>(fb, b, k, c.share_b, c.drem_b, g, c.w0, c.gb);
         } else {
-            const double totals = digamma_positive(fb.total) - psi_a;
+            const double psi_b = digamma_positive(fb.total);
             for (std::size_t i = 0; i < k; ++i)
-                c.gb[i] = g * ((digamma_positive(b[i]) - digamma_positive(a[i])) - totals);
+                c.gb[i] = g * ((digamma_positive(b[i]) - psi_b) - (digamma_positive(a[i]) - psi_a));
         }
     }
     return value;
@@ -324,7 +355,7 @@ struct Distant {
     Frame<T> fa, fb;
     double sa = 0.0, sb = 0.0, rest_dom = 0.0, mean_e = 0.0, d_total = 0.0;
     double lowest = std::numeric_limits<double>::infinity();
-    double difference = 0.0, to_ebar = 0.0, to_sb = 0.0;
+    double to_ebar = 0.0, to_sb = 0.0;
 };
 
 // The shares and the ratios against the dominant component's, into c.w0..w2.
@@ -387,12 +418,11 @@ double distant_row(Column& c, Distant<T>& s, std::size_t i, double g) noexcept {
     const double rest = i == s.fa.dom ? s.rest_dom : 1.0 - rho[i];
     const double d_row = distant_d<T>(a[i]);
     const Deviance dev = distant_deviance<T, kGrad>(b[i], mean, gap, s.sb, c.share_a[i]);
-    s.difference += b[i] - a[i];
     if constexpr (kGrad) {
         double *to_e = c.w3, *to_rho = c.w4, *to_r = c.w5, *to_share = c.w6, *to_rest = c.w7;
         const double slope = g * (d_row - s.d_total);
         c.gb[i] += slope + g * dev.by_b;
-        c.ga[i] += -slope + distant_d_cotangent<T>(g * (b[i] - a[i]), a[i]);
+        c.ga[i] -= slope;
         to_rest[i] = g * 0.5 * r[i];
         to_r[i] = g * 0.5 * rest;
         to_share[i] = g * dev.by_share;
@@ -422,11 +452,14 @@ void distant_back_to_ratios(Column& c, const Distant<T>& s) noexcept {
     const double *rho = c.w0, *e = c.w2, *to_e = c.w3, *to_rest = c.w7;
     double *to_rho = c.w4, *to_r = c.w5;
     double to_r_dom = 0.0;
+    // The dominant component's ratio is the one the others are read against.
     for (std::size_t i = 0; i < k; ++i) {
         const double whole = to_e[i] + s.to_ebar * rho[i];
         to_rho[i] += s.to_ebar * e[i];
-        to_r[i] += whole;
-        to_r_dom -= whole;
+        if (i != dom) {
+            to_r[i] += whole;
+            to_r_dom -= whole;
+        }
     }
     to_r[dom] += to_r_dom;
     for (std::size_t i = 0; i < k; ++i) {
@@ -447,18 +480,23 @@ void distant_backward(Column& c, const Distant<T>& s, double g) noexcept {
     const double *a = c.a, *b = c.b;
     const double *rho = c.w0, *r = c.w1, *to_rho = c.w4, *to_r = c.w5;
     distant_back_to_ratios(c, s);
-    double to_sa = 0.0;
+    const std::size_t dom = s.fa.dom;
+    double shared = 0.0, others_share = 0.0;
     for (std::size_t i = 0; i < k; ++i) {
-        c.gb[i] += to_r[i] / a[i];
+        shared += to_rho[i] * rho[i];
+        if (i != dom)
+            others_share += to_rho[i] * rho[i];
+    }
+    for (std::size_t i = 0; i < k; ++i) {
+        c.gb[i] += to_r[i] / a[i] + s.to_sb;
         c.ga[i] -= to_r[i] * r[i] / a[i];
-        c.ga[i] += to_rho[i] / s.sa;
-        to_sa -= to_rho[i] * rho[i] / s.sa;
+        const double through_s =
+            i == dom ? to_rho[i] * s.rest_dom - others_share : to_rho[i] - shared;
+        c.ga[i] += through_s / s.sa;
     }
-    const double to_d_total = distant_d_cotangent<T>(-g * s.difference, s.sa);
-    for (std::size_t i = 0; i < k; ++i) {
-        c.ga[i] += to_sa + to_d_total;
-        c.gb[i] += s.to_sb;
-    }
+    add_against_total(
+        c.ga, a, k, dom, s.sa, [&](std::size_t i) { return g * (b[i] - a[i]); },
+        [](double cot, double z) { return distant_d_cotangent<T>(cot, z); });
     frame_backward<T>(s.fa, a, k, c.drem_a, -g, c.w6, c.ga);
     if (s.fb.big) {
         frame_backward<T>(s.fb, b, k, c.drem_b, g, nullptr, c.gb);

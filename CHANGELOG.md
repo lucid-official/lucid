@@ -820,6 +820,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - finite p<1 normalize grads, order-0 cdist graph (LCD-1229)
 
+- keep the gamma KL kernels accurate and in range (LCD-1050)
+
 ### Added
 
 - `postprocess` for MaskFormer and Mask2Former, with semantic, instance and panoptic modes. `MaskClassificationOutput` is the shared output type, and Mask2Former's `forward` now returns the per-query logits in `Mask2FormerOutput` (LCD-1227).

@@ -70,7 +70,8 @@ CPU_LIBM_ALLOWLIST: dict[tuple[str, str], tuple[int, str]] = {
     ),
     ("lucid/_C/backend/cpu/GammaScalar.h", "log"): (
         1,
-        "ln: the scalar log of the gamma-family KL kernels, one branch per element (LCD-1050)",
+        "ln: the one std::log wrapper that GammaScalar.h and GammaKl.h both use; the gamma-family "
+        "KL kernels choose a branch per element, which a vForce array call cannot (LCD-1050)",
     ),
     ("lucid/_C/backend/cpu/Softmax.h", "log"): (
         2,

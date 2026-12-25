@@ -90,14 +90,14 @@ Dual<N> operator*(const Dual<N>& a, const Dual<N>& b) noexcept {
     return out;
 }
 
+// The slopes divide last, as a reverse pass does: ``q / b`` alone overflows where
+// ``slope q / b`` does not.
 template <int N>
 Dual<N> operator/(const Dual<N>& a, const Dual<N>& b) noexcept {
     const double q = a.v / b.v;
-    const double inv = 1.0 / b.v;
-    const double dq = q / b.v;
     Dual<N> out(q);
     for (int i = 0; i < N; ++i)
-        out.d[i] = times_slope(a.d[i], inv) - times_slope(b.d[i], dq);
+        out.d[i] = a.d[i] / b.v - times_slope(b.d[i], q) / b.v;
     return out;
 }
 
@@ -139,7 +139,10 @@ Dual<N> operator/(const Dual<N>& a, double b) noexcept {
 template <int N>
 Dual<N> operator/(double a, const Dual<N>& b) noexcept {
     const double q = a / b.v;
-    return chain(b, q, -q / b.v);
+    Dual<N> out(q);
+    for (int i = 0; i < N; ++i)
+        out.d[i] = -times_slope(b.d[i], q) / b.v;
+    return out;
 }
 
 inline double val(double x) noexcept {
@@ -476,7 +479,18 @@ V bd0_gap(const V& x, const V& m, const V& gap) noexcept {
         const V v2 = v * v;
         return gap * v + 2.0 * x * v * v2 * bd0_poly<T>(v2);
     }
-    return x * log_(x / m) - gap;
+    // The exact slopes log(x/m) + 1, -x/m and -1: through the quotient's own
+    // slope ``x / m / m`` overflows.
+    const double xv = val(x), mv = val(m);
+    const double log = ln(xv / mv);
+    if constexpr (std::is_same_v<V, double>) {
+        return xv * log - val(gap);
+    } else {
+        V out(xv * log - val(gap));
+        for (std::size_t i = 0; i < out.d.size(); ++i)
+            out.d[i] = times_slope(x.d[i], log + 1.0) - times_slope(m.d[i], xv / mv) - gap.d[i];
+        return out;
+    }
 }
 
 // log(a / s), 0 < a <= s, also where the quotient underflows T.

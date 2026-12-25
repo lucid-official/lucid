@@ -328,18 +328,27 @@ def _dirichlet_kl_plain(a: Tensor, b: Tensor) -> Tensor:
     return lucid.where(blown, (grows + falls).sum(dim=0), value)
 
 
-def _runs_kernel(*xs: Tensor) -> bool:
-    """Whether the engine's kernels answer: an eager CPU call on positive finite operands.
+# The parameters the kernels are proven on, ``lo <= x <= hi``; anything else takes the plain form.
+# ``test_gamma_kl_kernels.py`` (``..._matches_over_its_whole_range``) fuzzes these ranges.  Past
+# them lopsided Dirichlet rows are ill-conditioned in either form, the float32 Gamma kernel loses
+# slopes (seen at 1e35), and a float32 sum can overflow.
+_DIRICHLET_KERNEL_RANGE = (1e-12, 1e12)
+_GAMMA_KERNEL_RANGE = (1e-18, 1e18)
 
-    float32 or float64.  Zero, infinite, NaN and negative parameters stay on the plain form, whose
-    answers (and NaN positions) are those of its own graph.
+
+def _runs_kernel(bounds: tuple[float, float], *xs: Tensor) -> bool:
+    """Whether the engine's kernels answer: an eager CPU call on operands within ``bounds``.
+
+    float32 or float64.  Zero, infinite, NaN and negative parameters are outside every range, so
+    their answers (and NaN positions) are those of the plain form's own graph.
     """
     head = xs[0]
+    low, high = bounds
     return (
         head.device.type == "cpu"
         and head.dtype in (lucid.float32, lucid.float64)
         and _C_engine.compile.current_tracer() is None
-        and all(bool(((x > 0.0) & (x < math.inf)).all()) for x in xs)
+        and all(bool(((x >= low) & (x <= high)).all()) for x in xs)
     )
 
 
@@ -411,7 +420,7 @@ class _GammaKl(Function):
 def _dirichlet_kl_components(a: Tensor, b: Tensor) -> Tensor:
     """``KL(Dir(a) || Dir(b))`` of components ``(K, *batch)``."""
     # An event size of 0 has nothing for a kernel to loop over.
-    if not (a.shape[0] > 0 and _runs_kernel(a, b)):
+    if not (a.shape[0] > 0 and _runs_kernel(_DIRICHLET_KERNEL_RANGE, a, b)):
         return _dirichlet_kl_plain(a, b)
     out = _DirichletKl.apply(a, b)
     assert isinstance(out, Tensor)
@@ -591,7 +600,7 @@ def _gamma_kl_plain(a_p: Tensor, b_p: Tensor, a_q: Tensor, b_q: Tensor) -> Tenso
 
 
 def _gamma_kl_impl(a_p: Tensor, b_p: Tensor, a_q: Tensor, b_q: Tensor) -> Tensor:
-    if not _runs_kernel(a_p, b_p, a_q, b_q):
+    if not _runs_kernel(_GAMMA_KERNEL_RANGE, a_p, b_p, a_q, b_q):
         return _gamma_kl_plain(a_p, b_p, a_q, b_q)
     out = _GammaKl.apply(a_p, b_p, a_q, b_q)
     assert isinstance(out, Tensor)

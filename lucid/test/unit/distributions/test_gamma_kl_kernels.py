@@ -1,13 +1,15 @@
 """LCD-1050: the CPU kernels of the Dirichlet / Beta and Gamma KL answer as the plain forms do.
 
-``lucid/distributions/_stirling_kl.py`` states each KL once in plain ops; an eager CPU call runs
-the engine's kernel of the same form (``lucid/_C/backend/cpu/GammaKl.h``).  The plain form is the
-oracle here: values and every slope, over magnitudes and ratios of the parameters, on both sides of
-each branch.  Its own accuracy is ``test_gamma_family_large_parameters.py``'s job.
+``lucid/distributions/_stirling_kl.py`` states each KL once in plain ops; an eager CPU call whose
+parameters are within the kernel's range runs the engine's kernel of the same form
+(``lucid/_C/backend/cpu/GammaKl.h``).  The plain form in float64 is the reference here: values and
+every slope, over the whole of each range.  Its own accuracy is
+``test_gamma_family_large_parameters.py``'s job.
 """
 
 import itertools
 import math
+import random
 from collections.abc import Callable, Sequence
 
 import pytest
@@ -19,59 +21,25 @@ from lucid.distributions import _stirling_kl as KL
 
 _DTYPES = (lucid.float32, lucid.float64)
 _EPS = {lucid.float32: 2.0**-23, lucid.float64: 2.0**-52}
-# float32 is computed in double: it agrees with the double reading to the last bits.  float64 runs
-# other libm calls than the array ops (vForce), and a value that is the remainder of terms of size
-# 100 keeps their ulps.
-_ULPS = {lucid.float32: 16.0, lucid.float64: 512.0}
 
-_TOTALS = (1e-30, 1e-8, 1e-2, 0.7, 5.0, 9.0, 11.0, 40.0, 3e3, 1e8, 1e20, 1e37)
-_RATIOS = (1.0, 1.0000002, 1.01, 1.6, 4.0, 30.0, 1e3, 1e6)
+# Allowed |kernel - reference| of max(|reference|, floor); the floor is 1 for a value and ``1/p``
+# for the slope in ``p``.  float32 is computed in double and rounds once: 8 eps32.  float64 has no
+# wider reading to compare with: on ill-conditioned lopsided rows both forms sit up to about 1e-6
+# from the truth (checked against mpmath out of tree), from the rounding of far larger terms.
+_TOL = {lucid.float32: 1e-6, lucid.float64: 2e-7}
 
 Rows = list[list[float]]
 Forward = Callable[..., lucid.Tensor]
 
 
-def _shares(k: int) -> list[float]:
-    weights = [1.0 / (i + 1) for i in range(k)]
-    return [w / sum(weights) for w in weights]
+def _dirichlet(fn: Forward) -> Forward:
+    """``fn`` of ``(K, *batch)`` components, over rows ``(batch, K)``."""
+    return lambda a, b: fn(a.T, b.T)
 
 
-def _dirichlet_rows(k: int) -> tuple[Rows, Rows]:
-    """``(a, b)`` rows of ``k`` components: every total by every ratio, in three patterns."""
-    a_rows: Rows = []
-    b_rows: Rows = []
-    for total, ratio in itertools.product(_TOTALS, _RATIOS):
-        a = [total * s for s in _shares(k)]
-        alternating = [x * ratio if i % 2 == 0 else x / ratio for i, x in enumerate(a)]
-        for b in ([x * ratio for x in a], [x / ratio for x in a], alternating):
-            a_rows.append(a)
-            b_rows.append(b)
-    return a_rows, b_rows
-
-
-def _gamma_columns() -> Rows:
-    rows: Rows = []
-    for total, ratio in itertools.product(_TOTALS, _RATIOS):
-        for a_q in (total * ratio, total / ratio, total):
-            for b_p, b_q in ((1.0, 1.0), (2.0, 2.0 * ratio), (3.0, 3.0 / ratio)):
-                rows.append([total, b_p, a_q, b_q])
-    return [list(column) for column in zip(*rows)]
-
-
-def _inside(columns: Sequence[Rows | list[float]], dtype: lucid.dtype) -> list[list[object]]:
-    """The batch elements whose parameters are positive and finite in ``dtype``.
-
-    One element outside keeps the whole call on the plain form (``_runs_kernel``), which would
-    leave nothing to compare.
-    """
-    held = [lucid.tensor(c, dtype=dtype) for c in columns]
-    ok = [(x > 0.0) & (x < math.inf) for x in held]
-    flat = [o.reshape(o.shape[0], -1).to(dtype).amin(dim=1).tolist() for o in ok]
-    keep = [all(v) for v in zip(*flat)]
-    kept = [[row for row, k in zip(c, keep) if k] for c in columns]
-    assert KL._runs_kernel(*(lucid.tensor(c, dtype=dtype) for c in kept))
-    assert sum(keep) > len(keep) // 2
-    return kept
+# The kernels called directly, past the range gate.
+_DIRICHLET = (_dirichlet(KL._DirichletKl.apply), _dirichlet(KL._dirichlet_kl_plain))
+_GAMMA = (KL._GammaKl.apply, KL._gamma_kl_plain)
 
 
 def _value_and_slopes(
@@ -85,100 +53,119 @@ def _value_and_slopes(
     return out.tolist(), [sum((g[i] for g in flat), []) for i in range(out.numel())]
 
 
-def _reference(
-    forward: Forward, columns: Sequence[object], dtype: lucid.dtype
-) -> tuple[list[float], list[list[float]]]:
-    """The plain form on the operands as ``dtype`` holds them, read in float64.
-
-    A float32 kernel computes in double, so the float32 plain ops are no oracle for its last bits:
-    their own rounding is the larger one.  The answer is rounded back to ``dtype``.
-    """
-    held = [lucid.tensor(c, dtype=dtype).to(lucid.float64).tolist() for c in columns]
-    values, slopes = _value_and_slopes(forward, held, lucid.float64)
-    return (
-        lucid.tensor(values, dtype=dtype).tolist(),
-        lucid.tensor(slopes, dtype=dtype).tolist(),
-    )
+def _draw(rng: random.Random, low: float, high: float, width: int, rows: int) -> Rows:
+    """Log-uniform and independent in every component."""
+    return [[10.0 ** rng.uniform(low, high) for _ in range(width)] for _ in range(rows)]
 
 
-def _dirichlet(fn: Forward) -> Forward:
-    """``fn`` of ``(K, *batch)`` components, over rows ``(batch, K)``."""
-    return lambda a, b: fn(a.T, b.T)
+def _near(rng: random.Random, x: float, low: float, high: float) -> float:
+    """``x`` moved by a relative 1e-7 to 0.5, kept inside the range."""
+    moved = x * (1.0 + rng.choice((-1.0, 1.0)) * 10.0 ** rng.uniform(-7.0, -0.3))
+    return min(max(moved, 10.0**low), 10.0**high)
 
 
-def _assert_same(
-    got: tuple[list[float], list[list[float]]],
-    want: tuple[list[float], list[list[float]]],
-    params: list[list[float]],
+def _assert_matches(
+    kernel: Forward,
+    plain: Forward,
+    columns: Sequence[object],
     dtype: lucid.dtype,
 ) -> None:
-    """Equal to ``_ULPS``: of ``max(|value|, 1)``, and per slope of ``max(|slope|, 1/param)``."""
-    bound = _ULPS[dtype] * _EPS[dtype]
+    held = [lucid.tensor(c, dtype=dtype).to(lucid.float64).tolist() for c in columns]
+    got = _value_and_slopes(kernel, held, dtype)
+    want = _value_and_slopes(plain, held, lucid.float64)
     bad = []
     for row, (value, slopes) in enumerate(zip(*got)):
-        ref_value, ref_slopes = want[0][row], want[1][row]
-        finite = [abs(s) for s in ref_slopes if math.isfinite(s)]
-        scale = max(finite, default=0.0)
-        pairs = [(value, ref_value, 1.0)]
-        pairs += [
-            (s, r, max(scale, 1.0 / abs(p))) for s, r, p in zip(slopes, ref_slopes, params[row])
-        ]
+        params = [p for c in held for p in (c[row] if isinstance(c[row], list) else [c[row]])]
+        floors = [1.0] + [1.0 / p for p in params]
+        pairs = zip([value, *slopes], [want[0][row], *want[1][row]], floors)
         for slot, (x, y, floor) in enumerate(pairs):
-            same = x == y or (math.isnan(x) and math.isnan(y))
-            if not same and not abs(x - y) <= bound * max(abs(y), floor):
-                bad.append((params[row], slot, x, y))
+            # Past the dtype's range only the infinity of the same sign will do.
+            y = lucid.tensor(y, dtype=dtype).item()
+            if x != y and not abs(x - y) <= _TOL[dtype] * max(abs(y), floor):
+                bad.append((params, slot, x, y))
     assert not bad, f"{len(bad)} differ, first {bad[:3]}"
 
 
-def _held(columns: Rows, dtype: lucid.dtype) -> Rows:
-    """The operands as ``dtype`` holds them."""
-    return [lucid.tensor(c, dtype=dtype).tolist() for c in columns]
+def _ranges(bounds: tuple[float, float]) -> tuple[tuple[float, float], ...]:
+    """The whole range, and the ordinary one where the branches meet."""
+    return ((math.log10(bounds[0]), math.log10(bounds[1])), (-2.0, 3.0))
 
 
 @pytest.mark.parametrize("dtype", _DTYPES)
-@pytest.mark.parametrize("k", [2, 3, 50])
-def test_dirichlet_kernel_is_the_plain_form(k: int, dtype: lucid.dtype) -> None:
-    a, b = _inside(_dirichlet_rows(k), dtype)
-    got = _value_and_slopes(_dirichlet(KL._dirichlet_kl_components), [a, b], dtype)
-    want = _reference(_dirichlet(KL._dirichlet_kl_plain), [a, b], dtype)
-    held_a, held_b = (lucid.tensor(x, dtype=dtype).tolist() for x in (a, b))
-    _assert_same(got, want, [p + q for p, q in zip(held_a, held_b)], dtype)
+@pytest.mark.parametrize("k", [1, 2, 3, 10])
+def test_kernel_matches_over_its_whole_range(k: int, dtype: lucid.dtype) -> None:
+    """Dirichlet (``k = 2`` is the Beta).  Every third row is a pair of close laws."""
+    rng = random.Random(100 + k)
+    for low, high in _ranges(KL._DIRICHLET_KERNEL_RANGE):
+        a = _draw(rng, low, high, k, 600)
+        b = _draw(rng, low, high, k, 600)
+        for i in range(0, 600, 3):
+            b[i] = [_near(rng, x, low, high) for x in a[i]]
+        _assert_matches(*_DIRICHLET, [a, b], dtype)
 
 
 @pytest.mark.parametrize("dtype", _DTYPES)
-def test_dirichlet_kernel_of_one_category_adds_no_noise(dtype: lucid.dtype) -> None:
-    """One category is one law, so every number is truly 0: the kernel is no farther than plain."""
-    a, b = _inside(_dirichlet_rows(1), dtype)
-    got = _value_and_slopes(_dirichlet(KL._dirichlet_kl_components), [a, b], dtype)
-    want = _reference(_dirichlet(KL._dirichlet_kl_plain), [a, b], dtype)
-    bound = _ULPS[dtype] * _EPS[dtype]
-    for row, (x,) in enumerate(_held(a, dtype)):
-        assert abs(got[0][row]) <= max(abs(want[0][row]), bound)
-        for s, r in zip(got[1][row], want[1][row]):
-            assert abs(s) <= (1.0 + bound) * abs(r) + bound / x, (row, s, r)
+def test_gamma_kernel_matches_over_its_whole_range(dtype: lucid.dtype) -> None:
+    rng = random.Random(4)
+    for low, high in _ranges(KL._GAMMA_KERNEL_RANGE):
+        rows = _draw(rng, low, high, 4, 1500)
+        for i in range(0, 1500, 3):
+            rows[i][2:] = [_near(rng, x, low, high) for x in rows[i][:2]]
+        _assert_matches(*_GAMMA, [list(c) for c in zip(*rows)], dtype)
 
 
-@pytest.mark.parametrize("dtype", _DTYPES)
-def test_gamma_kernel_is_the_plain_form(dtype: lucid.dtype) -> None:
-    columns = _inside(_gamma_columns(), dtype)
-    got = _value_and_slopes(KL._gamma_kl_impl, columns, dtype)
-    want = _reference(KL._gamma_kl_plain, columns, dtype)
-    _assert_same(got, want, [list(r) for r in zip(*_held(columns, dtype))], dtype)
-
-
-# (a_p, b_p, a_q, b_q) of subnormal float32 operands, where the plain ops give NaN.  KL by mpmath
-# at 400 digits, from the float32 operands.
-_SUBNORMAL_GAMMA = (
-    ((1e-45, 1e-45, 1e-45, 0.5), 0.5),
-    ((1e-45, 1e-45, 1e-38, 1e-45), 7136221.219),
-    ((1e-38, 1.0, 1e-38, 2.0), 3.0685279950862631e-39),
+# Rows the first kernels got wrong: lopsided or extreme parameters, and float32 sums that overflow.
+_HARD_DIRICHLET = (
+    ([73.3356, 1.5377e-20], [5.6417e18, 2.4957e-5]),
+    ([1e-30, 100.0], [1e-33, 1e30]),
+    ([1.6833e-16, 1.773e-35], [2.3623e-5, 4.9956e-11]),
+    ([9.99, 5.7], [9.99, 2e-308]),
+    ([9.99, 51565.0, 7.2e14, 1.001], [1.26e-308, 1.001, 7.2e14, 1.0]),
+    ([3e38, 3e38], [1.0, 2.0]),
+    ([3.3e38, 1e-30, 3.3e38, 3.3e38], [93.7, 2.1e-42, 0.31, 5.87e14]),
+)
+_HARD_GAMMA = (
+    (9.99, 0.41, 10.0, 1e-160),
+    (9.99, 0.41, 10.0, 1e-290),
+    (4.07, 1e-45, 4.64, 2.3e-308),
+    (0.83, 5.04, 1.25e308, 2.0),
 )
 
 
-@pytest.mark.parametrize(("params", "want"), _SUBNORMAL_GAMMA)
-def test_gamma_kernel_keeps_subnormal_parameters(params: tuple[float, ...], want: float) -> None:
-    got = KL._gamma_kl_impl(*(lucid.tensor(p, dtype=lucid.float32) for p in params)).item()
-    assert got == pytest.approx(want, rel=1e-6, abs=1e-44)
+@pytest.mark.parametrize("dtype", _DTYPES)
+def test_rows_outside_the_range_answer_as_the_plain_form(dtype: lucid.dtype) -> None:
+    def public(a: lucid.Tensor, b: lucid.Tensor) -> lucid.Tensor:
+        return D.kl_divergence(
+            D.Dirichlet(a, validate_args=False), D.Dirichlet(b, validate_args=False)
+        )
+
+    for a, b in _HARD_DIRICHLET:
+        got = _value_and_slopes(public, [[a], [b]], dtype)
+        want = _value_and_slopes(_dirichlet(KL._dirichlet_kl_plain), [[a], [b]], dtype)
+        assert repr(got) == repr(want), (a, b)
+    for row in _HARD_GAMMA:
+        columns = [[p] for p in row]
+        got = _value_and_slopes(KL._gamma_kl_impl, columns, dtype)
+        want = _value_and_slopes(KL._gamma_kl_plain, columns, dtype)
+        assert repr(got) == repr(want), row
+
+
+# Lopsided rows inside the range, where the reverse pass must pair the terms that cancel.
+_LOPSIDED = (
+    ([1e-6, 100.0], [1e-9, 1e8]),
+    ([10.0, 1e-8], [1e8, 1e-8]),
+    ([73.0, 1e-3], [1e12, 1e-3]),
+    ([2.0, 1e-6], [1e12, 1e-5]),
+    ([9.99, 5.7], [9.99, 1e-12]),
+)
+
+
+@pytest.mark.parametrize("dtype", _DTYPES)
+@pytest.mark.parametrize(("a", "b"), _LOPSIDED)
+def test_lopsided_rows_keep_their_slopes(
+    a: list[float], b: list[float], dtype: lucid.dtype
+) -> None:
+    _assert_matches(*_DIRICHLET, [[a], [b]], dtype)
 
 
 _SPECIAL = (0.0, math.inf, math.nan, -1.0)
