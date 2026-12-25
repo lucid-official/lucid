@@ -7,6 +7,14 @@ with Heun's method, without a tokenizer, a VAE or any pretraining.
 
 from lucid.models.generative.jit._config import JiTConfig
 from lucid.models.generative.jit._model import JiTForImageGeneration, JiTModel, JiTOutput
+from lucid.models.generative.jit._weights import (
+    JiTBase16Weights,
+    JiTBase32Weights,
+    JiTHuge16Weights,
+    JiTHuge32Weights,
+    JiTLarge16Weights,
+    JiTLarge32Weights,
+)
 from lucid.models.generative.jit._pretrained import (
     jit_base_16,
     jit_base_32,
@@ -29,6 +37,12 @@ from lucid.models.generative.jit._pretrained import (
 )
 
 __all__ = [
+    "JiTBase16Weights",
+    "JiTBase32Weights",
+    "JiTLarge16Weights",
+    "JiTLarge32Weights",
+    "JiTHuge16Weights",
+    "JiTHuge32Weights",
     "JiTConfig",
     "JiTModel",
     "JiTForImageGeneration",

@@ -69,8 +69,7 @@ def _rotary_tables(side: int, head_dim: int, context: int) -> tuple[Tensor, Tens
 def _xavier_as_matrix_(weight: Tensor) -> None:
     """Xavier-uniform over ``(out, rest)`` — a convolution kernel flattened."""
     flat = lucid.empty(
-        (int(weight.shape[0]), int(weight.numel() // weight.shape[0])),
-        device=weight.device.type,
+        (int(weight.shape[0]), int(weight.numel() // weight.shape[0])), device=weight.device.type
     )
     nn.init.xavier_uniform_(flat)
     weight.copy_(flat.reshape(weight.shape))
@@ -129,12 +128,7 @@ class _JiTBlock(nn.Module):
         h = config.hidden_size
         self.norm1 = _rms_norm(h)
         self.attn = RotaryAttention(
-            h,
-            config.num_heads,
-            _rms_norm,
-            attn_fp32=True,
-            interleaved=True,
-            proj_dropout=dropout,
+            h, config.num_heads, _rms_norm, attn_fp32=True, interleaved=True, proj_dropout=dropout
         )
         self.norm2 = _rms_norm(h)
         self.mlp = _SwiGLU(h, config.swiglu_hidden_size, dropout)

@@ -5,9 +5,9 @@ network and as a ``_gen`` model that also carries the objective and the
 sampler.  H10 forbids the paper's single-letter sizes, so ``L/16`` is
 ``jit_large_16``.
 
-The authors publish checkpoints for ``B``, ``L`` and ``H`` at 256 and 512
-pixels, which Lucid does not host yet; the giant models and ``B/64`` appear
-in the paper only.  ``pretrained=True`` is refused in every case.
+``pretrained=True`` loads the checkpoints the authors publish for ``B``, ``L``
+and ``H`` at 256 and 512 pixels.  The giant models and ``B/64`` appear in the
+paper only, so there it is refused.
 
 The guidance scales are those behind the paper's reported numbers, over the
 interval ``(0.1, 1)``; none is published for ``G/32`` or ``B/64``, which are
@@ -15,12 +15,21 @@ left unguided.
 """
 
 from dataclasses import replace
-from typing import NoReturn
 
+import lucid.weights as weights_mod
 from lucid.models._registry import register_model
 from lucid.models._utils._common import apply_overrides, reject_unavailable_pretrained
 from lucid.models.generative.jit._config import JiTConfig
 from lucid.models.generative.jit._model import JiTForImageGeneration, JiTModel
+from lucid.models.generative.jit._weights import (
+    JiTBase16Weights,
+    JiTBase32Weights,
+    JiTHuge16Weights,
+    JiTHuge32Weights,
+    JiTLarge16Weights,
+    JiTLarge32Weights,
+)
+from lucid.weights import WeightsEnum
 
 __all__ = [
     "jit_base_16",
@@ -55,12 +64,7 @@ _CFG_BASE_64 = replace(
     guidance_interval=(0.0, 1.0),
 )
 _CFG_LARGE_16 = replace(
-    _CFG_BASE_16,
-    hidden_size=1024,
-    depth=24,
-    num_heads=16,
-    in_context_start=8,
-    guidance_scale=2.4,
+    _CFG_BASE_16, hidden_size=1024, depth=24, num_heads=16, in_context_start=8, guidance_scale=2.4
 )
 _CFG_LARGE_32 = replace(
     _CFG_LARGE_16, sample_size=512, patch_size=32, noise_scale=2.0, guidance_scale=2.5
@@ -77,11 +81,7 @@ _CFG_HUGE_16 = replace(
 _CFG_HUGE_32 = replace(
     _CFG_HUGE_16, sample_size=512, patch_size=32, noise_scale=2.0, guidance_scale=2.3
 )
-_CFG_GIANT_16 = replace(
-    _CFG_HUGE_16,
-    hidden_size=1664,
-    depth=40,
-)
+_CFG_GIANT_16 = replace(_CFG_HUGE_16, hidden_size=1664, depth=40)
 _CFG_GIANT_32 = replace(
     _CFG_GIANT_16,
     sample_size=512,
@@ -92,12 +92,17 @@ _CFG_GIANT_32 = replace(
 )
 
 
-def _refuse_unhosted(name: str) -> NoReturn:
-    """Refuse ``pretrained=True`` for a checkpoint the authors release and Lucid does not host."""
-    raise NotImplementedError(
-        f"The authors publish weights for ``{name}``, which Lucid does not host yet; "
-        f"``{name}(pretrained=True)`` cannot be honoured."
-    )
+def _loaded[M: JiTModel | JiTForImageGeneration](
+    model: M, entry: WeightsEnum | None, name: str
+) -> M:
+    """``model``, its network filled from ``entry`` when there is one.
+
+    A checkpoint holds the network alone, so both forms of a variant share it.
+    """
+    if entry is not None:
+        network = model.jit if isinstance(model, JiTForImageGeneration) else model
+        weights_mod.load_weight_entry(network, entry, name=name)
+    return model
 
 
 @register_model(
@@ -109,13 +114,17 @@ def _refuse_unhosted(name: str) -> NoReturn:
     params=131_123_712,
     summary="auto",
 )
-def jit_base_16(pretrained: bool = False, **overrides: object) -> JiTModel:
+def jit_base_16(
+    pretrained: bool | str = False, *, weights: JiTBase16Weights | None = None, **overrides: object
+) -> JiTModel:
     """JiT ``B/16`` — 12 blocks, width 768, 16px patches of a 256px image.
 
     Parameters
     ----------
-    pretrained : bool, default=False
-        ``True`` raises ``NotImplementedError``: Lucid does not host the ``B/16`` weights yet.
+    pretrained : bool or str, default=False
+        ``True`` or ``"IMAGENET1K_256"`` loads the released ``B/16`` weights.
+    weights : JiTBase16Weights or None, optional, keyword-only
+        An explicit tag, taking precedence over ``pretrained``.
     **overrides : object
         :class:`JiTConfig` fields to change from ``B/16``.
 
@@ -128,7 +137,8 @@ def jit_base_16(pretrained: bool = False, **overrides: object) -> JiTModel:
     -----
     Reference: Li and He, arXiv:2511.13720, 2025.  12 blocks, width 768, 12 heads,
     bottleneck 128, class tokens from block 4, noise scale 1; the paper
-    reports 131M parameters.  Guidance defaults to 3.0 over ``(0.1, 1)``, the paper's published setting.
+    reports 131M parameters.  Guidance defaults to 3.0 over ``(0.1, 1)``, the
+    scale behind the paper's figure.
 
     Examples
     --------
@@ -137,9 +147,8 @@ def jit_base_16(pretrained: bool = False, **overrides: object) -> JiTModel:
     >>> config.depth, config.hidden_size, config.patch_size
     (12, 768, 16)
     """
-    if pretrained:
-        _refuse_unhosted("jit_base_16")
-    return JiTModel(apply_overrides(_CFG_BASE_16, overrides))
+    entry = weights_mod.resolve_weights(JiTBase16Weights, pretrained, weights)
+    return _loaded(JiTModel(apply_overrides(_CFG_BASE_16, overrides)), entry, "jit_base_16")
 
 
 @register_model(
@@ -151,13 +160,17 @@ def jit_base_16(pretrained: bool = False, **overrides: object) -> JiTModel:
     params=133_190_400,
     summary="auto",
 )
-def jit_base_32(pretrained: bool = False, **overrides: object) -> JiTModel:
+def jit_base_32(
+    pretrained: bool | str = False, *, weights: JiTBase32Weights | None = None, **overrides: object
+) -> JiTModel:
     """JiT ``B/32`` — 12 blocks, width 768, 32px patches of a 512px image.
 
     Parameters
     ----------
-    pretrained : bool, default=False
-        ``True`` raises ``NotImplementedError``: Lucid does not host the ``B/32`` weights yet.
+    pretrained : bool or str, default=False
+        ``True`` or ``"IMAGENET1K_512"`` loads the released ``B/32`` weights.
+    weights : JiTBase32Weights or None, optional, keyword-only
+        An explicit tag, taking precedence over ``pretrained``.
     **overrides : object
         :class:`JiTConfig` fields to change from ``B/32``.
 
@@ -170,7 +183,8 @@ def jit_base_32(pretrained: bool = False, **overrides: object) -> JiTModel:
     -----
     Reference: Li and He, arXiv:2511.13720, 2025.  12 blocks, width 768, 12 heads,
     bottleneck 128, class tokens from block 4, noise scale 2; the paper
-    reports 133M parameters.  Guidance defaults to 3.0 over ``(0.1, 1)``, the paper's published setting.
+    reports 133M parameters.  Guidance defaults to 3.0 over ``(0.1, 1)``, the
+    scale behind the paper's figure.
 
     Examples
     --------
@@ -179,9 +193,8 @@ def jit_base_32(pretrained: bool = False, **overrides: object) -> JiTModel:
     >>> config.depth, config.hidden_size, config.patch_size
     (12, 768, 32)
     """
-    if pretrained:
-        _refuse_unhosted("jit_base_32")
-    return JiTModel(apply_overrides(_CFG_BASE_32, overrides))
+    entry = weights_mod.resolve_weights(JiTBase32Weights, pretrained, weights)
+    return _loaded(JiTModel(apply_overrides(_CFG_BASE_32, overrides)), entry, "jit_base_32")
 
 
 @register_model(
@@ -214,7 +227,8 @@ def jit_base_64(pretrained: bool = False, **overrides: object) -> JiTModel:
     bottleneck 128, class tokens from block 4, noise scale 4; the paper
     reports 141M parameters.
 
-    ``B/64`` is in the paper only, not in the released code.  No guidance scale is published for ``B/64``, so it is left unguided.
+    ``B/64`` is in the paper only, not in the released code.  No guidance
+    scale is published for ``B/64``, so it is left unguided.
 
     Examples
     --------
@@ -237,13 +251,17 @@ def jit_base_64(pretrained: bool = False, **overrides: object) -> JiTModel:
     params=458_877_664,
     summary="auto",
 )
-def jit_large_16(pretrained: bool = False, **overrides: object) -> JiTModel:
+def jit_large_16(
+    pretrained: bool | str = False, *, weights: JiTLarge16Weights | None = None, **overrides: object
+) -> JiTModel:
     """JiT ``L/16`` — 24 blocks, width 1024, 16px patches of a 256px image.
 
     Parameters
     ----------
-    pretrained : bool, default=False
-        ``True`` raises ``NotImplementedError``: Lucid does not host the ``L/16`` weights yet.
+    pretrained : bool or str, default=False
+        ``True`` or ``"IMAGENET1K_256"`` loads the released ``L/16`` weights.
+    weights : JiTLarge16Weights or None, optional, keyword-only
+        An explicit tag, taking precedence over ``pretrained``.
     **overrides : object
         :class:`JiTConfig` fields to change from ``L/16``.
 
@@ -256,7 +274,8 @@ def jit_large_16(pretrained: bool = False, **overrides: object) -> JiTModel:
     -----
     Reference: Li and He, arXiv:2511.13720, 2025.  24 blocks, width 1024, 16 heads,
     bottleneck 128, class tokens from block 8, noise scale 1; the paper
-    reports 459M parameters.  Guidance defaults to 2.4 over ``(0.1, 1)``, the paper's published setting.
+    reports 459M parameters.  Guidance defaults to 2.4 over ``(0.1, 1)``, the
+    scale behind the paper's figure.
 
     Examples
     --------
@@ -266,9 +285,8 @@ def jit_large_16(pretrained: bool = False, **overrides: object) -> JiTModel:
     >>> model.config.patch_size
     16
     """
-    if pretrained:
-        _refuse_unhosted("jit_large_16")
-    return JiTModel(apply_overrides(_CFG_LARGE_16, overrides))
+    entry = weights_mod.resolve_weights(JiTLarge16Weights, pretrained, weights)
+    return _loaded(JiTModel(apply_overrides(_CFG_LARGE_16, overrides)), entry, "jit_large_16")
 
 
 @register_model(
@@ -280,13 +298,17 @@ def jit_large_16(pretrained: bool = False, **overrides: object) -> JiTModel:
     params=461_534_176,
     summary="auto",
 )
-def jit_large_32(pretrained: bool = False, **overrides: object) -> JiTModel:
+def jit_large_32(
+    pretrained: bool | str = False, *, weights: JiTLarge32Weights | None = None, **overrides: object
+) -> JiTModel:
     """JiT ``L/32`` — 24 blocks, width 1024, 32px patches of a 512px image.
 
     Parameters
     ----------
-    pretrained : bool, default=False
-        ``True`` raises ``NotImplementedError``: Lucid does not host the ``L/32`` weights yet.
+    pretrained : bool or str, default=False
+        ``True`` or ``"IMAGENET1K_512"`` loads the released ``L/32`` weights.
+    weights : JiTLarge32Weights or None, optional, keyword-only
+        An explicit tag, taking precedence over ``pretrained``.
     **overrides : object
         :class:`JiTConfig` fields to change from ``L/32``.
 
@@ -299,7 +321,8 @@ def jit_large_32(pretrained: bool = False, **overrides: object) -> JiTModel:
     -----
     Reference: Li and He, arXiv:2511.13720, 2025.  24 blocks, width 1024, 16 heads,
     bottleneck 128, class tokens from block 8, noise scale 2; the paper
-    reports 462M parameters.  Guidance defaults to 2.5 over ``(0.1, 1)``, the paper's published setting.
+    reports 462M parameters.  Guidance defaults to 2.5 over ``(0.1, 1)``, the
+    scale behind the paper's figure.
 
     Examples
     --------
@@ -309,9 +332,8 @@ def jit_large_32(pretrained: bool = False, **overrides: object) -> JiTModel:
     >>> model.config.patch_size
     32
     """
-    if pretrained:
-        _refuse_unhosted("jit_large_32")
-    return JiTModel(apply_overrides(_CFG_LARGE_32, overrides))
+    entry = weights_mod.resolve_weights(JiTLarge32Weights, pretrained, weights)
+    return _loaded(JiTModel(apply_overrides(_CFG_LARGE_32, overrides)), entry, "jit_large_32")
 
 
 @register_model(
@@ -323,13 +345,17 @@ def jit_large_32(pretrained: bool = False, **overrides: object) -> JiTModel:
     params=952_514_368,
     summary="auto",
 )
-def jit_huge_16(pretrained: bool = False, **overrides: object) -> JiTModel:
+def jit_huge_16(
+    pretrained: bool | str = False, *, weights: JiTHuge16Weights | None = None, **overrides: object
+) -> JiTModel:
     """JiT ``H/16`` — 32 blocks, width 1280, 16px patches of a 256px image.
 
     Parameters
     ----------
-    pretrained : bool, default=False
-        ``True`` raises ``NotImplementedError``: Lucid does not host the ``H/16`` weights yet.
+    pretrained : bool or str, default=False
+        ``True`` or ``"IMAGENET1K_256"`` loads the released ``H/16`` weights.
+    weights : JiTHuge16Weights or None, optional, keyword-only
+        An explicit tag, taking precedence over ``pretrained``.
     **overrides : object
         :class:`JiTConfig` fields to change from ``H/16``.
 
@@ -342,7 +368,8 @@ def jit_huge_16(pretrained: bool = False, **overrides: object) -> JiTModel:
     -----
     Reference: Li and He, arXiv:2511.13720, 2025.  32 blocks, width 1280, 16 heads,
     bottleneck 256, class tokens from block 10, noise scale 1; the paper
-    reports 953M parameters.  Guidance defaults to 2.2 over ``(0.1, 1)``, the paper's published setting.
+    reports 953M parameters.  Guidance defaults to 2.2 over ``(0.1, 1)``, the
+    scale behind the paper's figure.
 
     Examples
     --------
@@ -352,9 +379,8 @@ def jit_huge_16(pretrained: bool = False, **overrides: object) -> JiTModel:
     >>> model.config.patch_size
     16
     """
-    if pretrained:
-        _refuse_unhosted("jit_huge_16")
-    return JiTModel(apply_overrides(_CFG_HUGE_16, overrides))
+    entry = weights_mod.resolve_weights(JiTHuge16Weights, pretrained, weights)
+    return _loaded(JiTModel(apply_overrides(_CFG_HUGE_16, overrides)), entry, "jit_huge_16")
 
 
 @register_model(
@@ -366,13 +392,17 @@ def jit_huge_16(pretrained: bool = False, **overrides: object) -> JiTModel:
     params=956_055_616,
     summary="auto",
 )
-def jit_huge_32(pretrained: bool = False, **overrides: object) -> JiTModel:
+def jit_huge_32(
+    pretrained: bool | str = False, *, weights: JiTHuge32Weights | None = None, **overrides: object
+) -> JiTModel:
     """JiT ``H/32`` — 32 blocks, width 1280, 32px patches of a 512px image.
 
     Parameters
     ----------
-    pretrained : bool, default=False
-        ``True`` raises ``NotImplementedError``: Lucid does not host the ``H/32`` weights yet.
+    pretrained : bool or str, default=False
+        ``True`` or ``"IMAGENET1K_512"`` loads the released ``H/32`` weights.
+    weights : JiTHuge32Weights or None, optional, keyword-only
+        An explicit tag, taking precedence over ``pretrained``.
     **overrides : object
         :class:`JiTConfig` fields to change from ``H/32``.
 
@@ -385,7 +415,8 @@ def jit_huge_32(pretrained: bool = False, **overrides: object) -> JiTModel:
     -----
     Reference: Li and He, arXiv:2511.13720, 2025.  32 blocks, width 1280, 16 heads,
     bottleneck 256, class tokens from block 10, noise scale 2; the paper
-    reports 956M parameters.  Guidance defaults to 2.3 over ``(0.1, 1)``, the paper's published setting.
+    reports 956M parameters.  Guidance defaults to 2.3 over ``(0.1, 1)``, the
+    scale behind the paper's figure.
 
     Examples
     --------
@@ -395,9 +426,8 @@ def jit_huge_32(pretrained: bool = False, **overrides: object) -> JiTModel:
     >>> model.config.patch_size
     32
     """
-    if pretrained:
-        _refuse_unhosted("jit_huge_32")
-    return JiTModel(apply_overrides(_CFG_HUGE_32, overrides))
+    entry = weights_mod.resolve_weights(JiTHuge32Weights, pretrained, weights)
+    return _loaded(JiTModel(apply_overrides(_CFG_HUGE_32, overrides)), entry, "jit_huge_32")
 
 
 @register_model(
@@ -430,7 +460,8 @@ def jit_giant_16(pretrained: bool = False, **overrides: object) -> JiTModel:
     bottleneck 256, class tokens from block 10, noise scale 1; the paper
     reports 2B parameters.
 
-    ``G/16`` is in the paper only, not in the released code.  Guidance defaults to 2.2 over ``(0.1, 1)``, the scale the paper's Figure 8 gives.
+    ``G/16`` is in the paper only, not in the released code.  Guidance
+    defaults to 2.2 over ``(0.1, 1)``, the scale the paper's Figure 8 gives.
 
     Examples
     --------
@@ -475,7 +506,8 @@ def jit_giant_32(pretrained: bool = False, **overrides: object) -> JiTModel:
     bottleneck 256, class tokens from block 10, noise scale 2; the paper
     reports 2B parameters.
 
-    ``G/32`` is in the paper only, not in the released code.  No guidance scale is published for ``G/32``, so it is left unguided.
+    ``G/32`` is in the paper only, not in the released code.  No guidance
+    scale is published for ``G/32``, so it is left unguided.
 
     Examples
     --------
@@ -499,13 +531,17 @@ def jit_giant_32(pretrained: bool = False, **overrides: object) -> JiTModel:
     params=131_123_712,
     summary="auto",
 )
-def jit_base_16_gen(pretrained: bool = False, **overrides: object) -> JiTForImageGeneration:
+def jit_base_16_gen(
+    pretrained: bool | str = False, *, weights: JiTBase16Weights | None = None, **overrides: object
+) -> JiTForImageGeneration:
     """:func:`jit_base_16` with the training objective and the sampler.
 
     Parameters
     ----------
-    pretrained : bool, default=False
-        As for :func:`jit_base_16`: ``True`` raises ``NotImplementedError``.
+    pretrained : bool or str, default=False
+        As for :func:`jit_base_16`; the checkpoint holds the network alone.
+    weights : JiTBase16Weights or None, optional, keyword-only
+        As for :func:`jit_base_16`.
     **overrides : object
         :class:`JiTConfig` fields to change from ``B/16``.
 
@@ -527,9 +563,10 @@ def jit_base_16_gen(pretrained: bool = False, **overrides: object) -> JiTForImag
     >>> model.generate(steps=2).samples.shape
     (1, 3, 32, 32)
     """
-    if pretrained:
-        _refuse_unhosted("jit_base_16_gen")
-    return JiTForImageGeneration(apply_overrides(_CFG_BASE_16, overrides))
+    entry = weights_mod.resolve_weights(JiTBase16Weights, pretrained, weights)
+    return _loaded(
+        JiTForImageGeneration(apply_overrides(_CFG_BASE_16, overrides)), entry, "jit_base_16_gen"
+    )
 
 
 @register_model(
@@ -541,13 +578,17 @@ def jit_base_16_gen(pretrained: bool = False, **overrides: object) -> JiTForImag
     params=133_190_400,
     summary="auto",
 )
-def jit_base_32_gen(pretrained: bool = False, **overrides: object) -> JiTForImageGeneration:
+def jit_base_32_gen(
+    pretrained: bool | str = False, *, weights: JiTBase32Weights | None = None, **overrides: object
+) -> JiTForImageGeneration:
     """:func:`jit_base_32` with the training objective and the sampler.
 
     Parameters
     ----------
-    pretrained : bool, default=False
-        As for :func:`jit_base_32`: ``True`` raises ``NotImplementedError``.
+    pretrained : bool or str, default=False
+        As for :func:`jit_base_32`; the checkpoint holds the network alone.
+    weights : JiTBase32Weights or None, optional, keyword-only
+        As for :func:`jit_base_32`.
     **overrides : object
         :class:`JiTConfig` fields to change from ``B/32``.
 
@@ -569,9 +610,10 @@ def jit_base_32_gen(pretrained: bool = False, **overrides: object) -> JiTForImag
     >>> model.generate(steps=2).samples.shape
     (1, 3, 64, 64)
     """
-    if pretrained:
-        _refuse_unhosted("jit_base_32_gen")
-    return JiTForImageGeneration(apply_overrides(_CFG_BASE_32, overrides))
+    entry = weights_mod.resolve_weights(JiTBase32Weights, pretrained, weights)
+    return _loaded(
+        JiTForImageGeneration(apply_overrides(_CFG_BASE_32, overrides)), entry, "jit_base_32_gen"
+    )
 
 
 @register_model(
@@ -625,13 +667,17 @@ def jit_base_64_gen(pretrained: bool = False, **overrides: object) -> JiTForImag
     params=458_877_664,
     summary="auto",
 )
-def jit_large_16_gen(pretrained: bool = False, **overrides: object) -> JiTForImageGeneration:
+def jit_large_16_gen(
+    pretrained: bool | str = False, *, weights: JiTLarge16Weights | None = None, **overrides: object
+) -> JiTForImageGeneration:
     """:func:`jit_large_16` with the training objective and the sampler.
 
     Parameters
     ----------
-    pretrained : bool, default=False
-        As for :func:`jit_large_16`: ``True`` raises ``NotImplementedError``.
+    pretrained : bool or str, default=False
+        As for :func:`jit_large_16`; the checkpoint holds the network alone.
+    weights : JiTLarge16Weights or None, optional, keyword-only
+        As for :func:`jit_large_16`.
     **overrides : object
         :class:`JiTConfig` fields to change from ``L/16``.
 
@@ -653,9 +699,10 @@ def jit_large_16_gen(pretrained: bool = False, **overrides: object) -> JiTForIma
     >>> model.generate(steps=2).samples.shape
     (1, 3, 32, 32)
     """
-    if pretrained:
-        _refuse_unhosted("jit_large_16_gen")
-    return JiTForImageGeneration(apply_overrides(_CFG_LARGE_16, overrides))
+    entry = weights_mod.resolve_weights(JiTLarge16Weights, pretrained, weights)
+    return _loaded(
+        JiTForImageGeneration(apply_overrides(_CFG_LARGE_16, overrides)), entry, "jit_large_16_gen"
+    )
 
 
 @register_model(
@@ -667,13 +714,17 @@ def jit_large_16_gen(pretrained: bool = False, **overrides: object) -> JiTForIma
     params=461_534_176,
     summary="auto",
 )
-def jit_large_32_gen(pretrained: bool = False, **overrides: object) -> JiTForImageGeneration:
+def jit_large_32_gen(
+    pretrained: bool | str = False, *, weights: JiTLarge32Weights | None = None, **overrides: object
+) -> JiTForImageGeneration:
     """:func:`jit_large_32` with the training objective and the sampler.
 
     Parameters
     ----------
-    pretrained : bool, default=False
-        As for :func:`jit_large_32`: ``True`` raises ``NotImplementedError``.
+    pretrained : bool or str, default=False
+        As for :func:`jit_large_32`; the checkpoint holds the network alone.
+    weights : JiTLarge32Weights or None, optional, keyword-only
+        As for :func:`jit_large_32`.
     **overrides : object
         :class:`JiTConfig` fields to change from ``L/32``.
 
@@ -695,9 +746,10 @@ def jit_large_32_gen(pretrained: bool = False, **overrides: object) -> JiTForIma
     >>> model.generate(steps=2).samples.shape
     (1, 3, 64, 64)
     """
-    if pretrained:
-        _refuse_unhosted("jit_large_32_gen")
-    return JiTForImageGeneration(apply_overrides(_CFG_LARGE_32, overrides))
+    entry = weights_mod.resolve_weights(JiTLarge32Weights, pretrained, weights)
+    return _loaded(
+        JiTForImageGeneration(apply_overrides(_CFG_LARGE_32, overrides)), entry, "jit_large_32_gen"
+    )
 
 
 @register_model(
@@ -709,13 +761,17 @@ def jit_large_32_gen(pretrained: bool = False, **overrides: object) -> JiTForIma
     params=952_514_368,
     summary="auto",
 )
-def jit_huge_16_gen(pretrained: bool = False, **overrides: object) -> JiTForImageGeneration:
+def jit_huge_16_gen(
+    pretrained: bool | str = False, *, weights: JiTHuge16Weights | None = None, **overrides: object
+) -> JiTForImageGeneration:
     """:func:`jit_huge_16` with the training objective and the sampler.
 
     Parameters
     ----------
-    pretrained : bool, default=False
-        As for :func:`jit_huge_16`: ``True`` raises ``NotImplementedError``.
+    pretrained : bool or str, default=False
+        As for :func:`jit_huge_16`; the checkpoint holds the network alone.
+    weights : JiTHuge16Weights or None, optional, keyword-only
+        As for :func:`jit_huge_16`.
     **overrides : object
         :class:`JiTConfig` fields to change from ``H/16``.
 
@@ -737,9 +793,10 @@ def jit_huge_16_gen(pretrained: bool = False, **overrides: object) -> JiTForImag
     >>> model.generate(steps=2).samples.shape
     (1, 3, 32, 32)
     """
-    if pretrained:
-        _refuse_unhosted("jit_huge_16_gen")
-    return JiTForImageGeneration(apply_overrides(_CFG_HUGE_16, overrides))
+    entry = weights_mod.resolve_weights(JiTHuge16Weights, pretrained, weights)
+    return _loaded(
+        JiTForImageGeneration(apply_overrides(_CFG_HUGE_16, overrides)), entry, "jit_huge_16_gen"
+    )
 
 
 @register_model(
@@ -751,13 +808,17 @@ def jit_huge_16_gen(pretrained: bool = False, **overrides: object) -> JiTForImag
     params=956_055_616,
     summary="auto",
 )
-def jit_huge_32_gen(pretrained: bool = False, **overrides: object) -> JiTForImageGeneration:
+def jit_huge_32_gen(
+    pretrained: bool | str = False, *, weights: JiTHuge32Weights | None = None, **overrides: object
+) -> JiTForImageGeneration:
     """:func:`jit_huge_32` with the training objective and the sampler.
 
     Parameters
     ----------
-    pretrained : bool, default=False
-        As for :func:`jit_huge_32`: ``True`` raises ``NotImplementedError``.
+    pretrained : bool or str, default=False
+        As for :func:`jit_huge_32`; the checkpoint holds the network alone.
+    weights : JiTHuge32Weights or None, optional, keyword-only
+        As for :func:`jit_huge_32`.
     **overrides : object
         :class:`JiTConfig` fields to change from ``H/32``.
 
@@ -779,9 +840,10 @@ def jit_huge_32_gen(pretrained: bool = False, **overrides: object) -> JiTForImag
     >>> model.generate(steps=2).samples.shape
     (1, 3, 64, 64)
     """
-    if pretrained:
-        _refuse_unhosted("jit_huge_32_gen")
-    return JiTForImageGeneration(apply_overrides(_CFG_HUGE_32, overrides))
+    entry = weights_mod.resolve_weights(JiTHuge32Weights, pretrained, weights)
+    return _loaded(
+        JiTForImageGeneration(apply_overrides(_CFG_HUGE_32, overrides)), entry, "jit_huge_32_gen"
+    )
 
 
 @register_model(

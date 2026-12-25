@@ -9,15 +9,12 @@ import pytest
 
 import lucid
 import lucid.nn as nn
+import lucid.weights as weights_mod
 from lucid.models import create_model, list_models
-from lucid.models.generative.jit import (
-    JiTConfig,
-    JiTForImageGeneration,
-    JiTModel,
-    jit_base_16,
-)
+from lucid.models.generative.jit import JiTConfig, JiTForImageGeneration, JiTModel, jit_base_16
 from lucid.nn._shadow import shadow_alloc
 from lucid.test._helpers.compare import assert_close
+from lucid.weights import WeightEntry, WeightsEnum
 
 _TINY: dict[str, object] = dict(
     sample_size=8,
@@ -62,11 +59,7 @@ def _randomise(module: nn.Module, seed: int = 1) -> None:
 def _inputs(device: str = "cpu") -> tuple[lucid.Tensor, lucid.Tensor, lucid.Tensor]:
     lucid.manual_seed(2)
     x = lucid.randn(2, 3, 8, 8).to(device)
-    return (
-        x,
-        lucid.tensor([0.2, 0.7], device=device),
-        lucid.tensor([1, 3], device=device).long(),
-    )
+    return (x, lucid.tensor([0.2, 0.7], device=device), lucid.tensor([1, 3], device=device).long())
 
 
 # ── variants ──────────────────────────────────────────────────────────────
@@ -108,15 +101,40 @@ def test_a_variant_has_the_paper_settings_and_parameters(name: str) -> None:
     assert round(built / 1e9) == 2 if paper == 2000 else round(built / 1e6) == paper
 
 
-@pytest.mark.parametrize(
-    ("name", "published"), [("jit_base_16", True), ("jit_huge_32_gen", True),
-                            ("jit_base_64", False), ("jit_giant_16_gen", False)]
-)  # fmt: skip
-def test_pretrained_is_refused_in_the_right_words(name: str, published: bool) -> None:
-    with pytest.raises(NotImplementedError) as info:
+@pytest.mark.parametrize("name", ["jit_base_64", "jit_giant_16", "jit_giant_32_gen"])
+def test_pretrained_is_refused_where_nothing_was_released(name: str) -> None:
+    with pytest.raises(NotImplementedError, match="No pretrained weights are published"):
         create_model(name, pretrained=True)
-    assert ("Lucid does not host yet" in str(info.value)) is published
-    assert ("No pretrained weights are published" in str(info.value)) is not published
+
+
+@pytest.mark.parametrize(
+    "name", [n for n, row in _VARIANTS.items() if row[9] != 1.0 and row[3] < 40]
+)
+@pytest.mark.parametrize("suffix", ["", "_gen"])
+def test_pretrained_loads_the_released_checkpoint(
+    name: str, suffix: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The factory hands the bare network and its own checkpoint to the loader."""
+    seen: list[tuple[object, WeightEntry]] = []
+
+    def spy(model: object, weights: WeightsEnum, *, name: str) -> None:
+        seen.append((model, weights.entry))
+
+    monkeypatch.setattr(weights_mod, "load_weight_entry", spy)
+    with shadow_alloc():
+        model = create_model(name + suffix, pretrained=True)
+    ((target, entry),) = seen
+    assert target is (model.jit if suffix else model)
+    assert f"/{name.replace('_', '-')}/" in entry.url
+    assert entry.meta["num_params"] == _VARIANTS[name][10]
+    for field, value in entry.requires_config.items():
+        assert getattr(model.config, field) == value
+
+
+def test_pretrained_refuses_another_architecture() -> None:
+    """Refused before the download: neither field shows in a tensor shape."""
+    with pytest.raises(RuntimeError, match="num_heads"):
+        create_model("jit_base_16", pretrained=True, num_heads=6)
 
 
 def test_the_factory_takes_overrides() -> None:
