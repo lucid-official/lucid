@@ -14751,16 +14751,15 @@ def trapezoid(y: Tensor, x: Tensor | None = None, *, dx: _float | None = None, d
     tensor(4.5)
     """
     ...
-def tril_indices(row: _int, col: _int | None = None, offset: _int = 0, *, dtype: DTypeLike = None, device: DeviceLike = None) -> Tensor:
+def tril_indices(row: _int, col: _int, offset: _int = 0, *, dtype: DTypeLike = None, device: DeviceLike = None) -> Tensor:
     r"""Indices of the lower-triangular part of an ``(row, col)`` matrix.
 
     Parameters
     ----------
     row : int
         Number of rows in the matrix being indexed.
-    col : int, optional
-        Number of columns.  ``None`` (default) → ``col = row``
-        (square matrix).
+    col : int
+        Number of columns.
     offset : int, optional
         Diagonal offset.  ``0`` (default) = main diagonal,
         positive = include diagonals above it, negative = exclude
@@ -14778,7 +14777,7 @@ def tril_indices(row: _int, col: _int | None = None, offset: _int = 0, *, dtype:
         column indices, in row-major order.
     """
     ...
-def triu_indices(row: _int, col: _int | None = None, offset: _int = 0, *, dtype: DTypeLike = None, device: DeviceLike = None) -> Tensor:
+def triu_indices(row: _int, col: _int, offset: _int = 0, *, dtype: DTypeLike = None, device: DeviceLike = None) -> Tensor:
     r"""Indices of the upper-triangular part of an ``(row, col)`` matrix.
 
     Mirrors :func:`tril_indices` with the inequality flipped — keeps
@@ -14788,8 +14787,8 @@ def triu_indices(row: _int, col: _int | None = None, offset: _int = 0, *, dtype:
     ----------
     row : int
         Number of rows in the matrix being indexed.
-    col : int, optional
-        Number of columns.  ``None`` (default) → ``col = row``.
+    col : int
+        Column count of that matrix; pass ``row`` again for a square one.
     offset : int, optional
         Diagonal offset.  ``0`` (default) = main diagonal,
         positive = exclude diagonals close to the main one,

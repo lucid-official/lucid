@@ -933,14 +933,7 @@ def take_along_dim(input: Tensor, indices: Tensor, dim: int | None = None) -> Te
 
 
 def _triangle_indices(
-    op: str,
-    row: int,
-    col: int | None,
-    offset: int,
-    *,
-    lower: bool,
-    dtype: DTypeLike,
-    device: DeviceLike,
+    op: str, row: int, col: int, offset: int, *, lower: bool, dtype: DTypeLike, device: DeviceLike
 ) -> Tensor:
     """The ``(2, N)`` coordinates where ``j - i <= offset`` (``lower``) or
     ``>= offset`` holds in a ``(row, col)`` matrix, in row-major order.
@@ -949,7 +942,7 @@ def _triangle_indices(
     — a size known before any value is read, so no device round trip.
     """
     row = _as_int(op, "row", row)
-    col = row if col is None else _as_int(op, "col", col)
+    col = _as_int(op, "col", col)
     offset = _as_int(op, "offset", offset)
     rows = lucid.arange(row, dtype=lucid.int64, device="cpu").reshape(row, 1)
     cols = lucid.arange(col, dtype=lucid.int64, device="cpu").reshape(1, col)
@@ -961,12 +954,7 @@ def _triangle_indices(
 
 
 def tril_indices(
-    row: int,
-    col: int | None = None,
-    offset: int = 0,
-    *,
-    dtype: DTypeLike = None,
-    device: DeviceLike = None,
+    row: int, col: int, offset: int = 0, *, dtype: DTypeLike = None, device: DeviceLike = None
 ) -> Tensor:
     """Indices of the lower-triangular part of an ``(row, col)`` matrix.
 
@@ -974,9 +962,8 @@ def tril_indices(
     ----------
     row : int
         Number of rows in the matrix being indexed.
-    col : int, optional
-        Number of columns.  ``None`` (default) → ``col = row``
-        (square matrix).
+    col : int
+        Number of columns.
     offset : int, optional
         Diagonal offset.  ``0`` (default) = main diagonal,
         positive = include diagonals above it, negative = exclude
@@ -999,12 +986,7 @@ def tril_indices(
 
 
 def triu_indices(
-    row: int,
-    col: int | None = None,
-    offset: int = 0,
-    *,
-    dtype: DTypeLike = None,
-    device: DeviceLike = None,
+    row: int, col: int, offset: int = 0, *, dtype: DTypeLike = None, device: DeviceLike = None
 ) -> Tensor:
     """Indices of the upper-triangular part of an ``(row, col)`` matrix.
 
@@ -1015,8 +997,8 @@ def triu_indices(
     ----------
     row : int
         Number of rows in the matrix being indexed.
-    col : int, optional
-        Number of columns.  ``None`` (default) → ``col = row``.
+    col : int
+        Column count of that matrix; pass ``row`` again for a square one.
     offset : int, optional
         Diagonal offset.  ``0`` (default) = main diagonal,
         positive = exclude diagonals close to the main one,

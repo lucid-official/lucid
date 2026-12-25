@@ -29,6 +29,8 @@ _CASES: dict[str, Callable[[ModuleType], object]] = {
         0, m.zeros((1, 2), dtype=m.int64), m.ones((1, 2))
     ),
     "histogramdd": lambda m: m.histogramdd(m.ones((3, 2))),
+    "tril_indices": lambda m: m.tril_indices(3),
+    "triu_indices": lambda m: m.triu_indices(3),
     **{
         f"{name}-{label}": lambda m, name=name, dx=dx: getattr(m, name)(m.ones(3), dx=dx)
         for name in ("trapezoid", "cumulative_trapezoid")
