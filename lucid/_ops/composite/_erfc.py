@@ -10,6 +10,7 @@ import math
 from typing import final, override
 
 import lucid
+from lucid._C import engine as _C_engine
 from lucid._ops.composite._opmath import _in_float32, _real
 from lucid._tensor.tensor import Tensor
 from lucid.autograd.function import Function, FunctionCtx
@@ -151,9 +152,11 @@ def _erfc_slope(x: Tensor) -> Tensor:
     bound = _DOUBLE_BOUND if double else _SINGLE_BOUND
     steps = _DOUBLE_STEPS if double else _SINGLE_STEPS
     s = lucid.clamp(x, min=-bound, max=bound)
-    # At ±inf the second factor is ``exp(-x²)`` itself: the value is the same 0, and the next
-    # derivative is the reference's ``inf * 0``, which the clamp's zero slope would answer 0.
-    head, rest = _exp_neg_square(s, steps, at=lucid.where(lucid.isinf(x), x, s))
+    # For the next derivative only (``create_graph``; a first backward runs with grad mode off
+    # and does not pay): at ±inf the second factor is ``exp(-x²)`` itself, so that derivative is
+    # the reference's ``inf * 0``, which the clamp's zero slope would answer 0.
+    at = lucid.where(lucid.isinf(x), x, s) if _C_engine.grad_enabled() else None
+    head, rest = _exp_neg_square(s, steps, at=at)
     return head * (rest * _SLOPE_AT_ZERO)
 
 
