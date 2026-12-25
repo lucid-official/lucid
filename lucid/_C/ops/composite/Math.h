@@ -152,6 +152,7 @@ LUCID_API TensorImplPtr frac_op(const TensorImplPtr& a);
 // ── binary compositions ─────────────────────────────────────────────────────
 
 // Quadrant-aware arctangent: $y = \mathrm{atan2}(y_\text{in}, x_\text{in})$.
+// A complex operand is refused (``NotImplementedError``).
 //
 // Composite over :func:`arctan_op` plus :func:`where_op` branches that
 // patch the result with $\pm \pi$ / $\pm \pi/2$ / $0$ corrections based on

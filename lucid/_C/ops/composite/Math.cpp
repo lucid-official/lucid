@@ -30,7 +30,6 @@
 #include "../bfunc/Mul.h"
 #include "../bfunc/Pow.h"
 #include "../bfunc/Sub.h"
-#include "../complex/Imag.h"
 #include "../gfunc/Gfunc.h"
 #include "../ufunc/Arith.h"
 #include "../ufunc/Astype.h"
@@ -61,6 +60,10 @@ const TensorImplPtr& unary_input(const TensorImplPtr& a, const char* op) {
 const OpSchema kFracDtypes = OpSchema{"frac", 1, AmpPolicy::KeepInput, true}
                                  .refusing(kBoolAndSignedIntegers, DtypeRefusal::Kernel)
                                  .refusing_complex();
+
+// ``atan2`` has no complex kernel in the reference either.  Asked of both
+// operands, and never registered, as above.
+const OpSchema kAtan2Dtypes = OpSchema{"atan2", 1, AmpPolicy::KeepInput, true}.refusing_complex();
 
 // The two operands of a binary composite, cast together by its scope.
 std::pair<TensorImplPtr, TensorImplPtr>
@@ -190,16 +193,11 @@ namespace {
 // IEEE-754 sign bit of a floating-point tensor ``t`` as a Bool mask (true for
 // negative values, ``-0.0``, and ``-nan``).  Under an active compile trace,
 // ``_bitcast`` is not traced, so the sign of zero is read via ``1 / t < 0``.
-// A complex64 element bitcast to one 64-bit word has its imaginary lane in the
-// high half, so eagerly the mask is that lane's sign.  A recording reads the
-// lane itself, as complex values have no ordering to compare.
 TensorImplPtr float_signbit_mask(const TensorImplPtr& t) {
     if (compile::current_tracer() != nullptr || t->is_phantom()) {
-        const auto lane = is_complex(t->dtype()) ? imag_op(t) : t;
-        const auto zero = full_like_op(lane, 0.0);
-        return logical_or_op(
-            less_op(lane, zero),
-            logical_and_op(equal_op(lane, zero), less_op(reciprocal_op(lane), zero)));
+        const auto zero = full_like_op(t, 0.0);
+        return logical_or_op(less_op(t, zero),
+                             logical_and_op(equal_op(t, zero), less_op(reciprocal_op(t), zero)));
     }
     NoGradGuard no_grad;
     const Dtype idt = (t->dtype() == Dtype::F16 || t->dtype() == Dtype::BF16)
@@ -219,13 +217,13 @@ TensorImplPtr atan2_op(const TensorImplPtr& y_in, const TensorImplPtr& x_in) {
     constexpr double pi = 3.14159265358979323846;
     if (!y_in || !x_in)
         ErrorBuilder("atan2").fail("null input");
+    check_schema_dtype(kAtan2Dtypes, y_in->dtype());
+    check_schema_dtype(kAtan2Dtypes, x_in->dtype());
     const auto [y_dev, x_dev] = detail::align_binary_devices(y_in, x_in, "atan2");
     const AmpScope amp{"atan2", y_dev->device()};
     const auto [y_amp, x_amp] = cast_operands(amp, y_dev, x_dev);
     auto to_float = [](const TensorImplPtr& t) {
-        return (!is_floating_point(t->dtype()) && !is_complex(t->dtype()))
-                   ? astype_op(t, Dtype::F32)
-                   : t;
+        return is_floating_point(t->dtype()) ? t : astype_op(t, Dtype::F32);
     };
     const TensorImplPtr y = to_float(y_amp);
     const TensorImplPtr x = to_float(x_amp);

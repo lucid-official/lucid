@@ -188,7 +188,7 @@ def _rule_of(name: str, dtype: _C_engine.Dtype) -> tuple[str, str]:
 
 
 #: Ops that refuse and that no ``LUCID_REGISTER_OP`` publishes, so the registry does not list them
-#: (``var``, ``frac``); declared once in the helper every other refusal-aware test reads.
+#: (``var``, ``frac``, ``atan2``); declared once in the helper every other refusal-aware test reads.
 _UNREGISTERED: Final[dict[str, _Rule]] = UNREGISTERED
 
 
@@ -272,6 +272,7 @@ _CALLS: Final[dict[str, _Call]] = {
     "mean": lambda x, real: _E.mean(x(2, 3), [1], False),
     "var": lambda x, real: _E.var(x(2, 3), [1], False),
     "frac": lambda x, real: _E.frac(x(3)),
+    "atan2": lambda x, real: _E.atan2(x(3), x(3)),
     "max_pool1d": lambda x, real: _E.nn.max_pool1d(x(1, 1, 4), 2),
     "max_pool2d": lambda x, real: _E.nn.max_pool2d(x(1, 1, 4, 4), 2, 2),
     "max_pool3d": lambda x, real: _E.nn.max_pool3d(x(1, 1, 4, 4, 4), 2, 2, 2),

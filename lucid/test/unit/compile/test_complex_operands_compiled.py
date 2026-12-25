@@ -19,6 +19,7 @@ import pytest
 
 import lucid
 
+from lucid._C import engine as _C_engine
 from lucid.compile import _tracing
 from lucid.test.unit.compile import _complex_probes as probes
 
@@ -86,13 +87,34 @@ def test_mpsgraph_autodiff_does_not_stand_in(device_gpu_only: str) -> None:
     assert _run(jobs, LUCID_MANUAL_VJP="0") == {}
 
 
-def test_recording_complex_atan2_answers_as_eager(device: str) -> None:
-    """A recording reads the sign from the imaginary lane, as the eager bitcast does."""
-    parts = [(1.0, 1.0), (-1.0, -1.0), (1.0, -0.0), (-1.0, 0.0), (0.0, 0.0), (0.0, -0.0)]
-    values = [complex(re, im) for re, im in parts]
-    y = lucid.tensor(values, dtype=lucid.complex64, device=device)
-    x = lucid.tensor(values[::-1], dtype=lucid.complex64, device=device)
-    want = lucid.atan2(y, x)
-    with lucid.no_grad(), _tracing():
-        got = lucid.atan2(y, x)
-    assert probes._differs(got, want) == ""
+_ATAN2_CALLS = {
+    "atan2": lambda a, b: lucid.atan2(a, b),
+    "arctan2": lambda a, b: lucid.arctan2(a, b),
+    "method": lambda a, b: a.atan2(b),
+    "inplace": lambda a, b: a.clone().atan2_(b),
+}
+
+
+@pytest.mark.parametrize("call", list(_ATAN2_CALLS))
+def test_complex_atan2_is_refused_eager_and_recording(call: str, device: str) -> None:
+    """The reference has no complex ``atan2``; the refusal comes before any trace node."""
+    z = lucid.tensor([1 + 1j, -1 - 1j], dtype=lucid.complex64, device=device)
+    fn = _ATAN2_CALLS[call]
+    refusal = "atan2 does not accept complex64"
+    with pytest.raises(_C_engine.NotImplementedError, match=refusal):
+        fn(z, z)
+    with lucid.no_grad(), _tracing() as tracer:
+        with pytest.raises(_C_engine.NotImplementedError, match=refusal):
+            fn(z, z)
+    # the in-place form's own ``clone`` is the only thing recorded
+    want = ["contiguous"] if call == "inplace" else []
+    assert [node.name for node in tracer.graph.ops] == want
+
+
+@pytest.mark.parametrize("other", [lucid.float32, lucid.int64], ids=["float", "int"])
+def test_atan2_of_a_complex_and_a_real_operand_is_refused(other: lucid.dtype, device: str) -> None:
+    z = lucid.tensor([1 + 1j], dtype=lucid.complex64, device=device)
+    r = lucid.ones((1,), dtype=other, device=device)
+    for a, b in ((z, r), (r, z)):
+        with pytest.raises(_C_engine.NotImplementedError, match="atan2 does not accept complex"):
+            lucid.atan2(a, b)

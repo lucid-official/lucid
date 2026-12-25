@@ -9,7 +9,7 @@ autocast eligibility table -- asks :func:`engine_refusal` instead of listing the
 (op, dtype) pairs again, so the policy has one literal and every other file follows it.
 
 The one exception to "the registry says" is :data:`UNREGISTERED`: the ops that refuse without
-publishing a schema (``var`` builds its own forward, ``frac`` is composed).  They are declared
+publishing a schema (``var`` builds its own forward, ``frac`` and ``atan2`` are composed).  They are declared
 here, once, and the registry pin imports them.
 """
 
@@ -36,11 +36,12 @@ _BOOL_AND_INTS: Final = frozenset({_D.Bool, _D.I8, _D.I16, _D.I32, _D.I64})
 
 #: ``op -> (kind, cast hint, refused dtypes)`` for the ops that refuse and that no
 #: ``LUCID_REGISTER_OP`` publishes, so the registry does not list them: ``var`` builds its own
-#: forward and is reached through ``std`` and ``var`` only, ``frac`` is composed and asks
-#: ``check_schema_dtype`` of a schema of its own that is never registered.
+#: forward and is reached through ``std`` and ``var`` only, ``frac`` and ``atan2`` are composed and
+#: ask ``check_schema_dtype`` of a schema of their own that is never registered.
 UNREGISTERED: Final[dict[str, tuple[str, str, frozenset[_C_engine.Dtype]]]] = {
     "var": ("guard", "a floating dtype, e.g. x.float()", _BOOL_AND_INTS),
     "frac": ("kernel", "a floating dtype, e.g. x.float()", _BOOL_AND_INTS | {_D.C64, _D.C128}),
+    "atan2": ("kernel", "a floating dtype, e.g. x.float()", frozenset({_D.C64, _D.C128})),
 }
 
 
