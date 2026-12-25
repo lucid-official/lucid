@@ -616,6 +616,13 @@ _TABLE: dict[str, _Row] = {
     "tanhshrink-module": _guard("tanhshrink", lambda fw, t, m: fw.nn.Tanhshrink()(t)),
     "vander": _guard("vander", lambda fw, t, m: fw.linalg.vander(t)),
     "vander-columns": _guard("vander", lambda fw, t, m: fw.linalg.vander(t, N=2)),
+    # The solvers whose engine schema declares the bool beside the integers (LCD-1116).
+    "det": _guard("det", lambda fw, t, m: fw.linalg.det(m[:, :2])),
+    "inv": _guard("inv", lambda fw, t, m: fw.linalg.inv(m[:, :2])),
+    "solve": _guard("solve", lambda fw, t, m: fw.linalg.solve(m[:, :2], m[:, :1])),
+    "lu_solve": _guard(
+        "lu_solve", lambda fw, t, m: fw.linalg.lu_solve(m[:, :2], fw.tensor([1, 2]).int(), m[:, :1])
+    ),
     # The channel mask is drawn only when something is dropped: a bool refuses there, as dropout's.
     "feature_alpha_dropout": _guard(
         "feature_alpha_dropout",
