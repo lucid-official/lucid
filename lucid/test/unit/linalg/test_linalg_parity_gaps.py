@@ -221,7 +221,14 @@ def test_householder_product_refuses_more_reflectors_than_columns(
 @pytest.mark.parity
 @pytest.mark.parametrize(
     ("h_shape", "tau_shape"),
-    [((2, 3), (2,)), ((3, 2), (3,)), ((5, 2, 3), (5, 2)), ((3, 2), (2, 2)), ((3,), (1,))],
+    [
+        ((2, 3), (2,)),
+        ((3, 2), (3,)),
+        ((5, 2, 3), (5, 2)),
+        ((3, 2), (2, 2)),
+        ((2, 5, 3), (3, 2)),
+        ((3,), (1,)),
+    ],
 )
 def test_householder_product_refuses_shapes_with_the_reference_class(
     ref: ModuleType, device: str, h_shape: tuple[int, ...], tau_shape: tuple[int, ...]
