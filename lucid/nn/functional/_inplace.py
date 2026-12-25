@@ -65,6 +65,8 @@ def _keep_in_graph(out: Tensor, x: Tensor) -> Tensor:
         return out
     xi = _unwrap(x)
     oi = _unwrap(out)
+    if xi.dtype == _C_engine.C64 or xi.dtype == _C_engine.C128:
+        return _wrap(_keep_complex_in_graph(oi, xi))
     # Graph plumbing, not arithmetic, so it has no row.  Under a Metal
     # autocast ``sum``'s FP32 row copied the whole zero to float32, and the
     # float32 zero beside a float16 ``out`` was refused by ``add``.
@@ -76,6 +78,34 @@ def _keep_in_graph(out: Tensor, x: Tensor) -> Tensor:
         if zero.dtype != oi.dtype:
             zero = _C_engine.astype(zero, oi.dtype)
         return _wrap(_C_engine.add(oi, zero))
+
+
+def _keep_complex_in_graph(
+    oi: _C_engine.TensorImpl, xi: _C_engine.TensorImpl
+) -> _C_engine.TensorImpl:
+    """:func:`_keep_in_graph` for a complex ``x``.
+
+    The real route's ``clip`` and ``relu`` need an ordering, so the zero is
+    built on the two real lanes and rejoined for a complex ``out``.
+    """
+    from lucid._C import engine as _C_engine
+
+    with _autocast_suspended(oi.device):
+        lanes: list[_C_engine.TensorImpl] = []
+        for lane in (_C_engine.real(xi), _C_engine.imag(xi)):
+            safe = _C_engine.nan_to_num(lane, 0.0, 0.0, 0.0)
+            zero = _C_engine.relu(_C_engine.clip(safe, 0.0, 0.0))
+            if zero.shape != oi.shape:
+                zero = _C_engine.sum(zero, [], False)
+            lanes.append(zero)
+        re, im = lanes
+        if oi.dtype == _C_engine.C64 or oi.dtype == _C_engine.C128:
+            zero = _C_engine.complex(re, im)
+        else:
+            zero = _C_engine.add(re, im)
+        if zero.dtype != oi.dtype:
+            zero = _C_engine.astype(zero, oi.dtype)
+        return _C_engine.add(oi, zero)
 
 
 def _dead_zone_zero(x: Tensor) -> _C_engine.TensorImpl:
