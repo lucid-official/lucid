@@ -1020,6 +1020,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Behaviour change:** Mask R-CNN read the first image's feature levels for every image in a batch when it re-aligned the masks on the final boxes, so the masks of the second and later images were wrong. Each image now reads its own features (LCD-1220).
+
+- **Behaviour change:** Faster R-CNN and Mask R-CNN clip boxes to `image_sizes` before they remove empty boxes and run NMS. A detection lying in the padding of a batch is now dropped; it used to come back with no area and its score (LCD-1222).
+
+- **Behaviour change:** R-CNN and Fast R-CNN `postprocess` drop boxes without area before NMS, as Faster R-CNN does (LCD-1222).
+
+- `FastRCNNForObjectDetection.postprocess` takes `proposals` as optional and falls back to `output.proposals` (LCD-1222).
+
+- **Behaviour change:** Mask R-CNN pastes masks the way the reference does (a border cell around the mask, the box grown to match and truncated), so the pixels at a mask's edge differ. A box without area gets an empty mask (LCD-1222).
+
+- **Behaviour change:** DiT `generate` visits the timesteps of the paper's respacing, from 999 down to 0, instead of 1000 down to 1 clipped to 999. A single step is taken at 999. More steps than the training schedule are refused (LCD-1223).
+
+- **Behaviour change:** Score SDE's `euler` and `pc` samplers take steps of `1/N`, so the integrated time is 1 at every step count, and return the mean of the last step (LCD-1223).
+
+- **Behaviour change:** `DDIMScheduler.timesteps` and `PNDMScheduler.timesteps` refuse a step count whose first index would fall past the training schedule (1000 with the default `steps_offset=1`, where the largest count is 999). Such a count used to fail later, inside `step` (LCD-1223).
+
+- **Behaviour change:** text generation with top-k or top-p sampling can no longer return a token the filter removed, which a random draw at either end of its range used to do (LCD-1223).
+
 - **Behaviour change:** a text sequence classifier built with `num_labels=1`, and an image classifier built with `num_classes=1`, is now a regression head. Its loss is the mean squared error between the output and one value per sample, taken in the logits' dtype. Before, the loss was softmax cross-entropy over one class, which is always zero, so nothing trained, and a label such as `2.7` raised `IndexError`. Pass one number per sample as `labels`; a binary classifier needs two output units (`num_labels=2`) and class indices. BERT's sequence classifier already did this. Heads with two or more units compute the same loss and gradient as before. (LCD-1216)
 
 - **Behaviour change:** DiT, MeanFlow and TVM drop class labels to the null token only in training mode. A loss computed after `model.eval()` now uses the labels you pass. To get an unconditional loss in eval mode, pass `labels=None`, or the null index `num_classes` for every sample. The random stream of a training step is unchanged; an eval-mode forward no longer draws the dropout numbers, so a seeded eval loss differs from before. (LCD-1217)
