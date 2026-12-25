@@ -161,13 +161,16 @@ _EMA_TARGET: Final = _names("target_encoder")
 
 #: ``model_type`` → the sub-networks a default adapter never goes into, each by the name of the
 #: module that roots it: an exponential-moving-average target network is written by averaging the
-#: live one and no forward trains it, and an auxiliary network is not the model's own.  A default
+#: live one and no forward trains it, a frozen encoder is trained by none either, and an auxiliary
+#: network is not the model's own.  A default
 #: row names layers by suffix, so a name here removes a whole subtree.  Read-only.
 DEFAULT_LORA_EXCLUDE_MODULES: Final[Mapping[str, frozenset[str]]] = MappingProxyType(
     {
         "ijepa": _EMA_TARGET,
         "vjepa": _EMA_TARGET,
         "vjepa2": _EMA_TARGET,
+        # Frozen, and run without a graph: an adapter there gets no gradient.
+        "vjepa2_ac": _names("encoder"),
         "diamond": _names("reward_end", "actor_critic"),
     }
 )

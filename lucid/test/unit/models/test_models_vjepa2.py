@@ -564,3 +564,32 @@ class TestActionConditioned:
         model = VJEPA2ACModel(_ac_config())
         with pytest.raises(ValueError, match=r"\(C, H, W\)"):
             model.encode(lucid.randn(1, 4, 3, 8, 8))
+
+
+class TestActionConditionedEncoderIsFrozen:
+    """Post-training trains the predictor on a frozen encoder (LCD-1232)."""
+
+    def test_a_step_gives_the_encoder_no_gradient(self, device: str) -> None:
+        model = VJEPA2ACModel(_ac_config()).to(device)
+        video, actions, states, extrinsics = (
+            lucid.randn(*shape, device=device)
+            for shape in ((1, 4, 3, 16, 16), (1, 3, 3), (1, 3, 3), (1, 3, 2))
+        )
+        output = model(video, actions, states, extrinsics)
+        assert not output.context.requires_grad and not output.target.requires_grad
+        output.loss.backward()
+        assert all(p.grad is None for p in model.encoder.parameters())
+        assert all(p.grad is not None for p in model.predictor.parameters())
+
+    def test_only_the_predictor_is_trainable(self) -> None:
+        model = VJEPA2ACModel(_ac_config())
+        trainable = {id(p) for p in model.trainable_parameters()}
+        assert trainable == {id(p) for p in model.predictor.parameters()}
+        assert trainable == {id(p) for p in model.parameters() if p.requires_grad}
+
+    @pytest.mark.parametrize("method", ["encode", "forward_features"])
+    def test_encoding_still_passes_gradient_to_its_input(self, method: str) -> None:
+        model = VJEPA2ACModel(_ac_config()).eval()
+        video = lucid.randn(1, 2, 3, 16, 16).requires_grad_(True)
+        getattr(model, method)(video).sum().backward()
+        assert video.grad is not None and float(video.grad.abs().max().item()) > 0.0

@@ -810,6 +810,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - MeanFlow trains the paper's guidance (LCD-1231)
 
+- freeze the V-JEPA 2-AC encoder (LCD-1232)
+
 ### Added
 
 - `postprocess` for MaskFormer and Mask2Former, with semantic, instance and panoptic modes. `MaskClassificationOutput` is the shared output type, and Mask2Former's `forward` now returns the per-query logits in `Mask2FormerOutput` (LCD-1227).

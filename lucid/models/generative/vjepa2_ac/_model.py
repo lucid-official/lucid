@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 from typing import ClassVar, override
 
+import lucid
 import lucid.nn as nn
 import lucid.nn.functional as F
 from lucid._tensor.tensor import Tensor
@@ -56,6 +57,11 @@ class VJEPA2ACModel(PretrainedModel, BackboneMixin):
     both do.  :meth:`forward` takes one conditioning row per *transition*,
     so ``T - 1`` of them.  Planning and controller search stay outside the
     model.
+
+    Post-training updates the predictor alone, on top of a frozen encoder:
+    the encoder also produces the targets, so training it lets it collapse.
+    Its parameters have ``requires_grad=False`` and :meth:`forward` runs it
+    without a graph; :meth:`encode` still passes gradient to its input.
     """
 
     config_class: ClassVar[type[VJEPA2ACConfig]] = VJEPA2ACConfig
@@ -100,6 +106,7 @@ class VJEPA2ACModel(PretrainedModel, BackboneMixin):
             wide_silu=config.wide_silu,
             rope_base=config.rope_base,
         )
+        self.encoder.requires_grad_(False)
         self._feature_info = [
             FeatureInfo(stage=1, num_channels=config.encoder_dim, reduction=config.patch_size)
         ]
@@ -116,8 +123,8 @@ class VJEPA2ACModel(PretrainedModel, BackboneMixin):
         return self.encode(x)
 
     def trainable_parameters(self) -> list[nn.Parameter]:
-        """Return encoder and predictor parameters for post-training."""
-        return list(self.encoder.parameters()) + list(self.predictor.parameters())
+        """Return the predictor's parameters, all that post-training updates."""
+        return list(self.predictor.parameters())
 
     def _check_video(self, video: Tensor) -> None:
         if video.ndim != 5:
@@ -202,6 +209,9 @@ class VJEPA2ACModel(PretrainedModel, BackboneMixin):
 
         Notes
         -----
+        The encoder is frozen: the context and the target carry no gradient,
+        and the loss trains the predictor alone.
+
         Both sides are layer-normalised before the loss when
         ``normalize_targets`` is set, as the released loop does.  Comparing
         a prediction against the frame it was *given* — which is what
@@ -212,10 +222,11 @@ class VJEPA2ACModel(PretrainedModel, BackboneMixin):
         if frames < 2:
             raise ValueError(f"a transition needs at least two frames, got {frames}")
         spatial = self.config.tokens_per_step
-        encoded = self.normalize(self.encode(video))
+        with lucid.no_grad():
+            encoded = self.normalize(self.encode(video))
         context = encoded[:, :-spatial]
         prediction = self.predict(context, actions, states, extrinsics)
-        target = encoded[:, spatial:].detach()
+        target = encoded[:, spatial:]
         return VJEPA2ACOutput(
             prediction=self.normalize(prediction),
             context=context,
