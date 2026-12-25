@@ -69,6 +69,21 @@ from lucid.models.vision.efficientdet._config import EfficientDetConfig
 from lucid.models._utils._targets import check_box_targets
 
 # ---------------------------------------------------------------------------
+# Batch normalisation
+# ---------------------------------------------------------------------------
+
+
+def _batch_norm(channels: int) -> nn.BatchNorm2d:
+    """The paper's batch norm, for every convolution in the model.
+
+    Tan et al. (arXiv:1911.09070), section 5: "Synchronized batch norm is
+    added after every convolution with batch norm decay 0.99 and epsilon
+    1e-3."  A decay of 0.99 is ``momentum=0.01`` here.
+    """
+    return nn.BatchNorm2d(channels, eps=1e-3, momentum=0.01)
+
+
+# ---------------------------------------------------------------------------
 # Depthwise-separable convolution (BiFPN building block)
 # ---------------------------------------------------------------------------
 
@@ -83,7 +98,7 @@ class _SepConv(nn.Module):
             channels, channels, kernel_size, padding=padding, groups=channels, bias=False
         )
         self.pw = nn.Conv2d(channels, channels, 1, bias=False)
-        self.bn = nn.BatchNorm2d(channels)
+        self.bn = _batch_norm(channels)
 
     @override
     def forward(self, x: Tensor) -> Tensor:
@@ -214,7 +229,7 @@ class _MBConv(nn.Module):
         if expand_ratio != 1:
             layers += [
                 nn.Conv2d(in_ch, mid_ch, 1, bias=False),
-                nn.BatchNorm2d(mid_ch),
+                _batch_norm(mid_ch),
                 nn.SiLU(inplace=True),
             ]
         layers += [
@@ -227,7 +242,7 @@ class _MBConv(nn.Module):
                 groups=mid_ch,
                 bias=False,
             ),
-            nn.BatchNorm2d(mid_ch),
+            _batch_norm(mid_ch),
             nn.SiLU(inplace=True),
         ]
         self.block = nn.Sequential(*layers)
@@ -249,7 +264,7 @@ class _MBConv(nn.Module):
             self.se = None
 
         self.project = nn.Sequential(
-            nn.Conv2d(mid_ch, out_ch, 1, bias=False), nn.BatchNorm2d(out_ch)
+            nn.Conv2d(mid_ch, out_ch, 1, bias=False), _batch_norm(out_ch)
         )
         self.use_skip = stride == 1 and in_ch == out_ch
 
@@ -303,7 +318,7 @@ class _EfficientNetBackbone(nn.Module):
         stem_ch = w(32)
         self.stem = nn.Sequential(
             nn.Conv2d(in_channels, stem_ch, 3, stride=2, padding=1, bias=False),
-            nn.BatchNorm2d(stem_ch),
+            _batch_norm(stem_ch),
             nn.SiLU(inplace=True),
         )
         # MBConv stages (EfficientNet-B0 base settings, compound-scaled)
@@ -366,7 +381,7 @@ class _PredictionHead(nn.Module):
         # Separate BN per level per depth
         self.bns: nn.ModuleList[nn.ModuleList[nn.BatchNorm2d]] = nn.ModuleList(
             [
-                nn.ModuleList([nn.BatchNorm2d(in_channels) for _ in range(num_levels)])
+                nn.ModuleList([_batch_norm(in_channels) for _ in range(num_levels)])
                 for _ in range(num_repeats)
             ]
         )
@@ -623,16 +638,16 @@ class EfficientDetForObjectDetection(ObjectDetectionModel):
 
         # Channel projection: P3/P4/P5 → fpn_channels
         bb_ch = config.backbone_in_channels
-        self.p3_proj = nn.Sequential(nn.Conv2d(bb_ch[0], W, 1), nn.BatchNorm2d(W))
-        self.p4_proj = nn.Sequential(nn.Conv2d(bb_ch[1], W, 1), nn.BatchNorm2d(W))
-        self.p5_proj = nn.Sequential(nn.Conv2d(bb_ch[2], W, 1), nn.BatchNorm2d(W))
+        self.p3_proj = nn.Sequential(nn.Conv2d(bb_ch[0], W, 1), _batch_norm(W))
+        self.p4_proj = nn.Sequential(nn.Conv2d(bb_ch[1], W, 1), _batch_norm(W))
+        self.p5_proj = nn.Sequential(nn.Conv2d(bb_ch[2], W, 1), _batch_norm(W))
 
         # Each coarse level gets its own ResampleFeatureMap in the reference:
         # a 1x1 conv + BN (no activation) resampling from the *backbone's* C5,
         # then a max-pool with ``kernel_size = stride + 1 = 3``.  Reusing P5's
         # already-projected tensor and pooling it with a kernel-2 window is a
         # different operator with a different receptive field.
-        self.p6_proj = nn.Sequential(nn.Conv2d(bb_ch[2], W, 1), nn.BatchNorm2d(W))
+        self.p6_proj = nn.Sequential(nn.Conv2d(bb_ch[2], W, 1), _batch_norm(W))
         self.p6_pool = nn.MaxPool2d(3, stride=2, padding=1)
         self.p7_pool = nn.MaxPool2d(3, stride=2, padding=1)
 

@@ -44,9 +44,8 @@ from lucid.models._tasks import ObjectDetectionModel
 from lucid.models._meta import model_family_meta
 from lucid.models._output import ObjectDetectionOutput
 from lucid.models._registry import register_model
-from lucid.models._utils._detection import batched_nms, box_iou
+from lucid.models._utils._detection import box_iou
 from lucid.models.vision._common._yolo import check_yolo_head
-from lucid.models._utils._detection_results import detection_result, empty_detection_result
 from lucid.models._utils._common import (
     apply_overrides,
     check_non_negative,
@@ -55,27 +54,21 @@ from lucid.models._utils._common import (
     check_input_sides,
 )
 from lucid.models._utils._targets import check_box_targets
+from lucid.models.vision.yolo._v3 import _postprocess_detections, _sizes_per_image
 
 if TYPE_CHECKING:
     pass
 
 
-def _threshold_by_class(scores: Tensor, thresh: float) -> list[list[int]]:
-    """Per class, the ascending row indices whose score clears ``thresh``.
+def _identity(scores: Tensor) -> Tensor:
+    """YOLOv1's class channels are already the probabilities.
 
-    ``scores`` is one image's ``(N, C)`` score matrix.  It is read back
-    with a single ``.tolist()``: the per-element ``.item()`` scan this
-    replaces was ``N * C`` device round-trips (67,600 for YOLOv2 at
-    416px with 80 classes) and cost several forward passes.
+    darknet's ``yolov1.cfg`` ends in a *linear* connected layer with
+    ``softmax=0``, fitted to the one-hot by MSE and used directly at test
+    time; squashing them through a sigmoid made every background class sit
+    at 0.5 and clear the threshold.
     """
-    C = int(scores.shape[1])
-    flat = cast(list[float], scores.reshape(-1).tolist())
-    per_class: list[list[int]] = [[] for _ in range(C)]
-    for idx, sc in enumerate(flat):
-        if sc >= thresh:
-            row, c = divmod(idx, C)
-            per_class[c].append(row)
-    return per_class
+    return scores
 
 
 # ---------------------------------------------------------------------------
@@ -655,75 +648,36 @@ class YOLOForObjectDetection(ObjectDetectionModel):
         )
 
     def postprocess(
-        self, output: ObjectDetectionOutput, image_size: tuple[int, int] = (448, 448)
+        self,
+        output: ObjectDetectionOutput,
+        image_size: tuple[int, int] | list[tuple[int, int]] | None = None,
+        *,
+        image_sizes: list[tuple[int, int]] | None = None,
     ) -> list[dict[str, Tensor]]:
-        """Per-class NMS on raw predictions.
+        """Filter by score, clip to the image, apply per-class NMS.
 
         Args:
-            output:     Output from :meth:`forward`.
-            image_size: (H, W) of the input image.
+            output:      Output from :meth:`forward`.
+            image_size:  One (H, W) for every image of the batch; a list is
+                         read as ``image_sizes``.
+            image_sizes: (H, W) per image, as the other YOLO detectors take.
+                         With neither, boxes are not clipped.
 
         Returns:
             List of per-image result dicts with ``"boxes"``, ``"scores"``,
-            ``"labels"``.
+            ``"labels"``, best score first.
+
+        Raises:
+            ValueError: If the sizes do not number one per image.
+            TypeError: If both ``image_size`` and ``image_sizes`` are given.
         """
-        del image_size  # pred_boxes are already in pixel coordinates
-        cfg = self.config
-        B_batch = int(output.logits.shape[0])
-        C = cfg.num_classes
-        # Results, NMS class ids and selection indices all live with the
-        # predictions; built on the CPU they made NMS raise on a Metal model.
-        dev = output.logits.device
-        results: list[dict[str, Tensor]] = []
-
-        for b in range(B_batch):
-            lg_b = output.logits[b]  # (S*S*B, C)
-            bx_b = output.pred_boxes[b]  # (S*S*B, 4)
-            # Confidence scores: max class prob (no sigmoid — raw logits)
-            # darknet's yolov1.cfg ends in a *linear* [connected] layer with
-            # softmax=0: the class channels ARE the probabilities, fitted to
-            # the one-hot by MSE and used directly at test time.  Squashing
-            # them through a sigmoid here made every background class sit at
-            # 0.5 and clear the threshold.  Multiply in the per-box confidence
-            # (Eq. 2) so the score is Pr(class|object)·Pr(object)·IOU.
-            sc_b = lg_b  # (S*S*B, C)
-            if output.objectness is not None:
-                sc_b = sc_b * output.objectness[b][:, None]
-
-            per_class = _threshold_by_class(sc_b, cfg.score_thresh)
-
-            keep_boxes: list[Tensor] = []
-            keep_scores: list[Tensor] = []
-            keep_labels: list[Tensor] = []
-
-            for c in range(C):
-                mask = per_class[c]
-                if not mask:
-                    continue
-                mask_t = lucid.tensor(mask, device=dev).long()
-                sc_sel = sc_b[:, c][mask_t]
-                bx_sel = bx_b[mask_t]
-                keep = batched_nms(
-                    bx_sel, sc_sel, lucid.zeros(len(mask), device=dev), cfg.nms_thresh
-                )
-                keep_boxes.append(bx_sel[keep])
-                keep_scores.append(sc_sel[keep])
-                keep_labels.append(
-                    lucid.full((int(keep.shape[0]),), c, dtype=lucid.int64, device=dev)
-                )
-
-            if keep_boxes:
-                results.append(
-                    detection_result(
-                        lucid.cat(keep_boxes, dim=0),
-                        lucid.cat(keep_scores, dim=0),
-                        lucid.cat(keep_labels, dim=0),
-                    )
-                )
-            else:
-                results.append(empty_detection_result(dev))
-
-        return results
+        return _postprocess_detections(
+            output,
+            _sizes_per_image(int(output.logits.shape[0]), image_size, image_sizes),
+            self.config.score_thresh,
+            self.config.nms_thresh,
+            activation=_identity,
+        )
 
 
 # ---------------------------------------------------------------------------

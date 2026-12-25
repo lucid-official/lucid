@@ -45,6 +45,7 @@ Loss (training)
 
 import math
 from dataclasses import dataclass
+from collections.abc import Callable
 from typing import ClassVar, cast, final, override
 
 import lucid
@@ -57,7 +58,11 @@ from lucid.models._output import ObjectDetectionOutput
 from lucid.models._registry import register_model
 from lucid.models._tasks import ObjectDetectionModel
 from lucid.models._utils._detection import batched_nms, clip_boxes_to_image, box_iou
-from lucid.models._utils._detection_results import detection_result, empty_detection_result
+from lucid.models._utils._detection_results import (
+    check_per_image,
+    detection_result,
+    empty_detection_result,
+)
 from lucid.models.vision.yolo._weights import YOLOV3TinyWeights, YOLOV3Weights
 from lucid.models._utils._common import (
     apply_overrides,
@@ -869,33 +874,53 @@ def _yolov3_output(
 # ---------------------------------------------------------------------------
 
 
+def _sizes_per_image(
+    batch: int,
+    image_size: tuple[int, int] | list[tuple[int, int]] | None,
+    image_sizes: list[tuple[int, int]] | None,
+) -> list[tuple[int, int]] | None:
+    """YOLOv1/v2's two spellings of the image sizes as one list, or ``None``."""
+    if image_size is not None and image_sizes is not None:
+        raise TypeError("postprocess takes image_size or image_sizes, not both")
+    if image_size is None:
+        return image_sizes
+    if isinstance(image_size, list):
+        return image_size
+    return [image_size] * batch
+
+
 def _postprocess_detections(
     output: ObjectDetectionOutput,
-    image_sizes: list[tuple[int, int]],
+    image_sizes: list[tuple[int, int]] | None,
     score_thresh: float,
     nms_thresh: float,
+    activation: Callable[[Tensor], Tensor] = F.sigmoid,
 ) -> list[dict[str, Tensor]]:
-    """Score, threshold, clip and per-class NMS for sigmoid-class YOLO heads.
+    """Score, threshold, clip and per-class NMS for every YOLO head.
 
-    The score is Pr(object)·Pr(class|object), as darknet's
-    ``get_yolo_detections`` computes it.  Every tensor built here —
+    ``activation`` turns the class channels into probabilities: sigmoid
+    (v3, v4), softmax (v2) or nothing (v1).  The score is
+    Pr(object)·Pr(class|object), as darknet's ``get_yolo_detections``
+    computes it, and each image's detections come back best score first.
+    ``image_sizes`` clips the boxes of image ``b`` to ``image_sizes[b]``;
+    ``None`` leaves them as predicted.  Every tensor built here —
     selection indices, scores, class ids, the empty result — is placed on
     the predictions' device; built on the CPU they made ``batched_nms``
     raise on a Metal model.
     """
     B = int(output.logits.shape[0])
     dev = output.logits.device
+    check_per_image("postprocess", B, image_sizes=image_sizes)
     results: list[dict[str, Tensor]] = []
 
     for b in range(B):
         cls_logits = output.logits[b]  # (total_anchors, C)
         boxes = output.pred_boxes[b]  # (total_anchors, 4)
-        iH, iW = image_sizes[b]
 
         # YOLO scores a detection by Pr(object)·Pr(class|object); dropping
         # the objectness factor emits every background anchor whose class
         # sigmoid happens to clear the threshold, and ranks NMS wrongly.
-        cls_probs = F.sigmoid(cls_logits)  # (total_anchors, C)
+        cls_probs = activation(cls_logits)  # (total_anchors, C)
         if output.objectness is not None:
             cls_probs = cls_probs * output.objectness[b][:, None]
         C = int(cls_probs.shape[1])
@@ -926,9 +951,15 @@ def _postprocess_detections(
         det_scores = lucid.tensor(scores, device=dev)
         det_labels = lucid.tensor(labels, dtype=lucid.int64, device=dev)
 
-        det_boxes = clip_boxes_to_image(det_boxes, (iH, iW))
+        if image_sizes is None:
+            # batched_nms separates the classes by offsetting each past the
+            # largest coordinate, which a negative corner would reach back
+            # across; IoU does not change under the shift.
+            nms_boxes = det_boxes - det_boxes.min()
+        else:
+            det_boxes = nms_boxes = clip_boxes_to_image(det_boxes, image_sizes[b])
 
-        keep_idx = batched_nms(det_boxes, det_scores, det_labels, nms_thresh)
+        keep_idx = batched_nms(nms_boxes, det_scores, det_labels, nms_thresh)
         if int(keep_idx.shape[0]) == 0:
             results.append(empty_detection_result(dev))
             continue

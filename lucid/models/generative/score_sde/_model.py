@@ -417,7 +417,7 @@ class ScoreSDEForImageGeneration(ImageGenerationModel):
         Raises
         ------
         ValueError
-            If ``method`` is not one of the three.
+            If ``method`` is not one of the three, or ``steps`` is below 1.
 
         Examples
         --------
@@ -441,7 +441,9 @@ class ScoreSDEForImageGeneration(ImageGenerationModel):
         dtype = model_dtype(self)
         height, width = config.sample_hw
         shape: tuple[int, ...] = (n_samples, config.in_channels, height, width)
-        count = steps or self._num_scales
+        count = self._num_scales if steps is None else steps
+        if count < 1:
+            raise ValueError(f"steps must be positive, got {count}")
 
         with lucid.no_grad():
             if method == "ode":

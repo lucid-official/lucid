@@ -74,9 +74,8 @@ from lucid.models._tasks import ObjectDetectionModel
 from lucid.models._meta import model_family_meta
 from lucid.models._output import ObjectDetectionOutput
 from lucid.models._registry import register_model
-from lucid.models._utils._detection import batched_nms, box_iou
-from lucid.models._utils._detection_results import detection_result, empty_detection_result
-from lucid.models.vision.yolo._v1 import _threshold_by_class
+from lucid.models._utils._detection import box_iou
+from lucid.models.vision.yolo._v3 import _postprocess_detections, _sizes_per_image
 from lucid.models.vision.yolo._weights import YOLOV2Weights
 from lucid.models._utils._common import apply_overrides, check_non_negative, check_positive
 from lucid.models.vision._common._yolo import check_yolo_head
@@ -377,6 +376,11 @@ def _check_passthrough_sides(owner: object, x: Tensor) -> None:
         f"even (any multiple of 32, or up to 15 px above one); "
         f"got {'x'.join(map(str, sides))}"
     )
+
+
+def _softmax_classes(logits: Tensor) -> Tensor:
+    """YOLOv2's class probabilities: a softmax over the classes."""
+    return F.softmax(logits, dim=-1)
 
 
 class YOLOV2ForObjectDetection(ObjectDetectionModel):
@@ -792,70 +796,36 @@ class YOLOV2ForObjectDetection(ObjectDetectionModel):
         )
 
     def postprocess(
-        self, output: ObjectDetectionOutput, image_size: tuple[int, int] = (416, 416)
+        self,
+        output: ObjectDetectionOutput,
+        image_size: tuple[int, int] | list[tuple[int, int]] | None = None,
+        *,
+        image_sizes: list[tuple[int, int]] | None = None,
     ) -> list[dict[str, Tensor]]:
-        """Per-class NMS on raw predictions.
+        """Filter by score, clip to the image, apply per-class NMS.
 
         Args:
-            output:     Output from :meth:`forward`.
-            image_size: (H, W) of the input image.
+            output:      Output from :meth:`forward`.
+            image_size:  One (H, W) for every image of the batch; a list is
+                         read as ``image_sizes``.
+            image_sizes: (H, W) per image, as the other YOLO detectors take.
+                         With neither, boxes are not clipped.
 
         Returns:
             List of per-image result dicts with ``"boxes"``, ``"scores"``,
-            ``"labels"``.
+            ``"labels"``, best score first.
+
+        Raises:
+            ValueError: If the sizes do not number one per image.
+            TypeError: If both ``image_size`` and ``image_sizes`` are given.
         """
-        del image_size  # pred_boxes are already in pixel coordinates
-        cfg = self.config
-        B_batch = int(output.logits.shape[0])
-        C = cfg.num_classes
-        # Everything built here lives with the predictions; on the CPU it
-        # made NMS raise on a Metal model.
-        dev = output.logits.device
-        results: list[dict[str, Tensor]] = []
-
-        for b in range(B_batch):
-            lg_b = output.logits[b]  # (fH*fW*A, C)
-            bx_b = output.pred_boxes[b]  # (fH*fW*A, 4)
-
-            # Class probabilities via softmax
-            sc_b = F.softmax(lg_b, dim=-1)  # (N, C)
-            if output.objectness is not None:
-                sc_b = sc_b * output.objectness[b][:, None]
-
-            per_class = _threshold_by_class(sc_b, cfg.score_thresh)
-
-            keep_boxes: list[Tensor] = []
-            keep_scores: list[Tensor] = []
-            keep_labels: list[Tensor] = []
-
-            for c in range(C):
-                mask = per_class[c]
-                if not mask:
-                    continue
-                mask_t = lucid.tensor(mask, device=dev).long()
-                sc_sel = sc_b[:, c][mask_t]
-                bx_sel = bx_b[mask_t]
-                keep = batched_nms(
-                    bx_sel, sc_sel, lucid.zeros(len(mask), device=dev), cfg.nms_thresh
-                )
-                keep_boxes.append(bx_sel[keep])
-                keep_scores.append(sc_sel[keep])
-                keep_labels.append(
-                    lucid.full((int(keep.shape[0]),), c, dtype=lucid.int64, device=dev)
-                )
-
-            if keep_boxes:
-                results.append(
-                    detection_result(
-                        lucid.cat(keep_boxes, dim=0),
-                        lucid.cat(keep_scores, dim=0),
-                        lucid.cat(keep_labels, dim=0),
-                    )
-                )
-            else:
-                results.append(empty_detection_result(dev))
-
-        return results
+        return _postprocess_detections(
+            output,
+            _sizes_per_image(int(output.logits.shape[0]), image_size, image_sizes),
+            self.config.score_thresh,
+            self.config.nms_thresh,
+            activation=_softmax_classes,
+        )
 
 
 # ---------------------------------------------------------------------------
