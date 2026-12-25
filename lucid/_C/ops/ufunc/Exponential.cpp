@@ -275,7 +275,7 @@ TensorImplPtr erfc_backward_op(const TensorImplPtr& a, const TensorImplPtr& grad
     return out;
 }
 
-// Gamma-family KL (LCD-1050): the kernels under the CPU path of
+// Gamma-family KL (LCD-1050): the CPU and Metal float32 kernels under
 // lucid/distributions/_stirling_kl.py.
 namespace {
 

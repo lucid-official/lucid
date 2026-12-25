@@ -5,9 +5,10 @@ and ``D`` and the deviance kernel ``bd0``); this module owns :func:`_gamma_kl`, 
 and :func:`_dirichlet_kl`.
 
 The plain-op forms here (:func:`_dirichlet_kl_plain`, :func:`_gamma_kl_plain`) are the definition:
-``lucid.compile``, a ``create_graph`` backward and every device but the CPU run them.  An eager CPU
-call runs the engine's kernels of the same forms instead (:class:`_DirichletKl`, :class:`_GammaKl`),
-which take only each element's own branch.
+``lucid.compile`` and a ``create_graph`` backward run them.  An eager call runs the engine's kernels
+of the same forms instead (:class:`_DirichletKl`, :class:`_GammaKl`), which take only each element's
+own branch: on the CPU for parameters within the ranges below, on Metal in float32 for every
+parameter (the Dirichlet one up to :data:`_METAL_MAX_COMPONENTS` components).
 """
 
 import math
@@ -328,7 +329,7 @@ def _dirichlet_kl_plain(a: Tensor, b: Tensor) -> Tensor:
     return lucid.where(blown, (grows + falls).sum(dim=0), value)
 
 
-# The parameters the kernels are proven on, ``lo <= x <= hi``; anything else takes the plain form.
+# The parameters the CPU kernels are proven on, ``lo <= x <= hi``; anything else takes the plain form.
 # ``test_gamma_kl_kernels.py`` (``..._matches_over_its_whole_range``) fuzzes these ranges.  Past
 # them lopsided Dirichlet rows are ill-conditioned in either form, the float32 Gamma kernel loses
 # slopes (seen at 1e35), and a float32 sum can overflow.

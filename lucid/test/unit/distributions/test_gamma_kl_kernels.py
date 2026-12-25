@@ -375,13 +375,35 @@ def _row_errors(
     return out
 
 
+def _assert_finite_where_plain_is(
+    got: tuple[list[float], list[list[float]]],
+    plain: tuple[list[float], list[list[float]]],
+    want: tuple[list[float], list[list[float]]],
+) -> None:
+    """No allowance: the kernel is finite where plain and float64 (read in float32) both are."""
+    bad = []
+    for row in range(len(want[0])):
+        triples = zip(
+            [got[0][row], *got[1][row]],
+            [plain[0][row], *plain[1][row]],
+            [want[0][row], *want[1][row]],
+        )
+        for slot, (x, p, y) in enumerate(triples):
+            y = lucid.tensor(y, dtype=lucid.float32).item()
+            if math.isfinite(p) and math.isfinite(y) and not math.isfinite(x):
+                bad.append((row, slot, x, p, y))
+    assert not bad, f"{len(bad)} not finite, first {bad[:3]}"
+
+
 def _assert_no_worse_than_plain(
     kernel: Forward, plain: Forward, columns: Sequence[object], whole: bool
 ) -> None:
     held = [lucid.tensor(c, dtype=lucid.float32).to(lucid.float64).tolist() for c in columns]
     want = _value_and_slopes(plain, held, lucid.float64)
-    ours = _row_errors(_on_metal(kernel, held), want, held)
-    theirs = _row_errors(_on_metal(plain, held), want, held)
+    got, on_plain = _on_metal(kernel, held), _on_metal(plain, held)
+    _assert_finite_where_plain_is(got, on_plain, want)
+    ours = _row_errors(got, want, held)
+    theirs = _row_errors(on_plain, want, held)
     # Row for row, up to the noise of two orders of the same rounding: at most 1 in 100 rows
     # (ill-conditioned ones) is more than four times the plain form's.
     worse = [i for i, (x, y) in enumerate(zip(ours, theirs)) if x > max(4.0 * y, 64.0)]
@@ -419,6 +441,56 @@ def test_metal_gamma_is_no_worse_than_plain() -> None:
 @pytest.mark.parametrize(("a", "b"), _LOPSIDED)
 def test_metal_lopsided_rows(a: list[float], b: list[float]) -> None:
     _assert_no_worse_than_plain(*_DIRICHLET, [[a], [b]], True)
+
+
+# (ap, bp, aq, bq) whose slope in bp fits float32 although ap / bp does not.
+_OVERFLOWING_QUOTIENTS = (
+    (
+        1.134386949210377e35,
+        5.6815835705492646e-05,
+        9.270608232053789e-28,
+        1.283552675876977e-22,
+    ),
+    (9.83810986755364e19, 9.631066143464065e-20, 3.000756490713718e-18, 3.095046188353178e-20),
+)
+
+
+@_metal
+@pytest.mark.parametrize("row", _OVERFLOWING_QUOTIENTS)
+def test_metal_slope_of_an_overflowing_quotient(row: tuple[float, ...]) -> None:
+    _assert_no_worse_than_plain(*_GAMMA, [[p] for p in row], True)
+
+
+# Slopes of one column whose terms, or their partial sums, leave float32 while the slope does not.
+_OVERFLOWING_TERMS = (
+    (
+        [1.9810086133831953e-26, 0.006691534072160721, 768.3610229492188, 1.0364476204366424e-12]
+        + [1.2932782738062087e-05, 4.9530891620308e37, 5.442398753885413e-10]
+        + [1.4107207878604386e23, 1.3792194155749396e-22, 2750813569024.0],
+        [0.008618242107331753, 1.894020912329708e-10, 3.0258969587592996e-21, 1.2643486071259136e17]
+        + [3.6235771013503194e-25, 1.0547002957746688e28, 2.023915385556115e20]
+        + [0.003140732180327177, 57481.12109375, 7.0275696089083795e-06],
+    ),
+    (
+        [2.1643990848870969e-38, 1.3692078887127002e-38, 8.104812780014498e32],
+        [1.623466824883748e-37, 6.645345197243208e-38, 1765.6209716796875],
+    ),
+)
+
+
+@_metal
+@pytest.mark.parametrize("a, b", _OVERFLOWING_TERMS)
+def test_metal_slope_of_overflowing_terms(a: list[float], b: list[float]) -> None:
+    columns = [[a], [b]]
+    got = _on_metal(_DIRICHLET[0], columns)
+    want = _value_and_slopes(_DIRICHLET[1], columns, lucid.float64)
+    for k, r in zip([*got[0], *got[1][0]], [*want[0], *want[1][0]]):
+        if abs(r) > 3.4e38:
+            assert k == math.copysign(math.inf, r)
+        else:
+            assert math.isfinite(k), (k, r)
+            # The slots at stake; the small ones of these columns are cancellation-limited.
+            assert abs(r) < 1e25 or abs(k - r) <= 1e-4 * abs(r), (k, r)
 
 
 _METAL_EDGES = (0.0, 1e-44, 1e-38, 0.5, 3.0, 20.0, 1e38, math.inf, math.nan, -1.0)

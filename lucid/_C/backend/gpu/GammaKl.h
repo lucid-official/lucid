@@ -432,7 +432,6 @@ inline float log_quotient(float a, float s) {
 // The Dirichlet element: _dirichlet_kl_plain, one form.
 // Its statements are those of ../cpu/GammaKl.h in MSL, which cannot include that
 // header (no double, address spaces); the clone detector is told so.
-// jscpd:ignore-start
 inline constexpr const char* kDirichletSrc = R"MSL(
 #pragma clang fp contract(off)
 
@@ -440,6 +439,7 @@ constant float kCentredFrom = 10.0f;
 constant float kShiftFrom = 1.0f;
 constant float kNearV = 0.5f;
 constant float kShareVClimb = 0.3f;
+constant float kRescale = 0.25f;  // small enough for the sum, too large to flush a term
 
 // The work arrays of one column of K components.
 template <int KN>
@@ -449,6 +449,7 @@ struct Column {
     float ga[KN], gb[KN];  // their cotangents
     float share_a[KN], drem_a[KN], share_b[KN], drem_b[KN];
     float w0[KN], w1[KN], w2[KN], w3[KN], w4[KN], w5[KN], w6[KN], w7[KN];
+    float kept_a[KN], kept_b[KN];  // the slopes while dirichlet_rescaled runs again
 };
 
 // The index of the largest of x, the first of equals.
@@ -613,6 +614,7 @@ float dirichlet_shares(thread Column<KN>& c, float g) {
         value += dev.v;
         excesses += e.v;
         {
+            // jscpd:ignore-start
             px[i] = g * dev.d[0];
             pm[i] = g * dev.d[1];
             pg[i] = g * dev.d[2];
@@ -624,10 +626,12 @@ float dirichlet_shares(thread Column<KN>& c, float g) {
     const D3 total = excess(var<3>(sa, 0), var<3>(sb, 1), var<3>(sd, 2));
     // The plain form's order: the total's excess comes out last.
     value = value + excesses - total.v;
+            // jscpd:ignore-end
     {
         const float at_dom = pg[dom];
         // The means' cotangents against the share each component has in s_a: the
         // dominant one's own is read as the share the others have.
+        // jscpd:ignore-start
         float to_q = 0.0f, shared = 0.0f, others_share = 0.0f, to_sb = 0.0f, rest = 0.0f;
         for (int i = 0; i < k; ++i) {
             pg[i] = i == dom ? 0.0f : pg[i] - at_dom;
@@ -639,9 +643,11 @@ float dirichlet_shares(thread Column<KN>& c, float g) {
                 others_share += pm[i] * (sb / sa) * share;
                 rest += share;
             }
+        // jscpd:ignore-end
         }
         const float t0 = g * total.d[0], t1 = g * total.d[1], t2 = g * total.d[2];
         const float through_q = to_q / sa;
+        // jscpd:ignore-start
         for (int i = 0; i < k; ++i) {
             const float means =
                 i == dom ? pm[i] * (sb / sa) * rest - others_share : pm[i] * (sb / sa) - shared;
@@ -649,6 +655,7 @@ float dirichlet_shares(thread Column<KN>& c, float g) {
             c.ga[i] = -pg[i] * q - through_q * q + means + (ex[i] - t0) - difference;
             c.gb[i] = px[i] + (ey[i] - t1) + to_sb + difference;
         }
+        // jscpd:ignore-end
     }
     return value;
 }
@@ -668,8 +675,8 @@ float distant_d_cotangent(float c, float z) {
     if (z >= kSeriesFrom)
         return c * d_series(var<1>(z, 0)).d[0];
     if (z < 1.0f)
-        return c / z - 0.5f * c / z / z - c * trigamma_f(z + 1.0f);
-    return c / z + 0.5f * c / z / z - digamma_cot(c, z);
+        return c / z - c / z * 0.5f / z - c * trigamma_f(z + 1.0f);
+    return c / z + c / z * 0.5f / z - digamma_cot(c, z);
 }
 
 // out[i] += times(cot_i, x_i) - times(sum cot, total) with cot = g (p - q): the dominant
@@ -822,23 +829,26 @@ float distant_row(thread Column<KN>& c, thread Distant& s, int i, float g) {
         to_share[i] = g * dev.by_share;
         s.to_sb += g * dev.by_sb;
         const float to_gap = g * dev.by_gap;
+        const float q = s.sb / s.sa;
         float to_mean = g * dev.by_mean;
         if (is_exact) {
             c.ga[i] += to_gap * (e[i] - s.mean_e);
             to_e[i] = to_gap * a[i];
-            s.to_ebar -= to_gap * a[i];
+            s.to_ebar -= to_gap * rho[i];
         } else {
             c.gb[i] += to_gap;
             to_mean -= to_gap;
             to_e[i] = 0.0f;
         }
         s.to_sb += to_mean * rho[i];
-        to_rho[i] = to_mean * s.sb;
+        // to_mean sb / sa: to_mean sb alone leaves float32 where b_i s_a / a_i does.
+        to_rho[i] = q < kTiny ? to_mean * s.sb / s.sa : to_mean * q;
     }
     return dev.value + 0.5f * r[i] * rest + (b[i] - a[i]) * (d_row - s.d_total);
 }
 
-// From the cotangents of the gaps, rests and means to those of r and rho.
+// From the cotangents of the gaps, rests and means to those of r and rho.  Those of rho,
+// and s.to_ebar, are held over s_a: whole they leave float32 where the slope does not.
 template <int KN>
 void distant_back_to_ratios(thread Column<KN>& c, const thread Distant& s) {
     const int k = c.k;
@@ -848,9 +858,10 @@ void distant_back_to_ratios(thread Column<KN>& c, const thread Distant& s) {
     thread float* to_rho = c.w4;
     thread float* to_r = c.w5;
     float to_r_dom = 0.0f;
+    // jscpd:ignore-start
     // The dominant component's ratio is the one the others are read against.
     for (int i = 0; i < k; ++i) {
-        const float whole = to_e[i] + s.to_ebar * rho[i];
+        const float whole = to_e[i] + s.to_ebar * c.a[i];
         to_rho[i] += s.to_ebar * e[i];
         if (i != dom) {
             to_r[i] += whole;
@@ -858,14 +869,15 @@ void distant_back_to_ratios(thread Column<KN>& c, const thread Distant& s) {
         }
     }
     to_r[dom] += to_r_dom;
+    // jscpd:ignore-end
     for (int i = 0; i < k; ++i) {
         if (i != dom) {
-            to_rho[i] -= to_rest[i];
+            to_rho[i] -= to_rest[i] / s.sa;
             continue;
         }
         for (int j = 0; j < k; ++j)
             if (j != dom)
-                to_rho[j] += to_rest[dom];
+                to_rho[j] += to_rest[dom] / s.sa;
     }
 }
 
@@ -887,10 +899,10 @@ void distant_backward(thread Column<KN>& c, const thread Distant& s, float g) {
     }
     for (int i = 0; i < k; ++i) {
         c.gb[i] += to_r[i] / a[i] + s.to_sb;
-        c.ga[i] -= to_r[i] * r[i] / a[i];
+        c.ga[i] -= a[i] > 1.0f ? to_r[i] / a[i] * r[i] : to_r[i] * r[i] / a[i];
         const float through_s =
             i == dom ? to_rho[i] * s.rest_dom - others_share : to_rho[i] - shared;
-        c.ga[i] += through_s / s.sa;
+        c.ga[i] += through_s;
     }
     add_against_total(c.ga, a, b, a, g, k, dom, s.sa, false);
     frame_backward(s.fa, a, k, c.drem_a, -g, c.w6, c.ga);
@@ -961,6 +973,32 @@ bool share_lanes(const thread Column<KN>& c) {
 }
 
 
+template <int KN>
+float dirichlet_form(thread Column<KN>& c, float g) {
+    return share_lanes(c) ? dirichlet_shares(c, g) : dirichlet_distant(c, g);
+}
+
+// A slope is a sum of terms of either sign, so a partial sum can leave float32 where the slope
+// does not.  The reverse pass is linear in g: the slopes that came out non-finite are read
+// again from a smaller g and scaled back.
+template <int KN>
+void dirichlet_rescaled(thread Column<KN>& c, float g) {
+    bool left = false;
+    for (int i = 0; i < c.k; ++i)
+        left = left || !metal::isfinite(c.ga[i]) || !metal::isfinite(c.gb[i]);
+    if (!left)
+        return;
+    for (int i = 0; i < c.k; ++i) {
+        c.kept_a[i] = c.ga[i];
+        c.kept_b[i] = c.gb[i];
+    }
+    dirichlet_form(c, g * kRescale);
+    for (int i = 0; i < c.k; ++i) {
+        c.ga[i] = metal::isfinite(c.kept_a[i]) ? c.kept_a[i] : c.ga[i] / kRescale;
+        c.gb[i] = metal::isfinite(c.kept_b[i]) ? c.kept_b[i] : c.gb[i] / kRescale;
+    }
+}
+
 // One batch element of _dirichlet_kl_plain: c.a and c.b hold the operands; c.ga
 // and c.gb receive g times the slopes.
 template <int KN>
@@ -998,7 +1036,9 @@ float dirichlet_element(thread Column<KN>& c, float g) {
     }
     if (blown)
         return grows;
-    float value = share_lanes(c) ? dirichlet_shares(c, g) : dirichlet_distant(c, g);
+    float value = dirichlet_form(c, g);
+    if (finite)
+        dirichlet_rescaled(c, g);
     // The NaN positions of the reverse pass for parameters outside [0, inf).
     if (!finite) {
         bool infinite = false, zero = false;
@@ -1020,7 +1060,6 @@ float dirichlet_element(thread Column<KN>& c, float g) {
     return value;
 }
 )MSL";
-// jscpd:ignore-end
 
 // The Gamma element: _gamma_kl_limits and _gamma_kl_plain, one branch.
 inline constexpr const char* kGammaSrc = R"MSL(
@@ -1032,8 +1071,10 @@ inline D4 times_ratio(D4 c, D4 n, D4 d) {
     float by_n = c.v / d.v;
     D4 o;
     o.v = c.v * q;
+    // c n / d^2 as (c n / d) / d where c / d leaves float32 and the product does not.
+    float by_d = metal::isinf(by_n) || metal::fabs(by_n) < kTiny ? o.v / d.v : by_n * q;
     for (int i = 0; i < 4; ++i)
-        o.d[i] = times_slope(c.d[i], q) + times_slope(n.d[i], by_n) - times_slope(d.d[i], by_n * q);
+        o.d[i] = times_slope(c.d[i], q) + times_slope(n.d[i], by_n) - times_slope(d.d[i], by_d);
     return o;
 }
 
