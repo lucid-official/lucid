@@ -20,6 +20,8 @@
 #include <mlx/fast.h>
 #include <mlx/ops.h>
 
+#include "BinaryKernelLoad.h"
+
 namespace lucid {
 namespace gpu {
 
@@ -58,27 +60,30 @@ inline bool is_kernel_dtype(mx::Dtype dt) {
     return dt == mx::float32 || dt == mx::float16 || dt == mx::bfloat16;
 }
 
-// One thread per element of ``x`` (and of ``g``, broadcast to it).  The
-// operands are flattened because a 0-d one is bound as a value, not a pointer.
-// The kernel writes float32 (MSL will not assign one to a ``bfloat16_t``) and a
-// half result is rounded once after it.
+// One thread per element of ``x`` (and of ``g``, broadcast to it).  A 0-d operand
+// is bound as a value, not a pointer, so it runs as one element.  The kernel
+// writes float32 (MSL will not assign one to a ``bfloat16_t``) and a half result
+// is rounded once after it.
 inline mx::array run(const mx::fast::CustomKernelFunction& kernel,
                      const mx::array& x,
                      const std::optional<mx::array>& g = std::nullopt) {
-    const int n = static_cast<int>(x.size());
-    std::vector<mx::array> ins{mx::flatten(x)};
+    const mx::Shape shape = x.ndim() == 0 ? mx::Shape{1} : x.shape();
+    std::vector<mx::array> ins{mx::reshape(x, shape)};
     if (g)
-        ins.push_back(mx::flatten(mx::astype(mx::broadcast_to(*g, x.shape()), x.dtype())));
-    mx::array out =
-        kernel(ins, {{n}}, {mx::float32}, {n, 1, 1}, {256, 1, 1}, {}, std::nullopt, false, {})[0];
-    out = mx::reshape(out, x.shape());
+        ins.push_back(mx::reshape(mx::astype(mx::broadcast_to(*g, x.shape()), x.dtype()), shape));
+    const auto launch = backend::metal_launch_1d(x.size());
+    mx::array out = kernel(ins, {shape}, {mx::float32}, launch.grid, launch.threadgroup, {},
+                           std::nullopt, false, {})[0];
+    if (x.ndim() == 0)
+        out = mx::reshape(out, x.shape());
     return x.dtype() == mx::float32 ? out : mx::astype(out, x.dtype());
 }
 
 inline mx::fast::CustomKernelFunction
 make(const char* name, const std::vector<std::string>& inputs, const std::string& body) {
-    return mx::fast::metal_kernel(name, inputs, {"out"}, body, erf_src(), true, false,
-                                  mx::CompileOptions{});
+    return mx::fast::metal_kernel(
+        name, inputs, {"out"}, std::string(backend::unary_elem_index_src()) + body, erf_src(),
+        /*ensure_row_contiguous=*/true, /*atomic_outputs=*/false, mx::CompileOptions{});
 }
 
 }  // namespace erf_detail
@@ -88,9 +93,8 @@ inline ::mlx::core::array erf_kernel(const ::mlx::core::array& x) {
     namespace mx = ::mlx::core;
     if (!erf_detail::is_kernel_dtype(x.dtype()) || x.size() == 0)
         return mx::erf(x);
-    static const auto k = erf_detail::make("lucid_erf", {"x"}, R"(
-        uint i = thread_position_in_grid.x;
-        out[i] = lucid_erf(static_cast<float>(x[i]));
+    static const auto k = erf_detail::make("lucid_erf", {"a"}, R"(
+        out[elem] = lucid_erf(static_cast<float>(a[elem]));
     )");
     return erf_detail::run(k, x);
 }
@@ -99,10 +103,9 @@ inline ::mlx::core::array erf_kernel(const ::mlx::core::array& x) {
 inline ::mlx::core::array gelu_exact_kernel(const ::mlx::core::array& x) {
     if (x.size() == 0)
         return x;
-    static const auto k = erf_detail::make("lucid_gelu_exact", {"x"}, R"(
-        uint i = thread_position_in_grid.x;
-        float v = static_cast<float>(x[i]);
-        out[i] = v * (0.5f * (1.0f + lucid_erf(v * 0.7071067811865476f)));
+    static const auto k = erf_detail::make("lucid_gelu_exact", {"a"}, R"(
+        float v = static_cast<float>(a[elem]);
+        out[elem] = v * (0.5f * (1.0f + lucid_erf(v * 0.7071067811865476f)));
     )");
     return erf_detail::run(k, x);
 }
@@ -113,12 +116,11 @@ inline ::mlx::core::array gelu_exact_grad_kernel(const ::mlx::core::array& x,
     namespace mx = ::mlx::core;
     if (x.size() == 0)
         return x;
-    static const auto k = erf_detail::make("lucid_gelu_exact_grad", {"x", "g"}, R"(
-        uint i = thread_position_in_grid.x;
-        float v = static_cast<float>(x[i]);
+    static const auto k = erf_detail::make("lucid_gelu_exact_grad", {"a", "g"}, R"(
+        float v = static_cast<float>(a[elem]);
         float cdf = 0.5f * (1.0f + lucid_erf(v * 0.7071067811865476f));
         float pdf = 0.3989422804014327f * metal::precise::exp(-0.5f * (v * v));
-        out[i] = (cdf + v * pdf) * static_cast<float>(g[i]);
+        out[elem] = (cdf + v * pdf) * static_cast<float>(g[elem]);
     )");
     return erf_detail::run(k, x, g);
 }
