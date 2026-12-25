@@ -68,39 +68,15 @@ Storage GpuBackend::gelu(const Storage& a, const Shape&, Dtype dt) {
 }
 
 Storage GpuBackend::gelu_exact(const Storage& a, const Shape&, Dtype dt) {
-    // y = 0.5 * x * (1 + erf(x / sqrt(2))) — fused into one kernel.
-    return mlx_unary_fused(a, dt, [](const ::mlx::core::array& x) {
-        auto d = x.dtype();
-        ::mlx::core::array half(0.5, d);
-        ::mlx::core::array one(1.0, d);
-        ::mlx::core::array inv_sqrt2(0.7071067811865476, d);
-        auto z = ::mlx::core::multiply(x, inv_sqrt2);
-        auto cdf = ::mlx::core::multiply(half, ::mlx::core::add(one, ::mlx::core::erf(z)));
-        return ::mlx::core::multiply(x, cdf);
-    });
+    const auto& gs = std::get<GpuStorage>(a);
+    return Storage{gpu::wrap_mlx_array(gpu::gelu_exact_kernel(*gs.arr), dt)};
 }
 
-Storage GpuBackend::gelu_exact_backward(const Storage& a,
-                                        const Storage& grad,
-                                        const Shape& shape,
-                                        Dtype dt) {
-    // dy/dx = 0.5 * (1 + erf(x/sqrt(2))) + x * exp(-x^2/2) / sqrt(2π) — fused.
-    return mlx_binary_fused(
-        a, grad, dt, [](const ::mlx::core::array& x, const ::mlx::core::array& g) {
-            auto d = x.dtype();
-            ::mlx::core::array half(0.5, d);
-            ::mlx::core::array one(1.0, d);
-            ::mlx::core::array neg_half(-0.5, d);
-            ::mlx::core::array inv_sqrt2(0.7071067811865476, d);
-            ::mlx::core::array inv_sqrt2pi(0.3989422804014327, d);
-            auto z = ::mlx::core::multiply(x, inv_sqrt2);
-            auto cdf = ::mlx::core::multiply(half, ::mlx::core::add(one, ::mlx::core::erf(z)));
-            auto x2 = ::mlx::core::multiply(x, x);
-            auto pdf = ::mlx::core::multiply(inv_sqrt2pi,
-                                             ::mlx::core::exp(::mlx::core::multiply(neg_half, x2)));
-            auto dx = ::mlx::core::add(cdf, ::mlx::core::multiply(x, pdf));
-            return ::mlx::core::multiply(dx, g);
-        });
+Storage
+GpuBackend::gelu_exact_backward(const Storage& a, const Storage& grad, const Shape&, Dtype dt) {
+    const auto& ga = std::get<GpuStorage>(a);
+    const auto& gg = std::get<GpuStorage>(grad);
+    return Storage{gpu::wrap_mlx_array(gpu::gelu_exact_grad_kernel(*ga.arr, *gg.arr), dt)};
 }
 
 Storage GpuBackend::gelu_backward(const Storage& a, const Storage& grad, const Shape&, Dtype dt) {

@@ -107,6 +107,7 @@
 #include "ConvWeightGrad.h"
 #include "Conversion.h"
 #include "DivMod.h"
+#include "Erf.h"
 #include "Expm1.h"
 #include "HalfAccumulation.h"
 #include "IntGemm.h"

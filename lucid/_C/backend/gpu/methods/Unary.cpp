@@ -73,7 +73,7 @@ Storage GpuBackend::log2(const Storage& a, const Shape& shape, Dtype dt) {
 }
 
 Storage GpuBackend::erf(const Storage& a, const Shape& shape, Dtype dt) {
-    return mlx_unary(a, shape, dt, [](auto& x) { return ::mlx::core::erf(x); });
+    return mlx_unary(a, shape, dt, [](auto& x) { return gpu::erf_kernel(x); });
 }
 
 Storage GpuBackend::erfinv(const Storage& a, const Shape& shape, Dtype dt) {

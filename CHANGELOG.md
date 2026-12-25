@@ -720,6 +720,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `gather`, `take_along_dim` without a dim and the `scatter` family accept an index with no element whatever its dtype (LCD-1100).
 
+- keep erf and exact GELU's digits (LCD-1198)
+
 ### Added
 
 - `multi_margin_loss` and `multilabel_margin_loss` take a 0-d input, one sample of one class. `poisson_nll_loss(full=True)` takes a complex input beside a real target (LCD-1184).
