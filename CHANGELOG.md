@@ -797,6 +797,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Performance
 
+- CPU max and average pool backwards run in parallel, and the max pool forward picks the winner of a small window without branching. Values, indices and gradients are bit-identical to before. On an M4 Max, forward plus backward goes from 7.6 to 1.5 ms for a 3x3 average pool and from 3.8 to 1.9 ms for a 3x3 max pool (LCD-1183).
+
 - `max_pool{1,2,3}d` with a dilation or `return_indices=True` runs in one engine kernel instead of a composite of windows. On an M4 Max the forward of a dilated 2-D pool goes from 36.7 to 0.37 ms on Metal and from 35.6 to 1.4 ms on the CPU; with indices the CPU goes from 55.6 to 3.1 ms (LCD-1164).
 
 - CPU max and average pooling use one parallel kernel each for 1, 2 and 3 spatial dimensions: 23.5 to 3.0 ms and 7.4 to 0.63 ms forward for a 3x3 window. `drop_block_mask` finds its blocks with a separable running maximum, so its cost no longer grows with the block area (LCD-1164).
@@ -860,8 +862,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `_C.engine` CPU norm kernels (`backend/cpu/Norm.cpp`): move the frozen-BatchNorm (eval) forward and backward, the GroupNorm forward and the BatchNorm training forward off serial scalar loops onto the vDSP plane reductions, parallel `cpu::parallel_for` cells and vectorised affine passes that the BatchNorm and GroupNorm backward gained in LCD-1140. A BatchNorm channel's work is now cut into blocks of the batch (a 64-channel tile for `[N, C]`, so BatchNorm1d no longer pays one vDSP call per element), and the blocks are folded in a fixed order, so a layer with three channels (the stem) uses every core and every result is bitwise identical for any core count and independent of how many other channels share the layer. The forward's mean and variance are a corrected two-pass (a rough mean, then the exact correction about it), so a float32 mean at 100 is rounded once instead of losing a step or more to float block sums; GroupNorm keeps its double-accurate statistics. On a loaded M1 Pro the eval backward at `[32, 64, 56, 56]` fell from 7.4 to under 1 ms, the GroupNorm forward from 12.5 to under 1 ms and the `[4096, 256]` BatchNorm forward and backward from 4.8 and 3.0 to 0.3 ms (Python-level before, kernel-only after; Studio figures pending) (LCD-1145).
 
 - Metal `max_pool1d/2d/3d` and `avg_pool1d/2d/3d` forward is one kernel per op instead of a materialised `as_strided` window tensor reduced by MLX (and, for max, a nine-slice `where` chain over it to find each winner's index). The ResNet-18 stem max pool forward (`[16, 64, 112, 112]`, 3x3 stride 2 pad 1) was 11.0 ms on the Mac Studio against the reference's 0.34 ms, and the 2x2 tiling pool 2.8 ms against 0.35; they are now 0.52 ms and 0.44 ms (at the reference), the stem avg pool 0.88 → 0.38 ms, and a ResNet-18 batch-16 training step 50.1 → 39.0 ms (1.58× → 1.25× the reference, Mac Studio M4 Max, load 3.5) (LCD-1161). Values are bit-identical (a maximum is one of the inputs), ties still go to the first maximum in row-major window order, a NaN still beats every number and the first NaN wins, padding is skipped, and `ceil_mode`, `count_include_pad` and half-precision accumulation (float32 window sums) are unchanged. Empty tensors, windows of more than 256 elements and dtypes other than float16/bfloat16/float32 (max also int8..int64) keep the previous formulation.
-
-- pool backwards as two parallel kernels (LCD-1183)
 
 ### Tooling
 
