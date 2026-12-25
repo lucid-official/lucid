@@ -502,11 +502,7 @@ class GPTForSequenceClassification(SequenceClassificationModel):
         hidden = outputs.last_hidden_state  # (B, T, H)
         assert isinstance(self.config, GPTConfig)
         pooled = last_real_token(
-            type(self).__name__,
-            hidden,
-            input_ids,
-            attention_mask,
-            self.config.pad_token_id,
+            type(self).__name__, hidden, input_ids, attention_mask, self.config.pad_token_id
         )
         pooled = self.dropout(pooled)
         logits = self.classifier(pooled)

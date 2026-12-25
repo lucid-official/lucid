@@ -46,10 +46,7 @@ from lucid.models._output import ObjectDetectionOutput
 from lucid.models._registry import register_model
 from lucid.models._utils._detection import batched_nms, box_iou
 from lucid.models.vision._common._yolo import check_yolo_head
-from lucid.models._utils._detection_results import (
-    detection_result,
-    empty_detection_result,
-)
+from lucid.models._utils._detection_results import detection_result, empty_detection_result
 from lucid.models._utils._common import (
     apply_overrides,
     check_non_negative,

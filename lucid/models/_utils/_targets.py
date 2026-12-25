@@ -36,9 +36,7 @@ def _refused(owner: object, problem: str) -> ValueError:
 
 def _mapping(owner: object, index: int, target: object) -> Mapping[object, object]:
     if not isinstance(target, Mapping):
-        raise _refused(
-            owner, f"targets[{index}] must be a mapping, got {type(target).__name__}"
-        )
+        raise _refused(owner, f"targets[{index}] must be a mapping, got {type(target).__name__}")
     return target
 
 
@@ -256,9 +254,7 @@ def check_class_map(owner: object, masks: object, *, batch: int, num_classes: in
     >>> check_class_map("segmenter", lucid.tensor([[[0, 1], [255, -1]]]), batch=1, num_classes=2)
     """
     if not isinstance(masks, Tensor):
-        raise _refused(
-            owner, f"targets['masks'] must be a Tensor, got {type(masks).__name__}"
-        )
+        raise _refused(owner, f"targets['masks'] must be a Tensor, got {type(masks).__name__}")
     shaped = masks.ndim == 3 and int(masks.shape[0]) == batch
     if not (shaped and _promotion.is_integer(masks._impl.dtype)):
         raise _refused(

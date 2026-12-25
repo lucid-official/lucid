@@ -67,10 +67,7 @@ from lucid.models._utils._detection import (
     generalized_box_iou,
     solve_assignment,
 )
-from lucid.models._utils._detection_results import (
-    detection_result,
-    empty_detection_result,
-)
+from lucid.models._utils._detection_results import detection_result, empty_detection_result
 from lucid.models.vision._common._position import SinePositionEmbedding
 from lucid.models.vision.detr._config import DETRConfig
 from lucid.models._utils._targets import check_box_targets

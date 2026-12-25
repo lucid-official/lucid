@@ -66,10 +66,7 @@ from lucid.models._utils._detection import (
     rpn_loss,
     select_training_samples,
 )
-from lucid.models._utils._detection_results import (
-    detection_result,
-    empty_detection_result,
-)
+from lucid.models._utils._detection_results import detection_result, empty_detection_result
 from lucid.models.vision.faster_rcnn._config import FasterRCNNConfig
 from lucid.models._utils._common import host_floats, host_rows
 from lucid.models._utils._targets import check_box_targets

@@ -36,12 +36,7 @@ class _Case:
 _CASES = [
     _Case("rcnn", 1, 3, proposals=True),
     _Case("fast_rcnn", 1, 3, proposals=True),
-    _Case(
-        "faster_rcnn_resnet50_fpn",
-        1,
-        2,
-        overrides={**_RESNET, "roi_representation_size": 32},
-    ),
+    _Case("faster_rcnn_resnet50_fpn", 1, 2, overrides={**_RESNET, "roi_representation_size": 32}),
     _Case(
         "mask_rcnn_resnet50_fpn",
         1,

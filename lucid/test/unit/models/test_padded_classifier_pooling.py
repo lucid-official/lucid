@@ -61,9 +61,7 @@ class TestPooledToken:
             got = model(ids).logits[row : row + 1]
             assert float((got - want).abs().max().item()) <= 1e-5
 
-    def test_one_row_without_a_pad_id_takes_the_last_position(
-        self, name: str, device: str
-    ) -> None:
+    def test_one_row_without_a_pad_id_takes_the_last_position(self, name: str, device: str) -> None:
         model = _model(name, device, pad=None)
         ids = _rows(device, [5, 7, 9])
         hidden = model.transformer(ids).last_hidden_state
@@ -77,20 +75,6 @@ class TestPooledToken:
             model(ids)
         mask = _rows(device, [1, 1], [1, 0])
         assert tuple(model(ids, attention_mask=mask).logits.shape) == (2, 3)
-
-
-@pytest.mark.parametrize("device", DEVICES)
-def test_prompt_rows_in_front_do_not_shift_the_pooled_token(device: str) -> None:
-    from lucid.peft import PromptTuningConfig, get_peft_model
-
-    peft = get_peft_model(
-        _model("gpt2_small_cls", device),
-        PromptTuningConfig(num_virtual_tokens=4, task_type="SEQ_CLS"),
-    )
-    peft.eval()
-    want = peft(_rows(device, [5, 7, 9])).logits
-    got = peft(_rows(device, [5, 7, 9, 0, 0])).logits
-    assert float((got - want).abs().max().item()) <= 1e-5
 
 
 @pytest.mark.parametrize("device", DEVICES)

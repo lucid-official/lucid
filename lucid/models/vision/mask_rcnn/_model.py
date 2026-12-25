@@ -69,10 +69,7 @@ from lucid.models._utils._detection import (
     rpn_loss,
     select_training_samples,
 )
-from lucid.models._utils._detection_results import (
-    detection_result,
-    empty_detection_result,
-)
+from lucid.models._utils._detection_results import detection_result, empty_detection_result
 from lucid.models.vision.faster_rcnn._model import (
     _BackboneWithFPN,
     _FastRCNNPredictor,

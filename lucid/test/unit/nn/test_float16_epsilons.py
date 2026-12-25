@@ -43,11 +43,18 @@ class TestVectorQuantizer:
 
 @pytest.mark.parametrize("device", DEVICES)
 @pytest.mark.parametrize("dim", [1, None])
-def test_a_zero_vector_normalises_alike_on_both_devices(device: str, dim: int | None) -> None:
-    # The reference answers nan: 1e-12 and 1e-8 are zero in float16.
+def test_a_zero_vector_normalises_to_zero(device: str, dim: int | None) -> None:
+    # 1e-12 and 1e-8 are zero in float16; ``max(norm, eps)`` is still positive.
     zero = _half([[0.0, 0.0, 0.0]], device)
-    assert all(math.isnan(v) for v in F.normalize(zero, dim=dim).tolist()[0])
-    assert math.isnan(F.cosine_similarity(zero, zero).item())
+    assert F.normalize(zero, dim=dim).tolist() == [[0.0, 0.0, 0.0]]
+    assert F.cosine_similarity(zero, zero).tolist() == [0.0]
+
+
+@pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize("dim", [1, None])
+def test_the_smallest_vector_still_normalises_to_one(device: str, dim: int | None) -> None:
+    tiny = _half([[2.0**-24, 0.0, 0.0]], device)
+    assert F.normalize(tiny, p=1.0, dim=dim).tolist() == [[1.0, 0.0, 0.0]]
 
 
 @pytest.mark.parametrize("device", DEVICES)

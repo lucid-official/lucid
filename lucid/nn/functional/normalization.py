@@ -823,16 +823,15 @@ def _lrn_body(
 
 
 def _eps_in_dtype(eps: float, dtype: _C_engine.Dtype) -> float:
-    """``eps`` as an operand of ``dtype`` holds it.
+    """``eps``, or the least number ``dtype`` holds where it would round to zero.
 
-    A kernel that computes a half operand in float32 would otherwise keep an
-    ``eps`` the dtype rounds to zero, and answer a finite number where the
-    other backend (and the reference) answer ``nan``.  Only float16 rounds a
-    usual ``eps`` away: its smallest subnormal is ``2 ** -24``, and half of
-    that or less ties to zero.
+    Only float16 rounds a usual ``eps`` away: its smallest subnormal is
+    ``2 ** -24``.  The norm of a vector that is not zero is never below that,
+    so raising ``eps`` to it changes no other result, and a zero vector
+    answers 0 on every backend, as it does in float32, and not ``0 / 0``.
     """
-    if dtype == _C_engine.F16 and abs(eps) <= 2.0**-25:
-        return 0.0
+    if dtype == _C_engine.F16 and 0.0 < eps < 2.0**-24:
+        return 2.0**-24
     return eps
 
 
@@ -885,8 +884,8 @@ def normalize(input: Tensor, p: float = 2.0, dim: DimLike = 1, eps: float = 1e-1
     _to_axes(dim, "normalize")  # refuses a bool or a non-index dim up front
     # The kernel takes ``eps`` as a number; a tensor that requires grad divides
     # through the graph instead, as the several-dims case does.
+    floor = eps if _tracks_grad(eps) else _eps_in_dtype(eps, xi.dtype)
     if isinstance(dim, int) and not _tracks_grad(eps):
-        floor = _eps_in_dtype(eps, xi.dtype)
         return _wrap(_C_engine.nn.lp_normalize(xi, p, dim, floor))
     # Several dims, or all of them, have no kernel: the norm over them,
     # kept for broadcasting, divides as the kernel's does.  ``normalize`` has
@@ -895,4 +894,4 @@ def normalize(input: Tensor, p: float = 2.0, dim: DimLike = 1, eps: float = 1e-1
     # not apply its own FP32 Metal row inside.
     with _autocast_suspended(xi.device):
         denom = vector_norm(input, ord=p, dim=dim, keepdim=True)
-        return input / denom.clamp(min=eps)
+        return input / denom.clamp(min=floor)
