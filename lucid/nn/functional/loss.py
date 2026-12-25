@@ -1050,8 +1050,8 @@ def kl_div(
 
         L_i = p_i \cdot (\log p_i - \log q_i)
 
-    with :math:`0 \log 0 = 0`, so a target with zero entries (one-hot,
-    sparse) contributes nothing there rather than ``nan``.  Globally:
+    with :math:`0 \log 0 = 0`: a zero entry of a one-hot or sparse target adds
+    nothing, and its slope is the finite ``-input`` (reference: ``nan``).  Globally:
 
     .. math::
 

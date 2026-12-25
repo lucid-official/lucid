@@ -33,7 +33,7 @@ from lucid.nn.functional._distance import (
     pairwise_distance as pairwise_distance,
 )
 from lucid.nn.functional._inplace import _in_place, _keep_in_graph
-from lucid.nn.functional._kinks import _prelu_select
+from lucid.nn.functional._kinks import _prelu_select, _prelu_slope
 from lucid.nn.functional._shrinkage import (
     hardshrink as hardshrink,
     softshrink as softshrink,
@@ -779,14 +779,20 @@ def prelu(input: Tensor, weight: Tensor) -> Tensor:
     input : Tensor
         Input tensor.
     weight : Tensor
-        Learnable slope :math:`\alpha`.  Either a scalar tensor (slope
-        shared across all elements) or a 1-D tensor broadcastable against
-        ``input`` along the channel dimension.
+        Learnable slope :math:`\alpha`.  Either a single value (0-d or ``(1,)``,
+        shared across all elements) or a 1-D tensor with one slope per channel,
+        dim 1 of ``input`` (a 1-D input has one channel).
 
     Returns
     -------
     Tensor
         Activated tensor with the same shape as ``input``.
+
+    Raises
+    ------
+    RuntimeError
+        If ``weight`` has two or more dimensions, if it holds more than one slope for a
+        0-d input, or if its size is not the number of channels.
 
     Notes
     -----
@@ -815,12 +821,7 @@ def prelu(input: Tensor, weight: Tensor) -> Tensor:
     # guard's for both.
     _refuse_mixed("prelu", input, weight)
     with _autocast_entry("prelu", _unwrap(input), _unwrap(weight)) as (xi, wi):
-        # A per-channel ``(C,)`` slope belongs to dim 1 of an ``(N, C, *)`` input.
-        # Left as a bare vector it would broadcast against the *last* dim instead,
-        # which fails on a feature map (or mixes up channels when that dim is C).
-        if len(wi.shape) == 1 and wi.shape[0] > 1 and len(xi.shape) > 2:
-            wi = _C_engine.reshape(wi, [wi.shape[0]] + [1] * (len(xi.shape) - 2))
-        return _wrap(_prelu_select(xi, wi))
+        return _wrap(_prelu_select(xi, _prelu_slope(xi, wi)))
 
 
 @number_arguments("alpha")

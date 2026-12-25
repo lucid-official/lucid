@@ -342,6 +342,15 @@ def test_kl_div_accepts_a_log_target():
     assert abs(_f(F.kl_div(_t(logp), _t(logp), log_target=True))) < 1e-6
 
 
+def test_kl_div_slope_in_a_zero_target_is_minus_the_input():
+    """The reference framework's is ``nan``; Lucid keeps the finite number (documented)."""
+    x = lucid.tensor([-0.5, -1.5] * 40)
+    target = lucid.tensor([0.0, 0.0] * 40, requires_grad=True)
+    F.kl_div(x, target, reduction="sum").backward()
+    assert target.grad is not None
+    assert target.grad.tolist() == [0.5, 1.5] * 40
+
+
 # ── the module wrappers agree with the functions ───────────────────────────────
 
 

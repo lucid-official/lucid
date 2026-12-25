@@ -4,6 +4,8 @@ The sides are the reference's: ``nan`` compares false, so it goes with the side
 that is not above 0 (LCD-1213).
 """
 
+import math
+
 from lucid._C import engine as _C_engine
 from lucid._dispatch import _unwrap, _wrap
 from lucid._tensor.tensor import Tensor
@@ -24,6 +26,33 @@ def _prelu_select(x: _C_engine.TensorImpl, weight: _C_engine.TensorImpl) -> _C_e
     above = _C_engine.greater(x, zero)
     rest = _C_engine.where(above, zero, x)
     return _C_engine.where(above, kept, _C_engine.mul(weight, rest))
+
+
+def _prelu_slope(x: _C_engine.TensorImpl, weight: _C_engine.TensorImpl) -> _C_engine.TensorImpl:
+    """``weight`` shaped to multiply ``x``, refused where the reference framework refuses it.
+
+    One slope serves any input; ``C`` slopes belong to dim 1 of an ``(N, C, *)`` input, so a
+    1-D input has a single channel.  A bare ``(C,)`` against ``(N, C, H, W)`` would broadcast
+    against the last dim instead, which fails or mixes up channels.
+    """
+    shape = list(weight.shape)
+    count = math.prod(shape)
+    if count != 1:
+        if not x.shape:
+            raise _C_engine.ShapeMismatch(
+                f"prelu: a 0-d input takes a single slope, got weight of shape {shape}"
+            )
+        channels = x.shape[1] if len(x.shape) > 1 else 1
+        if count != channels:
+            raise _C_engine.ShapeMismatch(
+                f"prelu: weight has {count} slopes but input has {channels} channels (dim 1)"
+            )
+    if len(shape) > 1:
+        raise _C_engine.ShapeMismatch(f"prelu: weight must be 0-d or 1-D, got shape {shape}")
+    # A single slope is read as 0-d, so it adds no axis to the result.
+    if count == 1:
+        return _C_engine.reshape(weight, [])
+    return _C_engine.reshape(weight, [count] + [1] * max(len(x.shape) - 2, 0))
 
 
 def _positive_part(z: Tensor, counted: Tensor | None = None) -> Tensor:
