@@ -105,14 +105,12 @@ Storage CpuBackend::max_pool_nd_backward(const Storage& grad_out,
     const int B = static_cast<int>(x_shape[0]);
     const int C = static_cast<int>(x_shape[1]);
     int S[3], O[3];
-    int S_total = 1, O_total = 1;
+    int S_total = 1;
     for (int i = 0; i < N; ++i) {
         S[i] = static_cast<int>(x_shape[2 + i]);
         O[i] = static_cast<int>(out_shape[2 + i]);
         S_total *= S[i];
-        O_total *= O[i];
     }
-    (void)O_total;
     if (detail::is_half_like(dt))
         return detail::back_to_f16(max_pool_nd_backward(detail::as_f32(grad_out), saved_argmax,
                                                         x_shape, out_shape, opts, Dtype::F32),
@@ -124,34 +122,14 @@ Storage CpuBackend::max_pool_nd_backward(const Storage& grad_out,
     const auto& gc = std::get<CpuStorage>(grad_out);
     const auto& ac = std::get<CpuStorage>(saved_argmax);
     auto dx_cpu = alloc_cpu(static_cast<std::size_t>(B) * C * S_total, dt);
-    detail::zero_bytes(dx_cpu.ptr.get(), dx_cpu.nbytes);
-    auto dispatch = [&](auto tag) {
+    const cpu::PoolExtents extents = cpu::pool_extents(N, S, O, opts.K, opts.stride, opts.pad);
+    cpu::with_pool_float(dt, "max_pool_nd_backward", [&](auto tag) {
         using T = decltype(tag);
-        const T* gp = reinterpret_cast<const T*>(gc.ptr.get());
-        const auto* ap = reinterpret_cast<const std::int32_t*>(ac.ptr.get());
-        T* dxp = reinterpret_cast<T*>(dx_cpu.ptr.get());
-        if constexpr (std::is_same_v<T, float>) {
-            if (N == 1)
-                cpu::max_pool1d_backward_f32(gp, ap, dxp, B, C, S[0], O[0]);
-            else if (N == 2)
-                cpu::max_pool2d_backward_f32(gp, ap, dxp, B, C, S[0], S[1], O[0], O[1]);
-            else
-                cpu::max_pool3d_backward_f32(gp, ap, dxp, B, C, S[0], S[1], S[2], O[0], O[1], O[2]);
-        } else {
-            if (N == 1)
-                cpu::max_pool1d_backward_f64(gp, ap, dxp, B, C, S[0], O[0]);
-            else if (N == 2)
-                cpu::max_pool2d_backward_f64(gp, ap, dxp, B, C, S[0], S[1], O[0], O[1]);
-            else
-                cpu::max_pool3d_backward_f64(gp, ap, dxp, B, C, S[0], S[1], S[2], O[0], O[1], O[2]);
-        }
-    };
-    if (dt == Dtype::F32)
-        dispatch(float{});
-    else if (dt == Dtype::F64)
-        dispatch(double{});
-    else
-        ErrorBuilder("max_pool_nd_backward").not_implemented("dtype");
+        cpu::max_pool_backward(reinterpret_cast<const T*>(gc.ptr.get()),
+                               reinterpret_cast<const std::int32_t*>(ac.ptr.get()),
+                               reinterpret_cast<T*>(dx_cpu.ptr.get()),
+                               static_cast<std::size_t>(B) * C, extents);
+    });
     return Storage{std::move(dx_cpu)};
 }
 
@@ -184,18 +162,12 @@ Storage CpuBackend::avg_pool_nd_forward(const Storage& x,
     const auto& xc = std::get<CpuStorage>(x);
     auto y_cpu = alloc_cpu(static_cast<std::size_t>(B) * C * O_total, dt);
     const cpu::PoolExtents extents = cpu::pool_extents(N, S, O, opts.K, opts.stride, opts.pad);
-    auto dispatch = [&](auto tag) {
+    cpu::with_pool_float(dt, "avg_pool_nd_forward", [&](auto tag) {
         using T = decltype(tag);
         cpu::avg_pool_forward(reinterpret_cast<const T*>(xc.ptr.get()),
                               reinterpret_cast<T*>(y_cpu.ptr.get()),
                               static_cast<std::size_t>(B) * C, extents, opts.count_include_pad);
-    };
-    if (dt == Dtype::F32)
-        dispatch(float{});
-    else if (dt == Dtype::F64)
-        dispatch(double{});
-    else
-        ErrorBuilder("avg_pool_nd_forward").not_implemented("dtype");
+    });
     return Storage{std::move(y_cpu)};
 }
 
@@ -209,14 +181,12 @@ Storage CpuBackend::avg_pool_nd_backward(const Storage& grad_out,
     const int B = static_cast<int>(x_shape[0]);
     const int C = static_cast<int>(x_shape[1]);
     int S[3], O[3];
-    int S_total = 1, O_total = 1;
+    int S_total = 1;
     for (int i = 0; i < N; ++i) {
         S[i] = static_cast<int>(x_shape[2 + i]);
         O[i] = static_cast<int>(out_shape[2 + i]);
         S_total *= S[i];
-        O_total *= O[i];
     }
-    (void)O_total;
     if (detail::is_half_like(dt))
         return detail::back_to_f16(
             avg_pool_nd_backward(detail::as_f32(grad_out), x_shape, out_shape, opts, Dtype::F32),
@@ -227,45 +197,13 @@ Storage CpuBackend::avg_pool_nd_backward(const Storage& grad_out,
             dt, detail::IntRounding::TowardZero);
     const auto& gc = std::get<CpuStorage>(grad_out);
     auto dx_cpu = alloc_cpu(static_cast<std::size_t>(B) * C * S_total, dt);
-    detail::zero_bytes(dx_cpu.ptr.get(), dx_cpu.nbytes);
-    auto dispatch = [&](auto tag) {
+    const cpu::PoolExtents extents = cpu::pool_extents(N, S, O, opts.K, opts.stride, opts.pad);
+    cpu::with_pool_float(dt, "avg_pool_nd_backward", [&](auto tag) {
         using T = decltype(tag);
-        const T* gp = reinterpret_cast<const T*>(gc.ptr.get());
-        T* dxp = reinterpret_cast<T*>(dx_cpu.ptr.get());
-        if constexpr (std::is_same_v<T, float>) {
-            if (N == 1)
-                cpu::avg_pool1d_backward_f32(gp, dxp, B, C, S[0], opts.K[0], O[0], opts.stride[0],
-                                             opts.pad[0], opts.count_include_pad);
-            else if (N == 2)
-                cpu::avg_pool2d_backward_f32(gp, dxp, B, C, S[0], S[1], opts.K[0], opts.K[1], O[0],
-                                             O[1], opts.stride[0], opts.stride[1], opts.pad[0],
-                                             opts.pad[1], opts.count_include_pad);
-            else
-                cpu::avg_pool3d_backward_f32(gp, dxp, B, C, S[0], S[1], S[2], opts.K[0], opts.K[1],
-                                             opts.K[2], O[0], O[1], O[2], opts.stride[0],
-                                             opts.stride[1], opts.stride[2], opts.pad[0],
-                                             opts.pad[1], opts.pad[2], opts.count_include_pad);
-        } else {
-            if (N == 1)
-                cpu::avg_pool1d_backward_f64(gp, dxp, B, C, S[0], opts.K[0], O[0], opts.stride[0],
-                                             opts.pad[0], opts.count_include_pad);
-            else if (N == 2)
-                cpu::avg_pool2d_backward_f64(gp, dxp, B, C, S[0], S[1], opts.K[0], opts.K[1], O[0],
-                                             O[1], opts.stride[0], opts.stride[1], opts.pad[0],
-                                             opts.pad[1], opts.count_include_pad);
-            else
-                cpu::avg_pool3d_backward_f64(gp, dxp, B, C, S[0], S[1], S[2], opts.K[0], opts.K[1],
-                                             opts.K[2], O[0], O[1], O[2], opts.stride[0],
-                                             opts.stride[1], opts.stride[2], opts.pad[0],
-                                             opts.pad[1], opts.pad[2], opts.count_include_pad);
-        }
-    };
-    if (dt == Dtype::F32)
-        dispatch(float{});
-    else if (dt == Dtype::F64)
-        dispatch(double{});
-    else
-        ErrorBuilder("avg_pool_nd_backward").not_implemented("dtype");
+        cpu::avg_pool_backward(reinterpret_cast<const T*>(gc.ptr.get()),
+                               reinterpret_cast<T*>(dx_cpu.ptr.get()),
+                               static_cast<std::size_t>(B) * C, extents, opts.count_include_pad);
+    });
     return Storage{std::move(dx_cpu)};
 }
 

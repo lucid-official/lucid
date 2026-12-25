@@ -861,8 +861,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Metal `max_pool1d/2d/3d` and `avg_pool1d/2d/3d` forward is one kernel per op instead of a materialised `as_strided` window tensor reduced by MLX (and, for max, a nine-slice `where` chain over it to find each winner's index). The ResNet-18 stem max pool forward (`[16, 64, 112, 112]`, 3x3 stride 2 pad 1) was 11.0 ms on the Mac Studio against the reference's 0.34 ms, and the 2x2 tiling pool 2.8 ms against 0.35; they are now 0.52 ms and 0.44 ms (at the reference), the stem avg pool 0.88 → 0.38 ms, and a ResNet-18 batch-16 training step 50.1 → 39.0 ms (1.58× → 1.25× the reference, Mac Studio M4 Max, load 3.5) (LCD-1161). Values are bit-identical (a maximum is one of the inputs), ties still go to the first maximum in row-major window order, a NaN still beats every number and the first NaN wins, padding is skipped, and `ceil_mode`, `count_include_pad` and half-precision accumulation (float32 window sums) are unchanged. Empty tensors, windows of more than 256 elements and dtypes other than float16/bfloat16/float32 (max also int8..int64) keep the previous formulation.
 
-
-
+- pool backwards as two parallel kernels (LCD-1183)
 
 ### Tooling
 
@@ -1040,6 +1039,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Behaviour change:** Swin's patch-embedding stem zero-pads right and bottom when height or width is not a multiple of `patch_size`, matching the `transformers` reference instead of silently dropping border pixels; inputs already on the patch grid are bit-identical (LCD-1115).
 - JEPA and CLIP configs use the shared range checks
 - The backward of `linalg.eig` and `eigvals` forms its complex products with one `matmul` each instead of four real products. The whole backward is 6–22% faster on the CPU (n = 2: 332 → 258 µs, n = 64: 1833 → 1725 µs) and 5–12% on Metal (LCD-1079).
+
 ---
 
 ## [3.16.4] — 2026-11-07

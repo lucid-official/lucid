@@ -1196,8 +1196,7 @@
     "lucid/_C/backend/cpu/Lapack.cpp": 4,
     "lucid/_C/backend/cpu/Norm.cpp": 3,
     "lucid/_C/backend/cpu/Norm.h": 2,
-    "lucid/_C/backend/cpu/Pool.cpp": 8,
-    "lucid/_C/backend/cpu/Pool.h": 4,
+    "lucid/_C/backend/cpu/Pool.cpp": 1,
     "lucid/_C/backend/cpu/methods/Activation.cpp": 2,
     "lucid/_C/backend/cpu/methods/Binary.cpp": 4,
     "lucid/_C/backend/cpu/methods/Conv.cpp": 20,
@@ -1624,7 +1623,6 @@
   },
   "lizard": {
    "function-ccn": {
-    "lucid/_C/backend/cpu/Pool.cpp": 1,
     "lucid/_C/backend/cpu/methods/Binary.cpp": 3,
     "lucid/_C/backend/cpu/methods/Conv.cpp": 1,
     "lucid/_C/backend/cpu/methods/Factory.cpp": 6,
@@ -1709,7 +1707,6 @@
     "lucid/utils/transforms/_misc.py": 1
    },
    "function-ccn-excess": {
-    "lucid/_C/backend/cpu/Pool.cpp": 1,
     "lucid/_C/backend/cpu/methods/Binary.cpp": 14,
     "lucid/_C/backend/cpu/methods/Conv.cpp": 1,
     "lucid/_C/backend/cpu/methods/Factory.cpp": 53,

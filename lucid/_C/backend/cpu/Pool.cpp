@@ -1,20 +1,19 @@
 // lucid/_C/backend/cpu/Pool.cpp
 //
-// Implements 1-D, 2-D, and 3-D MaxPool and AvgPool forward and backward
-// kernels.  All kernels are instantiated via typed templates and exposed
-// through thin f32/f64 entry points.
+// Implements the 1-D, 2-D, and 3-D MaxPool and AvgPool kernels, each a template over the
+// element type, run as a 3-D pool with unit leading axes where needed.
 //
-// The forwards run every plane's output rows in parallel; each row writes only its own
-// outputs, so the result does not depend on the core count.
+// Every kernel runs in parallel and writes each output element from one task only, adding
+// into it in an order fixed by the geometry, so no result depends on the core count.
 //
 // MaxPool forward scans the receptive field of each output position and
 // records the flat spatial index of the winner in argmax[].  Padding regions
-// are excluded from consideration (they can never beat NEG_INF).  The backward
-// simply scatter-adds g[o] to dx[argmax[o]].
+// are excluded from consideration.  The backward scatter-adds g[o] to
+// dx[argmax[o]], one plane per task.
 //
-// AvgPool forward sums the receptive field and divides by the full window area
-// (count-include-pad semantics).  The backward divides g uniformly by the
-// same area and scatter-adds to every input position in the window.
+// AvgPool forward sums the receptive field and divides by the window's divisor
+// (see avg_pool_span).  The backward gathers into each input line the quotients
+// of the outputs whose windows cover it, one line per task.
 
 #include "Pool.h"
 
@@ -32,33 +31,22 @@ namespace lucid::backend::cpu {
 
 namespace {
 
-template <typename T>
+// Largest window (in taps) whose winner is picked by selects.  Which element wins a small
+// window is unpredictable and a select never misses; in a large one a new winner is rare, and
+// a predicted branch beats the select's dependency chain.
+constexpr int kSelectTaps = 9;
+
+// Takes ``v`` when it beats ``best``: larger, or the first NaN.
+template <bool kSelect, typename T>
 inline void update_max_pool_best(T v, int idx, T& best, int& best_idx) {
-    if (best_idx < 0 || v > best || (std::isnan(v) && !std::isnan(best))) {
+    if constexpr (kSelect) {
+        const bool take = (v > best) | ((v != v) & (best == best));
+        best = take ? v : best;
+        best_idx = take ? idx : best_idx;
+    } else if (v > best || (v != v && best == best)) {
         best = v;
         best_idx = idx;
     }
-}
-
-template <typename T>
-void max_pool_scatter_backward(
-    const T* g, const std::int32_t* argmax, T* dx, int BC, int in_spatial, int out_spatial) {
-    for (int bc = 0; bc < BC; ++bc) {
-        const T* gb = g + bc * out_spatial;
-        const auto* ab = argmax + bc * out_spatial;
-        T* dxb = dx + bc * in_spatial;
-        for (int o = 0; o < out_spatial; ++o) {
-            const int idx = ab[o];
-            if (idx >= 0)
-                dxb[idx] += gb[o];
-        }
-    }
-}
-
-template <typename T>
-void max_pool2d_backward_typed(
-    const T* g, const std::int32_t* argmax, T* dx, int B, int C, int H, int W, int OH, int OW) {
-    max_pool_scatter_backward(g, argmax, dx, B * C, H * W, OH * OW);
 }
 
 // Per-axis divisor contribution for the average-pool window at output index
@@ -80,325 +68,13 @@ inline int avg_pool_span(int o, int S, int K, int stride, int pad, bool count_in
     return hi > lo ? hi - lo : 0;
 }
 
-template <typename T>
-void avg_pool2d_backward_typed(const T* g,
-                               T* dx,
-                               int B,
-                               int C,
-                               int H,
-                               int W,
-                               int KH,
-                               int KW,
-                               int OH,
-                               int OW,
-                               int sh,
-                               int sw,
-                               int ph,
-                               int pw,
-                               bool count_include_pad) {
-    for (int b = 0; b < B; ++b) {
-        for (int c = 0; c < C; ++c) {
-            const T* gb = g + (b * C + c) * OH * OW;
-            T* dxb = dx + (b * C + c) * H * W;
-            for (int oh = 0; oh < OH; ++oh) {
-                for (int ow = 0; ow < OW; ++ow) {
-                    const int denom = avg_pool_span(oh, H, KH, sh, ph, count_include_pad) *
-                                      avg_pool_span(ow, W, KW, sw, pw, count_include_pad);
-                    if (denom <= 0)
-                        continue;
-                    const T scaled = gb[oh * OW + ow] / static_cast<T>(denom);
-                    for (int kh = 0; kh < KH; ++kh) {
-                        const int ih = oh * sh - ph + kh;
-                        if (ih < 0 || ih >= H)
-                            continue;
-                        for (int kw = 0; kw < KW; ++kw) {
-                            const int iw = ow * sw - pw + kw;
-                            if (iw < 0 || iw >= W)
-                                continue;
-                            dxb[ih * W + iw] += scaled;
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-template <typename T>
-void max_pool1d_backward_typed(
-    const T* g, const std::int32_t* argmax, T* dx, int B, int C, int L, int OL) {
-    max_pool_scatter_backward(g, argmax, dx, B * C, L, OL);
-}
-
-template <typename T>
-void avg_pool1d_backward_typed(const T* g,
-                               T* dx,
-                               int B,
-                               int C,
-                               int L,
-                               int KL,
-                               int OL,
-                               int sl,
-                               int pl,
-                               bool count_include_pad) {
-    for (int b = 0; b < B; ++b) {
-        for (int c = 0; c < C; ++c) {
-            const T* gb = g + (b * C + c) * OL;
-            T* dxb = dx + (b * C + c) * L;
-            for (int ol = 0; ol < OL; ++ol) {
-                const int denom = avg_pool_span(ol, L, KL, sl, pl, count_include_pad);
-                if (denom <= 0)
-                    continue;
-                const T scaled = gb[ol] / static_cast<T>(denom);
-                for (int kl = 0; kl < KL; ++kl) {
-                    const int il = ol * sl - pl + kl;
-                    if (il < 0 || il >= L)
-                        continue;
-                    dxb[il] += scaled;
-                }
-            }
-        }
-    }
-}
-
-template <typename T>
-void max_pool3d_backward_typed(const T* g,
-                               const std::int32_t* argmax,
-                               T* dx,
-                               int B,
-                               int C,
-                               int D,
-                               int H,
-                               int W,
-                               int OD,
-                               int OH,
-                               int OW) {
-    max_pool_scatter_backward(g, argmax, dx, B * C, D * H * W, OD * OH * OW);
-}
-
-template <typename T>
-void avg_pool3d_backward_typed(const T* g,
-                               T* dx,
-                               int B,
-                               int C,
-                               int D,
-                               int H,
-                               int W,
-                               int KD,
-                               int KH,
-                               int KW,
-                               int OD,
-                               int OH,
-                               int OW,
-                               int sd,
-                               int sh,
-                               int sw,
-                               int pd,
-                               int ph,
-                               int pw,
-                               bool count_include_pad) {
-    const int HW = H * W;
-    const int OHW = OH * OW;
-    for (int b = 0; b < B; ++b) {
-        for (int c = 0; c < C; ++c) {
-            const T* gb = g + (b * C + c) * OD * OHW;
-            T* dxb = dx + (b * C + c) * D * HW;
-            for (int od = 0; od < OD; ++od) {
-                for (int oh = 0; oh < OH; ++oh) {
-                    for (int ow = 0; ow < OW; ++ow) {
-                        const int denom = avg_pool_span(od, D, KD, sd, pd, count_include_pad) *
-                                          avg_pool_span(oh, H, KH, sh, ph, count_include_pad) *
-                                          avg_pool_span(ow, W, KW, sw, pw, count_include_pad);
-                        if (denom <= 0)
-                            continue;
-                        const T scaled = gb[(od * OH + oh) * OW + ow] / static_cast<T>(denom);
-                        for (int kd = 0; kd < KD; ++kd) {
-                            const int id = od * sd - pd + kd;
-                            if (id < 0 || id >= D)
-                                continue;
-                            for (int kh = 0; kh < KH; ++kh) {
-                                const int ih = oh * sh - ph + kh;
-                                if (ih < 0 || ih >= H)
-                                    continue;
-                                for (int kw = 0; kw < KW; ++kw) {
-                                    const int iw = ow * sw - pw + kw;
-                                    if (iw < 0 || iw >= W)
-                                        continue;
-                                    dxb[(id * H + ih) * W + iw] += scaled;
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-}  // namespace
-
-void max_pool1d_backward_f32(
-    const float* g, const std::int32_t* a, float* dx, int B, int C, int L, int OL) {
-    max_pool1d_backward_typed<float>(g, a, dx, B, C, L, OL);
-}
-void max_pool1d_backward_f64(
-    const double* g, const std::int32_t* a, double* dx, int B, int C, int L, int OL) {
-    max_pool1d_backward_typed<double>(g, a, dx, B, C, L, OL);
-}
-void avg_pool1d_backward_f32(const float* g,
-                             float* dx,
-                             int B,
-                             int C,
-                             int L,
-                             int KL,
-                             int OL,
-                             int sl,
-                             int pl,
-                             bool count_include_pad) {
-    avg_pool1d_backward_typed<float>(g, dx, B, C, L, KL, OL, sl, pl, count_include_pad);
-}
-void avg_pool1d_backward_f64(const double* g,
-                             double* dx,
-                             int B,
-                             int C,
-                             int L,
-                             int KL,
-                             int OL,
-                             int sl,
-                             int pl,
-                             bool count_include_pad) {
-    avg_pool1d_backward_typed<double>(g, dx, B, C, L, KL, OL, sl, pl, count_include_pad);
-}
-
-void max_pool3d_backward_f32(const float* g,
-                             const std::int32_t* a,
-                             float* dx,
-                             int B,
-                             int C,
-                             int D,
-                             int H,
-                             int W,
-                             int OD,
-                             int OH,
-                             int OW) {
-    max_pool3d_backward_typed<float>(g, a, dx, B, C, D, H, W, OD, OH, OW);
-}
-void max_pool3d_backward_f64(const double* g,
-                             const std::int32_t* a,
-                             double* dx,
-                             int B,
-                             int C,
-                             int D,
-                             int H,
-                             int W,
-                             int OD,
-                             int OH,
-                             int OW) {
-    max_pool3d_backward_typed<double>(g, a, dx, B, C, D, H, W, OD, OH, OW);
-}
-void avg_pool3d_backward_f32(const float* g,
-                             float* dx,
-                             int B,
-                             int C,
-                             int D,
-                             int H,
-                             int W,
-                             int KD,
-                             int KH,
-                             int KW,
-                             int OD,
-                             int OH,
-                             int OW,
-                             int sd,
-                             int sh,
-                             int sw,
-                             int pd,
-                             int ph,
-                             int pw,
-                             bool count_include_pad) {
-    avg_pool3d_backward_typed<float>(g, dx, B, C, D, H, W, KD, KH, KW, OD, OH, OW, sd, sh, sw, pd,
-                                     ph, pw, count_include_pad);
-}
-void avg_pool3d_backward_f64(const double* g,
-                             double* dx,
-                             int B,
-                             int C,
-                             int D,
-                             int H,
-                             int W,
-                             int KD,
-                             int KH,
-                             int KW,
-                             int OD,
-                             int OH,
-                             int OW,
-                             int sd,
-                             int sh,
-                             int sw,
-                             int pd,
-                             int ph,
-                             int pw,
-                             bool count_include_pad) {
-    avg_pool3d_backward_typed<double>(g, dx, B, C, D, H, W, KD, KH, KW, OD, OH, OW, sd, sh, sw, pd,
-                                      ph, pw, count_include_pad);
-}
-
-void max_pool2d_backward_f32(
-    const float* g, const std::int32_t* a, float* dx, int B, int C, int H, int W, int OH, int OW) {
-    max_pool2d_backward_typed<float>(g, a, dx, B, C, H, W, OH, OW);
-}
-void max_pool2d_backward_f64(const double* g,
-                             const std::int32_t* a,
-                             double* dx,
-                             int B,
-                             int C,
-                             int H,
-                             int W,
-                             int OH,
-                             int OW) {
-    max_pool2d_backward_typed<double>(g, a, dx, B, C, H, W, OH, OW);
-}
-void avg_pool2d_backward_f32(const float* g,
-                             float* dx,
-                             int B,
-                             int C,
-                             int H,
-                             int W,
-                             int KH,
-                             int KW,
-                             int OH,
-                             int OW,
-                             int sh,
-                             int sw,
-                             int ph,
-                             int pw,
-                             bool count_include_pad) {
-    avg_pool2d_backward_typed<float>(g, dx, B, C, H, W, KH, KW, OH, OW, sh, sw, ph, pw,
-                                     count_include_pad);
-}
-void avg_pool2d_backward_f64(const double* g,
-                             double* dx,
-                             int B,
-                             int C,
-                             int H,
-                             int W,
-                             int KH,
-                             int KW,
-                             int OH,
-                             int OW,
-                             int sh,
-                             int sw,
-                             int ph,
-                             int pw,
-                             bool count_include_pad) {
-    avg_pool2d_backward_typed<double>(g, dx, B, C, H, W, KH, KW, OH, OW, sh, sw, ph, pw,
-                                      count_include_pad);
-}
-
-namespace {
-
-// Elements a pooling loop reads before a slice of output rows is worth another core.
+// Elements a pooling loop touches before a slice of its work is worth another core.
 constexpr std::size_t kPoolGrainElements = 16384;
+
+// Units of ``elements`` touched elements each that make one chunk.
+inline std::size_t pool_grain(std::size_t elements) {
+    return std::max<std::size_t>(1, kPoolGrainElements / std::max<std::size_t>(1, elements));
+}
 
 // Run ``fn(plane, first output coordinate)`` over every row slice of every plane, in parallel.
 template <class F>
@@ -406,9 +82,7 @@ void for_each_pool_row(std::size_t planes, const PoolExtents& e, F&& fn) {
     const std::size_t o0 = static_cast<std::size_t>(e.out[0]);
     const std::size_t reads =
         static_cast<std::size_t>(e.out[1]) * e.out[2] * e.kernel[0] * e.kernel[1] * e.kernel[2];
-    const std::size_t grain =
-        std::max<std::size_t>(1, kPoolGrainElements / std::max<std::size_t>(1, reads));
-    parallel_for(planes * o0, grain, [&](std::size_t begin, std::size_t end) {
+    parallel_for(planes * o0, pool_grain(reads), [&](std::size_t begin, std::size_t end) {
         for (std::size_t i = begin; i < end; ++i)
             fn(i / o0, static_cast<int>(i % o0));
     });
@@ -426,6 +100,16 @@ inline Span window_span(const PoolExtents& e, int axis, int o) {
     const int step = e.dilation[axis];
     const int first = start < 0 ? start + (-start + step - 1) / step * step : start;
     return {first, std::min(start + step * (e.kernel[axis] - 1) + 1, e.in[axis]), step};
+}
+
+// The output positions whose plain window along one axis reads input position ``i``:
+// ``[lo, hi)``, empty where the stride skips it.
+inline Span covering_span(const PoolExtents& e, int axis, int i) {
+    const int reach = i + e.pad[axis];
+    const int before = reach - e.kernel[axis] + 1;
+    const int stride = e.stride[axis];
+    return {before > 0 ? (before + stride - 1) / stride : 0,
+            std::min(reach / stride + 1, e.out[axis]), 1};
 }
 
 }  // namespace
@@ -459,30 +143,44 @@ void max_pool_forward(
     const T* x, T* y, std::int32_t* argmax, std::size_t planes, const PoolExtents& e) {
     const std::size_t in_plane = static_cast<std::size_t>(e.in[0]) * e.in[1] * e.in[2];
     const std::size_t row = static_cast<std::size_t>(e.out[1]) * e.out[2];
-    for_each_pool_row(planes, e, [&](std::size_t plane, int o0) {
-        const T* xb = x + plane * in_plane;
-        const std::size_t base = (plane * e.out[0] + o0) * row;
-        const Span s0 = window_span(e, 0, o0);
-        for (int o1 = 0; o1 < e.out[1]; ++o1) {
-            const Span s1 = window_span(e, 1, o1);
-            for (int o2 = 0; o2 < e.out[2]; ++o2) {
-                const Span s2 = window_span(e, 2, o2);
-                // What a window with no input element holds.
-                T best = std::numeric_limits<T>::has_infinity ? -std::numeric_limits<T>::infinity()
-                                                              : std::numeric_limits<T>::lowest();
-                int best_idx = -1;
-                for (int i0 = s0.lo; i0 < s0.hi; i0 += s0.step)
-                    for (int i1 = s1.lo; i1 < s1.hi; i1 += s1.step) {
-                        const int line = (i0 * e.in[1] + i1) * e.in[2];
-                        for (int i2 = s2.lo; i2 < s2.hi; i2 += s2.step)
-                            update_max_pool_best(xb[line + i2], line + i2, best, best_idx);
+    const auto pool = [&]<bool kSelect>(std::bool_constant<kSelect>) {
+        for_each_pool_row(planes, e, [&](std::size_t plane, int o0) {
+            const T* xb = x + plane * in_plane;
+            const std::size_t base = (plane * e.out[0] + o0) * row;
+            const Span s0 = window_span(e, 0, o0);
+            for (int o1 = 0; o1 < e.out[1]; ++o1) {
+                const Span s1 = window_span(e, 1, o1);
+                for (int o2 = 0; o2 < e.out[2]; ++o2) {
+                    const Span s2 = window_span(e, 2, o2);
+                    // What a window with no input element holds.
+                    T best = std::numeric_limits<T>::has_infinity
+                                 ? -std::numeric_limits<T>::infinity()
+                                 : std::numeric_limits<T>::lowest();
+                    int best_idx = -1;
+                    // A window with elements starts from its first, so that a window of -inf
+                    // only still names one.
+                    if (s0.lo < s0.hi && s1.lo < s1.hi && s2.lo < s2.hi) {
+                        best_idx = (s0.lo * e.in[1] + s1.lo) * e.in[2] + s2.lo;
+                        best = xb[best_idx];
                     }
-                const std::size_t at = base + static_cast<std::size_t>(o1) * e.out[2] + o2;
-                y[at] = best;
-                argmax[at] = best_idx;
+                    for (int i0 = s0.lo; i0 < s0.hi; i0 += s0.step)
+                        for (int i1 = s1.lo; i1 < s1.hi; i1 += s1.step) {
+                            const int line = (i0 * e.in[1] + i1) * e.in[2];
+                            for (int i2 = s2.lo; i2 < s2.hi; i2 += s2.step)
+                                update_max_pool_best<kSelect>(xb[line + i2], line + i2, best,
+                                                              best_idx);
+                        }
+                    const std::size_t at = base + static_cast<std::size_t>(o1) * e.out[2] + o2;
+                    y[at] = best;
+                    argmax[at] = best_idx;
+                }
             }
-        }
-    });
+        });
+    };
+    if (e.kernel[0] * e.kernel[1] * e.kernel[2] <= kSelectTaps)
+        pool(std::true_type{});
+    else
+        pool(std::false_type{});
 }
 
 template <class T>
@@ -517,6 +215,78 @@ void avg_pool_forward(
     });
 }
 
+template <class T>
+void max_pool_backward(
+    const T* g, const std::int32_t* argmax, T* dx, std::size_t planes, const PoolExtents& e) {
+    const std::size_t in_plane = static_cast<std::size_t>(e.in[0]) * e.in[1] * e.in[2];
+    const std::size_t out_plane = static_cast<std::size_t>(e.out[0]) * e.out[1] * e.out[2];
+    // Overlapping windows of one plane may share a winner, so a plane is not split.
+    parallel_for(planes, pool_grain(in_plane + out_plane), [&](std::size_t begin, std::size_t end) {
+        for (std::size_t plane = begin; plane < end; ++plane) {
+            const T* gb = g + plane * out_plane;
+            const std::int32_t* ab = argmax + plane * out_plane;
+            T* dxb = dx + plane * in_plane;
+            std::fill_n(dxb, in_plane, T{});
+            for (std::size_t o = 0; o < out_plane; ++o)
+                if (ab[o] >= 0)
+                    dxb[ab[o]] += gb[o];
+        }
+    });
+}
+
+template <class T>
+void avg_pool_backward(
+    const T* g, T* dx, std::size_t planes, const PoolExtents& e, bool count_include_pad) {
+    const std::size_t lines = static_cast<std::size_t>(e.in[0]) * e.in[1];
+    const std::size_t in_plane = lines * e.in[2];
+    const std::size_t out_plane = static_cast<std::size_t>(e.out[0]) * e.out[1] * e.out[2];
+    const auto span_of = [&](int axis, int o) {
+        return avg_pool_span(o, e.in[axis], e.kernel[axis], e.stride[axis], e.pad[axis],
+                             count_include_pad);
+    };
+    // The innermost axis is the same for every line: its windows and divisor factors.
+    struct Tap {
+        Span reads;
+        int divisor;
+    };
+    std::vector<Tap> taps(static_cast<std::size_t>(e.out[2]));
+    for (int o2 = 0; o2 < e.out[2]; ++o2)
+        taps[o2] = {window_span(e, 2, o2), span_of(2, o2)};
+    const std::size_t covers =
+        static_cast<std::size_t>((e.kernel[0] + e.stride[0] - 1) / e.stride[0]) *
+        ((e.kernel[1] + e.stride[1] - 1) / e.stride[1]);
+    const std::size_t touched = e.in[2] + covers * e.out[2] * e.kernel[2];
+    parallel_for(planes * lines, pool_grain(touched), [&](std::size_t begin, std::size_t end) {
+        for (std::size_t i = begin; i < end; ++i) {
+            const std::size_t plane = i / lines;
+            const std::size_t line = i % lines;
+            const Span c0 = covering_span(e, 0, static_cast<int>(line / e.in[1]));
+            const Span c1 = covering_span(e, 1, static_cast<int>(line % e.in[1]));
+            const T* gb = g + plane * out_plane;
+            T* row = dx + plane * in_plane + line * e.in[2];
+            std::fill_n(row, e.in[2], T{});
+            // Outputs in row-major order: each element takes its terms in the order a
+            // scatter over the outputs would add them.
+            for (int o0 = c0.lo; o0 < c0.hi; ++o0) {
+                const int d0 = span_of(0, o0);
+                for (int o1 = c1.lo; o1 < c1.hi; ++o1) {
+                    const int d01 = d0 * span_of(1, o1);
+                    const T* gr = gb + (static_cast<std::size_t>(o0) * e.out[1] + o1) * e.out[2];
+                    for (int o2 = 0; o2 < e.out[2]; ++o2) {
+                        const Tap& tap = taps[o2];
+                        const int denom = d01 * tap.divisor;
+                        if (denom <= 0)
+                            continue;
+                        const T share = gr[o2] / static_cast<T>(denom);
+                        for (int i2 = tap.reads.lo; i2 < tap.reads.hi; ++i2)
+                            row[i2] += share;
+                    }
+                }
+            }
+        }
+    });
+}
+
 template void
 max_pool_forward<float>(const float*, float*, std::int32_t*, std::size_t, const PoolExtents&);
 template void
@@ -526,6 +296,13 @@ template void max_pool_forward<std::int64_t>(
 template void avg_pool_forward<float>(const float*, float*, std::size_t, const PoolExtents&, bool);
 template void
 avg_pool_forward<double>(const double*, double*, std::size_t, const PoolExtents&, bool);
+template void max_pool_backward<float>(
+    const float*, const std::int32_t*, float*, std::size_t, const PoolExtents&);
+template void max_pool_backward<double>(
+    const double*, const std::int32_t*, double*, std::size_t, const PoolExtents&);
+template void avg_pool_backward<float>(const float*, float*, std::size_t, const PoolExtents&, bool);
+template void
+avg_pool_backward<double>(const double*, double*, std::size_t, const PoolExtents&, bool);
 
 namespace {
 
