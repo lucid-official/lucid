@@ -14444,10 +14444,6 @@
     },
     {
       "kind": "module",
-      "module": "lucid.models.vision.inception_v4._model"
-    },
-    {
-      "kind": "module",
       "module": "lucid.models.vision.mask2former._model"
     },
     {
