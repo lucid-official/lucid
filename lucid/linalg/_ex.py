@@ -1194,23 +1194,23 @@ def _check_householder_shapes(
 ) -> tuple[int, int]:
     """Validate ``(H, tau)`` shapes and return ``(k, r)``."""
     if len(h_shape) < 2 or len(t_shape) != len(h_shape) - 1:
-        raise ValueError(
+        raise _C_engine.ShapeMismatch(
             f"householder_product: expected H with at least 2 dimensions and "
             f"tau with one dimension less than H, got H {h_shape}, tau {t_shape}"
         )
     if t_shape[:-1] != h_shape[:-2]:
-        raise ValueError(
+        raise _C_engine.ShapeMismatch(
             f"householder_product: expected batch dimensions of tau {t_shape[:-1]} "
             f"to match H.shape[:-2] {h_shape[:-2]}"
         )
     m, n, r = h_shape[-2], h_shape[-1], t_shape[-1]
     k = min(m, n)
     if m < n:
-        raise ValueError(
+        raise _C_engine.ShapeMismatch(
             f"householder_product: input.shape[-2] must be >= input.shape[-1], got H {h_shape}"
         )
     if r > n:
-        raise ValueError(
+        raise _C_engine.ShapeMismatch(
             f"householder_product: tau has {r} reflectors but H {h_shape} has only "
             f"{n} columns to hold them; expected tau.shape[-1] <= H.shape[-1]"
         )
@@ -1251,8 +1251,8 @@ def householder_product(input: Tensor, tau: Tensor) -> Tensor:
     Notes
     -----
     Raises ``DtypeMismatch`` if ``tau``'s dtype differs from ``input``'s,
-    ``ValueError`` if ``input`` is wide (``m < n``) or ``tau`` is longer
-    than ``n``, and ``NotImplementedError`` if both are bool or integer
+    ``RuntimeError`` if ``input`` is wide (``m < n``), ``tau`` is longer
+    than ``n`` or their shapes do not match, and ``NotImplementedError`` if both are bool or integer
     tensors, or both float16 or bfloat16 outside autocast, whatever their
     shapes, as the reference does.
 

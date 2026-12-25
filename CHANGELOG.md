@@ -774,6 +774,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - counts below support and kumaraswamy cdf top (LCD-1214)
 
+- inf gradient through norm, householder error class (LCD-1214)
+
 ### Added
 
 - `engine.compile.live_executable_count()` answers how many compiled graph executables the process holds. (LCD-1114)

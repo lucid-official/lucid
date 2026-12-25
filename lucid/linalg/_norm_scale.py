@@ -152,6 +152,8 @@ def _scaled(
     ratio in [0, 1], so nothing squares out of range.  BLAS's ``nrm2`` has
     rescaled for the same reason since the seventies.
 
+    The scale is a constant: it takes no gradient.
+
     The scale is only used when it is finite and positive.  An all-zero
     input has scale 0, and an input containing an infinity has scale inf —
     dividing by either turns the answer into NaN, which is how the first
@@ -164,7 +166,9 @@ def _scaled(
     # empty tensor is refused, as it has no identity.
     if x.numel() == 0:
         return compute(x)
-    scale = lucid.max(lucid.abs(x))
+    # A constant of the call: the norm is homogeneous, so the scale has no derivative.  Taped, its two
+    # zero-sum contributions were ``inf - inf = nan`` for an infinite incoming gradient.
+    scale = lucid.max(lucid.abs(x.detach()))
     usable = lucid.isfinite(scale) & (scale > lucid.zeros_like(scale))
     safe = lucid.where(usable, scale, lucid.ones_like(scale))
     return compute(x / safe) * safe

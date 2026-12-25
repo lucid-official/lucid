@@ -214,7 +214,22 @@ def test_householder_product_refuses_more_reflectors_than_columns(
     h, tau = _reflectors(5, 3, 4)
     with pytest.raises(RuntimeError):
         ref.linalg.householder_product(ref.tensor(h), ref.tensor(tau))
-    with pytest.raises(ValueError, match="tau.shape"):
+    with pytest.raises(RuntimeError, match="tau.shape"):
+        LA.householder_product(_t(h, device), _t(tau, device))
+
+
+@pytest.mark.parity
+@pytest.mark.parametrize(
+    ("h_shape", "tau_shape"),
+    [((2, 3), (2,)), ((3, 2), (3,)), ((5, 2, 3), (5, 2)), ((3, 2), (2, 2)), ((3,), (1,))],
+)
+def test_householder_product_refuses_shapes_with_the_reference_class(
+    ref: ModuleType, device: str, h_shape: tuple[int, ...], tau_shape: tuple[int, ...]
+) -> None:
+    h, tau = np.zeros(h_shape, np.float32), np.zeros(tau_shape, np.float32)
+    with pytest.raises(RuntimeError):
+        ref.linalg.householder_product(ref.tensor(h), ref.tensor(tau))
+    with pytest.raises(RuntimeError):
         LA.householder_product(_t(h, device), _t(tau, device))
 
 
