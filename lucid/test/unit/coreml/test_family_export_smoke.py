@@ -172,6 +172,11 @@ MULTI_INPUT = [
             lucid.zeros(1, 2).to(lucid.int64),
         ),
     ),
+    # A noisy image, its time and a label: the network the sampler calls.
+    (
+        "jit_base_16",
+        lambda: (lucid.randn(1, 3, 32, 32), lucid.zeros(1), lucid.zeros(1).to(lucid.int64)),
+    ),
 ]
 
 #: Factories whose only sizes are too large to export in a unit test, built
@@ -196,6 +201,17 @@ SMALL: dict[str, dict[str, object]] = {
         "noise_classes": 4,
         "noise_coords": 2,
         "n_cls_tokens": 2,
+    },
+    # 131M parameters at the smallest size the paper gives.
+    "jit_base_16": {
+        "sample_size": 32,
+        "hidden_size": 32,
+        "depth": 2,
+        "num_heads": 4,
+        "bottleneck_dim": 8,
+        "num_classes": 4,
+        "in_context_len": 2,
+        "in_context_start": 1,
     },
 }
 

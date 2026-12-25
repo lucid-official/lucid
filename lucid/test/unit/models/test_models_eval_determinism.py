@@ -107,6 +107,7 @@ _SAMPLES_BY_DESIGN: dict[str, str] = {
     "neural_ode": "the Hutchinson trace estimator draws a probe vector for log_det_jacobian",
     "tvm": "the forward is Algorithm 1's objective: it draws (t, s), w, the "
     "label drop and the noise",
+    "jit": "the forward is the training objective: it draws the time and the noise",
 }
 
 
