@@ -122,6 +122,9 @@ def test_import_and_help_without_docstrings() -> None:
 
 _TABLES = sorted((_ROOT / "_ops" / "_docs").glob("_[a-z]*.py"))
 
+# A Metal source is a string that cannot include the C++ header it restates.
+_RESTATED_IN_METAL = {_ROOT / "_C" / "backend" / "gpu" / "GammaKl.h"}
+
 
 @pytest.mark.parametrize("path", _TABLES, ids=lambda p: p.stem)
 def test_a_text_table_holds_text_only(path: Path) -> None:
@@ -138,7 +141,7 @@ def test_a_text_table_holds_text_only(path: Path) -> None:
         assert isinstance(node, ast.Constant) and type(node.value) is str
 
 
-def test_only_the_text_tables_are_exempt_from_clone_detection() -> None:
+def test_only_the_named_files_are_exempt_from_clone_detection() -> None:
     marker = "jscpd" + ":ignore"
     repo = _ROOT.parent
     marked = {
@@ -149,4 +152,4 @@ def test_only_the_text_tables_are_exempt_from_clone_detection() -> None:
         if not path.is_relative_to(repo / "tools" / "quality_gate")
         and marker in path.read_text(encoding="utf-8", errors="ignore")
     }
-    assert marked == set(_TABLES)
+    assert marked == set(_TABLES) | _RESTATED_IN_METAL
