@@ -68,9 +68,7 @@ def _slow(model: nn.Module, family: str) -> list[object]:
 
 
 @pytest.mark.parametrize("family", sorted(_FAMILIES))
-def test_a_saved_and_reloaded_run_follows_the_same_slow_critic(
-    family: str, tmp_path: Path
-) -> None:
+def test_a_saved_and_reloaded_run_follows_the_same_slow_critic(family: str, tmp_path: Path) -> None:
     whole = _build(family)
     for _ in range(3):
         _learn(whole, family)
