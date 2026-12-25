@@ -112,15 +112,9 @@ _CASES = [
     ),
 ]
 
-#: ``yolo/_v3.py`` was held by another branch when the check went in.
-_V3 = pytest.mark.xfail(strict=True, reason="LCD-1201: the call in yolo/_v3.py is still owed")
-
 
 def _params(cases: list[_Case]) -> list[object]:
-    return [
-        pytest.param(c, id=c.factory, marks=[_V3] if c.factory.startswith("yolo_v3") else [])
-        for c in cases
-    ]
+    return [pytest.param(c, id=c.factory) for c in cases]
 
 
 @pytest.fixture(scope="module")

@@ -57,15 +57,12 @@ from lucid.models._output import ObjectDetectionOutput
 from lucid.models._registry import register_model
 from lucid.models._tasks import ObjectDetectionModel
 from lucid.models._utils._detection import batched_nms, clip_boxes_to_image, box_iou
-from lucid.models._utils._detection_results import (
-    check_per_image,
-    detection_result,
-    empty_detection_result,
-)
+from lucid.models._utils._detection_results import detection_result, empty_detection_result
 from lucid.models.vision.yolo._weights import YOLOV3TinyWeights, YOLOV3Weights
 from lucid.models._utils._common import apply_overrides, check_non_negative, check_positive
 from lucid.models.vision._common._yolo import check_yolo_head
 import lucid.weights as weights_mod
+from lucid.models._utils._targets import check_box_targets
 
 # ---------------------------------------------------------------------------
 # Configuration
@@ -1057,7 +1054,7 @@ class YOLOV3ForObjectDetection(ObjectDetectionModel):
               ``loss``      : loss scalar when targets provided.
         """
         cfg = self._cfg
-        check_per_image(type(self).__name__, int(x.shape[0]), targets=targets)
+        check_box_targets(self, int(x.shape[0]), targets, range(self._cfg.num_classes))
 
         # Backbone
         p3_raw, p4_raw, p5 = self.backbone(x)
@@ -1198,7 +1195,7 @@ class YOLOV3TinyForObjectDetection(ObjectDetectionModel):
     def forward(
         self, x: Tensor, targets: list[dict[str, Tensor]] | None = None
     ) -> ObjectDetectionOutput:
-        check_per_image(type(self).__name__, int(x.shape[0]), targets=targets)
+        check_box_targets(self, int(x.shape[0]), targets, range(self._cfg.num_classes))
         p4_raw, p5 = self.backbone(x)
 
         p5_feat = self.p5_compress(p5)
