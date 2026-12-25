@@ -638,7 +638,8 @@ class DreamerV3ForWorldModeling(WorldModelingModel):
     The indexing is simpler than DreamerV2's, and the simplification is
     the point.  Imagination produces ``H + 1`` states and ``H`` actions;
     ``action[t]`` is taken from ``state[t]``, the return ``R[t]`` starts
-    at ``state[t]``, and the critic's estimate ``v[t]`` scores the same
+    at ``state[t]`` with the reward of arriving in ``state[t + 1]``
+    (``r_{t+1}``), and the critic's estimate ``v[t]`` scores the same
     state.  So the advantage is ``R[t] - v(s_t)`` paired with
     ``log pi(a_t | s_t)`` at every ``t`` in ``0 .. H-1`` — the textbook
     alignment, available here because the actor is score-function only
@@ -749,10 +750,10 @@ class DreamerV3ForWorldModeling(WorldModelingModel):
             Filtered beliefs, flattened and detached into imagination
             starts.
         rewards : Tensor
-            Observed reward over the replayed batch, ``(B, T)`` — needed
-            by the critic's replay term.
+            Reward that arrived with each replayed observation, ``(B, T)``
+            — needed by the critic's replay term.
         continues : Tensor or None
-            ``(B, T)``, ``0`` where the episode terminated.
+            ``(B, T)``, ``0`` where the episode terminated on arriving.
 
         Returns
         -------
@@ -772,8 +773,17 @@ class DreamerV3ForWorldModeling(WorldModelingModel):
 
         pcont = None if model.pcont_head is None else F.sigmoid(model.predict_pcont(states))
         discount: float | Tensor = self._discount if pcont is None else pcont
-        target = _returns.lambda_return(reward, value, discount, self._lambda)
-        weight = _returns.imagination_weights(pcont, self._discount, self._horizon, like=target)
+        # The released code's indexing: the target of s_t reads r_{t+1} and
+        # the continuation of s_{t+1}, and a state is weighted by whether the
+        # trajectory was still alive on arriving in it.
+        arriving = None if pcont is None else _returns.shift_to_next_state(pcont)
+        target = _returns.lambda_return(
+            _returns.shift_to_next_state(reward),
+            value,
+            discount if arriving is None else arriving,
+            self._lambda,
+        )
+        weight = _returns.imagination_weights(arriving, self._discount, self._horizon, like=target)
 
         scale = self.returns.update(target) if self.training else self.returns.scale
         actor_loss, entropy = self._actor_objective(states, actions, target, weight, scale)
@@ -910,9 +920,10 @@ class DreamerV3ForWorldModeling(WorldModelingModel):
         posteriors : RSSMState
             Filtered beliefs, ``(B, T, ·)``.
         rewards : Tensor
-            Observed reward, ``(B, T)``.
+            Reward that arrived with each observation, ``(B, T)``.  The
+            target of step ``t`` reads ``rewards[:, t + 1]``.
         continues : Tensor or None
-            ``(B, T)``, ``0`` where the episode terminated.
+            ``(B, T)``, ``0`` where the episode terminated on arriving.
         bootstrap : Tensor
             The imagined return at each posterior state, ``(B, T)``.  Only
             its last column is used — it closes the replayed sequence with
@@ -955,9 +966,13 @@ class DreamerV3ForWorldModeling(WorldModelingModel):
         value = lucid.cat([estimate[:, :-1], bootstrap[:, -1:]], dim=1)
 
         discount: float | Tensor = (
-            self._discount if continues is None else self._discount * continues
+            self._discount
+            if continues is None
+            else self._discount * _returns.shift_to_next_state(continues)
         )
-        target = _returns.lambda_return(rewards, value, discount, self._lambda)
+        target = _returns.lambda_return(
+            _returns.shift_to_next_state(rewards), value, discount, self._lambda
+        )
 
         scored = feature[:, : int(target.shape[1])]
         fitted = model.value_head.cross_entropy(scored, target.detach())
@@ -1045,10 +1060,13 @@ class DreamerV3ForWorldModeling(WorldModelingModel):
         actions : Tensor
             Actions taken *into* each step, ``(B, T, action_dim)``.
         rewards : Tensor
-            Observed reward, ``(B, T)``.
+            ``(B, T)``, the reward that arrived with each observation, ``0``
+            at an episode's first step
+            (:class:`~lucid.utils.rollout.Episode`).
         discounts : Tensor or None, optional
-            ``(B, T)``, ``0`` where the episode terminated.  Required when
-            the config asks for a discount head.
+            ``(B, T)``, ``0`` where the episode terminated on arriving at
+            that observation.  Required when the config asks for a discount
+            head.
 
         Returns
         -------

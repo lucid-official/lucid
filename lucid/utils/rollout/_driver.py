@@ -283,16 +283,19 @@ def rollout(
         *means*, so the same number has to be used when collecting and
         when reporting a return.
     max_steps : int or None, optional
-        Cut the episode off after this many recorded steps, reported as
+        Cut the episode off after this many environment steps, reported as
         truncation rather than termination.  ``None`` runs until the
         environment says stop.
 
     Returns
     -------
     episode : Episode
-        ``(T, ...)`` tensors, with ``actions[t]`` the action taken *into*
-        step ``t`` — so the first entry is a zero vector, because nothing
-        was taken into the first observation.
+        One entry per observation, ``n + 1`` entries for ``n`` environment
+        steps: the one ``reset`` returned and the one each step returned.
+        ``actions[t]``, ``rewards[t]`` and ``discounts[t]`` belong to the
+        step that *arrived* at ``observations[t]``; the first entry has a
+        zero action, a reward of ``0`` and a discount of ``1``.  See
+        :class:`Episode` for the alignment.
     total_reward : float
         Undiscounted sum over the episode.
 
@@ -301,6 +304,9 @@ def rollout(
     A repeated action is recorded once per environment step, not once per
     decision, so the stored sequence is at the environment's own rate and
     a model trained on it predicts single steps.
+
+    ``max_steps`` counts environment steps, so the episode holds at most
+    ``max_steps + 1`` entries.
 
     Examples
     --------
@@ -315,7 +321,12 @@ def rollout(
     ...         return StepResult(lucid.zeros((3, 4, 4)), 1.0, False, self.t >= 5)
     >>> episode, total = rollout(Trivial(), RandomPolicy(2))
     >>> episode.num_steps, total
-    (5, 5.0)
+    (6, 5.0)
+
+    The reward sits with the observation it arrived with:
+
+    >>> [float(r) for r in episode.rewards]
+    [0.0, 1.0, 1.0, 1.0, 1.0, 1.0]
     """
     if action_repeat < 1:
         raise ValueError(f"action_repeat must be at least 1, got {action_repeat}")
@@ -324,35 +335,48 @@ def rollout(
 
     policy.reset()
     observation = env.reset()
-    zero = lucid.zeros_like(_probe_action(policy, observation))
+    nothing = lucid.zeros_like(_probe_action(policy, observation))
+    return _record(env, policy, observation, nothing, action_repeat, max_steps)
 
-    observations: list[Tensor] = []
-    actions: list[Tensor] = [zero]
-    rewards: list[float] = []
-    discounts: list[float] = []
-    total = 0.0
 
-    action = zero
+def _record(
+    env: Environment,
+    policy: Policy,
+    observation: Tensor,
+    nothing: Tensor,
+    action_repeat: int,
+    max_steps: int | None,
+) -> tuple[Episode, float]:
+    """Step until the episode ends and store each step where it arrived.
+
+    Entry ``t`` of every field is what was true on arriving at
+    ``observations[t]``: the action that led there, the reward it earned and
+    whether the episode goes on.  Nothing led to the first one, so it holds
+    ``nothing`` (the zero action), no reward and a discount of one.
+    """
+    observations: list[Tensor] = [observation]
+    actions: list[Tensor] = [nothing]
+    rewards: list[float] = [0.0]
+    discounts: list[float] = [1.0]
+
     done = False
     while not done:
         action = policy(observation)
         for _ in range(action_repeat):
-            observations.append(observation)
             result = env.step(action)
             observation = result.observation
+            observations.append(observation)
+            actions.append(action)
             rewards.append(float(result.reward))
             # Truncation is not termination: the episode would have gone
             # on, so nothing downstream should discount it to zero.
             discounts.append(0.0 if result.terminated else 1.0)
-            total += float(result.reward)
             done = result.terminated or result.truncated
-            if max_steps is not None and len(observations) >= max_steps:
+            if max_steps is not None and len(observations) > max_steps:
                 done = True
             if done:
                 break
-            actions.append(action)
 
-    steps = len(observations)
     # Rewards and discounts arrive as Python floats, so they have no device
     # of their own and would default to the CPU.  An episode collected from
     # an accelerator environment would then carry three tensors there and
@@ -363,11 +387,11 @@ def rollout(
     device = observations[0].device.type
     episode = Episode(
         observations=lucid.stack(observations, dim=0),
-        actions=lucid.stack(actions[:steps], dim=0),
-        rewards=lucid.tensor(rewards[:steps], device=device),
-        discounts=lucid.tensor(discounts[:steps], device=device),
+        actions=lucid.stack(actions, dim=0),
+        rewards=lucid.tensor(rewards, device=device),
+        discounts=lucid.tensor(discounts, device=device),
     )
-    return episode, total
+    return episode, sum(rewards, 0.0)
 
 
 def _probe_action(policy: Policy, observation: Tensor) -> Tensor:

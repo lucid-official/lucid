@@ -16,6 +16,7 @@ from lucid.models.generative._common._rssm import RSSMState
 
 __all__ = [
     "lambda_return",
+    "shift_to_next_state",
     "prepare_imagination_starts",
     "imagination_weights",
     "pcont_bce_loss",
@@ -53,6 +54,15 @@ def lambda_return(
 
     Notes
     -----
+    ``reward[:, t]`` and ``discount[:, t]`` enter the target of state ``t``.
+    A rollout stores each reward with the observation it arrives with, and
+    the families read it in two ways, each as its released code does:
+
+    * Dreamer and DreamerV2 pass the heads' outputs unshifted, so the
+      value of a state includes the reward of arriving in it.
+    * DreamerV3 passes :func:`shift_to_next_state` of both, so the target
+      of ``s_t`` reads ``r_{t+1}`` and the continuation of ``s_{t+1}``.
+
     Computed by the backward recursion the released implementation uses,
 
     .. math::
@@ -89,6 +99,34 @@ def lambda_return(
         out.append(agg)
     out.reverse()
     return lucid.stack(out, dim=1)
+
+
+def shift_to_next_state(x: Tensor) -> Tensor:
+    r"""Move column ``t + 1`` of a ``(N, T)`` tensor to column ``t``.
+
+    Turns a per-state quantity that describes *arriving* in a state (the
+    reward, the continuation flag) into the one a step *out of* state
+    ``t`` produces.  The last column repeats the last input: it has no
+    successor and :func:`lambda_return` never reads it.
+
+    Parameters
+    ----------
+    x : Tensor
+        ``(N, T)``.
+
+    Returns
+    -------
+    Tensor
+        ``(N, T)``.
+
+    Examples
+    --------
+    >>> import lucid
+    >>> from lucid.models.generative._common._returns import shift_to_next_state
+    >>> shift_to_next_state(lucid.tensor([[0.0, 1.0, 2.0]])).tolist()
+    [[1.0, 2.0, 2.0]]
+    """
+    return lucid.cat([x[:, 1:], x[:, -1:]], dim=1)
 
 
 def prepare_imagination_starts(

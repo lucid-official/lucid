@@ -342,7 +342,7 @@ class TestDiscountHeadEndToEnd:
         for _ in range(4):
             replay.add(rollout(_Cliff(5), RandomPolicy(2))[0])
 
-        batch = replay.sample(4, 5)
+        batch = replay.sample(4, 6)  # the whole episode: reset plus five steps
         assert float(batch.discounts[0][-1]) == 0.0, "termination lost in the buffer"
 
         out = model(batch.observations, batch.actions, batch.rewards, batch.discounts)
@@ -610,7 +610,9 @@ def _reward_range(replay: SequenceReplay) -> tuple[float, float]:
     training batch averaged 0.244, and it read 0.231. This band held all
     40 seed-device runs of each, by 0.05 at the least.
     """
-    rewards = lucid.cat([episode.rewards for episode in replay.episodes], dim=0)
+    # Entry 0 of an episode is the reset, which earned nothing; counting it
+    # would widen the band to zero and let an unfitted head pass.
+    rewards = lucid.cat([episode.rewards[1:] for episode in replay.episodes], dim=0)
     return float(rewards.min().item()), float(rewards.max().item())
 
 

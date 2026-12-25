@@ -174,10 +174,10 @@ class TestEpisodeRecord:
 class TestRollout:
     def test_shapes_and_alignment(self) -> None:
         episode, total = rollout(_Counter(length=6), RandomPolicy(2))
-        assert episode.num_steps == 6
-        assert episode.observations.shape == (6, 1, 2, 2)
-        assert episode.actions.shape == (6, 2)
-        assert episode.rewards.shape == (6,)
+        assert episode.num_steps == 7  # the reset observation and six steps
+        assert episode.observations.shape == (7, 1, 2, 2)
+        assert episode.actions.shape == (7, 2)
+        assert episode.rewards.shape == (7,)
         assert total == pytest.approx(1 + 2 + 3 + 4 + 5 + 6)
 
     def test_first_action_is_zero(self) -> None:
@@ -187,13 +187,13 @@ class TestRollout:
 
     def test_observations_are_in_order(self) -> None:
         episode, _ = rollout(_Counter(length=5), RandomPolicy(2))
-        seen = [float(episode.observations[t].mean().item()) for t in range(5)]
-        assert seen == [0.0, 1.0, 2.0, 3.0, 4.0]
+        seen = [float(episode.observations[t].mean().item()) for t in range(6)]
+        assert seen == [0.0, 1.0, 2.0, 3.0, 4.0, 5.0]
 
     def test_termination_zeroes_the_last_discount(self) -> None:
         episode, _ = rollout(_Counter(length=4, terminate=True), RandomPolicy(2))
         discounts = [float(x) for x in episode.discounts]
-        assert discounts == [1.0, 1.0, 1.0, 0.0]
+        assert discounts == [1.0, 1.0, 1.0, 1.0, 0.0]
 
     def test_truncation_does_not(self) -> None:
         """The episode would have continued; the critic must still bootstrap."""
@@ -202,14 +202,14 @@ class TestRollout:
 
     def test_max_steps_truncates_rather_than_terminates(self) -> None:
         episode, _ = rollout(_Counter(length=100), RandomPolicy(2), max_steps=5)
-        assert episode.num_steps == 5
+        assert episode.num_steps == 6  # max_steps counts environment steps
         assert all(float(x) == 1.0 for x in episode.discounts)
 
     @pytest.mark.parametrize("repeat", [1, 2, 3])
     def test_action_repeat_records_at_the_environment_rate(self, repeat: int) -> None:
         """One decision, several steps — but every step is stored."""
         episode, _ = rollout(_Counter(length=6), RandomPolicy(2), action_repeat=repeat)
-        assert episode.num_steps == 6
+        assert episode.num_steps == 7
 
     def test_action_repeat_holds_the_action(self) -> None:
         episode, _ = rollout(_Counter(length=6), RandomPolicy(2), action_repeat=3)
@@ -220,6 +220,73 @@ class TestRollout:
     def test_rejects_bad_arguments(self, kwargs: dict[str, int]) -> None:
         with pytest.raises(ValueError):
             rollout(_Counter(), RandomPolicy(2), **kwargs)  # type: ignore[arg-type]
+
+
+class _Echo:
+    """Reward and frame both encode the step index, actions encode it too."""
+
+    def __init__(self, length: int, terminate: bool) -> None:
+        self.length, self.terminate = length, terminate
+        self.episodes = 0
+
+    def reset(self) -> lucid.Tensor:
+        self.t = 0
+        self.episodes += 1
+        return lucid.ones((1, 2, 2)) * (100 * self.episodes)
+
+    def step(self, action: lucid.Tensor) -> StepResult:
+        self.t += 1
+        last = self.t >= self.length
+        return StepResult(
+            lucid.ones((1, 2, 2)) * (100 * self.episodes + self.t),
+            float(100 * self.episodes + self.t),
+            last and self.terminate,
+            last and not self.terminate,
+        )
+
+
+class _Numbered:
+    """The action taken from frame ``o`` is ``[o, o]`` scaled into range."""
+
+    def reset(self) -> None:
+        return None
+
+    def __call__(self, observation: lucid.Tensor) -> lucid.Tensor:
+        return lucid.ones((2,)) * (float(observation.mean().item()) / 1000.0)
+
+
+class TestArrivalAlignment:
+    """Entry ``t`` holds what arrived with ``observations[t]``."""
+
+    @pytest.mark.parametrize("terminate", [True, False])
+    def test_each_field_belongs_to_the_arriving_step(self, terminate: bool) -> None:
+        env = _Echo(length=3, terminate=terminate)
+        first, _ = rollout(env, _Numbered())
+        second, _ = rollout(env, _Numbered())  # the auto-reset
+        for number, episode in ((1, first), (2, second)):
+            base = 100 * number
+            frames = [float(episode.observations[t].mean().item()) for t in range(4)]
+            assert frames == [base, base + 1, base + 2, base + 3]
+            # No reward or action led to the first observation; after that
+            # entry t pairs the frame o_t with r_t and a_{t-1}.
+            assert episode.rewards.tolist() == [0.0, base + 1, base + 2, base + 3]
+            actions = [float(episode.actions[t][0].item()) for t in range(4)]
+            assert actions == pytest.approx(
+                [0.0, base / 1000.0, (base + 1) / 1000.0, (base + 2) / 1000.0]
+            )
+            assert episode.discounts.tolist() == [1.0, 1.0, 1.0, 0.0 if terminate else 1.0]
+
+    def test_a_sampled_window_never_spans_the_boundary(self) -> None:
+        lucid.manual_seed(0)
+        env = _Echo(length=3, terminate=True)
+        replay = SequenceReplay()
+        replay.add(rollout(env, _Numbered())[0])
+        replay.add(rollout(env, _Numbered())[0])
+        batch = replay.sample(16, 4)
+        for row in range(16):
+            frames = [float(batch.observations[row, t].mean().item()) for t in range(4)]
+            assert batch.rewards[row].tolist() == [0.0, *frames[1:]]
+            assert batch.discounts[row].tolist() == [1.0, 1.0, 1.0, 0.0]
 
 
 class TestRandomPolicyActionSpaces:
@@ -294,8 +361,8 @@ class TestDiscreteAgentRollout:
         ).eval()
         policy = LatentPolicy(model.encode, model.rssm, lambda s: model.act(s, sample=False), 4)
         episode, _ = rollout(_Buttons(5), policy)
-        assert episode.num_steps == 5
-        assert episode.actions.shape == (5, 4)
+        assert episode.num_steps == 6
+        assert episode.actions.shape == (6, 4)
         # The zero placeholder at index 0 is the convention; everything
         # after it must still be a one-hot when it reaches the buffer.
         later = episode.actions[1:]
@@ -480,7 +547,7 @@ class TestLatentPolicy:
         model = self._model()
         policy = self._policy(model)
         episode, _ = rollout(_Counter64(length=4), policy)
-        assert episode.num_steps == 4
+        assert episode.num_steps == 5
         assert bool((episode.actions[0] == 0).all().item())
 
 

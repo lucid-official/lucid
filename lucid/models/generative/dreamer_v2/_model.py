@@ -909,10 +909,13 @@ class DreamerV2ForWorldModeling(WorldModelingModel):
         actions : Tensor
             Actions taken *into* each step, ``(B, T, action_dim)``.
         rewards : Tensor
-            Observed reward, ``(B, T)``.
+            ``(B, T)``, the reward that arrived with each observation, ``0``
+            at an episode's first step
+            (:class:`~lucid.utils.rollout.Episode`).
         discounts : Tensor or None, optional
-            ``(B, T)``, ``0`` where the episode terminated.  Required when
-            the config asks for a discount head.
+            ``(B, T)``, ``0`` where the episode terminated on arriving at
+            that observation.  Required when the config asks for a discount
+            head.
 
         Returns
         -------

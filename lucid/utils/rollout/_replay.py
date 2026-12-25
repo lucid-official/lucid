@@ -23,7 +23,7 @@ class SequenceReplay:
     Parameters
     ----------
     capacity : int, default=1_000_000
-        Budget in *transitions*, not episodes.  Frames dominate the
+        Budget in stored *steps* (entries of an :class:`Episode`), not episodes.  Frames dominate the
         memory of a pixel-based agent — at 64x64x3 in float32 a single
         observation is 48 KiB, so a million of them is not a number to
         set carelessly — and counting episodes would let the true cost
@@ -74,7 +74,7 @@ class SequenceReplay:
 
     @property
     def steps(self) -> int:
-        """Total transitions held."""
+        """Total stored steps held."""
         return self._steps
 
     def add(self, episode: Episode) -> None:
@@ -330,7 +330,7 @@ class PrioritizedSequenceReplay(SequenceReplay):
     Parameters
     ----------
     capacity : int, default=1_000_000
-        As :class:`SequenceReplay`, in transitions.
+        As :class:`SequenceReplay`, in stored steps.
     alpha : float, default=0.6
         How much prioritization is used.  ``0`` is uniform.
     beta : float, default=0.4

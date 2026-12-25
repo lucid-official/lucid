@@ -164,6 +164,11 @@ class PlaNetModel(PretrainedModel):
     step ``t`` — the one that produced ``observations[:, t]``.  A caller
     holding :math:`(o_0, a_0, o_1, a_1, \dots)` shifts by one and passes a
     zero action at index 0.
+    Rewards are stored the same way: ``rewards[:, t]`` is the one that
+    arrived with ``observations[:, t]``, ``0`` at index 0
+    (:class:`~lucid.utils.rollout.Episode`), so the reward of an imagined
+    state is that of arriving in it and :meth:`PlaNetForWorldModeling.plan`
+    sums exactly the rewards of its candidate actions.
 
     Planning is **not** implemented.  The paper pairs this model with a
     cross-entropy-method planner, which is a control algorithm rather than

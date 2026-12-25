@@ -634,8 +634,8 @@ class TestForwardAndShapes:
 class TestTheImaginationWeight:
     """Every imagined step is worth the chance the episode reached it.
 
-    That product runs over the steps *before* the one being weighted, so
-    the first imagined step is worth exactly 1 — the trajectory has not
+    That product runs over the arrivals *up to* the state being weighted,
+    so the first imagined step is worth exactly 1 — the trajectory has not
     had a chance to end yet. ``_behavior`` says its two branches "mean
     the same thing"; the constant-discount branch opens at
     ``gamma ** 0``, so the learned-discount branch has to open at 1 too.
@@ -683,8 +683,8 @@ class TestTheImaginationWeight:
         weight, _ = self._run(model)
         assert float(weight[0][0].item()) == pytest.approx(1.0)
 
-    def test_it_is_the_product_over_the_earlier_steps(self) -> None:
-        """Not over the step itself — that is the off-by-one this pins."""
+    def test_it_is_the_product_over_the_arrivals_so_far(self) -> None:
+        """``pcont[0]`` is the start's own and stays out; ``pcont[t]`` is in."""
         lucid.manual_seed(0)
         model = DreamerV3ForWorldModeling(_tiny_cfg(pcont=True))
         weight, pcont = self._run(model)
@@ -692,7 +692,7 @@ class TestTheImaginationWeight:
         running = 1.0
         for step in range(int(weight.shape[1])):
             assert float(weight[0][step].item()) == pytest.approx(running, rel=1e-5)
-            running *= float(pcont[0][step].item())
+            running *= float(pcont[0][step + 1].item())
 
     def test_it_decreases(self) -> None:
         """The guard: a weight of all ones would pass the first test."""

@@ -57,20 +57,53 @@ class Episode(NamedTuple):
         ``(T, C, H, W)``.
     actions : Tensor
         ``(T, action_dim)`` — the action taken *into* each step, so
-        ``actions[t]`` produced ``observations[t]``.  This is the
-        alignment the world models expect.
+        ``actions[t]`` produced ``observations[t]``.
     rewards : Tensor
-        ``(T,)``.
+        ``(T,)`` — the reward that arrived with each observation, the one
+        ``actions[t]`` earned.  ``rewards[0]`` is ``0``.
     discounts : Tensor
-        ``(T,)``, ``0`` where the episode terminated and ``1`` everywhere
-        else — including where it was merely truncated.  Feeds
+        ``(T,)``, ``0`` where the step that arrived at that observation
+        terminated the episode and ``1`` everywhere else — including the
+        first entry and where the episode was merely truncated.  Feeds
         ``pcont``; ignored by models that hold the discount constant.
 
     Notes
     -----
-    The first action is a zero vector: there is no action before the
-    first observation, and the recurrence needs something of the right
-    shape to start from.
+    **Alignment.**  An episode of ``n`` environment steps, observations
+    :math:`o_0 \dots o_n` with actions :math:`a_t` taken from :math:`o_t`
+    and :math:`r_{t+1}` the reward that step returned, is stored in
+    ``T = n + 1`` entries:
+
+    ===============  ======  ========  ==========  ============
+    entry            ``0``   ``1``     ``t``       ``n`` (last)
+    ===============  ======  ========  ==========  ============
+    ``observations`` o_0     o_1       o_t         o_n
+    ``actions``      zeros   a_0       a_{t-1}     a_{n-1}
+    ``rewards``      0       r_1       r_t         r_n
+    ``discounts``    1       1 - d_1   1 - d_t     1 - d_n
+    ===============  ======  ========  ==========  ============
+
+    where :math:`d_t` is ``1`` if the step into :math:`o_t` terminated.
+
+    This is the layout of the released Dreamer code, whose replay steps are
+    ``{observation, reward that arrived with it, action into it,
+    is_first, is_last, is_terminal}``: at the first step the action and
+    reward are zero and ``is_first`` is set; the last step holds the final
+    observation with ``is_last``, and ``is_terminal`` when the environment
+    terminated.  Here entry ``0`` of each episode is the ``is_first`` step,
+    the final entry is the ``is_last`` one, and ``discounts`` is
+    ``1 - is_terminal``.  A reset after an episode ends starts a new
+    record; no record spans two.
+
+    A reward head trained on this pairs the state reached by ``a_t`` with
+    ``r_{t+1}``, so it can see the action that earned the reward.
+    :meth:`~lucid.models.generative.diamond.DIAMONDForWorldModeling.reward_end_loss`
+    indexes by the step *out of* a frame instead; pass it
+    ``actions[:, 1:]``, ``rewards[:, 1:]`` and ``1 - discounts[:, 1:]``,
+    padded by one column that it ignores.
+
+    Earlier releases stored ``rewards[t]`` as the reward of the step taken
+    *from* ``observations[t]`` and dropped the final observation.
     """
 
     observations: Tensor
@@ -80,7 +113,11 @@ class Episode(NamedTuple):
 
     @property
     def num_steps(self) -> int:
-        """Number of transitions in the episode (``observations.shape[0]``).
+        """Number of stored entries (``observations.shape[0]``).
+
+        One more than the environment steps for an episode from
+        :func:`~lucid.utils.rollout.rollout`, which also stores the
+        observation ``reset`` returned.
 
         A named accessor rather than ``__len__``: the record unpacks into
         four fields, so ``len`` has to stay four for ``_replace`` / ``_make``

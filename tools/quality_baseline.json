@@ -1892,7 +1892,6 @@
     "lucid/quantization/_qparams.py": 1,
     "lucid/quantization/_quantize.py": 3,
     "lucid/utils/data/dataloader.py": 1,
-    "lucid/utils/rollout/_driver.py": 1,
     "lucid/utils/tokenizer/_base.py": 1,
     "lucid/utils/transforms/_autoaugment.py": 1
    },
@@ -1996,7 +1995,6 @@
     "lucid/quantization/_qparams.py": 13,
     "lucid/quantization/_quantize.py": 22,
     "lucid/utils/data/dataloader.py": 41,
-    "lucid/utils/rollout/_driver.py": 3,
     "lucid/utils/tokenizer/_base.py": 52,
     "lucid/utils/transforms/_autoaugment.py": 4
    },
