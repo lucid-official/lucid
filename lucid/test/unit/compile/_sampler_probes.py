@@ -68,6 +68,8 @@ FUNCTION_ENTRY: dict[str, str] = {
     "_LogGamma": "fn:lgamma",
     "_Polygamma": "special:polygamma",
     "_Bd0": "fn:gamma_density",
+    "_DirichletKl": "fn:kl_dirichlet",
+    "_GammaKl": "fn:kl_gamma",
 }
 
 
@@ -98,6 +100,12 @@ FUNCTIONS: dict[str, Draw] = {
     # Concentrations past 1, where the density takes its slope from the polynomial.
     "gamma_density": lambda w: _density(D.Gamma(_concentration() * w, 1.0), 2.0),
     "beta_density": lambda w: _density(D.Beta(_concentration() * w, _concentration()), 0.5),
+    "kl_dirichlet": lambda w: D.kl_divergence(
+        D.Dirichlet(_concentration() * w), D.Dirichlet(_concentration())
+    ),
+    "kl_gamma": lambda w: D.kl_divergence(
+        D.Gamma(_concentration() * w, 1.0), D.Gamma(_concentration(), 2.0)
+    ),
     "erfc": lambda w: lucid.erfc(lucid.linspace(-2.0, 6.0, 9, device=DEVICE) * w),
     "asinh": lambda w: lucid.asinh(_concentration() * w),
     "acosh": lambda w: lucid.acosh(_concentration() * w),

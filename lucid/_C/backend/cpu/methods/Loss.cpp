@@ -983,5 +983,70 @@ Storage CpuBackend::reduce_class_losses(const CpuStorage& losses,
     ErrorBuilder("cpu_backend::class_loss_reduce").not_implemented("dtype not supported");
 }
 
+// ── Gamma-family KL (LCD-1050) ─────────────────────────────────────────
+
+Storage CpuBackend::dirichlet_kl(const Storage& a, const Storage& b, const Shape& shape, Dtype dt) {
+    const std::size_t k = static_cast<std::size_t>(shape.front());
+    const std::size_t n = shape_numel(Shape(shape.begin() + 1, shape.end()));
+    return cpu::gamma::kl_dispatch(dt, "cpu_backend::dirichlet_kl", [&](auto tag) -> Storage {
+        using T = decltype(tag);
+        auto [out, data] = cpu::gamma::kl_out<T>(n, dt);
+        cpu::gamma::dirichlet_kl_loop<T, false>(cpu::gamma::kl_in<T>(a), cpu::gamma::kl_in<T>(b),
+                                                nullptr, data, nullptr, nullptr, k, n);
+        return out;
+    });
+}
+
+std::vector<Storage> CpuBackend::dirichlet_kl_backward(
+    const Storage& a, const Storage& b, const Storage& grad, const Shape& shape, Dtype dt) {
+    const std::size_t k = static_cast<std::size_t>(shape.front());
+    const std::size_t n = shape_numel(Shape(shape.begin() + 1, shape.end()));
+    return cpu::gamma::kl_dispatch(
+        dt, "cpu_backend::dirichlet_kl_backward", [&](auto tag) -> std::vector<Storage> {
+            using T = decltype(tag);
+            auto [ga, da] = cpu::gamma::kl_out<T>(k * n, dt);
+            auto [gb, db] = cpu::gamma::kl_out<T>(k * n, dt);
+            cpu::gamma::dirichlet_kl_loop<T, true>(cpu::gamma::kl_in<T>(a), cpu::gamma::kl_in<T>(b),
+                                                   cpu::gamma::kl_in<T>(grad), nullptr, da, db, k,
+                                                   n);
+            return {ga, gb};
+        });
+}
+
+Storage CpuBackend::gamma_kl(const std::vector<Storage>& params, const Shape& shape, Dtype dt) {
+    const std::size_t n = shape_numel(shape);
+    return cpu::gamma::kl_dispatch(dt, "cpu_backend::gamma_kl", [&](auto tag) -> Storage {
+        using T = decltype(tag);
+        auto [out, data] = cpu::gamma::kl_out<T>(n, dt);
+        cpu::gamma::gamma_kl_loop<T>(
+            cpu::gamma::kl_in<T>(params[0]), cpu::gamma::kl_in<T>(params[1]),
+            cpu::gamma::kl_in<T>(params[2]), cpu::gamma::kl_in<T>(params[3]), data, n);
+        return out;
+    });
+}
+
+std::vector<Storage> CpuBackend::gamma_kl_backward(const std::vector<Storage>& params,
+                                                   const Storage& grad,
+                                                   const Shape& shape,
+                                                   Dtype dt) {
+    const std::size_t n = shape_numel(shape);
+    return cpu::gamma::kl_dispatch(
+        dt, "cpu_backend::gamma_kl_backward", [&](auto tag) -> std::vector<Storage> {
+            using T = decltype(tag);
+            std::vector<Storage> out;
+            std::array<T*, 4> data{};
+            for (std::size_t j = 0; j < 4; ++j) {
+                auto [storage, ptr] = cpu::gamma::kl_out<T>(n, dt);
+                out.push_back(storage);
+                data[j] = ptr;
+            }
+            cpu::gamma::gamma_kl_backward_loop<T>(
+                cpu::gamma::kl_in<T>(params[0]), cpu::gamma::kl_in<T>(params[1]),
+                cpu::gamma::kl_in<T>(params[2]), cpu::gamma::kl_in<T>(params[3]),
+                cpu::gamma::kl_in<T>(grad), data, n);
+            return out;
+        });
+}
+
 }  // namespace backend
 }  // namespace lucid

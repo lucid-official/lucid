@@ -69,6 +69,26 @@ void bind_erfc(py::module_& m) {
     m.def("erfc_backward", &erfc_backward_op, py::arg("a"), py::arg("grad"),
           "grad * d erfc(a) / da; no autograd node.");
 }
+
+// The kernels of the gamma-family KL, whose plain-op forms are in
+// lucid/distributions/_stirling_kl.py.
+void bind_gamma_kl(py::module_& m) {
+    m.def("dirichlet_kl_value", &dirichlet_kl_value_op, py::arg("a"), py::arg("b"),
+          "KL(Dirichlet(a) || Dirichlet(b)) of (K, *batch) CPU tensors; no autograd node.");
+    m.def("dirichlet_kl_backward", &dirichlet_kl_backward_op, py::arg("a"), py::arg("b"),
+          py::arg("grad"), "The cotangents of a and b; no autograd node.");
+    m.def("gamma_kl_value", &gamma_kl_value_op, py::arg("a_p"), py::arg("b_p"), py::arg("a_q"),
+          py::arg("b_q"), "KL(Gamma(a_p, b_p) || Gamma(a_q, b_q)); no autograd node.");
+    m.def("gamma_kl_backward", &gamma_kl_backward_op, py::arg("a_p"), py::arg("b_p"),
+          py::arg("a_q"), py::arg("b_q"), py::arg("grad"),
+          "The cotangents of the four parameters; no autograd node.");
+}
+
+// The ops that carry no autograd node: a Function of the caller's owns the slopes.
+void bind_kernel_ops(py::module_& m) {
+    bind_erfc(m);
+    bind_gamma_kl(m);
+}
 }  // namespace
 
 // Registers all unary, reduction, axis, and scan ops.
@@ -160,7 +180,7 @@ void register_ufunc(py::module_& m) {
     m.def("cummin", &cummin_op, py::arg("a"), py::arg("dim") = -1);
     bind_unary<ErfBackward>(m, &erf_op);
     bind_unary<ErfinvBackward>(m, &erfinv_op);
-    bind_erfc(m);
+    bind_kernel_ops(m);
 
     // In-place variants.  These mutate `a` directly, bump its version counter,
     // and are not differentiable.  The underscore suffix follows reference convention.

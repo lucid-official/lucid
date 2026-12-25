@@ -68,6 +68,10 @@ CPU_LIBM_ALLOWLIST: dict[tuple[str, str], tuple[int, str]] = {
         1,
         "verf_f64: Accelerate has no double vForce erf symbol; runs std::erf across parallel_for chunks",
     ),
+    ("lucid/_C/backend/cpu/GammaScalar.h", "log"): (
+        1,
+        "ln: the scalar log of the gamma-family KL kernels, one branch per element (LCD-1050)",
+    ),
     ("lucid/_C/backend/cpu/Softmax.h", "log"): (
         2,
         "log_softmax: single scalar log of the per-row sum_shifted_exp reduction",

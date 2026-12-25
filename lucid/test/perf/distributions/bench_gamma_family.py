@@ -16,7 +16,8 @@ What is measured
 ----------------
 Per case, two variants on the same inputs:
 
-* ``plain`` -- the pre-LCD-1041 closed form written with ``lgamma`` / ``digamma`` / ``xlogy``;
+* ``plain`` -- the pre-LCD-1041 closed form written with ``lgamma`` / ``digamma`` / ``xlogy``; for
+  the three KL cases the body of before LCD-1051, which subtracted nearly equal numbers;
 * ``current`` -- the public distribution method (``validate_args=False``), i.e. the owner's code.
 
 Each call is one forward and the backward of its sum to every differentiable input, with the
@@ -24,7 +25,8 @@ outputs materialised and the device synchronised before the clock stops (an MLX 
 timing the forward alone measures graph construction).  The reported time is the **minimum** of
 ``--repeats`` runs after warm-up; ``ratio`` is ``current / plain``.  The inputs sit in the centred
 lane (large parameters, values near the mean), but both branches run on every lane, so the cost does
-not depend on the values.
+not depend on the values.  The KL cases draw two unequal laws; on the CPU an eager call runs the engine's
+kernels.
 """
 
 import argparse
@@ -34,6 +36,14 @@ from dataclasses import dataclass
 
 import lucid
 import lucid.distributions as D
+from lucid._ops.composite._gamma import _digamma_positive
+from lucid.distributions._stirling_math import (
+    _bd0_impl,
+    _digamma_remainder_impl,
+    _log_beta,
+    _log_multi_beta,
+    _stirling_remainder_impl,
+)
 from lucid.special import xlog1py
 from tools._bench_timing import cold_ms
 
@@ -148,6 +158,53 @@ def _poisson_lp_plain(v: Sequence[lucid.Tensor]) -> lucid.Tensor:
     return lucid.xlogy(k, rate) - rate - lucid.lgamma(k + 1.0)
 
 
+def _beta_kl_inputs(n: int, device: str, dtype: lucid.dtype) -> Inputs:
+    return [_grad(_uniform(n, 1.0, 20.0, device, dtype)) for _ in range(4)]
+
+
+def _beta_kl_plain(v: Sequence[lucid.Tensor]) -> lucid.Tensor:
+    a1, a0, b1, b0 = v
+    psi_s = _digamma_positive(a1 + a0)
+    return (
+        _log_beta(b1, b0)
+        - _log_beta(a1, a0)
+        + (a1 - b1) * (_digamma_positive(a1) - psi_s)
+        + (a0 - b0) * (_digamma_positive(a0) - psi_s)
+    )
+
+
+def _dirichlet_kl_inputs(n: int, device: str, dtype: lucid.dtype) -> Inputs:
+    rows = max(n // _K, 1)
+    return [
+        _grad(_uniform(rows * _K, 1.0, 20.0, device, dtype).reshape(rows, _K)) for _ in range(2)
+    ]
+
+
+def _dirichlet_kl_plain(v: Sequence[lucid.Tensor]) -> lucid.Tensor:
+    a, b = v
+    psi_s = _digamma_positive(a.sum(dim=-1, keepdim=True))
+    digammas = _digamma_positive(a) - psi_s
+    return _log_multi_beta(b) - _log_multi_beta(a) + ((a - b) * digammas).sum(dim=-1)
+
+
+def _gamma_kl_plain(v: Sequence[lucid.Tensor]) -> lucid.Tensor:
+    a_p, b_p, a_q, b_q = v
+    ratio = b_q / b_p
+    return (
+        a_q * _bd0_impl(lucid.ones_like(a_p), ratio)
+        + (a_p - a_q) * (ratio - 1.0)
+        + _bd0_impl(a_q, a_p)
+        + _bd0_impl(a_p, a_q) / (2.0 * a_p)
+        + _stirling_remainder_impl(a_q)
+        - _stirling_remainder_impl(a_p)
+        - (a_p - a_q) * _digamma_remainder_impl(a_p)
+    )
+
+
+def _kl(p: D.Distribution, q: D.Distribution) -> lucid.Tensor:
+    return D.kl_divergence(p, q)
+
+
 CASES: tuple[Case, ...] = (
     Case(
         "beta_log_prob",
@@ -190,6 +247,30 @@ CASES: tuple[Case, ...] = (
         _poisson_inputs,
         _poisson_lp_plain,
         lambda v: D.Poisson(v[0], validate_args=False).log_prob(v[1]),
+    ),
+    Case(
+        "beta_kl",
+        _beta_kl_inputs,
+        _beta_kl_plain,
+        lambda v: _kl(
+            D.Beta(v[0], v[1], validate_args=False), D.Beta(v[2], v[3], validate_args=False)
+        ),
+    ),
+    Case(
+        "dirichlet_kl",
+        _dirichlet_kl_inputs,
+        _dirichlet_kl_plain,
+        lambda v: _kl(
+            D.Dirichlet(v[0], validate_args=False), D.Dirichlet(v[1], validate_args=False)
+        ),
+    ),
+    Case(
+        "gamma_kl",
+        _beta_kl_inputs,
+        _gamma_kl_plain,
+        lambda v: _kl(
+            D.Gamma(v[0], v[1], validate_args=False), D.Gamma(v[2], v[3], validate_args=False)
+        ),
     ),
 )
 CASE_NAMES = tuple(c.name for c in CASES)

@@ -89,6 +89,8 @@ OUTPUT_COUNTS: dict[str, str] = {
     # dx1, dx2, dW and db — an empty db when there is no bias.
     "bilinear_layer_backward": "4",
     "lstm_forward": "3",
+    "dirichlet_kl_backward": "2",
+    "gamma_kl_backward": "4",
     "lstm_forward_train": "5",
     # A gradient for the input, h0, c0 and each weight.
     "lstm_backward": "3 + weights.size()",

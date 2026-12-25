@@ -496,6 +496,18 @@ public:
     virtual Storage erfc(const Storage& a, const Shape& shape, Dtype dt) = 0;
     virtual Storage
     erfc_backward(const Storage& a, const Storage& grad, const Shape& shape, Dtype dt) = 0;
+    // KL(Dirichlet(a) || Dirichlet(b)) of components ``(K, *batch)`` to
+    // ``(*batch)``, and KL(Gamma(ap, bp) || Gamma(aq, bq)) elementwise, float32 or
+    // float64.  The backwards answer the cotangents of the operands, in order.
+    virtual Storage
+    dirichlet_kl(const Storage& a, const Storage& b, const Shape& shape, Dtype dt) = 0;
+    virtual std::vector<Storage> dirichlet_kl_backward(
+        const Storage& a, const Storage& b, const Storage& grad, const Shape& shape, Dtype dt) = 0;
+    virtual Storage gamma_kl(const std::vector<Storage>& params, const Shape& shape, Dtype dt) = 0;
+    virtual std::vector<Storage> gamma_kl_backward(const std::vector<Storage>& params,
+                                                   const Storage& grad,
+                                                   const Shape& shape,
+                                                   Dtype dt) = 0;
     virtual Storage reciprocal(const Storage& a, const Shape& shape, Dtype dt) = 0;
     virtual Storage square(const Storage& a, const Shape& shape, Dtype dt) = 0;
     virtual Storage cube(const Storage& a, const Shape& shape, Dtype dt) = 0;

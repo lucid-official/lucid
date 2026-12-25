@@ -78,6 +78,9 @@ TRACED_BACKWARD: frozenset[str] = frozenset(
         "_LogGamma",
         "_Polygamma",
         "_Bd0",
+        # The CPU kernels of the gamma-family KL; a recording takes the plain forms (LCD-1050)
+        "_DirichletKl",
+        "_GammaKl",
     }
 )
 

@@ -3,14 +3,24 @@
 The pieces are those of :mod:`lucid.distributions._stirling_math` (the Stirling remainders ``S``
 and ``D`` and the deviance kernel ``bd0``); this module owns :func:`_gamma_kl`, :func:`_beta_kl`
 and :func:`_dirichlet_kl`.
+
+The plain-op forms here (:func:`_dirichlet_kl_plain`, :func:`_gamma_kl_plain`) are the definition:
+``lucid.compile``, a ``create_graph`` backward and every device but the CPU run them.  An eager CPU
+call runs the engine's kernels of the same forms instead (:class:`_DirichletKl`, :class:`_GammaKl`),
+which take only each element's own branch.
 """
 
 import math
+from collections.abc import Callable
+from typing import final, override
 
 import lucid
+from lucid._C import engine as _C_engine
+from lucid._dispatch import _wrap
 from lucid._ops.composite._gamma import _digamma_positive, _horner_float, _lgamma_positive
 from lucid._ops.composite._opmath import _in_float32
 from lucid._tensor.tensor import Tensor
+from lucid.autograd.function import Function, FunctionCtx
 from lucid.distributions._stirling_math import (
     _BD0_COEFFS,
     _BD0_TERMS_32,
@@ -292,7 +302,7 @@ def _dirichlet_kl_distant(a: Tensor, b: Tensor) -> Tensor:
     return lucid.where(lanes, regrouped, closed)
 
 
-def _dirichlet_kl_components(a: Tensor, b: Tensor) -> Tensor:
+def _dirichlet_kl_plain(a: Tensor, b: Tensor) -> Tensor:
     r"""The share form on the lanes of close laws, :func:`_dirichlet_kl_distant` on the others.
 
     A parameter of 0 (or a subnormal one, which a GPU reads as 0) is its limit from above.
@@ -316,6 +326,96 @@ def _dirichlet_kl_components(a: Tensor, b: Tensor) -> Tensor:
     grows = lucid.where(up, b, 0.0) / lucid.where(up, a, 1.0)
     falls = lucid.where(down, a, 0.0) / lucid.where(down, b, 1.0)
     return lucid.where(blown, (grows + falls).sum(dim=0), value)
+
+
+def _runs_kernel(*xs: Tensor) -> bool:
+    """Whether the engine's kernels answer: an eager CPU call on positive finite operands.
+
+    float32 or float64.  Zero, infinite, NaN and negative parameters stay on the plain form, whose
+    answers (and NaN positions) are those of its own graph.
+    """
+    head = xs[0]
+    return (
+        head.device.type == "cpu"
+        and head.dtype in (lucid.float32, lucid.float64)
+        and _C_engine.compile.current_tracer() is None
+        and all(bool(((x > 0.0) & (x < math.inf)).all()) for x in xs)
+    )
+
+
+def _plain_backward(
+    plain: Callable[..., Tensor], xs: tuple[Tensor, ...], grad: Tensor
+) -> tuple[Tensor, ...]:
+    """The cotangents of ``xs`` through ``plain``, differentiable again under ``create_graph``."""
+    create_graph = _C_engine.grad_enabled()
+    with lucid.enable_grad():
+        leaves = [x if x.requires_grad else x.detach().requires_grad_() for x in xs]
+        grads = lucid.autograd.grad(plain(*leaves), leaves, grad, create_graph=create_graph)
+    out: list[Tensor] = []
+    for g in grads:
+        assert g is not None  # every leaf is an operand of the plain form
+        out.append(g)
+    return tuple(out)
+
+
+def _takes_plain_backward() -> bool:
+    return _C_engine.grad_enabled() or _C_engine.compile.current_tracer() is not None
+
+
+@final
+class _DirichletKl(Function):
+    """:func:`_dirichlet_kl_plain` as the engine's kernels, components ``(K, *batch)``."""
+
+    _traced_backward = True
+
+    @override
+    @staticmethod
+    def forward(ctx: FunctionCtx, a: Tensor, b: Tensor) -> Tensor:
+        ctx.save_for_backward(a, b)
+        return _wrap(_C_engine.dirichlet_kl_value(a._impl, b._impl))
+
+    @override
+    @staticmethod
+    def backward(ctx: FunctionCtx, grad: Tensor) -> tuple[Tensor, ...]:
+        a, b = ctx.saved_tensors
+        if _takes_plain_backward():
+            return _plain_backward(_dirichlet_kl_plain, (a, b), grad)
+        out = _C_engine.dirichlet_kl_backward(a._impl, b._impl, grad.to(a.dtype)._impl)
+        return tuple(_wrap(g) for g in out)
+
+
+@final
+class _GammaKl(Function):
+    """:func:`_gamma_kl_plain` as the engine's kernels."""
+
+    _traced_backward = True
+
+    @override
+    @staticmethod
+    def forward(ctx: FunctionCtx, a_p: Tensor, b_p: Tensor, a_q: Tensor, b_q: Tensor) -> Tensor:
+        ctx.save_for_backward(a_p, b_p, a_q, b_q)
+        return _wrap(_C_engine.gamma_kl_value(a_p._impl, b_p._impl, a_q._impl, b_q._impl))
+
+    @override
+    @staticmethod
+    def backward(ctx: FunctionCtx, grad: Tensor) -> tuple[Tensor, ...]:
+        a_p, b_p, a_q, b_q = ctx.saved_tensors
+        if _takes_plain_backward():
+            return _plain_backward(_gamma_kl_plain, (a_p, b_p, a_q, b_q), grad)
+        out = _C_engine.gamma_kl_backward(
+            a_p._impl, b_p._impl, a_q._impl, b_q._impl, grad.to(a_p.dtype)._impl
+        )
+        return tuple(_wrap(g) for g in out)
+
+
+def _dirichlet_kl_components(a: Tensor, b: Tensor) -> Tensor:
+    """``KL(Dir(a) || Dir(b))`` of components ``(K, *batch)``."""
+    # An event size of 0 has nothing for a kernel to loop over.
+    if not (a.shape[0] > 0 and _runs_kernel(a, b)):
+        return _dirichlet_kl_plain(a, b)
+    out = _DirichletKl.apply(a, b)
+    assert isinstance(out, Tensor)
+    return out
 
 
 def _dirichlet_kl_impl(alpha: Tensor, beta: Tensor) -> Tensor:
@@ -395,7 +495,7 @@ def _gamma_kl_limits(
     return a_p, b_p, a_q, b_q, blown, grows
 
 
-def _gamma_kl_impl(a_p: Tensor, b_p: Tensor, a_q: Tensor, b_q: Tensor) -> Tensor:
+def _gamma_kl_plain(a_p: Tensor, b_p: Tensor, a_q: Tensor, b_q: Tensor) -> Tensor:
     a_p, b_p, a_q, b_q, blown, grows = _gamma_kl_limits(a_p, b_p, a_q, b_q)
     valid = (
         (a_p > 0.0)
@@ -488,6 +588,14 @@ def _gamma_kl_impl(a_p: Tensor, b_p: Tensor, a_q: Tensor, b_q: Tensor) -> Tensor
     )
     out = lucid.where(share, value, lucid.where(closed_lane, plain, regrouped))
     return lucid.where(blown, grows, out)
+
+
+def _gamma_kl_impl(a_p: Tensor, b_p: Tensor, a_q: Tensor, b_q: Tensor) -> Tensor:
+    if not _runs_kernel(a_p, b_p, a_q, b_q):
+        return _gamma_kl_plain(a_p, b_p, a_q, b_q)
+    out = _GammaKl.apply(a_p, b_p, a_q, b_q)
+    assert isinstance(out, Tensor)
+    return out
 
 
 def _gamma_kl(a_p: Tensor, b_p: Tensor, a_q: Tensor, b_q: Tensor) -> Tensor:

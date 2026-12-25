@@ -427,6 +427,24 @@ LUCID_API TensorImplPtr erfc_value_op(const TensorImplPtr& a);
 // device, with no autograd node.
 LUCID_API TensorImplPtr erfc_backward_op(const TensorImplPtr& a, const TensorImplPtr& grad);
 
+// KL(Dirichlet(a) || Dirichlet(b)) along the leading axis of ``(K, *batch)``
+// floating CPU tensors, and KL(Gamma(ap, bp) || Gamma(aq, bq)) elementwise, with
+// no autograd node: the derivative, its higher orders, the compiled and the Metal
+// forms are the plain ops of ``lucid/distributions/_stirling_kl.py``.  The
+// backwards answer the cotangents of the operands, in order.
+LUCID_API TensorImplPtr dirichlet_kl_value_op(const TensorImplPtr& a, const TensorImplPtr& b);
+LUCID_API std::vector<TensorImplPtr>
+dirichlet_kl_backward_op(const TensorImplPtr& a, const TensorImplPtr& b, const TensorImplPtr& grad);
+LUCID_API TensorImplPtr gamma_kl_value_op(const TensorImplPtr& a_p,
+                                          const TensorImplPtr& b_p,
+                                          const TensorImplPtr& a_q,
+                                          const TensorImplPtr& b_q);
+LUCID_API std::vector<TensorImplPtr> gamma_kl_backward_op(const TensorImplPtr& a_p,
+                                                          const TensorImplPtr& b_p,
+                                                          const TensorImplPtr& a_q,
+                                                          const TensorImplPtr& b_q,
+                                                          const TensorImplPtr& grad);
+
 // Autograd node for the element-wise inverse error function
 // $y = \mathrm{erfinv}(x)$.
 //

@@ -522,5 +522,25 @@ Storage GpuBackend::reduce_class_loss(const ::mlx::core::array& values,
     return ::mlx::core::reshape(scaled, grad_shape);
 }
 
+// The gamma-family KL kernels are CPU only: Metal runs the plain-op form
+// (lucid/distributions/_stirling_kl.py) until it has its own (LCD-1050).
+Storage GpuBackend::dirichlet_kl(const Storage&, const Storage&, const Shape&, Dtype) {
+    ErrorBuilder("gpu_backend::dirichlet_kl").not_implemented("no Metal kernel");
+}
+
+std::vector<Storage> GpuBackend::dirichlet_kl_backward(
+    const Storage&, const Storage&, const Storage&, const Shape&, Dtype) {
+    ErrorBuilder("gpu_backend::dirichlet_kl_backward").not_implemented("no Metal kernel");
+}
+
+Storage GpuBackend::gamma_kl(const std::vector<Storage>&, const Shape&, Dtype) {
+    ErrorBuilder("gpu_backend::gamma_kl").not_implemented("no Metal kernel");
+}
+
+std::vector<Storage>
+GpuBackend::gamma_kl_backward(const std::vector<Storage>&, const Storage&, const Shape&, Dtype) {
+    ErrorBuilder("gpu_backend::gamma_kl_backward").not_implemented("no Metal kernel");
+}
+
 }  // namespace backend
 }  // namespace lucid

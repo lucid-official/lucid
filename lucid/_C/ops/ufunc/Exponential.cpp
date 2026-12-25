@@ -275,6 +275,108 @@ TensorImplPtr erfc_backward_op(const TensorImplPtr& a, const TensorImplPtr& grad
     return out;
 }
 
+// Gamma-family KL (LCD-1050): the kernels under the CPU path of
+// lucid/distributions/_stirling_kl.py.
+namespace {
+
+// The operands of one call: floating CPU tensors of one shape and dtype.
+void require_kl_operands(const std::vector<TensorImplPtr>& xs, const char* name) {
+    for (const auto& x : xs) {
+        Validator::input(x, name).non_null();
+        if (x->dtype() != xs.front()->dtype() || x->device() != xs.front()->device() ||
+            x->shape() != xs.front()->shape())
+            ErrorBuilder(name).fail("operands must have one shape, dtype and device");
+    }
+    if (xs.front()->dtype() != Dtype::F32 && xs.front()->dtype() != Dtype::F64)
+        ErrorBuilder(name).not_implemented("only float32 and float64 are supported");
+    if (xs.front()->device() != Device::CPU)
+        ErrorBuilder(name).not_implemented("CPU only");
+}
+
+Shape batch_of(const TensorImplPtr& a, const TensorImplPtr& grad, const char* name) {
+    if (a->shape().empty() || a->shape().front() < 1)
+        ErrorBuilder(name).fail("operands must be (K, *batch) with K >= 1");
+    Shape batch(a->shape().begin() + 1, a->shape().end());
+    if (grad &&
+        (grad->shape() != batch || grad->dtype() != a->dtype() || grad->device() != a->device()))
+        ErrorBuilder(name).fail(
+            "grad must have the batch shape, and the operands' dtype and device");
+    return batch;
+}
+
+std::vector<TensorImplPtr> wrap_cotangents(std::vector<Storage>&& storages,
+                                           const TensorImplPtr& like) {
+    std::vector<TensorImplPtr> out;
+    for (auto& s : storages)
+        out.push_back(helpers::fresh(std::move(s), like->shape(), like->dtype(), like->device()));
+    return out;
+}
+
+}  // namespace
+
+TensorImplPtr dirichlet_kl_value_op(const TensorImplPtr& a, const TensorImplPtr& b) {
+    require_kl_operands({a, b}, "dirichlet_kl_value");
+    const Shape batch = batch_of(a, nullptr, "dirichlet_kl_value");
+    OpScopeFull scope{"dirichlet_kl_value", a->device(), a->dtype(), a->shape()};
+    auto& be = backend::Dispatcher::for_device(a->device());
+    auto out = helpers::fresh(be.dirichlet_kl(a->storage(), b->storage(), a->shape(), a->dtype()),
+                              batch, a->dtype(), a->device());
+    if (auto* trc = ::lucid::compile::current_tracer())
+        trc->on_op_io({a, b}, out);
+    return out;
+}
+
+std::vector<TensorImplPtr> dirichlet_kl_backward_op(const TensorImplPtr& a,
+                                                    const TensorImplPtr& b,
+                                                    const TensorImplPtr& grad) {
+    require_kl_operands({a, b}, "dirichlet_kl_backward");
+    Validator::input(grad, "dirichlet_kl_backward.grad").non_null();
+    batch_of(a, grad, "dirichlet_kl_backward");
+    OpScopeFull scope{"dirichlet_kl_backward", a->device(), a->dtype(), a->shape()};
+    auto& be = backend::Dispatcher::for_device(a->device());
+    auto out = wrap_cotangents(be.dirichlet_kl_backward(a->storage(), b->storage(), grad->storage(),
+                                                        a->shape(), a->dtype()),
+                               a);
+    if (auto* trc = ::lucid::compile::current_tracer())
+        for (const auto& t : out)
+            trc->on_op_io({a, b, grad}, t);
+    return out;
+}
+
+TensorImplPtr gamma_kl_value_op(const TensorImplPtr& a_p,
+                                const TensorImplPtr& b_p,
+                                const TensorImplPtr& a_q,
+                                const TensorImplPtr& b_q) {
+    require_kl_operands({a_p, b_p, a_q, b_q}, "gamma_kl_value");
+    OpScopeFull scope{"gamma_kl_value", a_p->device(), a_p->dtype(), a_p->shape()};
+    auto& be = backend::Dispatcher::for_device(a_p->device());
+    auto out =
+        helpers::fresh(be.gamma_kl({a_p->storage(), b_p->storage(), a_q->storage(), b_q->storage()},
+                                   a_p->shape(), a_p->dtype()),
+                       a_p->shape(), a_p->dtype(), a_p->device());
+    if (auto* trc = ::lucid::compile::current_tracer())
+        trc->on_op_io({a_p, b_p, a_q, b_q}, out);
+    return out;
+}
+
+std::vector<TensorImplPtr> gamma_kl_backward_op(const TensorImplPtr& a_p,
+                                                const TensorImplPtr& b_p,
+                                                const TensorImplPtr& a_q,
+                                                const TensorImplPtr& b_q,
+                                                const TensorImplPtr& grad) {
+    require_kl_operands({a_p, b_p, a_q, b_q, grad}, "gamma_kl_backward");
+    OpScopeFull scope{"gamma_kl_backward", a_p->device(), a_p->dtype(), a_p->shape()};
+    auto& be = backend::Dispatcher::for_device(a_p->device());
+    auto out = wrap_cotangents(
+        be.gamma_kl_backward({a_p->storage(), b_p->storage(), a_q->storage(), b_q->storage()},
+                             grad->storage(), a_p->shape(), a_p->dtype()),
+        a_p);
+    if (auto* trc = ::lucid::compile::current_tracer())
+        for (const auto& t : out)
+            trc->on_op_io({a_p, b_p, a_q, b_q, grad}, t);
+    return out;
+}
+
 // erfinv — AmpPolicy::Promote so float64 inputs remain float64.
 const OpSchema ErfinvBackward::schema_v1{"erfinv", 1, AmpPolicy::Promote, true, "", true};
 

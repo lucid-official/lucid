@@ -92,6 +92,22 @@ public:
     Storage erfc_backward(const Storage&, const Storage&, const Shape&, Dtype dt) override {
         return phantom(dt);
     }
+    Storage dirichlet_kl(const Storage&, const Storage&, const Shape&, Dtype dt) override {
+        return phantom(dt);
+    }
+    std::vector<Storage> dirichlet_kl_backward(
+        const Storage&, const Storage&, const Storage&, const Shape&, Dtype dt) override {
+        return phantoms(2, dt);
+    }
+    Storage gamma_kl(const std::vector<Storage>&, const Shape&, Dtype dt) override {
+        return phantom(dt);
+    }
+    std::vector<Storage> gamma_kl_backward(const std::vector<Storage>&,
+                                           const Storage&,
+                                           const Shape&,
+                                           Dtype dt) override {
+        return phantoms(4, dt);
+    }
     Storage reciprocal(const Storage&, const Shape&, Dtype dt) override { return phantom(dt); }
     Storage square(const Storage&, const Shape&, Dtype dt) override { return phantom(dt); }
     Storage cube(const Storage&, const Shape&, Dtype dt) override { return phantom(dt); }

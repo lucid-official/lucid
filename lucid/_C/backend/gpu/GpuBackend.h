@@ -474,6 +474,18 @@ public:
     Storage
     erfc_backward(const Storage& a, const Storage& grad, const Shape& shape, Dtype dt) override;
 
+    Storage dirichlet_kl(const Storage& a, const Storage& b, const Shape& shape, Dtype dt) override;
+    std::vector<Storage> dirichlet_kl_backward(const Storage& a,
+                                               const Storage& b,
+                                               const Storage& grad,
+                                               const Shape& shape,
+                                               Dtype dt) override;
+    Storage gamma_kl(const std::vector<Storage>& params, const Shape& shape, Dtype dt) override;
+    std::vector<Storage> gamma_kl_backward(const std::vector<Storage>& params,
+                                           const Storage& grad,
+                                           const Shape& shape,
+                                           Dtype dt) override;
+
     Storage reciprocal(const Storage& a, const Shape& shape, Dtype dt) override;
 
     Storage square(const Storage& a, const Shape& shape, Dtype dt) override;

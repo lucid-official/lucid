@@ -403,6 +403,20 @@ _EDGE_CASES: dict[str, _Edge] = {
     "value_and_slopes": _Edge(
         lambda t: _stirling._value_and_slopes(2.0 * t, 2.0 * t, t > 0.0, t > 1.0)
     ),
+    "kl_dirichlet": _Edge(
+        lambda t: lucid.distributions.kl_divergence(
+            lucid.distributions.Beta(t, t * 0.0 + 2.0),
+            lucid.distributions.Beta(t * 0.0 + 3.0, t * 0.0 + 2.0),
+        ),
+        points=(0.5, 2.0, 25.0),
+    ),
+    "kl_gamma": _Edge(
+        lambda t: lucid.distributions.kl_divergence(
+            lucid.distributions.Gamma(t, t * 0.0 + 2.0),
+            lucid.distributions.Gamma(t * 0.0 + 3.0, t * 0.0 + 1.0),
+        ),
+        points=(0.5, 2.0, 25.0),
+    ),
     "trunc_quotient": _Edge(lambda t: lucid.div(t, 0.7, rounding_mode="trunc")),
     "round_decimals": _Edge(lambda t: lucid.round(t, decimals=2)),
     "lerp": _Edge(lambda t: lucid.lerp(t, t * 0.0 + 1.0, 0.5)),
@@ -449,6 +463,8 @@ _FUNCTION_CASES: dict[str, tuple[str, ...] | str] = {
     "_LogGamma": ("lgamma",),
     "_Polygamma": ("digamma", "polygamma", "polygamma2"),
     "_Bd0": ("bd0_x", "bd0_m", "bd0_underflow"),
+    "_DirichletKl": ("kl_dirichlet",),
+    "_GammaKl": ("kl_gamma",),
     "_StirlingSeries": ("stirling_series",),
     "_SlopeFromOne": ("slope_from_one",),
     "_ValueAndSlopes": ("value_and_slopes",),
