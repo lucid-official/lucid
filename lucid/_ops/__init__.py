@@ -329,6 +329,7 @@ def _make_free_fn(name: str) -> object:
         return _fn_list
 
     leading = _leading_tensor_names(e)
+    bound = leading if e.binds_keywords else ()
     n_tensor_args = e.n_tensor_args
     engine_fn = e.engine_fn
     returns_tensor = e.returns_tensor
@@ -336,8 +337,8 @@ def _make_free_fn(name: str) -> object:
     operand = functools.partial(_operand, fn_name, leading)
 
     def _fn(*args: object, **kwargs: object) -> object:
-        if kwargs and leading:
-            args, kwargs = _bind_leading(fn_name, leading, args, kwargs)
+        if kwargs and bound:
+            args, kwargs = _bind_leading(fn_name, bound, args, kwargs)
         proc = [
             (
                 (operand(a, i) if (impl := _promotion.try_unwrap(a)) is None else impl)

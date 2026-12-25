@@ -9422,6 +9422,9 @@ def repeat(input: Tensor, repeats: _int, dim: _int | None = None) -> Tensor:
     tensor([1, 1, 2, 2, 3, 3], dtype=lucid.int64)
     """
     ...
+@overload
+def repeat_interleave(repeats: Tensor, *, output_size: _int | None = None) -> Tensor: ...
+@overload
 def repeat_interleave(input: Tensor, repeats: _int | Tensor, dim: _int | None = None, *, output_size: _int | None = None) -> Tensor:
     r"""Repeat each element of ``input`` ``repeats`` times along ``dim``.
 
@@ -9429,20 +9432,37 @@ def repeat_interleave(input: Tensor, repeats: _int | Tensor, dim: _int | None = 
     whole block, each individual element (or sub-slice) is replicated
     contiguously before moving on.
 
+    The function (not the method) also takes the counts alone:
+    ``lucid.repeat_interleave(repeats)`` repeats each index ``i``
+    ``repeats[i]`` times, so ``[1, 2, 3]`` gives ``[0, 1, 1, 2, 2, 2]``.
+
     Parameters
     ----------
     input : Tensor
-        Source tensor.
-    repeats : int
-        Number of repeats per element.
+        Source tensor.  In the counts-only form, the counts: 1-D, ``int32`` or
+        ``int64``, none negative.
+    repeats : int or Tensor, optional
+        Number of repeats per element: one for all, or one per element along
+        ``dim``.  The function lets it be left out,
+        and ``input`` is then the counts.
     dim : int, optional
         Axis along which to interleave.  ``None`` flattens first.
+    output_size : int, keyword-only, optional
+        The size the result must have along ``dim``; another is refused.
 
     Returns
     -------
     Tensor
         Newly-allocated tensor with size ``repeats * x.size(dim)`` along
-        ``dim``.
+        ``dim``.  The counts-only form returns the indices in the dtype of the counts.
+
+    Raises
+    ------
+    RuntimeError
+        Negative counts, counts that are not 1-D (the counts-only form), a size
+        that does not match ``dim`` or ``output_size``.
+    NotImplementedError
+        The counts-only form of a tensor that is not ``int32`` or ``int64``.
 
     Notes
     -----
@@ -9455,6 +9475,8 @@ def repeat_interleave(input: Tensor, repeats: _int | Tensor, dim: _int | None = 
     >>> x = lucid.tensor([1, 2, 3])
     >>> lucid.repeat_interleave(x, 2, dim=0)
     tensor([1, 1, 2, 2, 3, 3], dtype=lucid.int64)
+    >>> lucid.repeat_interleave(x)
+    tensor([0, 1, 1, 2, 2, 2], dtype=lucid.int64)
     """
     ...
 def split(tensor: Tensor, split_size_or_sections: _int | list[_int], dim: _int = 0) -> list[Tensor]:

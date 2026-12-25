@@ -17,6 +17,7 @@ from lucid import _dispatch
 from lucid._C import engine as _C_engine
 from lucid._ops import _adapters as A  # accessor for every signature-normaliser
 from lucid._ops import _dim_adapters as DA  # the adapters that only read a dim
+from lucid._ops import _repeat_interleave as RI
 from lucid._ops._aliases import ALIASES, OpAlias, narrowed
 from lucid._ops._masked import _masked_fill_adapter, _masked_select_adapter
 from lucid._ops._complex_reductions import logaddexp as _logaddexp
@@ -82,6 +83,10 @@ class OpEntry:
         Keyword-only names appended after the unwrapped positional
         tensors.  Useful for ops that take both tensors and shape /
         dim parameters.
+    binds_keywords : bool, optional
+        ``True`` (default) when the free function moves an operand given by
+        keyword into its position.  ``False`` for a callee that has to see
+        that it was a keyword.
     """
 
     name: str
@@ -92,6 +97,7 @@ class OpEntry:
     method_name: str | None = None  # Tensor method name (None = no method)
     free_fn_name: str | None = None  # lucid.xxx name (None = same as name)
     extra_kwargs: list[str] = field(default_factory=list)
+    binds_keywords: bool = True
 
 
 def _bind_leading(
@@ -617,10 +623,14 @@ _REGISTRY: list[OpEntry] = [
             extra_kwargs=["rtol", "atol", "equal_nan"]),
 
     # repeat_interleave: thin wrapper around engine.repeat that supports
-    # ``dim=None`` (flatten first) like the reference framework's API.
-    OpEntry("repeat_interleave", A._repeat_interleave_adapter, 1,
-            method_name="repeat_interleave", free_fn_name="repeat_interleave",
-            extra_kwargs=["repeats", "dim", "output_size"]),
+    # ``dim=None`` (flatten first) like the reference framework's API.  The free
+    # function also takes the counts alone; the method does not.
+    OpEntry("repeat_interleave", RI._repeat_interleave_free_adapter, 1,
+            method_name=None, free_fn_name="repeat_interleave",
+            extra_kwargs=["repeats", "dim", "output_size"],
+            binds_keywords=False),  # ``input=`` alone is not the counts
+    OpEntry("repeat_interleave_method", RI._repeat_interleave_adapter, 1,
+            method_name="repeat_interleave", free_fn_name=None),
 
 
     # Shape aliases.

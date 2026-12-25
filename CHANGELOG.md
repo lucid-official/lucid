@@ -937,6 +937,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `nextafter` works on float16 and bfloat16, on CPU and Metal, bit for bit with the reference (LCD-1104).
 
+- repeat_interleave of the counts alone (LCD-1215)
+
 ### Performance
 
 - CPU max and average pool backwards run in parallel, and the max pool forward picks the winner of a small window without branching. Values, indices and gradients are bit-identical to before. On an M4 Max, forward plus backward goes from 7.6 to 1.5 ms for a 3x3 average pool and from 3.8 to 1.9 ms for a 3x3 max pool (LCD-1183).

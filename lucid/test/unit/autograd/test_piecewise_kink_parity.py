@@ -314,7 +314,7 @@ _NOT_PROBED: dict[str, str] = {
     "moves, selects or repeats elements; the slope is 1 where an element lands": (
         "ravel contiguous reshape view t squeeze squeeze_all unsqueeze flatten unflatten permute "
         "transpose swapaxes movedim broadcast_to expand expand_dims as_strided repeat "
-        "repeat_method repeat_interleave tile flip fliplr flipud roll tril triu gather scatter "
+        "repeat_method repeat_interleave repeat_interleave_method tile flip fliplr flipud roll tril triu gather scatter "
         "scatter_add take index_select narrow masked_fill masked_select where diagonal "
         "concatenate concat stack hstack vstack row_stack split split_method chunk unbind "
         "meshgrid cartesian_prod nonzero unique unique_consecutive sort argsort topk kthvalue "

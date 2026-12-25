@@ -2569,7 +2569,7 @@ def gen_init_pyi() -> tuple[str, int]:
         "def argmin(input: Tensor, dim: _int | None = None, keepdim: _bool = False) -> Tensor: ...",
         "def squeeze(input: Tensor, dim: _int | list[_int] | None = None) -> Tensor: ...",
         "def repeat(input: Tensor, repeats: _int, dim: _int | None = None) -> Tensor: ...",
-        "def repeat_interleave(input: Tensor, repeats: _int | Tensor, dim: _int | None = None, *, output_size: _int | None = None) -> Tensor: ...",
+        "@overload\ndef repeat_interleave(repeats: Tensor, *, output_size: _int | None = None) -> Tensor: ...\n@overload\ndef repeat_interleave(input: Tensor, repeats: _int | Tensor, dim: _int | None = None, *, output_size: _int | None = None) -> Tensor: ...",
         "def split(tensor: Tensor, split_size_or_sections: _int | list[_int], dim: _int = 0) -> list[Tensor]: ...",
         "def tensordot(a: Tensor, b: Tensor, dims: _int | list[list[_int]] = 2) -> Tensor: ...",
         "def meshgrid(*tensors: Tensor, indexing: str = 'ij') -> list[Tensor]: ...",

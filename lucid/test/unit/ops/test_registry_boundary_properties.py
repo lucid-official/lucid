@@ -327,6 +327,8 @@ def _call_ref_entry(ref: ModuleType, entry: OpEntry, *args: object, **kwargs: ob
         return ref.repeat_interleave(*args, **kwargs)
     if name == "repeat_method":
         return getattr(args[0], "repeat")(*args[1:], **kwargs)
+    if name == "repeat_interleave_method":
+        return getattr(args[0], "repeat_interleave")(*args[1:], **kwargs)
     if name == "split_method":
         return getattr(args[0], "split")(*args[1:], **kwargs)
     if entry.free_fn_name is not None and hasattr(ref, entry.free_fn_name):
@@ -363,7 +365,11 @@ def _is_permitted_lucid_refusal_when_ref_succeeds(
         return True
     if entry.name in ("nextafter", "nextafter_") and "dtype must be F32 or F64" in str(exc):
         return True
-    if entry.name in ("repeat_interleave", "repeat", "tile", "repeat_method") and device == "metal":
+    if (
+        entry.name
+        in ("repeat_interleave", "repeat", "tile", "repeat_method", "repeat_interleave_method")
+        and device == "metal"
+    ):
         return isinstance(exc, _TYPED_REFUSALS)
     return False
 
@@ -600,6 +606,7 @@ _SPECIAL_UNARY_KWARGS: dict[
         {"bins": 4, "min": 0.0, "max": 4.0},
     ),
     "repeat_interleave": lambda _x, _r, _rx: ((2,), {}, (2,), {}),
+    "repeat_interleave_method": lambda _x, _r, _rx: ((2,), {}, (2,), {}),
 }
 
 _INDEXED_NAMES: frozenset[str] = frozenset(

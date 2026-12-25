@@ -67,6 +67,12 @@ def _signature(obj: Callable[..., object]) -> inspect.Signature | None:
     return sig
 
 
+#: Methods that do not read as their free function with the first argument taken off.
+_OWN_METHOD_FORM = {
+    "repeat_interleave": "the free function's counts form leaves repeats out; the method does not"
+}
+
+
 def _runtime_parameters(
     name: str, scope: str | None
 ) -> tuple[dict[str, inspect.Parameter], bool] | None:
@@ -82,7 +88,7 @@ def _runtime_parameters(
     sig = _signature(obj)
     if sig is not None:
         return dict(sig.parameters), True
-    free = getattr(lucid, name, None)
+    free = None if name in _OWN_METHOD_FORM else getattr(lucid, name, None)
     if scope is None or free is None or (sig := _signature(free)) is None:
         return None
     return dict(list(sig.parameters.items())[1:]), False
@@ -175,7 +181,6 @@ _REQUIRED_DIFFERS = {
     ),
     "lucid.randint": "randint(high, size) is accepted; the signature shows the (low, high, size) form",
     "lucid.randint_like": "low has a default; the body refuses a call with no bound",
-    "lucid.repeat_interleave": "stricter: the repeats-only form of the reference is not offered",
     "nn.functional.multi_head_attention_forward": (
         "wider: a projection weight left out is made by the function"
     ),
@@ -298,7 +303,8 @@ def _public_ops(ref: ModuleType) -> Iterator[tuple[str, int, int | None]]:
         required = _lucid_required(getattr(x, name))
         if required is None:
             free = _lucid_required(getattr(lucid, name, None))
-            required = stubs.get(name) if free is None else free - 1
+            read_stub = free is None or name in _OWN_METHOD_FORM
+            required = stubs.get(name) if read_stub else free - 1
         assert required is not None, f"Tensor.{name}: no signature to read"
         yield f"Tensor.{name}", required, _reference_required(other)
 

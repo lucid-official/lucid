@@ -736,60 +736,6 @@ def _repeat_method_adapter(x_impl: _Impl, repeats: int | Sequence[int]) -> _Impl
     return _C_engine.tile(x_impl, _int_list(repeats, "repeat", "repeats"))
 
 
-def _repeat_interleave_tensor(base: _Impl, rep_impl: _Impl, axis: int) -> _Impl:
-    """Interleave ``base`` along ``axis`` by a 0-D or 1-D integer tensor ``rep_impl``."""
-    if not _promotion.is_integer(rep_impl.dtype) or rep_impl.dtype == _C_engine.Bool:
-        raise RuntimeError("repeats has to be Long or Int tensor")
-    if not rep_impl.shape:
-        return _C_engine.repeat(base, int(rep_impl.item()), axis)
-    if len(rep_impl.shape) != 1:
-        raise RuntimeError("repeats must be 0-dim or 1-dim tensor")
-    raw_list = rep_impl.tolist()
-    assert isinstance(raw_list, list)
-    counts = [int(c) for c in raw_list if isinstance(c, (int, float))]
-    axis_len = int(base.shape[axis])
-    if len(counts) == 1 and axis_len != 1:
-        counts = counts * axis_len
-    if len(counts) != axis_len:
-        raise RuntimeError("repeats must have the same size as input along dim")
-    if any(c < 0 for c in counts):
-        raise RuntimeError("repeats can not be negative")
-    pieces = [
-        _C_engine.repeat(_C_engine.narrow(base, axis, i, 1), c, axis)
-        for i, c in enumerate(counts)
-        if c > 0
-    ]
-    if pieces:
-        return _C_engine.concatenate(pieces, axis)
-    empty_shape = list(base.shape)
-    empty_shape[axis] = 0
-    return _C_engine.zeros(empty_shape, base.dtype, base.device)
-
-
-def _repeat_interleave_adapter(
-    a_impl: _Impl, repeats: int | Tensor, dim: int | None = None, *, output_size: int | None = None
-) -> _Impl:
-    """repeat_interleave(x, repeats, dim=None, *, output_size=None)."""
-    expected = (
-        None
-        if output_size is None
-        else _as_int("repeat_interleave", "output_size", output_size, sized=True)
-    )
-    base = _C_engine.reshape(a_impl, [int(a_impl.numel())]) if dim is None else a_impl
-    axis = 0 if dim is None else _wrap_dim(dim, len(a_impl.shape), "repeat_interleave")
-    repeats = _promotion.as_builtin(repeats)
-    out = (
-        _C_engine.repeat(base, int(repeats), axis)
-        if isinstance(repeats, int)
-        else _repeat_interleave_tensor(base, _unwrap(repeats), axis)
-    )
-    if expected is not None and int(out.shape[axis]) != expected:
-        raise RuntimeError(
-            f"Allocated size does not match required size: expected {out.shape[axis]} but got {output_size}"
-        )
-    return out
-
-
 def _split_pieces(x_impl: _Impl, sections: int | Sequence[int], dim: int, what: str) -> list[_Impl]:
     """The pieces of ``x_impl`` along ``dim`` for a split size or size list.
 

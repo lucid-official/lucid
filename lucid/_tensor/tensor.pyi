@@ -7970,18 +7970,34 @@ class Tensor:
         whole block, each individual element (or sub-slice) is replicated
         contiguously before moving on.
 
+        The function (not the method) also takes the counts alone:
+        ``lucid.repeat_interleave(repeats)`` repeats each index ``i``
+        ``repeats[i]`` times, so ``[1, 2, 3]`` gives ``[0, 1, 1, 2, 2, 2]``.
+
         Parameters
         ----------
-        repeats : int
-            Number of repeats per element.
+        repeats : int or Tensor, optional
+            Number of repeats per element: one for all, or one per element along
+            ``dim``.  The function lets it be left out,
+            and ``input`` is then the counts.
         dim : int, optional
             Axis along which to interleave.  ``None`` flattens first.
+        output_size : int, keyword-only, optional
+            The size the result must have along ``dim``; another is refused.
 
         Returns
         -------
         Tensor
             Newly-allocated tensor with size ``repeats * x.size(dim)`` along
-            ``dim``.
+            ``dim``.  The counts-only form returns the indices in the dtype of the counts.
+
+        Raises
+        ------
+        RuntimeError
+            Negative counts, counts that are not 1-D (the counts-only form), a size
+            that does not match ``dim`` or ``output_size``.
+        NotImplementedError
+            The counts-only form of a tensor that is not ``int32`` or ``int64``.
 
         Notes
         -----
@@ -7994,6 +8010,8 @@ class Tensor:
         >>> x = lucid.tensor([1, 2, 3])
         >>> lucid.repeat_interleave(x, 2, dim=0)
         tensor([1, 1, 2, 2, 3, 3], dtype=lucid.int64)
+        >>> lucid.repeat_interleave(x)
+        tensor([0, 1, 1, 2, 2, 2], dtype=lucid.int64)
         """
         ...
     def split(self, split_size: _int | list[_int], dim: _int = 0) -> list[Tensor]:

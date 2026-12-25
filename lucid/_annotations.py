@@ -227,6 +227,7 @@ NAMES: dict[str, tuple[tuple[str, str, str | None], ...]] = {
     "lucid._ops": (("Tensor", "lucid._tensor.tensor", "Tensor"),),
     "lucid._ops._adapters": (("Tensor", "lucid._tensor.tensor", "Tensor"),),
     "lucid._ops._masked": (("Tensor", "lucid._tensor.tensor", "Tensor"),),
+    "lucid._ops._repeat_interleave": (("Tensor", "lucid._tensor.tensor", "Tensor"),),
     "lucid._ops._search": (("Tensor", "lucid._tensor.tensor", "Tensor"),),
     "lucid._ops.composite._bessel": (("Tensor", "lucid._tensor.tensor", "Tensor"),),
     "lucid._ops.composite._binning": (("Tensor", "lucid._tensor.tensor", "Tensor"),),
