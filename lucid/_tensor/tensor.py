@@ -212,8 +212,7 @@ class Tensor:
         Examples
         --------
         >>> import lucid
-        >>> from lucid._C import engine as _C_engine
-        >>> impl = _C_engine.zeros([3], _C_engine.Dtype.F32, _C_engine.Device.CPU)
+        >>> impl = lucid.zeros(3, device="cpu")._impl
         >>> t = lucid.Tensor.__new_from_impl__(impl)
         >>> t.shape
         (3,)

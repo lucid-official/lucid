@@ -113,14 +113,8 @@ def _float32_or_wider(d: dtype) -> dtype:
     accumulation type for half activations — or float64 for a float64
     model, then cast once to the activations' dtype.  Unlike the loss and
     reduction rules, which widen half only, every non-float64 input maps to
-    float32: an integer timestep gets a float32 table.
-
-    Examples
-    --------
-    >>> import lucid
-    >>> from lucid._dtype import _float32_or_wider
-    >>> _float32_or_wider(lucid.float16), _float32_or_wider(lucid.float64)
-    (lucid.float32, lucid.float64)
+    float32: an integer timestep gets a float32 table.  So ``float16``
+    gives ``float32`` and ``float64`` stays ``float64``.
     """
     return float64 if d == float64 else float32
 

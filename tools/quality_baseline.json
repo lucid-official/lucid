@@ -1066,7 +1066,7 @@
    },
    "file-loc-over-cap": {
     "lucid/_tensor/_dunders.py": 224,
-    "lucid/_tensor/tensor.py": 2333,
+    "lucid/_tensor/tensor.py": 2332,
     "lucid/compile/_optim/compiler.py": 263,
     "lucid/coreml/_build.py": 1096,
     "lucid/coreml/_emit.py": 1024,
