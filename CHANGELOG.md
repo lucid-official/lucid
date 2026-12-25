@@ -672,7 +672,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `elu`, `selu` and `celu` keep small negative inputs, eager and compiled; `elu(-1e-8)` answered 0. The second derivative of `softplus` and `logsigmoid` is no longer 0 where the sigmoid had rounded to 1, from 17 on in float32. Compiled `softplus`, `logsigmoid` and `mish` no longer answer 0 or infinity at arguments where eager is finite and nonzero (LCD-1031).
 
-- keep the digits of distant-law KL (LCD-1190)
+- `kl_divergence` between distant Beta or Dirichlet laws keeps its digits when the first law's total is large, and is never negative. In float32, `KL(Beta(1355809.49, 1752978.19) || Beta(1.2698, 1.9444))` was 5.375 for 6.4976. The Gamma KL of a large first shape against a small second one is in range too (LCD-1190).
 
 ### Added
 
