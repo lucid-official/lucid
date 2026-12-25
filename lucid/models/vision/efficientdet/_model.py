@@ -808,8 +808,9 @@ class EfficientDetForObjectDetection(ObjectDetectionModel):
         A = int(all_anchors.shape[0])
         dev, dt = all_logits.device.type, all_logits.dtype  # targets in both
 
-        cls_losses: list[Tensor] = []
-        reg_losses: list[Tensor] = []
+        cls_sums: list[Tensor] = []
+        reg_sums: list[Tensor] = []
+        n_positive = 0
 
         for b in range(B):
             gt_boxes = targets[b]["boxes"]  # (M, 4) xyxy
@@ -821,14 +822,13 @@ class EfficientDetForObjectDetection(ObjectDetectionModel):
             if M == 0:
                 # All anchors → background; normaliser is the +1 floor.
                 tgt_cls = lucid.zeros((A, K), dtype=dt, device=dev)
-                cls_losses.append(
+                cls_sums.append(
                     _focal_loss(
                         lg_b.reshape(-1),
                         tgt_cls.reshape(-1),
                         alpha=self._cfg.focal_alpha,
                         gamma=self._cfg.focal_gamma,
                     )
-                    / 1.0
                 )
                 continue
 
@@ -895,10 +895,8 @@ class EfficientDetForObjectDetection(ObjectDetectionModel):
             cls_mask: Tensor | None = None
             if num_ignored:
                 cls_mask = lucid.tensor(cls_mask_data, dtype=dt, device=dev)
-            # ``num_positives_sum = num_positives.sum() + 1.0`` in the reference
-            # loss; both the class and box terms divide by it.
-            num_pos = float(len(pos_idx)) + 1.0
-            cls_losses.append(
+            n_positive += len(pos_idx)
+            cls_sums.append(
                 _focal_loss(
                     lg_b.reshape(-1),
                     tgt_cls.reshape(-1),
@@ -906,7 +904,6 @@ class EfficientDetForObjectDetection(ObjectDetectionModel):
                     gamma=self._cfg.focal_gamma,
                     mask=None if cls_mask is None else cls_mask.reshape(-1),
                 )
-                / num_pos
             )
 
             if pos_idx:
@@ -916,17 +913,17 @@ class EfficientDetForObjectDetection(ObjectDetectionModel):
                 anc_pos = all_anchors[pos_t]  # (P, 4)
                 tgt_d = encode_boxes(gt_boxes_pos, anc_pos)
                 pred_d = all_deltas[b][pos_t]  # (P, 4)
-                reg_losses.append(_smooth_l1(pred_d - tgt_d).sum() / num_pos)
+                reg_sums.append(_smooth_l1(pred_d - tgt_d).sum())
 
-        cls_l = (
-            lucid.cat([l.reshape(1) for l in cls_losses]).mean()
-            if cls_losses
-            else lucid.zeros((1,), dtype=dt, device=dev)
-        )
+        # ``num_positives_sum = num_positives.sum() + 1.0`` in the reference
+        # loss: the positives of the whole batch, so an object weighs the same
+        # however many share its image.  Both terms divide by it.
+        norm = float(n_positive) + 1.0
+        cls_l = lucid.cat([l.reshape(1) for l in cls_sums]).sum() / norm
         reg_l = (
-            lucid.cat([l.reshape(1) for l in reg_losses]).mean()
-            if reg_losses
-            else lucid.zeros((1,), dtype=dt, device=dev)
+            lucid.cat([l.reshape(1) for l in reg_sums]).sum() / norm
+            if reg_sums
+            else all_logits.new_zeros()
         )
         # ``total_loss = cls_loss + box_loss_weight * box_loss`` — the box term
         # is boosted 50x precisely because both terms share the same

@@ -144,7 +144,7 @@ def _ref_v2(raw: Tensor, targets: list[dict], cfg: YOLOV2Config, hw) -> float:
     fH, fW = int(raw.shape[2]), int(raw.shape[3])
     sh, sw = H / fH, W / fW
     data = raw.tolist()
-    total = 0.0
+    loc_sum, obj_sum, n_objects = 0.0, 0.0, 0
     for bi, tgt in enumerate(targets):
         gts = _gt_px(tgt, hw)
         assigned: dict[tuple[int, int, int], list] = {}
@@ -186,11 +186,10 @@ def _ref_v2(raw: Tensor, targets: list[dict], cfg: YOLOV2Config, hw) -> float:
                             (math.exp(v) / z - (1.0 if k == c else 0.0)) ** 2
                             for k, v in enumerate(p[5:])
                         )
-        n_pos = max(1, len(gts))
-        n_cells = fH * fW * A
-        loc = cfg.lambda_coord * (xy + wh) + cl
-        total += loc / n_pos + (co + cfg.lambda_noobj * cn) / n_cells
-    return total / len(targets)
+        n_objects += len(gts)
+        loc_sum += cfg.lambda_coord * (xy + wh) + cl
+        obj_sum += co + cfg.lambda_noobj * cn
+    return loc_sum / max(1, n_objects) + obj_sum / (len(targets) * fH * fW * A)
 
 
 def test_v2_loss_matches_the_scalar_reference() -> None:

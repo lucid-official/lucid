@@ -614,11 +614,17 @@ class YOLOV2ForObjectDetection(_YOLODetector):
         boxes = self._decode_boxes(raw_r.detach(), image_size)
         boxes = boxes.reshape(B_batch, n_pred, 4)
 
-        loss_parts = [
+        parts = [
             self._image_loss(flat[bi], boxes[bi], targets[bi], image_size, (fH, fW))
             for bi in range(B_batch)
         ]
-        return lucid.cat(loss_parts).mean()
+        # Objects weigh the same however many share their image: the
+        # localisation terms divide by the batch's object count, the
+        # objectness terms by its predictor count.
+        n_objects = sum(int(t["boxes"].shape[0]) for t in targets)
+        localisation = lucid.cat([loc for loc, _ in parts]).sum() / float(max(n_objects, 1))
+        objectness = lucid.cat([obj for _, obj in parts]).sum() / float(B_batch * n_pred)
+        return localisation + objectness
 
     def _image_loss(
         self,
@@ -627,8 +633,8 @@ class YOLOV2ForObjectDetection(_YOLODetector):
         target: dict[str, Tensor],
         image_size: tuple[int, int],
         grid: tuple[int, int],
-    ) -> Tensor:
-        """One image's loss over every predictor at once.
+    ) -> tuple[Tensor, Tensor]:
+        """One image's ``(localisation, objectness)`` sums over every predictor.
 
         ``pred`` is ``(P, 5+C)`` and ``pred_boxes`` its ``(P, 4)`` decoded
         boxes, both in ``(row, col, anchor)`` order.  Assignment, IoU
@@ -656,7 +662,7 @@ class YOLOV2ForObjectDetection(_YOLODetector):
         sig_conf = F.sigmoid(pred[:, 4])
         if M == 0:
             background_loss = (sig_conf**2).sum()
-            return (cfg.lambda_noobj * background_loss / float(n_pred)).reshape(1)
+            return pred.new_zeros(1), (cfg.lambda_noobj * background_loss).reshape(1)
         best_iou = box_iou(pred_boxes, gt_xyxy).max(dim=1).values  # (P,)
 
         gt_cx = (gt_xyxy[:, 0] + gt_xyxy[:, 2]) / 2.0
@@ -731,8 +737,7 @@ class YOLOV2ForObjectDetection(_YOLODetector):
         # This is what YOLOv3 does; v2 predates it.
         localisation = cfg.lambda_coord * (loss_xy + loss_wh) + loss_cls
         objectness = loss_conf_o + cfg.lambda_noobj * loss_conf_n
-        img_loss: Tensor = localisation / float(M) + objectness / float(n_pred)
-        return img_loss.reshape(1)
+        return localisation.reshape(1), objectness.reshape(1)
 
     @override
     def _class_probabilities(self, logits: Tensor) -> Tensor:

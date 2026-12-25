@@ -792,6 +792,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - normalise the mask and YOLOv3 losses over the batch (LCD-1224)
 
+- EfficientDet and YOLOv2 normalise over the batch's objects (LCD-1224)
+
 ### Added
 
 - `lucid.repeat_interleave(repeats)` with one 1-D `int32` or `int64` tensor repeats each index `i` `repeats[i]` times (`[1, 2, 3]` gives `[0, 1, 1, 2, 2, 2]`), with `output_size`, as the reference framework does (LCD-1215).
