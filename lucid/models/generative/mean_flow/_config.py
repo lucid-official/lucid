@@ -184,7 +184,8 @@ class MeanFlowConfig(GenerativeModelConfig):
         :math:`\kappa`, which mixes the model's own class-conditional
         average velocity into the target alongside the class-unconditional
         one.  The effective scale a sampler sees is
-        :math:`\omega' = \omega / (1 - \kappa)`.
+        :math:`\omega' = \omega / (1 - \kappa)`; to get a chosen
+        :math:`\omega'` set :math:`\kappa = 1 - \omega / \omega'`.
     guidance_interval : tuple of float, default=(0.0, 1.0)
         The range of :math:`t` over which guidance is applied at all.
         The larger models restrict it; ``XL/2+`` uses ``(0.3, 0.8)``.

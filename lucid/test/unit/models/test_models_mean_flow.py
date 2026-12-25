@@ -15,7 +15,9 @@ Each is paired with the mis-wiring it would catch.
 import pytest
 
 import lucid
+import lucid.models.generative.mean_flow._model as _mf_model
 from lucid.models import DiffusionModelOutput
+from lucid.models._registry import _REGISTRY
 from lucid.models.generative.mean_flow import (
     MeanFlowConfig,
     MeanFlowForImageGeneration,
@@ -313,3 +315,85 @@ class TestConfig:
         assert (config.lognorm_mean, config.lognorm_std) == (-0.4, 1.0)
         assert config.time_conditioning == "t_interval"
         assert config.adaptive_weight_power == 1.0
+
+
+class TestGuidanceRecipe:
+    """The presets and the guided target as the paper sets them (LCD-1231)."""
+
+    @pytest.mark.parametrize(
+        "name, omega_prime, omega",
+        [
+            ("mean_flow_base_4", 1.0, 1.0),
+            ("mean_flow_base_2", 2.0, 1.0),
+            ("mean_flow_medium_2", 2.0, 1.0),
+            ("mean_flow_large_2", 2.5, 0.2),
+            ("mean_flow_xlarge_2", 2.5, 0.2),
+        ],
+    )
+    @pytest.mark.parametrize("suffix", ["", "_gen"])
+    def test_every_preset_has_the_paper_effective_guidance(
+        self, name: str, suffix: str, omega_prime: float, omega: float
+    ) -> None:
+        config = _REGISTRY[name + suffix].default_config
+        assert isinstance(config, MeanFlowConfig)
+        assert config.guidance_scale == omega
+        effective = config.guidance_scale / (1.0 - config.guidance_mix)
+        assert effective == pytest.approx(omega_prime)
+
+    def test_the_sweep_covers_every_registered_preset(self) -> None:
+        assert len([n for n in _REGISTRY if n.startswith("mean_flow")]) == 10
+
+    @staticmethod
+    def _pair(device: str, **shared: object) -> list[MeanFlowForImageGeneration]:
+        """A guided and an unguided model with the same, woken weights."""
+        lucid.manual_seed(0)
+        plain = MeanFlowForImageGeneration(_tiny(ratio_r_not_t=1.0, **shared))
+        _wake(plain.mean_flow)
+        guided = MeanFlowForImageGeneration(
+            _tiny(ratio_r_not_t=1.0, guidance_scale=0.2, guidance_mix=0.92, **shared)
+        )
+        guided.load_state_dict(plain.state_dict())
+        return [guided.to(device), plain.to(device)]
+
+    @staticmethod
+    def _targets(
+        models: list[MeanFlowForImageGeneration], labels: lucid.Tensor | None, device: str
+    ) -> list[lucid.Tensor]:
+        out = []
+        for model in models:
+            lucid.manual_seed(1)
+            images = lucid.randn((4, 4, 8, 8), device=device)
+            out.append(model(images, labels).target)
+        return out
+
+    @pytest.mark.parametrize("labelled", [True, False])
+    def test_a_sample_without_a_class_is_not_guided(self, device: str, labelled: bool) -> None:
+        """Dropped or unlabelled rows regress onto ``v``, as target and tangent."""
+        models = self._pair(device, class_dropout=1.0)
+        labels = lucid.tensor([0, 1, 2, 3], dtype=lucid.int64, device=device)
+        guided, plain = self._targets(models, labels if labelled else None, device)
+        assert float((guided - plain).abs().max().item()) < 1e-6
+
+    def test_a_kept_label_is_still_guided(self, device: str) -> None:
+        models = self._pair(device, class_dropout=0.0)
+        labels = lucid.tensor([0, 1, 2, 3], dtype=lucid.int64, device=device)
+        guided, plain = self._targets(models, labels, device)
+        assert float((guided - plain).abs().max().item()) > 1e-3
+
+    def test_only_the_dropped_rows_lose_guidance(
+        self, monkeypatch: pytest.MonkeyPatch, device: str
+    ) -> None:
+        def half(
+            labels: lucid.Tensor, images: lucid.Tensor, **kwargs: object
+        ) -> tuple[lucid.Tensor, lucid.Tensor]:
+            mask = lucid.tensor([True, False, True, False], device=device)
+            null = lucid.full_like(labels, 10)
+            return lucid.where(mask, null, labels), mask
+
+        monkeypatch.setattr(_mf_model, "drop_class_labels", half)
+        models = self._pair(device)
+        labels = lucid.tensor([0, 1, 2, 3], dtype=lucid.int64, device=device)
+        guided, plain = self._targets(models, labels, device)
+        gap = (guided - plain).abs().amax(dim=(1, 2, 3)).tolist()
+        assert gap[0] < 1e-6 and gap[2] < 1e-6
+        assert gap[1] > 1e-3 and gap[3] > 1e-3

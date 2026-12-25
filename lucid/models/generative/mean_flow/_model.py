@@ -355,7 +355,13 @@ class MeanFlowForImageGeneration(ImageGenerationModel):
         return r * keep + t * (1.0 - keep), t
 
     def _velocity_target(
-        self, z: Tensor, t: Tensor, noise: Tensor, images: Tensor, labels: Tensor | None
+        self,
+        z: Tensor,
+        t: Tensor,
+        noise: Tensor,
+        images: Tensor,
+        labels: Tensor | None,
+        dropped: Tensor | None = None,
     ) -> Tensor:
         r"""The instantaneous velocity the target is built from.
 
@@ -365,11 +371,14 @@ class MeanFlowForImageGeneration(ImageGenerationModel):
         velocity at :math:`r = t` — guidance becomes a property of the
         field being learned rather than something applied at sampling
         time, which is what keeps generation at one evaluation.
+
+        A sample with no class to guide towards, because ``labels`` is
+        ``None`` or its label was ``dropped``, keeps :math:`v_t`.
         """
         config = self.config
         v = noise - images
         omega, kappa = config.guidance_scale, config.guidance_mix
-        if omega == 1.0 and kappa == 0.0:
+        if labels is None or (omega == 1.0 and kappa == 0.0):
             return v
 
         low, high = config.guidance_interval
@@ -377,9 +386,12 @@ class MeanFlowForImageGeneration(ImageGenerationModel):
 
         with lucid.no_grad():
             uncond = self.mean_flow(z, t, t, None).sample
-            cond = self.mean_flow(z, t, t, labels).sample if labels is not None else uncond
+            cond = self.mean_flow(z, t, t, labels).sample
         guided = omega * v + kappa * cond + (1.0 - omega - kappa) * uncond
-        return guided * inside + v * (1.0 - inside)
+        guided = guided * inside + v * (1.0 - inside)
+        if dropped is None:
+            return guided
+        return lucid.where(dropped.reshape(-1, 1, 1, 1), v, guided)
 
     @override
     def forward(self, images: Tensor, labels: Tensor | None = None) -> MeanFlowOutput:
@@ -392,7 +404,10 @@ class MeanFlowForImageGeneration(ImageGenerationModel):
         labels : Tensor or None, optional
             ``(B,)`` class indices.  In training mode each is replaced by
             the unconditional token with probability :attr:`MeanFlowConfig.class_dropout`, which
-            is what leaves the model able to produce both fields.
+            is what leaves the model able to produce both fields.  A dropped
+            sample is not guided: its velocity, both in the target and in the
+            tangent, is :math:`\epsilon - x`.  The same holds for every sample
+            when ``labels`` is ``None``.
 
         Returns
         -------
@@ -418,8 +433,9 @@ class MeanFlowForImageGeneration(ImageGenerationModel):
         t_b = t.reshape(-1, 1, 1, 1)
         z = (1.0 - t_b) * images + t_b * noise
 
+        dropped: Tensor | None = None
         if labels is not None:
-            labels, _ = drop_class_labels(
+            labels, dropped = drop_class_labels(
                 labels,
                 images,
                 probability=config.class_dropout,
@@ -427,7 +443,7 @@ class MeanFlowForImageGeneration(ImageGenerationModel):
                 training=self.training,
             )
 
-        v = self._velocity_target(z, t, noise, images, labels)
+        v = self._velocity_target(z, t, noise, images, labels, dropped)
 
         # ``jvp`` differentiates a function of tensors to a tensor, so the
         # field hands it the prediction, not the output record around it.
