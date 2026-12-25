@@ -1090,6 +1090,30 @@ def _clamp_max_adapter(x_impl: _Impl, max: TensorOrScalar) -> _Impl:
     return _clip_adapter(x_impl, None, max)
 
 
+_BOOL_CODE = _C_engine.Bool.value
+
+
+def _where_of_one_dtype(condition: object, input: object, other: object) -> _Impl | None:
+    """The engine's select for three tensors it can take as they are, else ``None``.
+
+    With a bool condition and branches of one dtype, :func:`_where_adapter`'s
+    ranking and casts would hand the engine these same three, at several times
+    the cost of the select on a small tensor.
+    """
+    ci: object = getattr(condition, "_impl", condition)
+    xi: object = getattr(input, "_impl", input)
+    yi: object = getattr(other, "_impl", other)
+    if (
+        type(ci) is _Impl
+        and type(xi) is _Impl
+        and type(yi) is _Impl
+        and ci.dtype_code == _BOOL_CODE
+        and xi.dtype_code == yi.dtype_code
+    ):
+        return _C_engine.where(ci, xi, yi)
+    return None
+
+
 def _where_adapter(
     condition: Tensor,
     input: TensorOrScalar | complex | None = None,
@@ -1114,6 +1138,9 @@ def _where_adapter(
         return _nonzero_adapter(_unwrap(condition), as_tuple=True)
     if input is None or other is None:
         raise TypeError("where() takes either cond alone, or cond, x and y")
+    direct = _where_of_one_dtype(condition, input, other)
+    if direct is not None:
+        return direct
     c = _unwrap(condition)
     if c.dtype != _C_engine.Bool:
         c = _C_engine.astype(c, _C_engine.Bool)
