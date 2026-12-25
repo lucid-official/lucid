@@ -668,6 +668,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - constant pad of complex tensors (LCD-1127)
 
+- take the int64 extremum through the guarded scatters (LCD-1185)
+
 ### Added
 
 - `sigmoid` and `silu` take complex64 and complex128 (Metal: complex64), with gradients. `sigmoid` stays finite for a large real part of either sign (LCD-1150).

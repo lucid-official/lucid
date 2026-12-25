@@ -733,7 +733,7 @@ inline ::mlx::core::array scatter_extremum_int64(const ::mlx::core::array& base,
     if (scatter_places_nothing(base, upd))
         return base;
     auto scatter = [&](const mx::array& b, const mx::array& u) {
-        return is_max ? mx::scatter_max(b, idx, u, axes) : mx::scatter_min(b, idx, u, axes);
+        return is_max ? mlx_scatter_max(b, idx, u, axes) : mlx_scatter_min(b, idx, u, axes);
     };
     const auto half_width = mx::array(std::int64_t{32}, mx::int64);
     auto high = [&](const mx::array& v) {

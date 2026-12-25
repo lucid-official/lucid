@@ -110,13 +110,6 @@ _MLX_INVALID_ARGUMENT_REPROS: dict[str, Callable[[], object]] = {
         _unwrap(lucid.zeros(3, dtype=lucid.int64, device="metal")),
         True,
     ),
-    "scatter": lambda: lucid.scatter_reduce(
-        lucid.zeros(3, dtype=lucid.int64, device="metal"),
-        0,
-        lucid.zeros(2, dtype=lucid.int64, device="metal"),
-        lucid.ones(2, dtype=lucid.int64, device="metal"),
-        reduce="amax",
-    ).tolist(),
 }
 
 
