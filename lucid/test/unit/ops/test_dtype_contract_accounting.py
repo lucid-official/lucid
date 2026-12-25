@@ -10,8 +10,6 @@ Lucid answers is a call the reference cannot run.  Such a symbol is now listed u
 
 import json
 
-import pytest
-
 from lucid.test.unit.ops import _dtype_sweep as sweep
 
 _SECTIONS = ("symbols", "unmapped", "unmeasured")
@@ -40,10 +38,15 @@ def test_histogramdd_has_a_verdict() -> None:
     assert "lucid.histogramdd" in sweep.probes()
 
 
-@pytest.mark.parametrize("symbol", ["lucid.cumsum", "lucid.mv"])
-def test_a_symbol_the_reference_could_not_replay_is_listed_not_dropped(symbol: str) -> None:
-    # The reference's ``cumsum`` needs a ``dim`` the audit's ``cumsum(x)`` does not give it, and
-    # its ``mv`` a vector where the audit's call passes a matrix.
+def test_a_symbol_the_reference_could_not_replay_is_listed_not_dropped() -> None:
+    # The reference's ``mv`` needs a vector where the audit's call passes a matrix.
     sections = _sections()
-    assert symbol in sections["unmeasured"]
-    assert symbol not in sections["symbols"]
+    assert "lucid.mv" in sections["unmeasured"]
+    assert "lucid.mv" not in sections["symbols"]
+
+
+def test_a_scan_with_its_dim_is_measured() -> None:
+    # The audit names ``dim`` since both sides require it (LCD-1193).
+    sections = _sections()
+    assert "lucid.cumsum" in sections["symbols"]
+    assert "lucid.cumsum" not in sections["unmeasured"]
