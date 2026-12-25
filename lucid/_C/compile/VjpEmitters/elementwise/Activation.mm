@@ -11,6 +11,8 @@
 #include <variant>
 #include <vector>
 
+#include "../../OpEmitters/_Softplus.h"
+#include "../../OpEmitters/_Tanh.h"
 #include "../VjpEmitter.h"
 #include "../_VjpHelpers.h"
 
@@ -85,7 +87,7 @@ public:
         return emit_unary_vjp(bctx, node, grad_outs,
             [](MPSGraph* g, MPSGraphTensor* x, MPSGraphTensor* go) {
                 MPSDataType dt = go.dataType;
-                MPSGraphTensor* y = [g tanhWithTensor:x name:nil];
+                MPSGraphTensor* y = tanh_graph(g, x);
                 MPSGraphTensor* y_sq =
                     [g multiplicationWithPrimaryTensor:y secondaryTensor:y name:nil];
                 MPSGraphTensor* one = [g constantWithScalar:1.0 dataType:dt];
@@ -165,7 +167,7 @@ public:
                 // u = k * (x + 0.044715 * x³)
                 MPSGraphTensor* u =
                     [g multiplicationWithPrimaryTensor:k secondaryTensor:inner_add name:nil];
-                MPSGraphTensor* t = [g tanhWithTensor:u name:nil];
+                MPSGraphTensor* t = tanh_of_non_nan(g, u);
                 MPSGraphTensor* t2 =
                     [g multiplicationWithPrimaryTensor:t secondaryTensor:t name:nil];
                 MPSGraphTensor* sech2 =
@@ -360,12 +362,8 @@ public:
         return emit_unary_vjp(bctx, node, grad_outs,
             [](MPSGraph* g, MPSGraphTensor* x, MPSGraphTensor* go) {
                 MPSGraphTensor* one = [g constantWithScalar:1.0 dataType:go.dataType];
-                // Softplus as the forward builds it.
-                MPSGraphTensor* sp = [g logarithmWithTensor:[g additionWithPrimaryTensor:one
-                                                                          secondaryTensor:[g exponentWithTensor:x name:nil]
-                                                                                     name:nil]
-                                                        name:nil];
-                MPSGraphTensor* t = [g tanhWithTensor:sp name:nil];
+                // Softplus as the forward builds it, so small values survive.
+                MPSGraphTensor* t = tanh_graph(g, softplus_graph(g, x));
                 MPSGraphTensor* sech2 = [g subtractionWithPrimaryTensor:one
                                                         secondaryTensor:[g squareWithTensor:t name:nil]
                                                                    name:nil];

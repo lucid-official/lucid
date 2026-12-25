@@ -12,6 +12,8 @@
 
 #import <MetalPerformanceShadersGraph/MetalPerformanceShadersGraph.h>
 
+#include "_Tanh.h"
+
 namespace lucid::compile {
 
 inline MPSGraphTensor* gelu_tanh_graph(MPSGraph* g, MPSGraphTensor* x, NSString* name) {
@@ -27,7 +29,8 @@ inline MPSGraphTensor* gelu_tanh_graph(MPSGraph* g, MPSGraphTensor* x, NSString*
     MPSGraphTensor* inner = [g multiplicationWithPrimaryTensor:k
                                                secondaryTensor:inner_add
                                                           name:nil];
-    MPSGraphTensor* th = [g tanhWithTensor:inner name:nil];
+    // A NaN ``x`` stays one through ``half_x``.
+    MPSGraphTensor* th = tanh_of_non_nan(g, inner);
     MPSGraphTensor* one_plus = [g additionWithPrimaryTensor:one secondaryTensor:th name:nil];
     MPSGraphTensor* half_x = [g multiplicationWithPrimaryTensor:half secondaryTensor:x name:nil];
     return [g multiplicationWithPrimaryTensor:half_x secondaryTensor:one_plus name:name];

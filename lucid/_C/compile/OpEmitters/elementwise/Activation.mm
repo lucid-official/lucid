@@ -21,6 +21,8 @@
 #include "../_CancellingSums.h"
 #include "../_GeluTanh.h"
 #include "../_NanPropagation.h"
+#include "../_Softplus.h"
+#include "../_Tanh.h"
 
 namespace lucid::compile {
 
@@ -73,7 +75,7 @@ public:
     std::string_view op_name() const override { return "tanh"; }
     bool emit(BuilderContext& ctx, const OpNode& node) override {
         return emit_unary(ctx, node, [](MPSGraph* g, MPSGraphTensor* x) {
-            return [g tanhWithTensor:x name:@"tanh"];
+            return tanh_graph(g, x);
         });
     }
 };
@@ -158,37 +160,6 @@ MPSGraphTensor* expm1_nonpositive(MPSGraph* g, MPSGraphTensor* x) {
     return [g selectWithPredicateTensor:[g equalWithPrimaryTensor:u secondaryTensor:one name:nil]
                     truePredicateTensor:x
                    falsePredicateTensor:at_floor
-                                   name:nil];
-}
-
-// ``log(1 + e^x)`` as the eager kernels write it, ``max(x, 0) +
-// log1p(e^-|x|)``: nothing overflows.  MPSGraph has no log1p, so it is
-// Kahan's ratio again, with the sum committed (_CancellingSums.h).
-MPSGraphTensor* softplus_graph(MPSGraph* g, MPSGraphTensor* x) {
-    MPSDataType dt = x.dataType;
-    MPSGraphTensor* zero = [g constantWithScalar:0.0 dataType:dt];
-    MPSGraphTensor* one = [g constantWithScalar:1.0 dataType:dt];
-    MPSGraphTensor* neg_abs =
-        [g negativeWithTensor:[g absoluteWithTensor:x name:nil] name:nil];
-    MPSGraphTensor* m = [g exponentWithTensor:neg_abs name:nil];
-    MPSGraphTensor* u =
-        commit_rounding(g, [g additionWithPrimaryTensor:one secondaryTensor:m name:nil]);
-    MPSGraphTensor* d = [g subtractionWithPrimaryTensor:u secondaryTensor:one name:nil];
-    MPSGraphTensor* kahan =
-        [g multiplicationWithPrimaryTensor:[g logarithmWithTensor:u name:nil]
-                           secondaryTensor:[g divisionWithPrimaryTensor:m
-                                                        secondaryTensor:d
-                                                                   name:nil]
-                                      name:nil];
-    MPSGraphTensor* log1p =
-        [g selectWithPredicateTensor:[g equalWithPrimaryTensor:d secondaryTensor:zero name:nil]
-                 truePredicateTensor:m
-                falsePredicateTensor:kahan
-                                name:nil];
-    return [g additionWithPrimaryTensor:[g maximumWithPrimaryTensor:x
-                                                    secondaryTensor:zero
-                                                               name:nil]
-                        secondaryTensor:log1p
                                    name:nil];
 }
 
