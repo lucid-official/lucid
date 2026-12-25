@@ -676,6 +676,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - document every public function and method at runtime
 
+- linspace takes complex ends; no stray indent in stub docstrings
+
 ### Added
 
 - `lucid.linspace` takes complex ends and answers a complex tensor (LCD-1177).

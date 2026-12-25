@@ -74,14 +74,14 @@ bool = bool_
 
 # ── Global defaults ───────────────────────────────────────────────────────────
 def set_default_dtype(d: dtype, /) -> None:
-    r"""    Set the dtype used by factory functions when none is supplied.
-    
+    r"""Set the dtype used by factory functions when none is supplied.
+
     Affects ``lucid.tensor``, ``lucid.zeros``, ``lucid.ones``,
     ``lucid.randn`` and every other constructor that defaults to
     ``dtype=None``.  Existing tensors are not converted.  Thread-safe
     (guarded by a module-level lock); the change becomes visible to
     every thread on the next factory call.
-    
+
     Parameters
     ----------
     d : lucid.dtype
@@ -89,7 +89,7 @@ def set_default_dtype(d: dtype, /) -> None:
         default) or :data:`lucid.float64` for higher-precision research
         runs.  Also invalidates the dispatch-side default-dtype cache
         so subsequent kwargs normalisation re-resolves the engine enum.
-    
+
     Raises
     ------
     TypeError
@@ -101,12 +101,12 @@ def set_default_dtype(d: dtype, /) -> None:
     """
     ...
 def get_default_dtype() -> dtype:
-    r"""    Return the dtype currently used by factory functions.
-    
+    r"""Return the dtype currently used by factory functions.
+
     Reads the same global the dispatch path consults — so a freshly
     constructed ``lucid.zeros(3)`` (with no explicit ``dtype``) lands
     on the value returned here.
-    
+
     Returns
     -------
     lucid.dtype
@@ -115,28 +115,28 @@ def get_default_dtype() -> dtype:
     """
     ...
 def set_default_device(device: device | str) -> None:
-    r"""    Set the device used by factory functions when none is supplied.
-    
+    r"""Set the device used by factory functions when none is supplied.
+
     Same scope as :func:`set_default_dtype` but for placement.
     Existing tensors are not moved; subsequent factory calls observe
     the new default on the next invocation.  Thread-safe under a
     module-level lock.  Invalidates two dispatch-side caches — the
     converter fast path and the kwargs normaliser — so the next
     factory call re-resolves placement from scratch.
-    
+
     Parameters
     ----------
     device : lucid.device or str
         New default placement.  Either a :class:`~lucid._device.device`
         instance or a string like ``"cpu"`` / ``"metal"``.
-    
+
     Raises
     ------
     TypeError
         If ``device`` is neither a device nor a string.
     ValueError
         If the string does not name a device.
-    
+
     Notes
     -----
     Both are checked here rather than at first use.  The previous
@@ -148,19 +148,19 @@ def set_default_device(device: device | str) -> None:
     """
     ...
 def get_default_device() -> device:
-    r"""    Return the default device used by factory functions.
-    
+    r"""Return the default device used by factory functions.
+
     Mirror of :func:`get_default_dtype` for placement.  The result is a
     :class:`~lucid._device.device`, so it round-trips through
     :func:`set_default_device` and can be passed straight to ``.to`` or a
     ``device=`` argument.
-    
+
     Returns
     -------
     device
         ``device("cpu")`` or ``device("metal")``.  Initialised to the CPU;
         mutated by :func:`set_default_device`.
-    
+
     Examples
     --------
     >>> import lucid
@@ -169,10 +169,10 @@ def get_default_device() -> device:
     """
     ...
 def set_num_threads(n: _int, /) -> None:
-    r"""    Record the desired number of intra-op threads.  Advisory only —
+    r"""Record the desired number of intra-op threads.  Advisory only —
     Accelerate threading is configured via ``VECLIB_MAXIMUM_THREADS`` at
     process start, not via runtime API.
-    
+
     ``n = 0`` restores the "library default" sentinel, which is what
     :func:`get_num_threads` reports before anything has been set.  The
     setter has to accept it: a getter whose value its own setter rejects
@@ -182,26 +182,26 @@ def set_num_threads(n: _int, /) -> None:
     """
     ...
 def get_num_threads() -> _int:
-    r"""    Return the last value passed to :func:`set_num_threads` (or 0 if
+    r"""Return the last value passed to :func:`set_num_threads` (or 0 if
     never set, meaning the underlying library's default).
     """
     ...
 def set_num_interop_threads(n: _int, /) -> None:
-    r"""    Record the desired inter-op thread count.  Advisory only — Lucid
+    r"""Record the desired inter-op thread count.  Advisory only — Lucid
     does not maintain a separate inter-op pool.
-    
+
     ``n = 0`` restores the "library default" sentinel, for the same
     round-trip reason as :func:`set_num_threads`.
     """
     ...
 def get_num_interop_threads() -> _int:
-    r"""    Return the recorded inter-op thread count, or ``0`` if unset.
-    
+    r"""Return the recorded inter-op thread count, or ``0`` if unset.
+
     Returns the value most recently passed to
     :func:`set_num_interop_threads` — purely informational, since
     Lucid does not maintain a separate inter-op thread pool (the
     setter is API parity, not a switch).
-    
+
     Returns
     -------
     int
@@ -209,12 +209,12 @@ def get_num_interop_threads() -> _int:
     """
     ...
 def use_deterministic_algorithms(mode: _bool, *, warn_only: _bool = False) -> None:
-    r"""    Globally toggle deterministic kernel selection.
-    
+    r"""Globally toggle deterministic kernel selection.
+
     Lucid does not ship a separate ``warn_only`` mode — callers either
     get deterministic kernels or they don't.  The kwarg is accepted for
     API compatibility and ignored.
-    
+
     Parameters
     ----------
     mode : bool
@@ -228,14 +228,14 @@ def use_deterministic_algorithms(mode: _bool, *, warn_only: _bool = False) -> No
     """
     ...
 def are_deterministic_algorithms_enabled() -> _bool:
-    r"""    Return whether deterministic kernel selection is currently active.
-    
+    r"""Return whether deterministic kernel selection is currently active.
+
     Reflects the engine-side flag toggled by
     :func:`use_deterministic_algorithms`.  When ``True`` the engine
     prefers reproducible kernels for non-deterministic ops (scatter,
     atomic reductions, some MLX paths) at a usually-small throughput
     cost.
-    
+
     Returns
     -------
     bool
@@ -245,25 +245,25 @@ def are_deterministic_algorithms_enabled() -> _bool:
 
 # ── Evaluation ────────────────────────────────────────────────────────────────
 def eval(*tensors: Tensor) -> None:
-    r"""    Compute the values of ``tensors`` now, in one evaluation.
-    
+    r"""Compute the values of ``tensors`` now, in one evaluation.
+
     A tensor on Metal holds a lazy computation until something reads it.
     ``lucid.eval`` runs the pending work of every tensor it is given in a
     single batched evaluation, which lets the GPU schedule them together —
     cheaper than calling :meth:`Tensor.eval` on each in turn.  A tensor on
     the CPU is computed already, and passes through.
-    
+
     Parameters
     ----------
     *tensors : Tensor
         The tensors to evaluate, on either device; none at all is a no-op.
-    
+
     Raises
     ------
     TypeError
         An argument is not a :class:`Tensor` — an output object or a list
         of tensors must be unpacked, ``lucid.eval(*outputs)``.
-    
+
     Notes
     -----
     The training-loop pattern on Metal evaluates the forward graph before
@@ -271,14 +271,14 @@ def eval(*tensors: Tensor) -> None:
     evaluation scope small; deferring both to one call after the step lets
     forward, backward and the optimizer accumulate into a single graph,
     which is much slower to schedule::
-    
+
         loss.eval()
         loss.backward()
         optimizer.step()
         lucid.eval(*model.parameters())
-    
+
     :func:`lucid.metal.synchronize` runs every pending tensor instead.
-    
+
     Examples
     --------
     >>> import lucid
@@ -299,55 +299,55 @@ class _GradScope:
     def __call__[F: Callable[..., object]](self, fn: F) -> F: ...
 
 class no_grad(_GradScope):
-    r"""    Context manager / decorator that disables gradient tracking.
-    
+    r"""Context manager / decorator that disables gradient tracking.
+
     Inside a ``no_grad`` scope every op skips the graph-building
     bookkeeping that autograd normally performs: no autograd node
     is registered, no activations are saved, and the produced
     tensors carry ``requires_grad=False`` regardless of their
     inputs. The flag is process-global, so this affects all code
     running inside the scope.
-    
+
     Use ``no_grad`` for inference, for validation loops, and for
     parameter updates that should not themselves be differentiable
     (e.g. EMA accumulation, optimizer steps if performed outside
     an Optimizer object). The savings — fewer Python objects
     allocated, no saved activations holding memory, no overhead
     on each op — are typically large.
-    
+
     The previous gradient mode is restored on exit (RAII), so
     ``no_grad`` may be safely nested inside :class:`enable_grad`
     and vice-versa.
-    
+
     Parameters
     ----------
     None
         ``no_grad`` takes no arguments; configure with
         :func:`set_grad_enabled` if a dynamic flag is needed.
-    
+
     Attributes
     ----------
     mode : bool
         The grad mode the scope switches to.
-    
+
     Notes
     -----
     Gradient mode controls whether autograd records the chain rule
-    
+
     .. math::
-    
+
         \frac{\partial \mathcal{L}}{\partial x}
         = \sum_i \frac{\partial \mathcal{L}}{\partial y_i}
           \cdot \frac{\partial y_i}{\partial x}.
-    
+
     With ``no_grad`` the graph that this sum is computed over is
     never built, so calling :func:`backward` afterwards is a
     no-op on tensors produced inside the scope.
-    
+
     Examples
     --------
     As a context manager:
-    
+
     >>> import lucid
     >>> from lucid.autograd import no_grad
     >>> x = lucid.tensor([1.0, 2.0], requires_grad=True)
@@ -355,9 +355,9 @@ class no_grad(_GradScope):
     ...     y = x * 2
     >>> y.requires_grad
     False
-    
+
     As a decorator:
-    
+
     >>> @no_grad()
     ... def eval_step(x):
     ...     return (x * x).sum()
@@ -365,8 +365,8 @@ class no_grad(_GradScope):
     def __init__(self) -> None: ...
 
 class enable_grad(_GradScope):
-    r"""    Context manager / decorator that (re-)enables gradient tracking.
-    
+    r"""Context manager / decorator that (re-)enables gradient tracking.
+
     Counterpart of :class:`no_grad`: turns gradient recording back
     on inside the wrapped scope, even when an outer scope has
     disabled it. Useful when a small differentiable subroutine
@@ -374,33 +374,33 @@ class enable_grad(_GradScope):
     inner training step embedded in an outer evaluation loop, or
     explicit gradient computation for diagnostic plots inside a
     decorated inference function.
-    
+
     The previous gradient mode is restored on exit (RAII), so the
     surrounding ``no_grad`` continues to apply once the inner
     scope finishes.
-    
+
     Parameters
     ----------
     None
-    
+
     Attributes
     ----------
     mode : bool
         The grad mode the scope switches to.
-    
+
     Notes
     -----
     Setting the flag back to ``True`` re-arms autograd to record
     the chain rule
-    
+
     .. math::
-    
+
         \frac{\partial \mathcal{L}}{\partial x}
         = \sum_i \frac{\partial \mathcal{L}}{\partial y_i}
           \cdot \frac{\partial y_i}{\partial x}
-    
+
     for every op executed inside the scope.
-    
+
     Examples
     --------
     >>> import lucid
@@ -415,29 +415,29 @@ class enable_grad(_GradScope):
     def __init__(self) -> None: ...
 
 def is_grad_enabled() -> _bool:
-    r"""    Return whether autograd gradient tracking is currently enabled.
-    
+    r"""Return whether autograd gradient tracking is currently enabled.
+
     Reports the current state of the process-wide flag that
     :class:`no_grad`, :class:`enable_grad`, and
     :func:`set_grad_enabled` mutate. The result reflects whether
     subsequent ops will register autograd nodes.
-    
+
     Parameters
     ----------
     None
-    
+
     Returns
     -------
     bool
         ``True`` if gradient tracking is enabled (the default
         outside any ``no_grad`` scope); ``False`` otherwise.
-    
+
     Notes
     -----
     The flag is the same Boolean queried by the C++ engine at
     op construction time — the result is therefore guaranteed
     consistent with the actual behaviour of the next op.
-    
+
     Examples
     --------
     >>> import lucid
@@ -451,54 +451,54 @@ def is_grad_enabled() -> _bool:
     ...
 
 class set_grad_enabled(_GradScope):
-    r"""    Set the autograd gradient-tracking flag, as a function or a scope.
-    
+    r"""Set the autograd gradient-tracking flag, as a function or a scope.
+
     Constructing it switches the flag at once, so a bare
     ``set_grad_enabled(False)`` call works as an imperative setter.  Used in
     a ``with`` block the previous mode is restored on exit, also when the
     body raises; used as a decorator every call of the wrapped function runs
     in a scope of ``mode`` and the decoration itself changes nothing.  The
     flag is per thread, like :class:`no_grad` and :class:`enable_grad`.
-    
+
     Parameters
     ----------
     mode : bool
         ``True`` to enable gradient tracking, ``False`` to disable it.
         Anything that is not a ``bool`` raises :class:`TypeError`.
-    
+
     Attributes
     ----------
     mode : bool
         The grad mode the scope switches to.
-    
+
     Notes
     -----
     Called as a function the switch is permanent until another call changes
     it; nothing restores it.  Pair it with :func:`is_grad_enabled` to save
     and restore by hand, or use the ``with`` form.
-    
+
     Examples
     --------
     As a function:
-    
+
     >>> import lucid
     >>> from lucid.autograd import set_grad_enabled, is_grad_enabled
     >>> _ = set_grad_enabled(False)
     >>> is_grad_enabled()
     False
     >>> _ = set_grad_enabled(True)
-    
+
     As a context manager:
-    
+
     >>> is_train = False
     >>> with set_grad_enabled(is_train):
     ...     is_grad_enabled()
     False
     >>> is_grad_enabled()
     True
-    
+
     As a decorator:
-    
+
     >>> @set_grad_enabled(False)
     ... def predict(x):
     ...     return x * 2
@@ -510,19 +510,19 @@ class set_grad_enabled(_GradScope):
     def __call__[F: Callable[..., object]](self, fn: F) -> F: ...
 
 def is_inference_mode_enabled() -> _bool:
-    r"""    Return whether inference mode is active on the calling thread.
-    
+    r"""Return whether inference mode is active on the calling thread.
+
     Reports the flag that :class:`inference_mode` toggles.  It is
     independent of :func:`is_grad_enabled`: ``inference_mode(False)``
     clears this flag *and* turns gradient tracking back on, while
     :func:`set_grad_enabled` never touches it.
-    
+
     Returns
     -------
     bool
         ``True`` inside an ``inference_mode(True)`` scope, ``False``
         otherwise.
-    
+
     Examples
     --------
     >>> import lucid
@@ -542,15 +542,15 @@ class _InferenceModeMeta(type):
     def __call__[F: Callable[..., object]](cls, mode: F) -> F: ...
 
 class inference_mode(metaclass=_InferenceModeMeta):
-    r"""    Context manager / decorator for inference-time autograd suppression.
-    
+    r"""Context manager / decorator for inference-time autograd suppression.
+
     ``inference_mode(True)`` (the default) disables gradient tracking
     and marks the thread as being in inference mode; ``inference_mode(False)``
     clears the mark *and* re-enables gradient tracking, so it can carve a
     differentiable region out of an enclosing inference or ``no_grad``
     scope.  The previous gradient mode and inference flag are restored
     on exit, so scopes nest freely.
-    
+
     Parameters
     ----------
     mode : bool, optional
@@ -558,25 +558,25 @@ class inference_mode(metaclass=_InferenceModeMeta):
         re-enable gradients) for the scope.  Default ``True``.  When a
         callable is passed instead (bare ``@inference_mode``) it is
         wrapped and returned.
-    
+
     Notes
     -----
     On exit the state captured at ``__enter__`` is restored:
-    
+
     .. math::
-    
+
         (\text{grad}, \text{inference})
         \leftarrow (\neg m, m) \quad\text{on entry},
         \qquad
         (\text{grad}, \text{inference})_{\text{prev}}
         \quad\text{on exit},
-    
+
     where :math:`m` is ``mode``.  Tensors created inside an
     ``inference_mode(True)`` scope are marked as inference tensors
     (``Tensor.is_inference()``): saving them for backward or
     mutating them in place outside ``inference_mode`` raises a
     :class:`RuntimeError`.
-    
+
     Examples
     --------
     >>> import lucid
@@ -604,13 +604,13 @@ def save(
     pickle_module: object = ...,
     pickle_protocol: _int = 4,
 ) -> None:
-    r"""    Serialise ``obj`` to a Lucid-format checkpoint file.
-    
+    r"""Serialise ``obj`` to a Lucid-format checkpoint file.
+
     Writes a pickle stream augmented with a custom persistent-id
     protocol that captures every embedded :class:`Tensor` as a typed
     byte blob rather than a numpy array. The resulting ``.lucid`` file
     can be reloaded in environments without numpy installed.
-    
+
     Parameters
     ----------
     obj : object
@@ -625,18 +625,18 @@ def save(
     pickle_protocol : int, optional
         Pickle protocol version forwarded to the underlying
         ``pickle.Pickler``. Default ``4``.
-    
+
     Returns
     -------
     None
-    
+
     Notes
     -----
     State dicts produced by ``Module.state_dict()`` carry a hidden
     ``_metadata`` attribute storing version information per submodule.
     That attribute is detected, packed alongside ``obj`` in the
     container, and reattached on :func:`load`.
-    
+
     Every tensor comes back with exactly the values it held.  Tensors
     saved together that share a storage — a tensor and its views, or
     overlapping views — are written once and share it again after
@@ -644,7 +644,7 @@ def save(
     dense, so a view saved alone does not carry the rest of its base.  On
     Metal only the views taken through Lucid's view ops are known to
     share; two tensors that merely read the same buffer are saved apart.
-    
+
     Examples
     --------
     >>> import lucid
@@ -661,14 +661,14 @@ def load(
     mmap: _bool | None = None,
     **pickle_load_args: object,
 ) -> object:
-    r"""    Load an object saved by :func:`save` or :func:`save_safetensors`.
-    
+    r"""Load an object saved by :func:`save` or :func:`save_safetensors`.
+
     By default uses a restricted unpickler that only permits a small
     whitelist of safe primitive types — sufficient for state dicts but
     not for arbitrary objects. Disable this with ``weights_only=False``
     only for trusted files; arbitrary pickle deserialisation can execute
     code.
-    
+
     Parameters
     ----------
     f : str, bytes, os.PathLike, or file-like
@@ -691,19 +691,19 @@ def load(
     **pickle_load_args
         Additional keyword arguments forwarded to :class:`pickle.Unpickler`
         when ``weights_only=False``.
-    
+
     Returns
     -------
     object
         The deserialised object, with ``_metadata`` reattached for
         state-dict round-trips.
-    
+
     Notes
     -----
     Implements two formats: the current persistent-id format
     (``"tensor_v3"``) plus a backward-compatible path for v1/v2
     checkpoints that previously round-tripped through numpy.
-    
+
     Examples
     --------
     >>> import lucid
@@ -720,14 +720,14 @@ def save_sharded(
     shard_size_mb: _float = 1024.0,
     pickle_protocol: _int = 4,
 ) -> None:
-    r"""    Save ``obj`` as a sharded, self-describing checkpoint directory.
-    
+    r"""Save ``obj`` as a sharded, self-describing checkpoint directory.
+
     Splits a state dict across multiple shard files capped at
     ``shard_size_mb`` MiB each and emits a JSON index listing which keys
     live in which shard. Useful for very large models where a single
     monolithic file is impractical to host, partial-load, or
     download-resume.
-    
+
     Parameters
     ----------
     obj : object
@@ -742,11 +742,11 @@ def save_sharded(
     pickle_protocol : int, optional
         Pickle protocol forwarded to every per-shard :func:`save`.
         Default ``4``.
-    
+
     Returns
     -------
     None
-    
+
     Notes
     -----
     The packing algorithm is a first-fit pass that never splits a
@@ -759,7 +759,7 @@ def save_sharded(
     dict's key order (``key_order``) and :func:`load_sharded` restores it.
     The index records the optional ``_metadata`` attribute when present
     on a state dict.
-    
+
     Examples
     --------
     >>> import lucid
@@ -773,13 +773,13 @@ def load_sharded(
     map_location: str | Callable[[str, str], str] | dict[str, str] | None = None,
     weights_only: _bool = True,
 ) -> object:
-    r"""    Load a sharded checkpoint directory written by :func:`save_sharded`.
-    
+    r"""Load a sharded checkpoint directory written by :func:`save_sharded`.
+
     Reads ``index.json``, then deserialises each shard with :func:`load`
     and merges the results into a single ``OrderedDict`` preserving key
     order. The ``_metadata`` attribute, if stored in the index, is
     reattached to the merged dictionary.
-    
+
     Parameters
     ----------
     path : str or bytes
@@ -789,19 +789,19 @@ def load_sharded(
     weights_only : bool, optional
         If ``True`` (default), restrict deserialisation to a safe type
         whitelist.
-    
+
     Returns
     -------
     OrderedDict or object
         The merged state dict; for single-shard non-dict objects, the
         underlying object as written.
-    
+
     Notes
     -----
     Shard order is taken from the index file — the function does not
     rely on filesystem listing order, so reproducibility is preserved
     across hosts.
-    
+
     Examples
     --------
     >>> import lucid
@@ -817,14 +817,14 @@ def save_safetensors(
     *,
     metadata: dict[str, str] | None = None,
 ) -> None:
-    r"""    Save a flat state dict as a SafeTensors file.
-    
+    r"""Save a flat state dict as a SafeTensors file.
+
     SafeTensors is the recommended interchange format for sharing model
     weights: the file layout is a small JSON header followed by raw
     tensor bytes, so loading is fast, zero-copy where possible, and free
     of pickle's code-execution surface area. Use this whenever a
     checkpoint may be shared with untrusted parties.
-    
+
     Parameters
     ----------
     state_dict : Mapping of str to Tensor
@@ -839,11 +839,11 @@ def save_safetensors(
         version, training framework, etc.), read back with
         ``safe_open(path).metadata()``.  Keys and values must be strings;
         ``"__lucid_scalar_keys__"`` is reserved.
-    
+
     Returns
     -------
     None
-    
+
     Notes
     -----
     Every Lucid dtype is written as itself, bfloat16 included, so a
@@ -851,7 +851,7 @@ def save_safetensors(
     the dtype it was trained in.  Zero-rank scalars are promoted to shape
     ``(1,)`` on write and squeezed back to ``()`` on load via a private
     metadata key.
-    
+
     Examples
     --------
     >>> import lucid
@@ -864,14 +864,14 @@ def load_safetensors(
     *,
     device: str | device = "cpu",
 ) -> dict[str, object]:
-    r"""    Load a SafeTensors file into a flat state dict.
-    
+    r"""Load a SafeTensors file into a flat state dict.
+
     Reads the header and each tensor's bytes directly, builds a Lucid
     :class:`Tensor` of the stored dtype — bfloat16 included — optionally
     relocates it to the requested device, and restores any zero-rank
     scalars that were promoted to shape ``(1,)`` during
     :func:`save_safetensors`.
-    
+
     Parameters
     ----------
     path : str
@@ -879,12 +879,12 @@ def load_safetensors(
     device : str or device, optional
         Target device for every loaded tensor, parsed as :class:`device`
         parses it: ``"cpu"`` (default), ``"metal"`` or ``"metal:0"``.
-    
+
     Returns
     -------
     dict of str to Tensor
         Flat state dict suitable for ``model.load_state_dict()``.
-    
+
     Raises
     ------
     ValueError
@@ -895,13 +895,13 @@ def load_safetensors(
         malformed; the message names the file and the tensor.
     TypeError
         If ``device`` is not a string or a :class:`device`.
-    
+
     Notes
     -----
     Unsigned integers have no Lucid dtype and widen losslessly: ``U8`` to
     int16, ``U16`` to int32, ``U32`` to int64 (``U64`` to int64, refused
     past its range).
-    
+
     Examples
     --------
     >>> import lucid
@@ -974,17 +974,17 @@ def compile(
     options: dict[str, str | _int | _bool] | None = None,
     disable: _bool = False,
 ) -> _CompileDecorator:
-    r"""    lucid.compile — graph-capture compile path for Apple Silicon.
-    
+    r"""lucid.compile — graph-capture compile path for Apple Silicon.
+
     Lowers a Lucid model's forward pass (and optionally its backward +
     optimizer-update graph) into a single :class:`MPSGraphExecutable`
     that is cached per input signature.  Subsequent calls with the same
     signature reuse the cached executable, skipping Python dispatch
     entirely for every op inside the captured region.
-    
+
     Surface
     -------
-    
+
     * :func:`compile` — the top-level entry.  Wraps either an
       :class:`nn.Module` or a plain callable; returns a
       :class:`CompiledModule`.  Also usable as a decorator
@@ -1008,12 +1008,12 @@ def compile(
       thread-local :class:`Tracer`; used internally by every entry above.
       Public-but-underscored so external callers know they're touching
       an unstable surface.
-    
+
     The MPSGraph builder + executable cache + per-op emitters live in
     :file:`lucid/_C/compile/`.  The fallback policy is in :func:`compile`'s
     notes: a call that needs gradients, or that the compiler cannot lower,
     runs eagerly.
-    
+
     Forward hooks and pre-hooks are traced with the forward only when lucid itself
     declares them pure tensor rewrites (the prompt-learning sites of ``lucid.peft``);
     the hook set and the state such a hook reads are part of the cache key, so
@@ -1021,7 +1021,7 @@ def compile(
     may act by side effect - log, count, record - which a replay would silently
     skip, so a call with one runs eagerly, with a one-time notice.  Backward hooks,
     global module hooks and tensor gradient hooks always run eagerly.
-    
+
     A compiled replay never reads an index back, so on Metal an index outside its axis
     answers policy B's NaN or dropped write instead of the CPU's ``IndexError``.  With
     ``LUCID_STRICT_INDEX=1`` set, a program that holds an index op (``gather``,
@@ -1029,7 +1029,7 @@ def compile(
     with a one-time notice, where the index is checked.  The switch is read at every call
     and is part of the cache key.  A program restored with :func:`load_compiled` has no
     trace to inspect and is not checked.
-    
+
     Memory.  An ``MPSGraphExecutable`` keeps the buffers MPSGraph planned for its
     intermediates until it is released, so every signature a long-lived wrapper has
     compiled pins memory in proportion to its tensors.  The executables are therefore
@@ -1053,16 +1053,16 @@ def compile(
 
 # ── Type predicates ───────────────────────────────────────────────────────────
 def is_tensor(obj: object, /) -> _bool:
-    r"""    Return True if *obj* is a lucid Tensor."""
+    r"""Return True if *obj* is a lucid Tensor."""
     ...
 def is_floating_point(input: Tensor) -> _bool:
-    r"""    Return True if *input* has a floating-point dtype."""
+    r"""Return True if *input* has a floating-point dtype."""
     ...
 def is_complex(input: Tensor) -> _bool:
-    r"""    Return True if *input* has a complex dtype."""
+    r"""Return True if *input* has a complex dtype."""
     ...
 def is_signed(input: Tensor) -> _bool:
-    r"""    Return True if *input* has a signed numeric dtype."""
+    r"""Return True if *input* has a signed numeric dtype."""
     ...
 
 # ── Tensor constructors (lucid.tensor / as_tensor / from_numpy) ──────────────
@@ -1073,8 +1073,8 @@ def tensor(
     device: DeviceLike = None,
     requires_grad: _bool = False,
 ) -> Tensor:
-    r"""    Construct a new :class:`Tensor` from Python data, a NumPy array, or another Tensor.
-    
+    r"""Construct a new :class:`Tensor` from Python data, a NumPy array, or another Tensor.
+
     Always allocates a fresh storage and **copies** the source bytes into
     Lucid-owned memory.  This is the canonical entry point for creating
     tensors from heterogeneous Python inputs: scalars (``int`` / ``float`` /
@@ -1082,12 +1082,12 @@ def tensor(
     ``Tensor``\s.  Dtype is inferred from the source unless ``dtype`` is
     given; device defaults to the global default (typically ``"cpu"``) unless
     overridden.
-    
+
     Parameters
     ----------
     data : object
         Source data.  Accepted forms:
-    
+
         * Python scalar (``bool``, ``int``, ``float``, ``complex``) or
           NumPy scalar — produces a 0-d tensor.
         * Nested ``list`` / ``tuple`` of those — recursively converted;
@@ -1118,22 +1118,22 @@ def tensor(
         Whether the resulting tensor should record autograd operations.
         The result is always a leaf, whatever the dtype conversion.
         Defaults to ``False``.
-    
+
     Returns
     -------
     Tensor
         A freshly-allocated Lucid tensor.
-    
+
     Notes
     -----
     This factory is one of the six "bridge" entry points in the **H4** rule
     — the only places where external libraries (NumPy here) may legitimately
     cross into Lucid's compute path.  Outside the bridges, Lucid composites
     must use engine primitives directly.
-    
+
     For zero-copy conversion when the source is already an ``ndarray`` on
     CPU and shares dtype, prefer :func:`as_tensor`.
-    
+
     Examples
     --------
     >>> import lucid
@@ -1158,10 +1158,10 @@ def as_tensor(
     dtype: DTypeLike = None,
     device: DeviceLike = None,
 ) -> Tensor:
-    r"""    Convert data to a tensor, avoiding a copy when the source already matches.
-    
+    r"""Convert data to a tensor, avoiding a copy when the source already matches.
+
     Unlike :func:`tensor`, ``as_tensor`` is "best-effort no-copy":
-    
+
     * If ``data`` is already a :class:`Tensor` with the requested ``dtype``
       and ``device``, it is returned unchanged.
     * If ``data`` is a :class:`Tensor` whose dtype or device differs, it is
@@ -1170,7 +1170,7 @@ def as_tensor(
       copies into a detached leaf.
     * Anything else — Python data, NumPy arrays — goes through
       :func:`tensor`, which copies.
-    
+
     Parameters
     ----------
     data : object
@@ -1180,13 +1180,13 @@ def as_tensor(
     device : device | str | None, optional
         Target device.  When the source already lives on a different device,
         a copy across the device boundary is performed.
-    
+
     Returns
     -------
     Tensor
         ``data`` itself, a converted copy of it, or a freshly-constructed
         Lucid tensor.
-    
+
     Notes
     -----
     ``as_tensor`` is the right choice in code that may be handed either a
@@ -1194,7 +1194,7 @@ def as_tensor(
     the requested dtype and device passes through with no allocation at
     all.  For semantic clarity in library code that should never share
     storage, use :func:`tensor`.
-    
+
     Examples
     --------
     >>> import lucid
@@ -1217,7 +1217,7 @@ def asarray(
     copy: _bool | None = None,
     requires_grad: _bool | None = None,
 ) -> Tensor:
-    r"""    Convert `obj` to a `Tensor`, sharing storage when `obj` is already a matching `Tensor`."""
+    r"""Convert `obj` to a `Tensor`, sharing storage when `obj` is already a matching `Tensor`."""
     ...
 def scalar_tensor(
     s: _int | _float | _bool | _complex | Tensor,
@@ -1227,29 +1227,29 @@ def scalar_tensor(
     device: DeviceLike = None,
     requires_grad: _bool = False,
 ) -> Tensor:
-    r"""    Construct a 0-dimensional scalar `Tensor` initialized with the numeric value `s` on `device`."""
+    r"""Construct a 0-dimensional scalar `Tensor` initialized with the numeric value `s` on `device`."""
     ...
 def from_numpy(ndarray: np.ndarray, /) -> Tensor:
-    r"""    Copy a NumPy ``ndarray`` into an owned Lucid tensor.
-    
+    r"""Copy a NumPy ``ndarray`` into an owned Lucid tensor.
+
     The returned tensor owns a copy and inherits the array's dtype according
     to the canonical
     NumPy → Lucid mapping (``np.float32`` → ``lucid.float32``,
     ``np.int64`` → ``lucid.int64``, etc.). Mutations do not propagate between
     the source array and the result. Like :func:`tensor`, this bridge uses
     the active default device; use ``tensor(arr, device="cpu")`` to pin it.
-    
+
     Parameters
     ----------
     ndarray : numpy.ndarray
         Source array.  Must reside in CPU memory.  Any layout (C / Fortran /
         strided) is accepted and copied to contiguous owned storage.
-    
+
     Returns
     -------
     Tensor
         A tensor with copied values on the active default device.
-    
+
     Raises
     ------
     RuntimeError
@@ -1258,19 +1258,19 @@ def from_numpy(ndarray: np.ndarray, /) -> Tensor:
         arrays, for example, are rejected.
     OverflowError
         If a ``uint64`` array holds a value past ``int64``'s range.
-    
+
     Notes
     -----
     Lucid has no unsigned integer dtypes, so unsigned arrays widen
     losslessly to the next signed width: ``uint8`` to ``int16``, ``uint16``
     to ``int32``, ``uint32`` and ``uint64`` to ``int64``.
-    
+
     This is one of the documented **H4** bridge boundaries — the only places
     where Lucid is allowed to take a NumPy array as input.  To move the
     result onto a Metal device, chain :meth:`Tensor.to`::
-    
+
         t = lucid.from_numpy(arr).to("metal")
-    
+
     Examples
     --------
     >>> import lucid, numpy as np
@@ -1289,11 +1289,11 @@ def from_dlpack(
     device: DeviceLike = None,
     copy: _bool | None = None,
 ) -> Tensor:
-    r"""    Construct a Lucid tensor from any object exposing the DLPack
+    r"""Construct a Lucid tensor from any object exposing the DLPack
     protocol (``__dlpack__``) or from a raw PyCapsule.
-    
+
     Two dialects, picked by what the producer says it is:
-    
+
     * **Metal** (``__dlpack_device__() == (8, 0)``) — adopted natively.
       The producer's ``MTLBuffer`` becomes this tensor's storage with no
       copy at all, which is what makes an ``mlx.core.array`` and a Lucid
@@ -1302,11 +1302,11 @@ def from_dlpack(
     * **Everything else** — through NumPy, which shares host memory
       where it can. The result lives on the CPU by default unless
       ``device`` is explicitly specified.
-    
+
     Requires numpy for the host dialect — install via
     ``pip install lucid[numpy]`` if missing. The Metal dialect needs
     nothing.
-    
+
     Parameters
     ----------
     ext_tensor : object
@@ -1319,13 +1319,13 @@ def from_dlpack(
     """
     ...
 def to_dlpack(tensor: Tensor) -> object:
-    r"""    Export ``tensor`` as a DLPack PyCapsule.
-    
+    r"""Export ``tensor`` as a DLPack PyCapsule.
+
     A Metal tensor exports natively — the capsule carries its
     ``MTLBuffer``, so an MLX consumer reads the same pages rather than a
     downloaded copy. A CPU tensor materialises through NumPy. Either
     capsule can be consumed exactly once.
-    
+
     Requires numpy for the host dialect — install via
     ``pip install lucid[numpy]`` if missing.
     """
@@ -1338,23 +1338,23 @@ def zeros(
     device: DeviceLike = None,
     requires_grad: _bool = False,
 ) -> Tensor:
-    r"""    Return a tensor filled with the additive identity element, zero.
-    
+    r"""Return a tensor filled with the additive identity element, zero.
+
     Allocates a new tensor of the requested shape and fills every element
     with the scalar value $0$.  The result is the unique tensor satisfying
-    
+
     .. math::
-    
+
         Z_{i_1, i_2, \ldots, i_n} = 0
         \quad \forall\; (i_1, \ldots, i_n) \in \prod_k [0, s_k)
-    
+
     where $(s_1, \ldots, s_n)$ is the requested shape.
-    
+
     Zero-initialisation is the standard starting point for accumulation
     buffers (gradient accumulators, running statistics in batch norm,
     confusion matrices) and for masking computations where a neutral
     additive element is required.
-    
+
     Parameters
     ----------
     *size : int or tuple[int, ...]
@@ -1370,12 +1370,12 @@ def zeros(
     requires_grad : bool, optional
         If ``True``, operations on the returned tensor are recorded by the
         autograd engine.  Default: ``False``.
-    
+
     Returns
     -------
     Tensor
         Tensor of shape ``size`` filled with zeros.
-    
+
     Notes
     -----
     On Metal, the allocation and fill are performed on-device without a
@@ -1383,21 +1383,21 @@ def zeros(
     variable is always zero by linearity, so it is never placed on the
     computation graph as a leaf that affects gradients — but downstream
     operations on it *are* tracked when ``requires_grad=True``.
-    
+
     Examples
     --------
     >>> import lucid
     >>> lucid.zeros(3).tolist()
     [0.0, 0.0, 0.0]
-    
+
     >>> lucid.zeros(2, 3).shape
     (2, 3)
-    
+
     >>> lucid.zeros((4,), dtype=lucid.int32).dtype
     lucid.int32
-    
+
     Accumulate squared errors manually:
-    
+
     >>> acc = lucid.zeros(1)
     >>> for x in [1.0, -2.0, 3.0]:
     ...     acc = acc + lucid.tensor(x) ** 2
@@ -1409,20 +1409,20 @@ def ones(
     device: DeviceLike = None,
     requires_grad: _bool = False,
 ) -> Tensor:
-    r"""    Return a tensor filled with the multiplicative identity element, one.
-    
+    r"""Return a tensor filled with the multiplicative identity element, one.
+
     Allocates a new tensor of the requested shape and fills every element
     with the scalar value $1$.  Every entry satisfies
-    
+
     .. math::
-    
+
         O_{i_1, \ldots, i_n} = 1
         \quad \forall\; (i_1, \ldots, i_n) \in \prod_k [0, s_k)
-    
+
     One-initialisation is the canonical starting point for multiplicative
     accumulators, scale parameters in normalisation layers (before any
     training), and homogeneous coordinate vectors in projective geometry.
-    
+
     Parameters
     ----------
     *size : int or tuple[int, ...]
@@ -1436,12 +1436,12 @@ def ones(
     requires_grad : bool, optional
         If ``True``, downstream operations are tracked by autograd.
         Default: ``False``.
-    
+
     Returns
     -------
     Tensor
         Tensor of shape ``size`` filled with ones.
-    
+
     Notes
     -----
     The all-ones vector $\mathbf{1} \in \mathbb{R}^n$ plays an important
@@ -1449,19 +1449,19 @@ def ones(
     $\mathbf{1}$ computes its row sums, $A\mathbf{1} = \text{rowsum}(A)$.
     This is useful when implementing attention masks, normalisation
     denominators, and indicator functions.
-    
+
     Examples
     --------
     >>> import lucid
     >>> lucid.ones(4).tolist()
     [1.0, 1.0, 1.0, 1.0]
-    
+
     >>> lucid.ones(2, 2, dtype=lucid.int8)
     tensor([[1, 1],
             [1, 1]], dtype=lucid.int8)
-    
+
     Row-sum via matrix-vector product:
-    
+
     >>> A = lucid.tensor([[1.0, 2.0], [3.0, 4.0]])
     >>> row_sums = A @ lucid.ones(2)
     >>> row_sums.tolist()
@@ -1474,21 +1474,21 @@ def empty(
     device: DeviceLike = None,
     requires_grad: _bool = False,
 ) -> Tensor:
-    r"""    Return a tensor whose elements are uninitialised (undefined memory).
-    
+    r"""Return a tensor whose elements are uninitialised (undefined memory).
+
     Allocates the backing memory for the requested shape but performs **no
     initialisation write**.  Reading any element before overwriting it is
     undefined behaviour — values may be zero, garbage, or a previous
     tensor's data depending on the allocator's state.
-    
+
     The key advantage over `zeros` or `ones` is that the initialisation
     kernel is skipped entirely, which is measurable when allocating large
     temporary buffers inside hot loops.  The typical pattern is:
-    
+
     .. math::
-    
+
         \text{allocate} \to \text{fill via in-place op} \to \text{read}
-    
+
     Parameters
     ----------
     *size : int or tuple[int, ...]
@@ -1501,33 +1501,33 @@ def empty(
     requires_grad : bool, optional
         If ``True``, downstream operations are tracked by autograd.
         Default: ``False``.
-    
+
     Returns
     -------
     Tensor
         Uninitialised tensor of shape ``size``.
-    
+
     Notes
     -----
     Never use ``empty`` as input to a computation that reads its values
     without first writing them.  Common safe patterns:
-    
+
     - ``out = lucid.empty(n); lucid.matmul(a, b, out=out)``
     - Passing as a pre-allocated output buffer to in-place operations
-    
+
     On Metal the memory is allocated in the device heap; the allocator
     may reuse pages from recently freed tensors, so values are truly
     unpredictable.
-    
+
     Examples
     --------
     >>> import lucid
     >>> t = lucid.empty(3, 4)
     >>> t.shape
     (3, 4)
-    
+
     Safe usage — always overwrite before reading:
-    
+
     >>> buf = lucid.empty(5)
     >>> buf[:] = lucid.arange(5.0)
     >>> buf.tolist()
@@ -1542,8 +1542,8 @@ def empty_strided(
     device: DeviceLike = None,
     requires_grad: _bool = False,
 ) -> Tensor:
-    r"""    Create an uninitialised tensor with the specified ``size`` and ``stride``.
-    
+    r"""Create an uninitialised tensor with the specified ``size`` and ``stride``.
+
     Parameters
     ----------
     size : Sequence[int]
@@ -1556,12 +1556,12 @@ def empty_strided(
         Target device — ``"cpu"`` or ``"metal"``.
     requires_grad : bool, optional
         If ``True``, downstream operations are tracked by autograd.
-    
+
     Returns
     -------
     Tensor
         Uninitialised tensor with shape ``size`` and stride ``stride``.
-    
+
     Examples
     --------
     >>> import lucid
@@ -1578,18 +1578,18 @@ def full(
     device: DeviceLike = None,
     requires_grad: _bool = False,
 ) -> Tensor:
-    r"""    Return a tensor filled with a constant scalar value.
-    
+    r"""Return a tensor filled with a constant scalar value.
+
     Every element of the output equals ``fill_value``:
-    
+
     .. math::
-    
+
         F_{i_1, \ldots, i_n} = c
         \quad \forall\; (i_1, \ldots, i_n) \in \prod_k [0, s_k)
-    
+
     where $c$ is ``fill_value``.  This is a generalisation of `zeros`
     ($c = 0$) and `ones` ($c = 1$) to an arbitrary constant.
-    
+
     Parameters
     ----------
     size : int or list[int] or tuple[int, ...]
@@ -1613,38 +1613,38 @@ def full(
     requires_grad : bool, optional
         If ``True``, downstream operations are tracked by autograd.
         Default: ``False``.
-    
+
     Returns
     -------
     Tensor
         Constant tensor of shape ``size`` filled with ``fill_value``.
-    
+
     Raises
     ------
     TypeError
         ``fill_value`` is a tensor that requires grad (it would be read as a
         number and its gradient lost).
-    
+
     Examples
     --------
     >>> import lucid
     >>> lucid.full((2, 3), 3.14).shape
     (2, 3)
-    
+
     >>> lucid.full(4, -1.0).tolist()
     [-1.0, -1.0, -1.0, -1.0]
-    
+
     Mask of a fixed value (e.g. $-\infty$ for attention masking):
-    
+
     >>> mask = lucid.full((4, 4), float("-inf"))
-    
+
     Integers past $2^{53}$ and complex values are stored exactly:
-    
+
     >>> lucid.full((1,), 2**60 + 1, dtype=lucid.int64).item()
     1152921504606846977
     >>> lucid.full((2,), 2 + 3j, dtype=lucid.complex64).tolist()
     [(2+3j), (2+3j)]
-    
+
     Notes
     -----
     Every output element is assigned ``fill_value`` exactly — there is no
@@ -1667,24 +1667,24 @@ def eye(
     device: DeviceLike = None,
     requires_grad: _bool = False,
 ) -> Tensor:
-    r"""    Return a 2-D matrix with ones on the main diagonal and zeros elsewhere.
-    
+    r"""Return a 2-D matrix with ones on the main diagonal and zeros elsewhere.
+
     The returned matrix $E \in \mathbb{R}^{n \times m}$ is defined by the
     Kronecker delta:
-    
+
     .. math::
-    
+
         E_{ij} = \delta_{ij} =
         \begin{cases}
             1 & \text{if } i = j \\
             0 & \text{if } i \neq j
         \end{cases}
-    
+
     When $n = m$ this is the identity matrix $I_n$, which satisfies
     $I_n A = A I_n = A$ for any $n \times n$ matrix $A$.  Rectangular
     variants ($n \neq m$) arise naturally as the pseudo-identity in
     least-squares problems and in constructing projection matrices.
-    
+
     Parameters
     ----------
     n : int
@@ -1699,24 +1699,24 @@ def eye(
     requires_grad : bool, optional
         If ``True``, downstream operations are tracked by autograd.
         Default: ``False``.
-    
+
     Returns
     -------
     Tensor
         2-D tensor of shape ``(n, m)`` with $E_{ij} = \delta_{ij}$.
-    
+
     Notes
     -----
     The identity matrix is its own inverse and its own transpose:
     $I_n^{-1} = I_n^\top = I_n$.  Its eigenvalues are all $1$, and it
     is simultaneously orthogonal, symmetric, idempotent ($I^2 = I$),
     and unitary.
-    
+
     In deep learning, identity initialisations are used in recurrent
     networks (e.g. the IRNN, Le et al. 2015) to preserve gradient norms
     across time steps, exploiting the fact that the spectral radius of
     $I$ is exactly $1$.
-    
+
     Examples
     --------
     >>> import lucid
@@ -1724,15 +1724,15 @@ def eye(
     tensor([[1., 0., 0.],
             [0., 1., 0.],
             [0., 0., 1.]])
-    
+
     Rectangular variant:
-    
+
     >>> lucid.eye(2, 4)
     tensor([[1., 0., 0., 0.],
             [0., 1., 0., 0.]])
-    
+
     Verify $I A = A$:
-    
+
     >>> A = lucid.tensor([[1., 2.], [3., 4.]])
     >>> (lucid.eye(2) @ A - A).abs().max()
     tensor(0.)
@@ -1747,24 +1747,24 @@ def arange(
     device: DeviceLike = None,
     requires_grad: _bool = False,
 ) -> Tensor:
-    r"""    Return a 1-D tensor of evenly spaced values over a half-open interval.
-    
+    r"""Return a 1-D tensor of evenly spaced values over a half-open interval.
+
     Generates the arithmetic sequence
-    
+
     .. math::
-    
+
         x_k = \texttt{start} + k \cdot \texttt{step},
         \quad k = 0, 1, \ldots, N-1
-    
+
     where $N = \left\lceil \dfrac{\texttt{end} - \texttt{start}}{\texttt{step}} \right\rceil$
     is the number of elements.  The interval is **half-open**: ``start``
     is included, ``end`` is excluded, mirroring Python's built-in
     ``range``.
-    
+
     When called with a single positional argument ``arange(n)``, the call
     is reinterpreted as ``arange(0, n, 1)``, yielding
     $[0, 1, \ldots, n-1]$.
-    
+
     Parameters
     ----------
     start : int or float
@@ -1787,12 +1787,12 @@ def arange(
     requires_grad : bool, optional
         If ``True``, the sequence comes back as a leaf whose operations
         autograd records.  Default: ``False``.
-    
+
     Returns
     -------
     Tensor
         1-D tensor containing the arithmetic sequence.
-    
+
     Raises
     ------
     TypeError
@@ -1802,123 +1802,121 @@ def arange(
         or an argument has no value in the type the sequence is computed in.
     ValueError
         An int64 sequence's ``step`` truncates to 0.
-    
+
     Notes
     -----
     A float element is ``start + i * step`` rounded once; the reference's
     vector loop can differ in the last bit.  Float rounding can move the count
     by $\pm 1$ (`linspace` has an exact one).  An integer dtype truncates the
     arguments first; ``int64`` is exact at any magnitude.
-    
+
     Examples
     --------
     >>> import lucid
     >>> x = lucid.arange(5)
     >>> x.tolist(), x.dtype
     ([0, 1, 2, 3, 4], lucid.int64)
-    
+
     >>> y = lucid.arange(1.0, 2.0, 0.25)
     >>> y.tolist(), y.dtype
     ([1.0, 1.25, 1.5, 1.75], lucid.float32)
-    
+
     >>> lucid.arange(5, 0, -1).tolist()
     [5, 4, 3, 2, 1]
-    
+
     >>> lucid.arange(2**53 + 1, 2**53 + 3).tolist()
     [9007199254740993, 9007199254740994]
     """
     ...
 def linspace(
-    start: _float,
-    end: _float,
+    start: _complex,
+    end: _complex,
     steps: _int,
     *,
     dtype: DTypeLike = None,
     device: DeviceLike = None,
     requires_grad: _bool = False,
 ) -> Tensor:
-    r"""    Return a 1-D tensor of ``steps`` equally spaced values over a closed interval.
-    
+    r"""Return a 1-D tensor of ``steps`` equally spaced values over a closed interval.
+
     Generates the arithmetic sequence
-    
+
     .. math::
-    
+
         x_k = \texttt{start} + k \cdot \frac{\texttt{end} - \texttt{start}}{\texttt{steps} - 1},
         \quad k = 0, 1, \ldots, \texttt{steps} - 1
-    
+
     The lower half counts up from ``start`` and the upper half down from ``end``,
     the step taken in ``dtype`` and each point rounded as its arithmetic rounds.
     An integer dtype truncates both ends first and then each point.
-    
+
     Unlike `arange`, the interval is **closed** on both ends: ``start``
     and ``end`` are both included in the output, and the number of
     elements is always exactly ``steps``.
-    
+
     Parameters
     ----------
-    start : float
+    start : float or complex
         Starting value of the sequence (inclusive).
-    end : float
-        Ending value of the sequence (inclusive).
+    end : float or complex
+        Ending value of the sequence (inclusive).  If either end is complex
+        the result is, and each of its parts is a sequence of its own.
     steps : int
         Number of evenly spaced samples.  Must be $\geq 1$.
         When ``steps = 1`` the output contains only ``start``.
     dtype : lucid.dtype, optional
-        Scalar data type.  Defaults to the global default float dtype.
+        Scalar data type.  Defaults to the global default float dtype, and for
+        complex ends to the complex dtype of its width (``complex64``, or
+        ``complex128`` under a ``float64`` default).
     device : str or lucid.device, optional
-        Target device — ``"cpu"`` or ``"metal"``.
+        Target device — ``"cpu"`` or ``"metal"``; the latter has ``complex64``
+        only.
     requires_grad : bool, optional
         If ``True``, the samples form a leaf tensor that autograd tracks.
         Default: ``False``.
-    
+
     Returns
     -------
     Tensor
         1-D tensor of shape ``(steps,)`` with evenly spaced values.
-    
+
     Raises
     ------
     RuntimeError
         An end has no value in ``dtype`` (past its range, or inf / NaN for an
         integer).  A single point reads only ``start``; a half takes any.
-    
+        Or an end is complex and ``dtype`` is not.
+
     Notes
     -----
     ``linspace`` is preferable to ``arange`` whenever:
-    
+
     * The exact number of points is prescribed (e.g. FFT grid,
       sinusoidal position encodings, Gaussian quadrature nodes).
     * Floating-point rounding in the step size would cause off-by-one
       element counts.
-    
+
     The spacing between consecutive elements is exactly
     $\Delta = (\texttt{end} - \texttt{start}) / (\texttt{steps} - 1)$,
     so the output satisfies $x_{\texttt{steps}-1} = \texttt{end}$ to
     within floating-point precision.
-    
-    For frequency grids in signal processing the common pattern is:
-    
-    .. math::
-    
-        f_k = \frac{k}{N} \cdot f_s, \quad k = 0, \ldots, N-1
-    
-    which can be constructed as ``linspace(0, fs, N, endpoint=False)``
-    (use ``arange(N) / N * fs`` for the half-open variant).
-    
+
+    For a half-open frequency grid use ``arange(N) / N * fs``.
+
     Examples
     --------
     >>> import lucid
     >>> lucid.linspace(0.0, 1.0, 5).tolist()
     [0.0, 0.25, 0.5, 0.75, 1.0]
-    
+
     Sinusoidal position encoding grid:
-    
+
     >>> t = lucid.linspace(0.0, 2 * 3.14159, 64)
     >>> t.shape
     (64,)
-    
+
     Single-element edge case:
-    
+
     >>> lucid.linspace(3.0, 7.0, 1).tolist()
     [3.0]
     """
@@ -1930,19 +1928,19 @@ def zeros_like(
     device: DeviceLike = None,
     requires_grad: _bool = False,
 ) -> Tensor:
-    r"""    Return a zero-filled tensor with the same shape, dtype, and device as ``input``.
-    
+    r"""Return a zero-filled tensor with the same shape, dtype, and device as ``input``.
+
     Equivalent to ``lucid.zeros(t.shape, dtype=t.dtype, device=t.device)``,
     but infers the metadata from an existing tensor so the caller need not
     repeat it.  Every element satisfies
-    
+
     .. math::
-    
+
         Z_{i_1, \ldots, i_n} = 0
         \quad \forall\; (i_1, \ldots, i_n) \in \prod_k [0, s_k)
-    
+
     where $(s_1, \ldots, s_n) = \texttt{t.shape}$.
-    
+
     Parameters
     ----------
     input : Tensor
@@ -1957,24 +1955,24 @@ def zeros_like(
     requires_grad : bool, optional
         If ``True``, downstream operations are tracked by autograd.
         Default: ``False``.
-    
+
     Returns
     -------
     Tensor
         Zero tensor with the same shape (and optionally dtype/device) as ``input``.
-    
+
     Notes
     -----
     A common use case is zeroing out a gradient accumulator that has the
     same shape as a parameter tensor:
-    
+
     .. math::
-    
+
         g \leftarrow \mathbf{0}_{\text{like}(\theta)}
-    
+
     This avoids hard-coding shape constants and ensures dtype consistency
     (e.g. ``float16`` parameters get ``float16`` zero gradients).
-    
+
     Examples
     --------
     >>> import lucid
@@ -1982,9 +1980,9 @@ def zeros_like(
     >>> g = lucid.zeros_like(w)
     >>> g.shape, g.dtype, g.device
     ((3, 4), lucid.float16, device('metal'))
-    
+
     Override dtype on-the-fly:
-    
+
     >>> mask = lucid.zeros_like(w, dtype=lucid.bool_)
     """
     ...
@@ -1995,16 +1993,16 @@ def ones_like(
     device: DeviceLike = None,
     requires_grad: _bool = False,
 ) -> Tensor:
-    r"""    Return an all-ones tensor with the same shape, dtype, and device as ``input``.
-    
+    r"""Return an all-ones tensor with the same shape, dtype, and device as ``input``.
+
     Equivalent to ``lucid.ones(t.shape, dtype=t.dtype, device=t.device)``,
     but infers metadata from an existing tensor.  Every element satisfies
-    
+
     .. math::
-    
+
         O_{i_1, \ldots, i_n} = 1
         \quad \forall\; (i_1, \ldots, i_n) \in \prod_k [0, s_k)
-    
+
     Parameters
     ----------
     input : Tensor
@@ -2016,24 +2014,24 @@ def ones_like(
         Override the device.  Defaults to ``t.device``.
     requires_grad : bool, optional
         Enable autograd tracking on the output.  Default: ``False``.
-    
+
     Returns
     -------
     Tensor
         All-ones tensor shaped like ``input``.
-    
+
     Notes
     -----
     Multiplicative identity initialisation is used in layer-normalisation
     and group-normalisation to set the learnable scale parameter $\gamma$
     to $1$ at the start of training, so the network begins as a pure
     normalisation with no learned rescaling:
-    
+
     .. math::
-    
+
         \hat{x} = \gamma \cdot \frac{x - \mu}{\sigma} + \beta,
         \quad \gamma_0 = \mathbf{1},\; \beta_0 = \mathbf{0}
-    
+
     Examples
     --------
     >>> import lucid
@@ -2041,9 +2039,9 @@ def ones_like(
     >>> gamma = lucid.ones_like(x)
     >>> gamma.shape
     (2, 8)
-    
+
     Initialise scale parameters of a normalisation layer:
-    
+
     >>> weight = lucid.ones_like(x, requires_grad=True)
     """
     ...
@@ -2054,18 +2052,18 @@ def empty_like(
     device: DeviceLike = None,
     requires_grad: _bool = False,
 ) -> Tensor:
-    r"""    Return an uninitialised tensor with the same shape, dtype, and device as ``input``.
-    
+    r"""Return an uninitialised tensor with the same shape, dtype, and device as ``input``.
+
     Allocates backing memory matching ``input``'s metadata but performs no
     initialisation write.  Reading elements before overwriting them is
     undefined behaviour.  The typical use is to pre-allocate an output
     buffer for an in-place kernel call:
-    
+
     .. math::
-    
+
         \text{allocate}(|\texttt{t}|) \;\to\; \text{kernel\_write}(\text{buf})
         \;\to\; \text{read}(\text{buf})
-    
+
     Parameters
     ----------
     input : Tensor
@@ -2077,12 +2075,12 @@ def empty_like(
         Override the device.  Defaults to ``t.device``.
     requires_grad : bool, optional
         Enable autograd tracking.  Default: ``False``.
-    
+
     Returns
     -------
     Tensor
         Uninitialised tensor shaped like ``input``.
-    
+
     Notes
     -----
     Skipping the zero-fill write is only a win when the allocation is
@@ -2090,7 +2088,7 @@ def empty_like(
     tensors the branch-prediction and cache effects of the explicit
     initialisation kernel are negligible; prefer `zeros_like` in those
     cases for safety.
-    
+
     Examples
     --------
     >>> import lucid
@@ -2108,18 +2106,18 @@ def full_like(
     device: DeviceLike = None,
     requires_grad: _bool = False,
 ) -> Tensor:
-    r"""    Return a constant-filled tensor with the same shape, dtype, and device as ``input``.
-    
+    r"""Return a constant-filled tensor with the same shape, dtype, and device as ``input``.
+
     Every element of the output equals ``fill_value``:
-    
+
     .. math::
-    
+
         F_{i_1, \ldots, i_n} = c
         \quad \forall\; (i_1, \ldots, i_n) \in \prod_k [0, s_k)
-    
+
     where $c = \texttt{fill\_value}$ and $(s_1, \ldots, s_n) = \texttt{t.shape}$.
     This is the shape-aware generalisation of `full`.
-    
+
     Parameters
     ----------
     input : Tensor
@@ -2137,26 +2135,26 @@ def full_like(
     requires_grad : bool, optional
         If ``True``, the constant tensor is a leaf recorded by autograd.
         Default: ``False``.
-    
+
     Returns
     -------
     Tensor
         Constant tensor shaped like ``input``.
-    
+
     Raises
     ------
     TypeError
         ``fill_value`` is a tensor that requires grad.
-    
+
     Notes
     -----
     A canonical application is initialising the **attention bias mask**
     before selectively unmasking positions.  Starting from
     $-\infty$ on a tensor shaped like the attention weight matrix ensures
     that masked positions become zero after softmax:
-    
+
     .. math::
-    
+
         \text{logit}_{ij} \leftarrow
         \begin{cases}
           \text{logit}_{ij} & \text{unmasked} \\
@@ -2164,7 +2162,7 @@ def full_like(
         \end{cases}
         \implies
         \text{softmax}(\text{logit})_i \;=\; 0 \text{ for masked } j
-    
+
     Examples
     --------
     >>> import lucid
@@ -2172,9 +2170,9 @@ def full_like(
     >>> mask = lucid.full_like(scores, float("-inf"))
     >>> mask.shape
     (4, 8)
-    
+
     Constant padding value:
-    
+
     >>> x = lucid.randn(2, 3)
     >>> padded = lucid.full_like(x, -1.0)
     """
@@ -2189,20 +2187,20 @@ def logspace(
     device: DeviceLike = None,
     requires_grad: _bool = False,
 ) -> Tensor:
-    r"""    Return a 1-D tensor of ``steps`` values evenly spaced on a logarithmic scale.
-    
+    r"""Return a 1-D tensor of ``steps`` values evenly spaced on a logarithmic scale.
+
     Generates the geometric sequence
-    
+
     .. math::
-    
+
         x_k = \texttt{base}^{y_k},
         \quad y_k = \texttt{start} + k \cdot \frac{\texttt{end} - \texttt{start}}{\texttt{steps} - 1},
         \quad k = 0, 1, \ldots, \texttt{steps} - 1
-    
+
     The exponents $y_k$ are those of `linspace`.  The result spans
     $[\texttt{base}^\texttt{start},\, \texttt{base}^\texttt{end}]$ multiplicatively:
     consecutive elements satisfy $x_{k+1} / x_k = \text{const}$.
-    
+
     Parameters
     ----------
     start : float
@@ -2215,7 +2213,7 @@ def logspace(
         Number of samples.  Must be $\geq 1$.
     base : float, optional
         Logarithm base.  Common choices:
-    
+
         * ``10.0`` (default) — decades, used in frequency / magnitude plots
         * ``2.0`` — octaves, used in learning-rate schedules and wavelets
         * ``math.e`` ($\approx 2.718$) — natural exponential spacing
@@ -2225,23 +2223,23 @@ def logspace(
         Target device — ``"cpu"`` or ``"metal"``.
     requires_grad : bool, optional
         If ``True``, the result is a leaf autograd records.  Default: ``False``.
-    
+
     Returns
     -------
     Tensor
         1-D tensor of shape ``(steps,)`` with geometrically spaced values.
-    
+
     Raises
     ------
     RuntimeError
         An end, or a single point's ``base ** start``, has no value in ``dtype``.
     TypeError
         ``start``, ``end`` or ``base`` is a tensor that requires grad.
-    
+
     Notes
     -----
     Logarithmic spacing appears in:
-    
+
     * **Learning-rate grid search** — scanning
       $[10^{-5}, 10^{-1}]$ with ``logspace(-5, -1, 9)`` covers five
       decades uniformly in log-space rather than concentrating samples
@@ -2249,28 +2247,28 @@ def logspace(
     * **Frequency analysis** — the mel and bark scales approximate
       human auditory perception and are nearly logarithmic in Hz.
     * **Sinusoidal position encodings** use $\omega_k = 10000^{-2k/d}$.
-    
+
     The ratio between adjacent elements is constant:
-    
+
     .. math::
-    
+
         \frac{x_{k+1}}{x_k}
         = \texttt{base}^{\,(\texttt{end}-\texttt{start})\,/\,(\texttt{steps}-1)}
-    
+
     Examples
     --------
     >>> import lucid
     >>> lucid.logspace(0, 3, 4).tolist()
     [1.0, 10.0, 100.0, 1000.0]
-    
+
     Two-octave learning-rate sweep (base 2):
-    
+
     >>> lrs = lucid.logspace(-8, -1, 8, base=2.0)
     >>> lrs.tolist()        # doctest: +SKIP
     [0.00390625, 0.0078125, ..., 0.5]
-    
+
     Sinusoidal position encoding frequencies (Transformer convention):
-    
+
     >>> d_model = 512
     >>> inv_freq = lucid.logspace(0, -1, d_model // 2, base=10000.0)
     """
@@ -2278,21 +2276,21 @@ def logspace(
 
 # ── Tensor factories — random (random.py) ───────────────────────────────
 def manual_seed(seed: _int) -> _C_engine.Generator:
-    r"""    Set the seed of the default Philox counter-based random number generator.
-    
+    r"""Set the seed of the default Philox counter-based random number generator.
+
     The Lucid RNG uses a **Philox-4×32** counter-based PRNG (Salmon et al.,
     2011).  Unlike stateful RNGs (e.g. Mersenne Twister), Philox is a
     keyed bijection: given a 64-bit key $k$ (the seed) and a 64-bit counter
     $c$, it produces a deterministic 128-bit output block via 10 rounds of
     the Philox permutation:
-    
+
     .. math::
-    
+
         (r_0, r_1, r_2, r_3) = \text{Philox}_{4 \times 32}(k,\, c)
-    
+
     Setting the seed to a fixed value $k_0$ fully determines the entire
     subsequent sampling stream, enabling **reproducible** experiments.
-    
+
     Parameters
     ----------
     seed : int
@@ -2301,20 +2299,20 @@ def manual_seed(seed: _int) -> _C_engine.Generator:
         through it first — ``True``, ``2.0`` — as the reference reads it;
         :meth:`Generator.manual_seed` is strict.  The same seed always
         produces the same sequence of random values on the same hardware.
-    
+
     Returns
     -------
     lucid._C.engine.Generator
         The default generator, seeded — as the reference returns its own.
         Bind it (``_ = lucid.manual_seed(0)``) in a doctest, which would
         otherwise print it.
-    
+
     Notes
     -----
     Calling ``manual_seed`` resets the counter to $0$ in addition to
     updating the key $k$.  Two calls with the same ``seed`` produce
     identical streams regardless of how many samples were drawn in between.
-    
+
     There is one default stream, and it is device-independent.  Every
     draw that names no ``generator`` reads and advances it, whatever
     spells the draw: the factories (``rand``, ``randn_like``, ``randint``,
@@ -2326,11 +2324,11 @@ def manual_seed(seed: _int) -> _C_engine.Generator:
     stream, and :func:`lucid.metal.manual_seed` seeds it too.  A
     :class:`Generator` passed as ``generator=`` is a stream of its own and
     leaves this one where it was.
-    
+
     For multi-process reproducibility, seed each worker with a distinct
     derived seed, e.g. ``manual_seed(base_seed + worker_id)``, to avoid
     correlated streams across processes.
-    
+
     Examples
     --------
     >>> import lucid
@@ -2340,10 +2338,10 @@ def manual_seed(seed: _int) -> _C_engine.Generator:
     >>> b = lucid.rand(3)
     >>> (a - b).abs().max().item()
     0.0
-    
+
     Every spelling draws from the one stream, so they do not repeat each
     other:
-    
+
     >>> _ = lucid.manual_seed(42)
     >>> x = lucid.randn(3)
     >>> y = lucid.randn_like(x)
@@ -2352,26 +2350,26 @@ def manual_seed(seed: _int) -> _C_engine.Generator:
     """
     ...
 def seed() -> _int:
-    r"""    Seed the default generator from the OS cryptographic entropy source.
-    
+    r"""Seed the default generator from the OS cryptographic entropy source.
+
     Reads 8 bytes from the operating system's secure random pool
     (``/dev/urandom`` on macOS / Linux, ``CryptGenRandom`` on Windows)
     and uses them as the 63-bit Philox seed key $k$:
-    
+
     .. math::
-    
+
         k = \text{OS\_urandom}(8) \;\bmod\; 2^{63}
-    
+
     The 63-bit mask ensures the seed fits comfortably in a signed
     ``int64``, which is required by the C++ ``Generator`` API.
     After seeding, the RNG counter $c$ is reset to $0$.
-    
+
     Returns
     -------
     int
         The 63-bit seed value that was applied, so the caller can
         log or checkpoint it for later reproducibility.
-    
+
     Notes
     -----
     Unlike `manual_seed`, successive calls to `seed` produce different
@@ -2379,20 +2377,20 @@ def seed() -> _int:
     Use this at the start of non-reproducible training runs and log
     the return value so you can reproduce the exact run later with
     ``lucid.manual_seed(returned_value)`` if needed.
-    
+
     The OS entropy pool on Apple Silicon is hardware-backed (the Secure
     Enclave contributes entropy), so the seeds are cryptographically
     unpredictable.
-    
+
     Examples
     --------
     >>> import lucid
     >>> s = lucid.seed()
     >>> isinstance(s, int) and 0 <= s < 2**63
     True
-    
+
     Log and reproduce:
-    
+
     >>> s = lucid.seed()
     >>> print(f"Run seed: {s}")
     Run seed: ...
@@ -2401,33 +2399,33 @@ def seed() -> _int:
     """
     ...
 def initial_seed() -> _int:
-    r"""    Return the seed (key) of the default generator as it was last set.
-    
+    r"""Return the seed (key) of the default generator as it was last set.
+
     Reads the 64-bit Philox key $k$ from the default ``Generator`` object
     without advancing its counter.  The returned value is the seed that
     was last applied via `manual_seed` or `seed`.
-    
+
     Returns
     -------
     int
         Current seed of the default generator.  This is the Philox key
         $k \in [0,\, 2^{63})$ — a non-negative 63-bit integer.
-    
+
     Notes
     -----
     ``initial_seed`` does **not** reset or alter the generator state;
     it is a pure read.  Together with ``get_rng_state``, it forms the
     minimal information needed to checkpoint and restore the full
     sampling stream:
-    
+
     .. math::
-    
+
         \text{state} = (k,\, c)
         \;\Longrightarrow\;
         \text{next sample} = \text{Philox}(k,\, c)
-    
+
     where $c$ is the counter returned by ``get_rng_state``.
-    
+
     Examples
     --------
     >>> import lucid
@@ -2437,37 +2435,37 @@ def initial_seed() -> _int:
     """
     ...
 def get_rng_state() -> Tensor:
-    r"""    Snapshot the full state of the default random generator.
-    
+    r"""Snapshot the full state of the default random generator.
+
     Returns an ``int64`` tensor of length 2, ``[seed, counter]``,
     that completely characterises the default Philox generator.
-    
+
     The Philox-4×32 PRNG is a **stateless counter-based** design: the
     entire infinite sample stream is determined by the two-tuple
-    
+
     .. math::
-    
+
         \text{state} = (k,\; c)
         \quad k \in [0,\, 2^{63}),\; c \in [0,\, 2^{64})
-    
+
     where $k$ is the seed key and $c$ is the call counter.  After each
     draw of a 128-bit output block, $c$ is incremented by 1.  The next
     sample is always $\text{Philox}(k, c)$, so saving $(k, c)$ is a
     lossless checkpoint of the generator.
-    
+
     Returns
     -------
     Tensor
         1-D ``int64`` tensor ``[seed, counter]`` of shape ``(2,)``.
         Pass this directly to `set_rng_state` to restore the stream.
-    
+
     Notes
     -----
     Unlike Mersenne Twister (which requires 624 × 32-bit words of state),
     Philox's full state is just 128 bits.  This makes checkpointing
     essentially free and enables **exact reproducibility** of training
     runs when saved alongside model weights.
-    
+
     Examples
     --------
     >>> import lucid
@@ -2482,41 +2480,41 @@ def get_rng_state() -> Tensor:
     """
     ...
 def set_rng_state(new_state: Tensor) -> None:
-    r"""    Restore the default random generator to a previously captured state.
-    
+    r"""Restore the default random generator to a previously captured state.
+
     Rewinds (or fast-forwards) the Philox generator to the exact
     ``(seed, counter)`` pair encoded in ``new_state``, so that the next
     sample call produces exactly the same value as it did immediately
     after the `get_rng_state` call that created ``new_state``.
-    
+
     Formally, after ``set_rng_state(state)`` the generator satisfies:
-    
+
     .. math::
-    
+
         k \leftarrow \texttt{state}[0], \quad
         c \leftarrow \texttt{state}[1]
-    
+
     and the next draw returns $\text{Philox}(k, c)$.
-    
+
     Parameters
     ----------
     new_state : Tensor
         Length-2 ``int64`` tensor ``[seed, counter]`` as returned by
         `get_rng_state`.  Passing a tensor of any other shape or dtype
         raises ``ValueError``.
-    
+
     Raises
     ------
     ValueError
         If ``new_state`` does not have exactly 2 elements.
-    
+
     Notes
     -----
     ``set_rng_state`` + `get_rng_state` together provide a lightweight
     **fork–join** pattern for reproducible stochastic computation:
-    
+
     .. math::
-    
+
         s^* = \text{get\_rng\_state}()
         \;\to\;
         \text{sample branch A}
@@ -2524,11 +2522,11 @@ def set_rng_state(new_state: Tensor) -> None:
         \text{set\_rng\_state}(s^*)
         \;\to\;
         \text{sample branch B}
-    
+
     Both branches then draw from the same sub-stream, enabling
     controlled ablations where only the model changes, not the data
     augmentation noise.
-    
+
     Examples
     --------
     >>> import lucid
@@ -2558,19 +2556,19 @@ def rand(
     requires_grad: _bool = False,
     generator: _C_engine.Generator | None = None,
 ) -> Tensor:
-    r"""    Return a tensor of samples drawn from the continuous uniform distribution.
-    
+    r"""Return a tensor of samples drawn from the continuous uniform distribution.
+
     Each element is drawn independently from $U[0, 1)$, the uniform
     distribution on the half-open unit interval:
-    
+
     .. math::
-    
+
         X_i \sim U[0, 1), \quad
         f_X(x) = \begin{cases} 1 & 0 \le x < 1 \\ 0 & \text{otherwise} \end{cases}
-    
+
     The distribution has mean $\mathbb{E}[X] = \tfrac{1}{2}$ and variance
     $\operatorname{Var}[X] = \tfrac{1}{12}$.
-    
+
     Parameters
     ----------
     *size : int or tuple[int, ...]
@@ -2587,25 +2585,25 @@ def rand(
     generator : lucid._C.engine.Generator, optional
         Explicit generator to use.  When ``None`` (default), the global
         default generator is used.
-    
+
     Returns
     -------
     Tensor
         Tensor of shape ``size`` with values in $[0, 1)$.
-    
+
     Notes
     -----
     Internally the engine applies the Philox bijection and converts the
     raw 32-bit output to a float via the standard IEEE 754 mantissa trick:
-    
+
     .. math::
-    
+
         x = (u \;\&\; \texttt{0x007FFFFF}) \;\big|\; \texttt{0x3F800000}
         \;\text{(reinterpreted as float32)} \;-\; 1.0
-    
+
     yielding $2^{23}$ equally spaced values in $[0, 1)$ with spacing
     $2^{-23} \approx 1.19 \times 10^{-7}$.
-    
+
     Examples
     --------
     >>> import lucid
@@ -2615,9 +2613,9 @@ def rand(
     (3, 4)
     >>> float(x.min()) >= 0.0 and float(x.max()) < 1.0
     True
-    
+
     Monte-Carlo estimate of $\pi$:
-    
+
     >>> _ = lucid.manual_seed(0)
     >>> n = 1_000_000
     >>> pts = lucid.rand(n, 2)
@@ -2643,19 +2641,19 @@ def randn(
     requires_grad: _bool = False,
     generator: _C_engine.Generator | None = None,
 ) -> Tensor:
-    r"""    Return a tensor of samples drawn from the standard normal distribution.
-    
+    r"""Return a tensor of samples drawn from the standard normal distribution.
+
     Each element is drawn independently from $\mathcal{N}(0, 1)$, the
     standard Gaussian with zero mean and unit variance:
-    
+
     .. math::
-    
+
         X_i \sim \mathcal{N}(0, 1), \quad
         f_X(x) = \frac{1}{\sqrt{2\pi}}\, e^{-x^2 / 2}
-    
+
     The distribution has mean $\mathbb{E}[X] = 0$, variance
     $\operatorname{Var}[X] = 1$, and all odd central moments zero.
-    
+
     Parameters
     ----------
     *size : int or tuple[int, ...]
@@ -2669,38 +2667,38 @@ def randn(
         Enable autograd tracking.  Default: ``False``.
     generator : lucid._C.engine.Generator, optional
         Explicit generator.  Defaults to the global default generator.
-    
+
     Returns
     -------
     Tensor
         Tensor of shape ``size`` with $\mathcal{N}(0, 1)$ samples.
-    
+
     Notes
     -----
     The engine uses the **Box–Muller transform** to convert pairs of
     uniform samples $(u_1, u_2) \sim U(0,1)^2$ into standard normals:
-    
+
     .. math::
-    
+
         z_1 = \sqrt{-2\ln u_1}\,\cos(2\pi u_2), \quad
         z_2 = \sqrt{-2\ln u_1}\,\sin(2\pi u_2)
-    
+
     This is exact (not approximate) and is highly efficient on SIMD
     hardware because the two outputs $z_1, z_2$ can be produced
     simultaneously from one pair of uniform draws.
-    
+
     **Xavier / Glorot initialisation** (Glorot & Bengio, 2010) uses
     $\mathcal{N}(0, \sigma^2)$ with
-    
+
     .. math::
-    
+
         \sigma = \sqrt{\frac{2}{n_\text{in} + n_\text{out}}}
-    
+
     which can be obtained as ``randn(fan_in, fan_out) * sigma``.
-    
+
     **He / Kaiming initialisation** (He et al., 2015) for ReLU networks
     uses $\sigma = \sqrt{2 / n_\text{in}}$.
-    
+
     Examples
     --------
     >>> import lucid
@@ -2710,9 +2708,9 @@ def randn(
     True
     >>> abs(float(x.std()) - 1.0) < 0.1  # ≈ 1
     True
-    
+
     Kaiming initialisation for a linear layer:
-    
+
     >>> fan_in = 256
     >>> w = lucid.randn(fan_in, 512) * (2.0 / fan_in) ** 0.5
     """
@@ -2738,20 +2736,20 @@ def randint(
     requires_grad: _bool = False,
     generator: _C_engine.Generator | None = None,
 ) -> Tensor:
-    r"""    Return a tensor of samples drawn from the discrete uniform distribution.
-    
+    r"""Return a tensor of samples drawn from the discrete uniform distribution.
+
     Each element is drawn independently and uniformly from the integer set
     $\{l, l+1, \ldots, h-1\}$, i.e. the discrete uniform distribution:
-    
+
     .. math::
-    
+
         X_i \sim \mathcal{U}\{l,\, h-1\}, \quad
         P(X_i = k) = \frac{1}{h - l}
         \quad \forall\; k \in \{l, \ldots, h-1\}
-    
+
     The distribution has mean $\mathbb{E}[X] = \tfrac{l + h - 1}{2}$ and
     variance $\operatorname{Var}[X] = \tfrac{(h-l)^2 - 1}{12}$.
-    
+
     Parameters
     ----------
     low : int
@@ -2774,18 +2772,18 @@ def randint(
         compatibility with downstream wrappers.
     generator : lucid._C.engine.Generator, optional
         Explicit generator.  Defaults to the global default generator.
-    
+
     Returns
     -------
     Tensor
         Integer tensor of shape ``size`` with values in $[l, h)$.
-    
+
     Raises
     ------
     lucid._C.engine.InvalidArgument
         ``high <= low``, or ``dtype`` cannot hold ``low`` or ``high - 1``
         (``int8`` past 127): such a draw used to wrap round.
-    
+
     Notes
     -----
     The engine generates the integers via
@@ -2793,7 +2791,7 @@ def randint(
     giving an exact discrete uniform distribution with no
     acceptance–rejection overhead.  Common uses include sampling mini-batch
     indices, generating random class labels, and stochastic depth masks.
-    
+
     Examples
     --------
     >>> import lucid
@@ -2815,18 +2813,18 @@ def bernoulli(
     *,
     generator: _C_engine.Generator | None = None,
 ) -> Tensor:
-    r"""    Draw binary random numbers (``0`` or ``1``) from a Bernoulli distribution.
-    
+    r"""Draw binary random numbers (``0`` or ``1``) from a Bernoulli distribution.
+
     The ``input`` tensor holds probabilities in :math:`[0, 1]` to be used for
     drawing the binary random number, unless scalar ``p`` is supplied, in which
     case ``input`` provides only the output shape, dtype, and device while each
     element is drawn from :math:`\text{Bernoulli}(p)`.
-    
+
     .. math::
-    
+
         \text{out}_i \sim \text{Bernoulli}(p_i), \quad
         P(\text{out}_i = 1) = p_i, \quad P(\text{out}_i = 0) = 1 - p_i
-    
+
     Parameters
     ----------
     input : Tensor
@@ -2837,13 +2835,13 @@ def bernoulli(
         elements.
     generator : lucid._C.engine.Generator, optional
         Explicit generator. Defaults to the global default.
-    
+
     Returns
     -------
     Tensor
         Tensor of the same shape, dtype, and device as ``input`` with values in
         :math:`\{0, 1\}`.
-    
+
     Examples
     --------
     >>> import lucid
@@ -2884,19 +2882,19 @@ def normal(mean: Tensor, std: Tensor, *, generator: _C_engine.Generator | None =
 def normal(mean: Tensor, std: _float = 1.0, *, generator: _C_engine.Generator | None = None) -> Tensor: ...
 @overload
 def normal(mean: _float, std: Tensor, *, generator: _C_engine.Generator | None = None) -> Tensor:
-    r"""    Return a tensor of samples drawn from a parametric normal distribution.
-    
+    r"""Return a tensor of samples drawn from a parametric normal distribution.
+
     Each element is drawn independently from $\mathcal{N}(\mu, \sigma^2)$:
-    
+
     .. math::
-    
+
         X_i \sim \mathcal{N}(\mu,\, \sigma^2), \quad
         f_X(x) = \frac{1}{\sigma\sqrt{2\pi}}\,
                  \exp\!\left(-\frac{(x-\mu)^2}{2\sigma^2}\right)
-    
+
     with mean $\mathbb{E}[X_i] = \mu$ and standard deviation
     $\sqrt{\operatorname{Var}[X_i]} = \sigma$.
-    
+
     Parameters
     ----------
     mean : float or Tensor, optional
@@ -2915,37 +2913,37 @@ def normal(mean: _float, std: Tensor, *, generator: _C_engine.Generator | None =
         Enable autograd tracking.  Default: ``False``.
     generator : lucid._C.engine.Generator, optional
         Explicit generator.  Defaults to the global default.
-    
+
     Returns
     -------
     Tensor
         Tensor of shape ``size`` with $\mathcal{N}(\mu, \sigma^2)$ samples.
-    
+
     Notes
     -----
     This is a convenience wrapper around `randn` with an affine shift:
-    
+
     .. math::
-    
+
         X = \mu + \sigma \cdot Z, \quad Z \sim \mathcal{N}(0, 1)
-    
+
     The output is therefore equivalent to
     ``mean + std * lucid.randn(*size, ...)``.
-    
+
     With a tensor ``mean`` or ``std`` it draws one sample per element of
     their broadcast shape, in the dtype they promote to, with no gradient to
     either; only ``generator=`` is taken besides.
-    
+
     **Weight initialisation** recipes commonly parameterise the normal
     distribution directly:
-    
+
     * **LeCun normal** (LeCun et al., 1998):
       $\sigma = \sqrt{1 / n_\text{in}}$
     * **Glorot normal** (Glorot & Bengio, 2010):
       $\sigma = \sqrt{2 / (n_\text{in} + n_\text{out})}$
     * **He normal** (He et al., 2015):
       $\sigma = \sqrt{2 / n_\text{in}}$
-    
+
     Examples
     --------
     >>> import lucid
@@ -2955,14 +2953,14 @@ def normal(mean: _float, std: Tensor, *, generator: _C_engine.Generator | None =
     True
     >>> abs(float(x.std()) - 2.0) < 0.2
     True
-    
+
     >>> lucid.normal(lucid.zeros(2, 3), lucid.ones(3)).shape  # per-element
     (2, 3)
     >>> lucid.normal(0.0, 1.0, (4,)).shape  # shape by position
     (4,)
-    
+
     He-normal initialisation for a Conv2d kernel:
-    
+
     >>> fan_in = 3 * 3 * 64          # kernel_h × kernel_w × C_in
     >>> w = lucid.normal(0.0, (2.0 / fan_in) ** 0.5, size=(128, 64, 3, 3))
     """
@@ -2975,18 +2973,18 @@ def rand_like(
     device: DeviceLike = None,
     requires_grad: _bool = False,
 ) -> Tensor:
-    r"""    Return a $U[0,1)$ random tensor with the same shape, dtype, and device as ``input``.
-    
+    r"""Return a $U[0,1)$ random tensor with the same shape, dtype, and device as ``input``.
+
     Equivalent to ``lucid.rand(t.shape, dtype=t.dtype, device=t.device)``,
     but infers metadata from an existing tensor so the caller need not
     repeat shape and type information.
-    
+
     Each element is drawn independently from
-    
+
     .. math::
-    
+
         X_i \sim U[0, 1)
-    
+
     Parameters
     ----------
     input : Tensor
@@ -3001,12 +2999,12 @@ def rand_like(
         Override the device.  Defaults to ``t.device``.
     requires_grad : bool, optional
         Enable autograd tracking.  Default: ``False``.
-    
+
     Returns
     -------
     Tensor
         Uniform random tensor shaped like ``input``.
-    
+
     Examples
     --------
     >>> import lucid
@@ -3014,7 +3012,7 @@ def rand_like(
     >>> noise = lucid.rand_like(x)
     >>> noise.shape, noise.device
     ((3, 4), device('metal'))
-    
+
     Notes
     -----
     The returned tensor mirrors ``input``'s ``shape``, ``dtype``, and
@@ -3033,18 +3031,18 @@ def randn_like(
     device: DeviceLike = None,
     requires_grad: _bool = False,
 ) -> Tensor:
-    r"""    Return a $\mathcal{N}(0,1)$ random tensor with the same shape, dtype, and device as ``input``.
-    
+    r"""Return a $\mathcal{N}(0,1)$ random tensor with the same shape, dtype, and device as ``input``.
+
     Equivalent to ``lucid.randn(t.shape, dtype=t.dtype, device=t.device)``,
     inferring all metadata from an existing tensor.
-    
+
     Each element is drawn independently from the standard normal:
-    
+
     .. math::
-    
+
         X_i \sim \mathcal{N}(0, 1), \quad
         f_X(x) = \frac{1}{\sqrt{2\pi}}\,e^{-x^2/2}
-    
+
     Parameters
     ----------
     input : Tensor
@@ -3059,28 +3057,28 @@ def randn_like(
         Override the device.  Defaults to ``t.device``.
     requires_grad : bool, optional
         Enable autograd tracking.  Default: ``False``.
-    
+
     Returns
     -------
     Tensor
         Standard-normal random tensor shaped like ``input``.
-    
+
     Notes
     -----
     A common pattern in **noise injection** regularisation is to add
     scaled Gaussian noise to activations or weights during training:
-    
+
     .. math::
-    
+
         \tilde{x} = x + \epsilon \cdot \mathcal{N}(0, I),
         \quad \epsilon \ll 1
-    
+
     ``randn_like`` makes this concise and device-safe:
-    
+
     .. code-block:: python
-    
+
         x_noisy = x + noise_scale * lucid.randn_like(x)
-    
+
     Examples
     --------
     >>> import lucid
@@ -3100,14 +3098,14 @@ def randint_like(
     device: DeviceLike = None,
     requires_grad: _bool = False,
 ) -> Tensor:
-    r"""    Return random integers in $[\text{low}, \text{high})$ shaped like ``input``.
-    
+    r"""Return random integers in $[\text{low}, \text{high})$ shaped like ``input``.
+
     Each element is drawn independently and uniformly from
     $\{l, l+1, \ldots, h-1\}$, as :func:`randint` draws them, in ``input``'s
     shape, dtype and device unless overridden.  Called with one bound by
     position, ``randint_like(x, 10)``, the bound is ``high`` and ``low`` is
     ``0``; ``low=`` alone is refused, as by the reference.
-    
+
     Parameters
     ----------
     input : Tensor
@@ -3127,13 +3125,13 @@ def randint_like(
         Override the device.  Defaults to ``input.device``.
     requires_grad : bool, optional
         Enable autograd tracking — floating dtypes only.  Default ``False``.
-    
+
     Returns
     -------
     Tensor
         Tensor of ``input``'s shape with whole-number values in
         $[\text{low}, \text{high})$.
-    
+
     Raises
     ------
     TypeError
@@ -3145,12 +3143,12 @@ def randint_like(
         its largest finite value (a ``RuntimeError`` and a ``ValueError``).
     NotImplementedError
         The result's dtype is complex.
-    
+
     Notes
     -----
     The integers are drawn as ``int64`` and cast to the result's dtype, so
     the draw is the same on either device whatever that dtype is.
-    
+
     Examples
     --------
     >>> import lucid
@@ -3173,17 +3171,17 @@ def randperm(
     device: DeviceLike = None,
     requires_grad: _bool = False,
 ) -> Tensor:
-    r"""    Return a uniformly random permutation of the integers $0, 1, \ldots, n-1$.
-    
+    r"""Return a uniformly random permutation of the integers $0, 1, \ldots, n-1$.
+
     Produces a rank-1 tensor containing a uniformly random element of
     $S_n$, the symmetric group of permutations on $n$ symbols.  Every
     one of the $n!$ orderings is equally likely:
-    
+
     .. math::
-    
+
         P(\sigma) = \frac{1}{n!}
         \quad \forall\; \sigma \in S_n
-    
+
     Parameters
     ----------
     n : int
@@ -3197,51 +3195,51 @@ def randperm(
         Target device — ``"cpu"`` or ``"metal"``.
     requires_grad : bool, optional
         Enable autograd tracking.  Default: ``False``.
-    
+
     Returns
     -------
     Tensor
         1-D integer tensor of shape ``(n,)`` containing a permutation of
         $\{0, 1, \ldots, n-1\}$.
-    
+
     Raises
     ------
     lucid._C.engine.InvalidArgument
         ``n`` is negative, or past what ``dtype`` holds exactly (int8: 128).
     NotImplementedError
         ``dtype`` is bool.
-    
+
     Notes
     -----
     The implementation uses the **lottery-ticket argsort trick**: assign
     each integer $k$ a uniform random key $u_k \sim U[0,1)$ and return
     the argsort of those keys:
-    
+
     .. math::
-    
+
         \pi = \operatorname{argsort}(u), \quad u_k \sim U[0,1)^n
-    
+
     This is equivalent to the Fisher–Yates shuffle in expectation and
     is more cache-friendly on SIMD hardware because the sort can be
     vectorised without branch-dependent swaps.
-    
+
     Examples
     --------
     >>> import lucid
     >>> _ = lucid.manual_seed(0)
     >>> sorted(lucid.randperm(5).tolist())   # every index exactly once
     [0, 1, 2, 3, 4]
-    
+
     Shuffle a dataset of 1024 examples in one line:
-    
+
     >>> data = lucid.randn(1024, 16)
     >>> idx = lucid.randperm(1024)
     >>> shuffled = data[idx]
     >>> shuffled.shape
     (1024, 16)
-    
+
     Edge cases:
-    
+
     >>> lucid.randperm(0).shape
     (0,)
     >>> lucid.randperm(1).tolist()
@@ -3251,30 +3249,30 @@ def randperm(
 
 # ── Math ops (registry-generated) ───────────────────────────────────────
 def neg(input: Tensor) -> Tensor:
-    r"""    Element-wise negation.
-    
+    r"""Element-wise negation.
+
     Returns the additive inverse of ``input``. Equivalent to ``-input``.
-    
+
     Parameters
     ----------
     input : Tensor
         Input tensor.
-    
+
     Returns
     -------
     Tensor
         Element-wise result with the same shape as ``input``.
-    
+
     Notes
     -----
     Mathematical definition:
-    
+
     .. math::
-    
+
         \text{out}_i = -\text{input}_i
-    
+
     Gradient: :math:`\partial \text{out}/\partial \text{input} = -1`.
-    
+
     Examples
     --------
     >>> import lucid
@@ -3284,34 +3282,34 @@ def neg(input: Tensor) -> Tensor:
     """
     ...
 def abs(input: Tensor) -> Tensor:
-    r"""    Element-wise absolute value.
-    
+    r"""Element-wise absolute value.
+
     Verbose alias of :func:`lucid.abs`, exposed for parity with reference
     frameworks that publish both ``abs`` and ``absolute`` spellings of the
     same operation.
-    
+
     Parameters
     ----------
     input : Tensor
         Input tensor. Any numeric dtype.
-    
+
     Returns
     -------
     Tensor
         Tensor of the same shape and dtype as ``input`` containing
         :math:`|x_i|` element-wise.
-    
+
     Notes
     -----
     Mathematical definition:
-    
+
     .. math::
-    
+
         \text{out}_i = |x_i|
-    
+
     The gradient is :math:`\operatorname{sign}(x_i)`; the sub-gradient at
     :math:`x_i = 0` is conventionally taken to be ``0``.
-    
+
     Examples
     --------
     >>> import lucid
@@ -3321,30 +3319,30 @@ def abs(input: Tensor) -> Tensor:
     """
     ...
 def sign(input: Tensor) -> Tensor:
-    r"""    Element-wise sign function.
-    
+    r"""Element-wise sign function.
+
     Returns ``-1`` for negative entries, ``0`` for zero, and ``+1`` for positive entries.
-    
+
     Parameters
     ----------
     input : Tensor
         Input tensor.
-    
+
     Returns
     -------
     Tensor
         Element-wise result with the same shape as ``input``.
-    
+
     Notes
     -----
     Mathematical definition:
-    
+
     .. math::
-    
+
         \text{out}_i = \mathrm{sgn}(\text{input}_i) = \begin{cases} -1 & x_i < 0 \\ 0 & x_i = 0 \\ +1 & x_i > 0 \end{cases}
-    
+
     Gradient is zero almost everywhere (treated as zero in autograd).
-    
+
     Examples
     --------
     >>> import lucid
@@ -3354,30 +3352,30 @@ def sign(input: Tensor) -> Tensor:
     """
     ...
 def exp(input: Tensor) -> Tensor:
-    r"""    Element-wise natural exponential.
-    
+    r"""Element-wise natural exponential.
+
     Computes the natural exponential function for each entry of ``input``.
-    
+
     Parameters
     ----------
     input : Tensor
         Input tensor.
-    
+
     Returns
     -------
     Tensor
         Element-wise result with the same shape as ``input``.
-    
+
     Notes
     -----
     Mathematical definition:
-    
+
     .. math::
-    
+
         \text{out}_i = e^{\text{input}_i}
-    
+
     Gradient: :math:`\partial \text{out}/\partial \text{input} = e^{x}`. May overflow to ``+inf`` for large inputs.
-    
+
     Examples
     --------
     >>> import lucid
@@ -3387,30 +3385,30 @@ def exp(input: Tensor) -> Tensor:
     """
     ...
 def log(input: Tensor) -> Tensor:
-    r"""    Element-wise natural logarithm.
-    
+    r"""Element-wise natural logarithm.
+
     Computes :math:`\ln(x)` for each entry. The input must be strictly positive; non-positive entries yield ``-inf`` or ``NaN``.
-    
+
     Parameters
     ----------
     input : Tensor
         Input tensor.
-    
+
     Returns
     -------
     Tensor
         Element-wise result with the same shape as ``input``.
-    
+
     Notes
     -----
     Mathematical definition:
-    
+
     .. math::
-    
+
         \text{out}_i = \ln(\text{input}_i), \quad \text{input}_i > 0
-    
+
     Gradient: :math:`\partial \text{out}/\partial \text{input} = 1/x`.
-    
+
     Examples
     --------
     >>> import lucid
@@ -3420,30 +3418,30 @@ def log(input: Tensor) -> Tensor:
     """
     ...
 def log2(input: Tensor) -> Tensor:
-    r"""    Element-wise base-2 logarithm.
-    
+    r"""Element-wise base-2 logarithm.
+
     Computes :math:`\log_2(x)` for each entry. The input must be strictly positive.
-    
+
     Parameters
     ----------
     input : Tensor
         Input tensor.
-    
+
     Returns
     -------
     Tensor
         Element-wise result with the same shape as ``input``.
-    
+
     Notes
     -----
     Mathematical definition:
-    
+
     .. math::
-    
+
         \text{out}_i = \log_2(\text{input}_i)
-    
+
     Gradient: :math:`1 / (x \ln 2)`.
-    
+
     Examples
     --------
     >>> import lucid
@@ -3453,30 +3451,30 @@ def log2(input: Tensor) -> Tensor:
     """
     ...
 def sqrt(input: Tensor) -> Tensor:
-    r"""    Element-wise square root.
-    
+    r"""Element-wise square root.
+
     Computes the non-negative square root of each entry. Negative inputs produce ``NaN``.
-    
+
     Parameters
     ----------
     input : Tensor
         Input tensor.
-    
+
     Returns
     -------
     Tensor
         Element-wise result with the same shape as ``input``.
-    
+
     Notes
     -----
     Mathematical definition:
-    
+
     .. math::
-    
+
         \text{out}_i = \sqrt{\text{input}_i}, \quad \text{input}_i \ge 0
-    
+
     Gradient: :math:`1 / (2 \sqrt{x})`. Diverges at ``x = 0``.
-    
+
     Examples
     --------
     >>> import lucid
@@ -3486,30 +3484,30 @@ def sqrt(input: Tensor) -> Tensor:
     """
     ...
 def square(input: Tensor) -> Tensor:
-    r"""    Element-wise square.
-    
+    r"""Element-wise square.
+
     Computes :math:`x^2` for each entry. Equivalent to ``input * input`` but typically evaluated in a single kernel.
-    
+
     Parameters
     ----------
     input : Tensor
         Input tensor.
-    
+
     Returns
     -------
     Tensor
         Element-wise result with the same shape as ``input``.
-    
+
     Notes
     -----
     Mathematical definition:
-    
+
     .. math::
-    
+
         \text{out}_i = \text{input}_i^{\,2}
-    
+
     Gradient: :math:`2x`.
-    
+
     Examples
     --------
     >>> import lucid
@@ -3519,30 +3517,30 @@ def square(input: Tensor) -> Tensor:
     """
     ...
 def reciprocal(input: Tensor) -> Tensor:
-    r"""    Element-wise multiplicative inverse.
-    
+    r"""Element-wise multiplicative inverse.
+
     Computes :math:`1/x` for each entry. Division by zero produces ``+/-inf``.
-    
+
     Parameters
     ----------
     input : Tensor
         Input tensor.
-    
+
     Returns
     -------
     Tensor
         Element-wise result with the same shape as ``input``.
-    
+
     Notes
     -----
     Mathematical definition:
-    
+
     .. math::
-    
+
         \text{out}_i = \frac{1}{\text{input}_i}
-    
+
     Gradient: :math:`-1 / x^{2}`.
-    
+
     Examples
     --------
     >>> import lucid
@@ -3552,30 +3550,30 @@ def reciprocal(input: Tensor) -> Tensor:
     """
     ...
 def floor(input: Tensor) -> Tensor:
-    r"""    Element-wise floor (round toward :math:`-\infty`).
-    
+    r"""Element-wise floor (round toward :math:`-\infty`).
+
     Returns the greatest integer-valued float less than or equal to each entry.
-    
+
     Parameters
     ----------
     input : Tensor
         Input tensor.
-    
+
     Returns
     -------
     Tensor
         Element-wise result with the same shape as ``input``.
-    
+
     Notes
     -----
     Mathematical definition:
-    
+
     .. math::
-    
+
         \text{out}_i = \lfloor \text{input}_i \rfloor
-    
+
     Gradient is zero almost everywhere and treated as zero in autograd.
-    
+
     Examples
     --------
     >>> import lucid
@@ -3585,30 +3583,30 @@ def floor(input: Tensor) -> Tensor:
     """
     ...
 def ceil(input: Tensor) -> Tensor:
-    r"""    Element-wise ceiling (round toward :math:`+\infty`).
-    
+    r"""Element-wise ceiling (round toward :math:`+\infty`).
+
     Returns the least integer-valued float greater than or equal to each entry.
-    
+
     Parameters
     ----------
     input : Tensor
         Input tensor.
-    
+
     Returns
     -------
     Tensor
         Element-wise result with the same shape as ``input``.
-    
+
     Notes
     -----
     Mathematical definition:
-    
+
     .. math::
-    
+
         \text{out}_i = \lceil \text{input}_i \rceil
-    
+
     Gradient is zero almost everywhere and treated as zero in autograd.
-    
+
     Examples
     --------
     >>> import lucid
@@ -3618,8 +3616,8 @@ def ceil(input: Tensor) -> Tensor:
     """
     ...
 def round(input: Tensor, *, decimals: _int = ...) -> Tensor:
-    r"""    Round to the nearest value, ties to even.
-    
+    r"""Round to the nearest value, ties to even.
+
     Parameters
     ----------
     input : Tensor
@@ -3627,12 +3625,12 @@ def round(input: Tensor, *, decimals: _int = ...) -> Tensor:
     decimals : int, optional
         Number of decimal places to keep; a negative value rounds to tens,
         hundreds and so on.  Default ``0``.
-    
+
     Returns
     -------
     Tensor
         Tensor of the shape, dtype and device of ``input``.
-    
+
     Examples
     --------
     >>> import lucid
@@ -3643,30 +3641,30 @@ def round(input: Tensor, *, decimals: _int = ...) -> Tensor:
     """
     ...
 def sin(input: Tensor) -> Tensor:
-    r"""    Element-wise sine (input in radians).
-    
+    r"""Element-wise sine (input in radians).
+
     Computes the sine of each entry treating the input as an angle in radians.
-    
+
     Parameters
     ----------
     input : Tensor
         Input tensor.
-    
+
     Returns
     -------
     Tensor
         Element-wise result with the same shape as ``input``.
-    
+
     Notes
     -----
     Mathematical definition:
-    
+
     .. math::
-    
+
         \text{out}_i = \sin(\text{input}_i)
-    
+
     Gradient: :math:`\cos(x)`.
-    
+
     Examples
     --------
     >>> import lucid
@@ -3676,30 +3674,30 @@ def sin(input: Tensor) -> Tensor:
     """
     ...
 def cos(input: Tensor) -> Tensor:
-    r"""    Element-wise cosine (input in radians).
-    
+    r"""Element-wise cosine (input in radians).
+
     Computes the cosine of each entry treating the input as an angle in radians.
-    
+
     Parameters
     ----------
     input : Tensor
         Input tensor.
-    
+
     Returns
     -------
     Tensor
         Element-wise result with the same shape as ``input``.
-    
+
     Notes
     -----
     Mathematical definition:
-    
+
     .. math::
-    
+
         \text{out}_i = \cos(\text{input}_i)
-    
+
     Gradient: :math:`-\sin(x)`.
-    
+
     Examples
     --------
     >>> import lucid
@@ -3709,30 +3707,30 @@ def cos(input: Tensor) -> Tensor:
     """
     ...
 def tan(input: Tensor) -> Tensor:
-    r"""    Element-wise tangent (input in radians).
-    
+    r"""Element-wise tangent (input in radians).
+
     Computes :math:`\tan(x)`. Diverges at odd multiples of :math:`\pi/2`.
-    
+
     Parameters
     ----------
     input : Tensor
         Input tensor.
-    
+
     Returns
     -------
     Tensor
         Element-wise result with the same shape as ``input``.
-    
+
     Notes
     -----
     Mathematical definition:
-    
+
     .. math::
-    
+
         \text{out}_i = \tan(\text{input}_i)
-    
+
     Gradient: :math:`1 / \cos^{2}(x) = 1 + \tan^{2}(x)`.
-    
+
     Examples
     --------
     >>> import lucid
@@ -3742,30 +3740,30 @@ def tan(input: Tensor) -> Tensor:
     """
     ...
 def arcsin(input: Tensor) -> Tensor:
-    r"""    Element-wise inverse sine in radians.
-    
+    r"""Element-wise inverse sine in radians.
+
     Computes :math:`\arcsin(x)` for entries in :math:`[-1, 1]`; out-of-domain values yield ``NaN``.
-    
+
     Parameters
     ----------
     input : Tensor
         Input tensor.
-    
+
     Returns
     -------
     Tensor
         Element-wise result with the same shape as ``input``.
-    
+
     Notes
     -----
     Mathematical definition:
-    
+
     .. math::
-    
+
         \text{out}_i = \arcsin(\text{input}_i), \quad \text{input}_i \in [-1, 1]
-    
+
     Result lies in :math:`[-\pi/2, \pi/2]`. Gradient: :math:`1 / \sqrt{1 - x^{2}}`.
-    
+
     Examples
     --------
     >>> import lucid
@@ -3775,30 +3773,30 @@ def arcsin(input: Tensor) -> Tensor:
     """
     ...
 def arccos(input: Tensor) -> Tensor:
-    r"""    Element-wise inverse cosine in radians.
-    
+    r"""Element-wise inverse cosine in radians.
+
     Computes :math:`\arccos(x)` for entries in :math:`[-1, 1]`; out-of-domain values yield ``NaN``.
-    
+
     Parameters
     ----------
     input : Tensor
         Input tensor.
-    
+
     Returns
     -------
     Tensor
         Element-wise result with the same shape as ``input``.
-    
+
     Notes
     -----
     Mathematical definition:
-    
+
     .. math::
-    
+
         \text{out}_i = \arccos(\text{input}_i), \quad \text{input}_i \in [-1, 1]
-    
+
     Result lies in :math:`[0, \pi]`. Gradient: :math:`-1 / \sqrt{1 - x^{2}}`.
-    
+
     Examples
     --------
     >>> import lucid
@@ -3808,30 +3806,30 @@ def arccos(input: Tensor) -> Tensor:
     """
     ...
 def arctan(input: Tensor) -> Tensor:
-    r"""    Element-wise inverse tangent in radians.
-    
+    r"""Element-wise inverse tangent in radians.
+
     Computes :math:`\arctan(x)`. Always returns a value in :math:`(-\pi/2, \pi/2)`.
-    
+
     Parameters
     ----------
     input : Tensor
         Input tensor.
-    
+
     Returns
     -------
     Tensor
         Element-wise result with the same shape as ``input``.
-    
+
     Notes
     -----
     Mathematical definition:
-    
+
     .. math::
-    
+
         \text{out}_i = \arctan(\text{input}_i)
-    
+
     Gradient: :math:`1 / (1 + x^{2})`. For two-argument quadrant-aware arctan, use :func:`atan2`.
-    
+
     Examples
     --------
     >>> import lucid
@@ -3841,30 +3839,30 @@ def arctan(input: Tensor) -> Tensor:
     """
     ...
 def sinh(input: Tensor) -> Tensor:
-    r"""    Element-wise hyperbolic sine.
-    
+    r"""Element-wise hyperbolic sine.
+
     Computes :math:`\sinh(x) = (e^{x} - e^{-x}) / 2` for each entry.
-    
+
     Parameters
     ----------
     input : Tensor
         Input tensor.
-    
+
     Returns
     -------
     Tensor
         Element-wise result with the same shape as ``input``.
-    
+
     Notes
     -----
     Mathematical definition:
-    
+
     .. math::
-    
+
         \text{out}_i = \sinh(x_i) = \frac{e^{x_i} - e^{-x_i}}{2}
-    
+
     Gradient: :math:`\cosh(x)`. May overflow for large ``|x|``.
-    
+
     Examples
     --------
     >>> import lucid
@@ -3874,30 +3872,30 @@ def sinh(input: Tensor) -> Tensor:
     """
     ...
 def cosh(input: Tensor) -> Tensor:
-    r"""    Element-wise hyperbolic cosine.
-    
+    r"""Element-wise hyperbolic cosine.
+
     Computes :math:`\cosh(x) = (e^{x} + e^{-x}) / 2` for each entry. Always :math:`\ge 1`.
-    
+
     Parameters
     ----------
     input : Tensor
         Input tensor.
-    
+
     Returns
     -------
     Tensor
         Element-wise result with the same shape as ``input``.
-    
+
     Notes
     -----
     Mathematical definition:
-    
+
     .. math::
-    
+
         \text{out}_i = \cosh(x_i) = \frac{e^{x_i} + e^{-x_i}}{2}
-    
+
     Gradient: :math:`\sinh(x)`.
-    
+
     Examples
     --------
     >>> import lucid
@@ -3907,30 +3905,30 @@ def cosh(input: Tensor) -> Tensor:
     """
     ...
 def tanh(input: Tensor) -> Tensor:
-    r"""    Element-wise hyperbolic tangent.
-    
+    r"""Element-wise hyperbolic tangent.
+
     Saturating activation mapping the real line into :math:`(-1, 1)`.
-    
+
     Parameters
     ----------
     input : Tensor
         Input tensor.
-    
+
     Returns
     -------
     Tensor
         Element-wise result with the same shape as ``input``.
-    
+
     Notes
     -----
     Mathematical definition:
-    
+
     .. math::
-    
+
         \text{out}_i = \tanh(x_i) = \frac{e^{x_i} - e^{-x_i}}{e^{x_i} + e^{-x_i}}
-    
+
     Gradient: :math:`1 - \tanh^{2}(x)`. Common activation in RNNs.
-    
+
     Examples
     --------
     >>> import lucid
@@ -3940,30 +3938,30 @@ def tanh(input: Tensor) -> Tensor:
     """
     ...
 def relu(input: Tensor) -> Tensor:
-    r"""    Element-wise rectified linear unit.
-    
+    r"""Element-wise rectified linear unit.
+
     Returns the positive part of each entry, zeroing out negatives.
-    
+
     Parameters
     ----------
     input : Tensor
         Input tensor.
-    
+
     Returns
     -------
     Tensor
         Element-wise result with the same shape as ``input``.
-    
+
     Notes
     -----
     Mathematical definition:
-    
+
     .. math::
-    
+
         \text{out}_i = \max(0, \text{input}_i)
-    
+
     Sub-gradient at :math:`x = 0` is conventionally taken as zero. Standard activation in CNNs / MLPs.
-    
+
     Examples
     --------
     >>> import lucid
@@ -3973,30 +3971,30 @@ def relu(input: Tensor) -> Tensor:
     """
     ...
 def sigmoid(input: Tensor) -> Tensor:
-    r"""    Element-wise logistic sigmoid.
-    
+    r"""Element-wise logistic sigmoid.
+
     Squashes the real line into :math:`(0, 1)`. Often used for binary classification heads.
-    
+
     Parameters
     ----------
     input : Tensor
         Input tensor.
-    
+
     Returns
     -------
     Tensor
         Element-wise result with the same shape as ``input``.
-    
+
     Notes
     -----
     Mathematical definition:
-    
+
     .. math::
-    
+
         \text{out}_i = \sigma(x_i) = \frac{1}{1 + e^{-x_i}}
-    
+
     Gradient: :math:`\sigma(x)(1 - \sigma(x))`. Numerically stable for large negative ``x`` via the engine implementation.
-    
+
     Examples
     --------
     >>> import lucid
@@ -4006,36 +4004,36 @@ def sigmoid(input: Tensor) -> Tensor:
     """
     ...
 def selu(input: Tensor) -> Tensor:
-    r"""    Scaled exponential linear unit, element-wise.
-    
+    r"""Scaled exponential linear unit, element-wise.
+
     Parameters
     ----------
     input : Tensor
         Floating-point tensor.
-    
+
     Returns
     -------
     Tensor
         Tensor of the shape, dtype and device of ``input``.
-    
+
     Raises
     ------
     NotImplementedError
         If ``input`` has an integer or bool dtype.
-    
+
     Notes
     -----
     .. math::
-    
+
         \text{selu}(x) = \lambda
         \begin{cases}
             x, & x > 0, \\
             \alpha (e^x - 1), & x \le 0,
         \end{cases}
-    
+
     with :math:`\lambda \approx 1.0507` and :math:`\alpha \approx 1.6733`.
     The module form is :class:`lucid.nn.SELU`.
-    
+
     Examples
     --------
     >>> import lucid
@@ -4045,19 +4043,19 @@ def selu(input: Tensor) -> Tensor:
     """
     ...
 def ravel(input: Tensor) -> Tensor:
-    r"""    Flatten ``input`` to one dimension.
-    
+    r"""Flatten ``input`` to one dimension.
+
     Parameters
     ----------
     input : Tensor
         Input tensor.
-    
+
     Returns
     -------
     Tensor
         One-dimensional tensor of the elements in row-major order.  A contiguous
         ``input`` gives a view that shares its storage, on either device.
-    
+
     Examples
     --------
     >>> import lucid
@@ -4066,22 +4064,22 @@ def ravel(input: Tensor) -> Tensor:
     """
     ...
 def contiguous(input: Tensor) -> Tensor:
-    r"""    Return a tensor with C-contiguous (row-major) memory layout.
-    
+    r"""Return a tensor with C-contiguous (row-major) memory layout.
+
     If ``input`` is already contiguous this is a no-op and returns the
     same tensor; otherwise a fresh buffer is allocated and the data is
     copied into row-major order.
-    
+
     Parameters
     ----------
     input : Tensor
         Possibly non-contiguous source.
-    
+
     Returns
     -------
     Tensor
         Contiguous tensor with identical shape, dtype, device and values.
-    
+
     Notes
     -----
     Operations that rely on stride assumptions (e.g. :func:`view`,
@@ -4089,7 +4087,7 @@ def contiguous(input: Tensor) -> Tensor:
     :func:`contiguous` after a sequence of stride-changing ops
     (:func:`transpose`, :func:`permute`, :func:`expand`) is the canonical
     fix when downstream ops complain.
-    
+
     Examples
     --------
     >>> import lucid
@@ -4101,10 +4099,10 @@ def contiguous(input: Tensor) -> Tensor:
     """
     ...
 def add(input: Tensor, other: Tensor | Scalar, *, alpha: Scalar = ...) -> Tensor:
-    r"""    Element-wise addition with broadcasting and dtype promotion.
-    
+    r"""Element-wise addition with broadcasting and dtype promotion.
+
     Computes ``input + other`` element-wise. Scalars are promoted to a tensor of matching dtype; tensors with different shapes are broadcast following the standard rules. Mixed-dtype operands are promoted to their common type prior to the operation.
-    
+
     Parameters
     ----------
     input : Tensor
@@ -4113,23 +4111,23 @@ def add(input: Tensor, other: Tensor | Scalar, *, alpha: Scalar = ...) -> Tensor
         Right operand. Broadcasts against ``input`` following the standard
         broadcasting rules; Python scalars are promoted to a tensor of matching
         dtype.
-    
+
     Returns
     -------
     Tensor
         Element-wise result with shape ``broadcast(input.shape, other.shape)`` and
         dtype determined by the usual type-promotion rules.
-    
+
     Notes
     -----
     Mathematical definition:
-    
+
     .. math::
-    
+
         \text{out}_i = \text{input}_i + \text{other}_i
-    
+
     Autograd: gradient flows back to both operands as the identity (:math:`\partial \text{out}/\partial \text{input} = 1`, :math:`\partial \text{out}/\partial \text{other} = 1`), with broadcasted dimensions summed.
-    
+
     Examples
     --------
     >>> import lucid
@@ -4140,10 +4138,10 @@ def add(input: Tensor, other: Tensor | Scalar, *, alpha: Scalar = ...) -> Tensor
     """
     ...
 def sub(input: Tensor, other: Tensor | Scalar, *, alpha: Scalar = ...) -> Tensor:
-    r"""    Element-wise subtraction with broadcasting and dtype promotion.
-    
+    r"""Element-wise subtraction with broadcasting and dtype promotion.
+
     Computes ``input - other`` element-wise. Broadcasting and dtype promotion follow the standard rules.
-    
+
     Parameters
     ----------
     input : Tensor
@@ -4152,23 +4150,23 @@ def sub(input: Tensor, other: Tensor | Scalar, *, alpha: Scalar = ...) -> Tensor
         Right operand. Broadcasts against ``input`` following the standard
         broadcasting rules; Python scalars are promoted to a tensor of matching
         dtype.
-    
+
     Returns
     -------
     Tensor
         Element-wise result with shape ``broadcast(input.shape, other.shape)`` and
         dtype determined by the usual type-promotion rules.
-    
+
     Notes
     -----
     Mathematical definition:
-    
+
     .. math::
-    
+
         \text{out}_i = \text{input}_i - \text{other}_i
-    
+
     Autograd: :math:`\partial \text{out}/\partial \text{input} = 1`, :math:`\partial \text{out}/\partial \text{other} = -1`.
-    
+
     Examples
     --------
     >>> import lucid
@@ -4179,10 +4177,10 @@ def sub(input: Tensor, other: Tensor | Scalar, *, alpha: Scalar = ...) -> Tensor
     """
     ...
 def mul(input: Tensor, other: Tensor | Scalar) -> Tensor:
-    r"""    Element-wise multiplication (Hadamard product) with broadcasting.
-    
+    r"""Element-wise multiplication (Hadamard product) with broadcasting.
+
     Computes ``input * other`` element-wise. For matrix multiplication see :func:`matmul` / :func:`mm`.
-    
+
     Parameters
     ----------
     input : Tensor
@@ -4191,23 +4189,23 @@ def mul(input: Tensor, other: Tensor | Scalar) -> Tensor:
         Right operand. Broadcasts against ``input`` following the standard
         broadcasting rules; Python scalars are promoted to a tensor of matching
         dtype.
-    
+
     Returns
     -------
     Tensor
         Element-wise result with shape ``broadcast(input.shape, other.shape)`` and
         dtype determined by the usual type-promotion rules.
-    
+
     Notes
     -----
     Mathematical definition:
-    
+
     .. math::
-    
+
         \text{out}_i = \text{input}_i \cdot \text{other}_i
-    
+
     Autograd: :math:`\partial \text{out}/\partial \text{input} = \text{other}`, :math:`\partial \text{out}/\partial \text{other} = \text{input}`.
-    
+
     Examples
     --------
     >>> import lucid
@@ -4218,10 +4216,10 @@ def mul(input: Tensor, other: Tensor | Scalar) -> Tensor:
     """
     ...
 def div(input: Tensor, other: Tensor | Scalar, *, rounding_mode: str | None = ...) -> Tensor:
-    r"""    Element-wise division with broadcasting and dtype promotion, rounded as asked.
-    
+    r"""Element-wise division with broadcasting and dtype promotion, rounded as asked.
+
     Computes ``input / other`` element-wise.  With ``rounding_mode=None`` (true division) integer operands are promoted to a floating-point dtype, and division by zero produces ``+/-inf`` or ``NaN`` according to IEEE 754.  ``rounding_mode="trunc"`` rounds the quotient toward zero and ``"floor"`` toward negative infinity (:func:`lucid.floor_divide`); both keep an integer dtype for integer operands.
-    
+
     Parameters
     ----------
     input : Tensor
@@ -4232,13 +4230,13 @@ def div(input: Tensor, other: Tensor | Scalar, *, rounding_mode: str | None = ..
         dtype.
     rounding_mode : {None, "trunc", "floor"}, optional
         How the quotient is rounded.  Default ``None``: not at all.
-    
+
     Returns
     -------
     Tensor
         Element-wise result with shape ``broadcast(input.shape, other.shape)`` and
         dtype determined by the usual type-promotion rules.
-    
+
     Raises
     ------
     RuntimeError
@@ -4248,21 +4246,21 @@ def div(input: Tensor, other: Tensor | Scalar, *, rounding_mode: str | None = ..
         A bool or complex operand with a ``rounding_mode``.
     lucid._C.engine.InvalidArgument
         Any other ``rounding_mode``.
-    
+
     Notes
     -----
     Mathematical definition:
-    
+
     .. math::
-    
+
         \text{out}_i = \frac{\text{input}_i}{\text{other}_i}, \quad
         \operatorname{trunc}\left(\frac{\text{input}_i}{\text{other}_i}\right), \quad
         \left\lfloor \frac{\text{input}_i}{\text{other}_i} \right\rfloor
-    
+
     for ``None``, ``"trunc"`` and ``"floor"``.  ``"floor"`` is the exact floor of the real quotient; ``"trunc"`` truncates the rounded float quotient, so ``1.0 / 0.1`` truncates to ``10`` while it floors to ``9``, as in the reference.  An integer quotient is exact in both modes.
-    
+
     Autograd: :math:`\partial \text{out}/\partial \text{input} = 1/\text{other}`, :math:`\partial \text{out}/\partial \text{other} = -\text{input}/\text{other}^{2}`; a rounded quotient has a zero gradient.
-    
+
     Examples
     --------
     >>> import lucid
@@ -4277,25 +4275,25 @@ def div(input: Tensor, other: Tensor | Scalar, *, rounding_mode: str | None = ..
     """
     ...
 def pow(input: Tensor, exponent: Tensor | Scalar) -> Tensor:
-    r"""    Raise ``input`` to the power ``exponent``, element-wise.
-    
+    r"""Raise ``input`` to the power ``exponent``, element-wise.
+
     Parameters
     ----------
     input : Tensor or number
         Base.
     exponent : Tensor or number
         Exponent.  The two broadcast together.
-    
+
     Returns
     -------
     Tensor
         Element-wise power.  Two integer operands give an integer result.
-    
+
     Raises
     ------
     RuntimeError
         If an integer is raised to a negative integer power.
-    
+
     Examples
     --------
     >>> import lucid
@@ -4306,10 +4304,10 @@ def pow(input: Tensor, exponent: Tensor | Scalar) -> Tensor:
     """
     ...
 def maximum(input: Tensor, other: Tensor | Scalar) -> Tensor:
-    r"""    Element-wise maximum with broadcasting.
-    
+    r"""Element-wise maximum with broadcasting.
+
     Returns the larger of the two operands at each position. NaN propagates: if either entry is NaN the result is NaN.
-    
+
     Parameters
     ----------
     input : Tensor
@@ -4318,23 +4316,23 @@ def maximum(input: Tensor, other: Tensor | Scalar) -> Tensor:
         Right operand. Broadcasts against ``input`` following the standard
         broadcasting rules; Python scalars are promoted to a tensor of matching
         dtype.
-    
+
     Returns
     -------
     Tensor
         Element-wise result with shape ``broadcast(input.shape, other.shape)`` and
         dtype determined by the usual type-promotion rules.
-    
+
     Notes
     -----
     Mathematical definition:
-    
+
     .. math::
-    
+
         \text{out}_i = \max(\text{input}_i, \text{other}_i)
-    
+
     Gradient flows to whichever operand achieves the maximum; ties are split arbitrarily.
-    
+
     Examples
     --------
     >>> import lucid
@@ -4345,10 +4343,10 @@ def maximum(input: Tensor, other: Tensor | Scalar) -> Tensor:
     """
     ...
 def minimum(input: Tensor, other: Tensor | Scalar) -> Tensor:
-    r"""    Element-wise minimum with broadcasting.
-    
+    r"""Element-wise minimum with broadcasting.
+
     Returns the smaller of the two operands at each position. NaN propagates: if either entry is NaN the result is NaN.
-    
+
     Parameters
     ----------
     input : Tensor
@@ -4357,23 +4355,23 @@ def minimum(input: Tensor, other: Tensor | Scalar) -> Tensor:
         Right operand. Broadcasts against ``input`` following the standard
         broadcasting rules; Python scalars are promoted to a tensor of matching
         dtype.
-    
+
     Returns
     -------
     Tensor
         Element-wise result with shape ``broadcast(input.shape, other.shape)`` and
         dtype determined by the usual type-promotion rules.
-    
+
     Notes
     -----
     Mathematical definition:
-    
+
     .. math::
-    
+
         \text{out}_i = \min(\text{input}_i, \text{other}_i)
-    
+
     Gradient flows to whichever operand achieves the minimum; ties are split arbitrarily.
-    
+
     Examples
     --------
     >>> import lucid
@@ -4384,27 +4382,27 @@ def minimum(input: Tensor, other: Tensor | Scalar) -> Tensor:
     """
     ...
 def floor_divide(input: Tensor, other: Tensor | Scalar) -> Tensor:
-    r"""    Divide and round the quotient toward negative infinity.
-    
+    r"""Divide and round the quotient toward negative infinity.
+
     Equal to ``lucid.div(input, other, rounding_mode="floor")``.
-    
+
     Parameters
     ----------
     input : Tensor or number
         Numerator.
     other : Tensor or number
         Denominator.  The two broadcast together.
-    
+
     Returns
     -------
     Tensor
         Floored quotient; two integer operands give an integer result.
-    
+
     Raises
     ------
     RuntimeError
         On the CPU, if an integer is divided by zero.
-    
+
     Examples
     --------
     >>> import lucid
@@ -4413,11 +4411,11 @@ def floor_divide(input: Tensor, other: Tensor | Scalar) -> Tensor:
     """
     ...
 def matmul(input: Tensor, other: Tensor | Scalar) -> Tensor:
-    r"""    Matrix product with full broadcasting semantics.
-    
+    r"""Matrix product with full broadcasting semantics.
+
     Implements general matrix multiplication following the standard broadcasting
     rules:
-    
+
     * If both inputs are 1-D, the result is the scalar dot product.
     * If both inputs are 2-D, the result is the standard matrix product.
     * If either input is 1-D it is temporarily promoted to 2-D by prepending /
@@ -4425,7 +4423,7 @@ def matmul(input: Tensor, other: Tensor | Scalar) -> Tensor:
     * If either input has more than two dimensions, the leading batch dimensions
       are broadcast against each other and matmul is performed on the trailing
       two axes.
-    
+
     Parameters
     ----------
     input : Tensor
@@ -4433,25 +4431,25 @@ def matmul(input: Tensor, other: Tensor | Scalar) -> Tensor:
     other : Tensor or scalar
         Right operand. Shape ``(..., k, m)`` or ``(k,)``. Must be contraction-compatible
         with ``input``.
-    
+
     Returns
     -------
     Tensor
         Matrix product with shape ``broadcast(batch_input, batch_other) + (n, m)``
         after removing any axes inserted during 1-D promotion.
-    
+
     Notes
     -----
     Mathematical definition for 2-D operands of shapes ``(n, k)`` and ``(k, m)``:
-    
+
     .. math::
-    
+
         \mathbf{C}_{ij} = \sum_{r=1}^{k} \mathbf{A}_{ir}\,\mathbf{B}_{rj}
-    
+
     Autograd: :math:`\partial L / \partial A = (\partial L / \partial C) B^{\top}`,
     :math:`\partial L / \partial B = A^{\top} (\partial L / \partial C)`, with batch
     dimensions handled via broadcasting and reduction.
-    
+
     Examples
     --------
     >>> import lucid
@@ -4462,34 +4460,34 @@ def matmul(input: Tensor, other: Tensor | Scalar) -> Tensor:
     """
     ...
 def cumsum(input: Tensor, dim: _int = ..., *, dtype: DTypeLike | None = ...) -> Tensor:
-    r"""    Return the cumulative sum of elements along ``dim``.
-    
+    r"""Return the cumulative sum of elements along ``dim``.
+
     The ``i``-th output along ``dim`` is the sum of all input values at
     positions ``0..i`` inclusive.  Useful for computing running totals,
     integration on discrete grids, and constructing offset/index buffers.
-    
+
     Parameters
     ----------
     input : Tensor
         Source tensor.
     dim : DimLike
         Dimension along which to accumulate.
-    
+
     Returns
     -------
     Tensor
         Same shape and dtype as ``input``.
-    
+
     Notes
     -----
     .. math::
-    
+
         y_i \;=\; \sum_{k=0}^{i} x_k .
-    
+
     Floating-point accumulation is performed left-to-right with naive
     summation — for very long inputs a Kahan-compensated reduction may
     yield smaller error but is not used here for performance reasons.
-    
+
     Examples
     --------
     >>> import lucid
@@ -4499,35 +4497,35 @@ def cumsum(input: Tensor, dim: _int = ..., *, dtype: DTypeLike | None = ...) -> 
     """
     ...
 def cumprod(input: Tensor, dim: _int = ..., *, dtype: DTypeLike | None = ...) -> Tensor:
-    r"""    Return the cumulative product of elements along ``dim``.
-    
+    r"""Return the cumulative product of elements along ``dim``.
+
     Produces a tensor of the same shape as the input whose ``i``-th element
     along ``dim`` is the product of all input elements up to and including
     position ``i``.  This is the *prefix product* and is the multiplicative
     analogue of :func:`cumsum`.
-    
+
     Parameters
     ----------
     input : Tensor
         Source tensor.
     dim : DimLike
         Dimension along which to accumulate.
-    
+
     Returns
     -------
     Tensor
         Same shape as ``input``.
-    
+
     Notes
     -----
     .. math::
-    
+
         y_i \;=\; \prod_{k=0}^{i} x_k .
-    
+
     The reduction is *not* numerically stable for long sequences of values
     much greater than 1 (overflow) or much less than 1 (underflow); consider
     accumulating in log-space when range is large.
-    
+
     Examples
     --------
     >>> import lucid
@@ -4537,15 +4535,15 @@ def cumprod(input: Tensor, dim: _int = ..., *, dtype: DTypeLike | None = ...) ->
     """
     ...
 def cummax(input: Tensor, dim: _int = ...) -> _ValuesIndices[Tensor]:
-    r"""    Running maximum along one dimension, with the positions.
-    
+    r"""Running maximum along one dimension, with the positions.
+
     Parameters
     ----------
     input : Tensor
         Input tensor.
     dim : int, optional
         Dimension to scan.  Default ``-1``.
-    
+
     Returns
     -------
     values : Tensor
@@ -4553,7 +4551,7 @@ def cummax(input: Tensor, dim: _int = ...) -> _ValuesIndices[Tensor]:
         of ``input``.
     indices : Tensor
         ``int64`` position along ``dim`` where that maximum was found.
-    
+
     Examples
     --------
     >>> import lucid
@@ -4565,30 +4563,30 @@ def cummax(input: Tensor, dim: _int = ...) -> _ValuesIndices[Tensor]:
     """
     ...
 def cummin(input: Tensor, dim: _int = ...) -> _ValuesIndices[Tensor]:
-    r"""    Return the running minimum and indices of ``input`` along ``dim``.
-    
+    r"""Return the running minimum and indices of ``input`` along ``dim``.
+
     Output ``i`` along ``dim`` is the minimum of elements ``0..i`` and the
     index along ``dim`` where that running minimum was reached (on ties, the
     latest index).
-    
+
     Parameters
     ----------
     input : Tensor
         Source tensor.
     dim : int, default -1
         Dimension to scan along.
-    
+
     Returns
     -------
     _ValuesIndices[Tensor]
         A ``(values, indices)`` pair with ``.values`` and ``.indices``
         attributes.
-    
+
     Notes
     -----
     The gradient of output ``i`` flows to the element that set the running
     minimum at step ``i``; differentiable twice.
-    
+
     Examples
     --------
     >>> import lucid
@@ -4598,24 +4596,24 @@ def cummin(input: Tensor, dim: _int = ...) -> _ValuesIndices[Tensor]:
     """
     ...
 def erf(input: Tensor) -> Tensor:
-    r"""    Gauss error function, element-wise.
-    
+    r"""Gauss error function, element-wise.
+
     Parameters
     ----------
     input : Tensor
         Input tensor.  An integer tensor gives a floating result.
-    
+
     Returns
     -------
     Tensor
         Values in :math:`[-1, 1]`, of the shape and device of ``input``.
-    
+
     Notes
     -----
     .. math::
-    
+
         \operatorname{erf}(x) = \frac{2}{\sqrt{\pi}} \int_0^x e^{-t^2} \, dt
-    
+
     Examples
     --------
     >>> import lucid
@@ -4624,20 +4622,20 @@ def erf(input: Tensor) -> Tensor:
     """
     ...
 def erfinv(input: Tensor) -> Tensor:
-    r"""    Inverse error function, element-wise.
-    
+    r"""Inverse error function, element-wise.
+
     Parameters
     ----------
     input : Tensor
         Values in :math:`[-1, 1]`.
-    
+
     Returns
     -------
     Tensor
         ``y`` with :math:`\operatorname{erf}(y) = x`, of the shape and device of
         ``input``.  The ends ``1`` and ``-1`` give ``inf`` and ``-inf``; a value
         outside the interval gives ``nan``.
-    
+
     Examples
     --------
     >>> import lucid
@@ -4646,18 +4644,18 @@ def erfinv(input: Tensor) -> Tensor:
     """
     ...
 def trace(input: Tensor) -> Tensor:
-    r"""    Sum of the main diagonal of a 2-D tensor.
-    
+    r"""Sum of the main diagonal of a 2-D tensor.
+
     Parameters
     ----------
     input : Tensor
         A 2-D tensor; it need not be square.
-    
+
     Returns
     -------
     Tensor
         0-d tensor holding :math:`\sum_i \text{input}[i, i]`.
-    
+
     Examples
     --------
     >>> import lucid
@@ -4666,35 +4664,35 @@ def trace(input: Tensor) -> Tensor:
     """
     ...
 def reshape(input: Tensor, shape: _int | Sequence[_int]) -> Tensor:
-    r"""    Reshape a tensor to ``shape``.
-    
+    r"""Reshape a tensor to ``shape``.
+
     The total number of elements must match
     (:math:`\prod \text{shape} = \text{numel}`).  Exactly one entry may
     be ``-1``, inferred from the remaining sizes.
-    
+
     On the CPU a dense ``input`` is viewed, not copied: the result reads
     the same buffer, so an in-place write to either reaches the other.
     On metal the result is a copy.
-    
+
     Parameters
     ----------
     input : Tensor
         Source tensor.
     shape : int or sequence of int
         Target shape.  Exactly one entry may be ``-1`` (auto-inferred).
-    
+
     Returns
     -------
     Tensor
         Tensor of the requested shape — a view of ``input`` on the CPU,
         a copy on metal.
-    
+
     Notes
     -----
     :func:`view` behaves the same way, and neither ever refuses a layout:
     a CPU input that is not contiguous — a transpose, a column slice — is
     copied, unless the new shape only adds or drops size-1 axes.
-    
+
     Examples
     --------
     >>> import lucid
@@ -4704,31 +4702,31 @@ def reshape(input: Tensor, shape: _int | Sequence[_int]) -> Tensor:
     """
     ...
 def unsqueeze(input: Tensor, dim: DimLike) -> Tensor:
-    r"""    Insert a new size-1 dimension at position ``dim``.
-    
+    r"""Insert a new size-1 dimension at position ``dim``.
+
     The output has rank ``input.ndim + 1``.  Negative ``dim`` indexes from
     the right (after the new axis is added), so ``unsqueeze(x, -1)``
     appends a trailing axis.
-    
+
     Parameters
     ----------
     input : Tensor
         Source tensor.
     dim : DimLike
         Position of the inserted axis.
-    
+
     Returns
     -------
     Tensor
         ``input`` with an extra size-1 axis — a view of it on the CPU, a
         copy on metal.
-    
+
     Notes
     -----
     Inverse of :func:`squeeze` (when ``squeeze`` is called with the same
     ``dim``).  Pair with :func:`expand` to broadcast scalars or vectors
     into higher-rank shapes.
-    
+
     Examples
     --------
     >>> import lucid
@@ -4738,12 +4736,12 @@ def unsqueeze(input: Tensor, dim: DimLike) -> Tensor:
     """
     ...
 def flatten(input: Tensor, start_dim: _int = ..., end_dim: _int = ...) -> Tensor:
-    r"""    Collapse a contiguous range of dimensions into a single dim.
-    
+    r"""Collapse a contiguous range of dimensions into a single dim.
+
     All dimensions from ``start_dim`` to ``end_dim`` (inclusive) are
     merged into one, preserving row-major order of the original elements.
     Often used to feed a feature map into a fully-connected head.
-    
+
     Parameters
     ----------
     input : Tensor
@@ -4752,19 +4750,19 @@ def flatten(input: Tensor, start_dim: _int = ..., end_dim: _int = ...) -> Tensor
         First dimension to flatten.
     end_dim : int, default -1
         Last dimension to flatten (inclusive).
-    
+
     Returns
     -------
     Tensor
         Tensor whose rank is reduced by ``end_dim - start_dim``.
-    
+
     Notes
     -----
     The merged dim has size
     :math:`\prod_{k=\text{start}}^{\text{end}} \text{shape}[k]`.  The
     result is a view of ``input`` on the CPU — an in-place write to
     either reaches the other — and a copy on metal.
-    
+
     Examples
     --------
     >>> import lucid
@@ -4776,32 +4774,32 @@ def flatten(input: Tensor, start_dim: _int = ..., end_dim: _int = ...) -> Tensor
     """
     ...
 def permute(input: Tensor, dims: _int | Sequence[_int]) -> Tensor:
-    r"""    Return ``input`` with its dimensions rearranged.
-    
+    r"""Return ``input`` with its dimensions rearranged.
+
     The argument ``dims`` is a permutation of ``range(input.ndim)`` — the
     returned tensor's axis ``i`` corresponds to ``input``'s axis
     ``dims[i]``.  On the CPU the result is a view of ``input``'s buffer
     with its strides permuted — no data moves, and a write through it
     reaches ``input``; on metal the data is copied into the new order.
-    
+
     Parameters
     ----------
     input : Tensor
         Source tensor.
     dims : int or sequence of int
         Permutation of the input axes.
-    
+
     Returns
     -------
     Tensor
         ``input`` with its axes in the new order — a view on the CPU, a
         contiguous copy on metal.
-    
+
     Notes
     -----
     :func:`transpose` is the rank-2 special case.  :func:`movedim`
     expresses the same operation when only a few axes move.
-    
+
     Examples
     --------
     >>> import lucid
@@ -4811,39 +4809,39 @@ def permute(input: Tensor, dims: _int | Sequence[_int]) -> Tensor:
     """
     ...
 def transpose(input: Tensor, dim0: _int | None = ..., dim1: _int | None = ...) -> Tensor:
-    r"""    Reverse the axes of ``input``, or swap the two named.
-    
+    r"""Reverse the axes of ``input``, or swap the two named.
+
     Without axes this is NumPy's ``transpose``: the order of every axis is
     reversed, which for a 2-D tensor is the matrix transpose (``.T`` is the
     same; ``.mT`` swaps only the last two).  With ``dim0`` and ``dim1``,
     those two are swapped, as the reference framework's ``transpose`` does.
     On the CPU the result is a view with the strides permuted; on metal the
     data is copied.
-    
+
     Parameters
     ----------
     input : Tensor
         Source tensor with ``ndim >= 2``.
     dim0, dim1 : int, optional
         The two axes to swap.  Give both, or neither to reverse them all.
-    
+
     Returns
     -------
     Tensor
         ``input`` with its axes reversed or the two swapped — a
         non-contiguous view on the CPU, a copy on metal.
-    
+
     Raises
     ------
     TypeError
         If only one of ``dim0`` and ``dim1`` is given.
-    
+
     Notes
     -----
     To reorder more than two axes use :func:`permute` or :func:`movedim`.
     Because the output is non-contiguous, downstream ops requiring a flat
     layout should follow with :func:`contiguous`.
-    
+
     Examples
     --------
     >>> import lucid
@@ -4855,32 +4853,32 @@ def transpose(input: Tensor, dim0: _int | None = ..., dim1: _int | None = ...) -
     """
     ...
 def broadcast_to(input: Tensor, size: _int | Sequence[_int]) -> Tensor:
-    r"""    Broadcast a tensor to a target shape.
-    
+    r"""Broadcast a tensor to a target shape.
+
     Performs the standard right-aligned broadcasting rules: dimensions of
     size 1 in the input may be expanded to any size in ``size``; new
     leading dimensions may be prepended.  On the CPU the result is a view of
     ``input``'s buffer, as :func:`expand`'s is; on metal it is a copy.
-    
+
     Parameters
     ----------
     input : Tensor
         Source tensor.
     size : ShapeLike
         Target shape.  Must be broadcast-compatible with ``input.shape``.
-    
+
     Returns
     -------
     Tensor
         ``input`` under the requested shape — a read-only view on the CPU,
         a copy on metal.
-    
+
     Notes
     -----
     On the CPU the broadcast axes have stride 0, so every repeated element is
     one of ``input``'s and a write through the result is refused; call
     ``contiguous()`` on it first for a writable copy.
-    
+
     Examples
     --------
     >>> import lucid
@@ -4890,34 +4888,34 @@ def broadcast_to(input: Tensor, size: _int | Sequence[_int]) -> Tensor:
     """
     ...
 def expand(input: Tensor, size: _int | Sequence[_int], *, implicit: _bool = ...) -> Tensor:
-    r"""    Broadcast the singleton dimensions of ``input`` to new sizes.
-    
+    r"""Broadcast the singleton dimensions of ``input`` to new sizes.
+
     For each axis whose current size is 1, ``expand`` repeats it to the
     requested size.  Axes that already have non-1 sizes must be passed
     as ``-1`` (or the same size).  On the CPU the result is a view: each
     expanded axis has stride 0, so every repeated element is the same
     memory as ``input``'s, and a write through the view is refused.  On
     metal the result is a copy.
-    
+
     Parameters
     ----------
     input : Tensor
         Source tensor.
     size : int or sequence of int
         Target sizes.  ``-1`` means "keep current size".
-    
+
     Returns
     -------
     Tensor
         ``input`` under the requested shape — a read-only view on the CPU,
         a copy on metal.
-    
+
     Notes
     -----
     :func:`expand` is the cousin of :func:`broadcast_to`; they produce
     equal results, but ``expand`` requires the input to already have a
     1-sized dim where the expansion happens.  On the CPU both are views.
-    
+
     Examples
     --------
     >>> import lucid
@@ -4927,15 +4925,15 @@ def expand(input: Tensor, size: _int | Sequence[_int], *, implicit: _bool = ...)
     """
     ...
 def as_strided(input: Tensor, size: Sequence[_int], stride: Sequence[_int], storage_offset: _int | None = ...) -> Tensor:
-    r"""    View a tensor's storage through chosen sizes and strides.
-    
+    r"""View a tensor's storage through chosen sizes and strides.
+
     Element ``i`` of the result reads storage element
     ``storage_offset + sum(i[k] * stride[k])``.  Everything counts in
     elements, and ``storage_offset`` counts from the start of the storage
     rather than from ``input``; it defaults to ``input``'s own offset.  On
     the CPU the result is a view of that buffer; on metal it is a copy of
     the elements it names.
-    
+
     Parameters
     ----------
     input : Tensor
@@ -4948,19 +4946,19 @@ def as_strided(input: Tensor, size: Sequence[_int], stride: Sequence[_int], stor
     storage_offset : int, optional
         Storage element the result starts at.  Defaults to ``input``'s own
         offset.
-    
+
     Returns
     -------
     Tensor
         A tensor of shape ``size`` — a view on the CPU, a copy on metal.
-    
+
     Notes
     -----
     A view reaching past the end of the storage is refused.  Strides that
     name one element twice give a view that reads correctly but refuses a
     write.  The gradient adds each output element's gradient at the
     element it read, and needs a contiguous ``input``.
-    
+
     Examples
     --------
     >>> import lucid
@@ -4970,31 +4968,31 @@ def as_strided(input: Tensor, size: Sequence[_int], stride: Sequence[_int], stor
     """
     ...
 def tile(input: Tensor, dims: _int | Sequence[_int]) -> Tensor:
-    r"""    Construct a tensor by repeating ``input`` ``dims`` times per axis.
-    
+    r"""Construct a tensor by repeating ``input`` ``dims`` times per axis.
+
     Unlike :func:`repeat` (single axis), :func:`tile` accepts a per-axis
     repetition vector.  If ``len(dims) < input.ndim`` it is padded on the
     left with 1's; if greater, ``input`` is treated as having leading
     size-1 dims.
-    
+
     Parameters
     ----------
     input : Tensor
         Source tensor.
     dims : int or sequence of int
         Repetition counts per axis (right-aligned with input shape).
-    
+
     Returns
     -------
     Tensor
         Tiled tensor.
-    
+
     Notes
     -----
     Equivalent to repeated :func:`cat` calls along each axis; useful for
     building blocky patterns or batch broadcasts that need a real copy
     rather than a stride-0 view.
-    
+
     Examples
     --------
     >>> import lucid
@@ -5004,29 +5002,29 @@ def tile(input: Tensor, dims: _int | Sequence[_int]) -> Tensor:
     """
     ...
 def flip(input: Tensor, dims: _int | Sequence[_int]) -> Tensor:
-    r"""    Reverse the order of elements along the specified ``dims``.
-    
+    r"""Reverse the order of elements along the specified ``dims``.
+
     Each listed dimension is reversed independently.  Equivalent to
     indexing with ``[::-1]`` along those axes but expressed as a single
     op that returns a contiguous result.
-    
+
     Parameters
     ----------
     input : Tensor
         Source tensor.
     dims : int or sequence of int
         Dimension(s) to reverse.
-    
+
     Returns
     -------
     Tensor
         Tensor of the same shape as ``input`` with the listed dims
         reversed.
-    
+
     Notes
     -----
     Flipping is involutive: ``flip(flip(x, d), d) == x``.
-    
+
     Examples
     --------
     >>> import lucid
@@ -5036,26 +5034,26 @@ def flip(input: Tensor, dims: _int | Sequence[_int]) -> Tensor:
     """
     ...
 def fliplr(input: Tensor) -> Tensor:
-    r"""    Flip a 2-D-or-higher tensor left-to-right (along axis 1).
-    
+    r"""Flip a 2-D-or-higher tensor left-to-right (along axis 1).
+
     Shortcut for :func:`flip` with ``dims=[1]``.  Requires ``input.ndim
     >= 2``.
-    
+
     Parameters
     ----------
     input : Tensor
         Source tensor with at least 2 dimensions.
-    
+
     Returns
     -------
     Tensor
         Tensor with axis 1 reversed.
-    
+
     Notes
     -----
     For a matrix :math:`A`, this returns :math:`A J` where :math:`J` is
     the anti-diagonal exchange matrix.
-    
+
     Examples
     --------
     >>> import lucid
@@ -5065,26 +5063,26 @@ def fliplr(input: Tensor) -> Tensor:
     """
     ...
 def flipud(input: Tensor) -> Tensor:
-    r"""    Flip a 1-D-or-higher tensor upside-down (along axis 0).
-    
+    r"""Flip a 1-D-or-higher tensor upside-down (along axis 0).
+
     Shortcut for :func:`flip` with ``dims=[0]``.  Requires
     ``input.ndim >= 1``.
-    
+
     Parameters
     ----------
     input : Tensor
         Source tensor.
-    
+
     Returns
     -------
     Tensor
         Tensor with axis 0 reversed.
-    
+
     Notes
     -----
     Useful for converting between image conventions that disagree on the
     sign of the row axis.
-    
+
     Examples
     --------
     >>> import lucid
@@ -5094,13 +5092,13 @@ def flipud(input: Tensor) -> Tensor:
     """
     ...
 def roll(input: Tensor, shifts: _int | Sequence[_int], dims: _int | Sequence[_int] | None = ...) -> Tensor:
-    r"""    Cyclically shift the elements of ``input`` along ``dims``.
-    
+    r"""Cyclically shift the elements of ``input`` along ``dims``.
+
     Elements that would shift past the boundary wrap around to the other
     side.  Multiple axes may be rolled simultaneously by passing a list
     of shifts and a matching list of dims.  Without ``dims`` the elements
     roll in their flattened order and the shape is put back.
-    
+
     Parameters
     ----------
     input : Tensor
@@ -5111,17 +5109,17 @@ def roll(input: Tensor, shifts: _int | Sequence[_int], dims: _int | Sequence[_in
     dims : int, sequence of int, or None, optional
         Axes along which to roll.  ``None`` (default) rolls the flattened
         tensor.
-    
+
     Returns
     -------
     Tensor
         Tensor of the same shape with elements cyclically shifted.
-    
+
     Notes
     -----
     Roll is its own inverse with the opposite sign of ``shifts``.  Used
     extensively in FFT-based convolution to align spectra.
-    
+
     Examples
     --------
     >>> import lucid
@@ -5133,12 +5131,12 @@ def roll(input: Tensor, shifts: _int | Sequence[_int], dims: _int | Sequence[_in
     """
     ...
 def tril(input: Tensor, diagonal: _int = ...) -> Tensor:
-    r"""    Return the lower-triangular part of a 2-D-or-higher tensor.
-    
+    r"""Return the lower-triangular part of a 2-D-or-higher tensor.
+
     Elements above the ``diagonal``-th diagonal (where ``j > i + diagonal``) are
     zeroed out.  Batched matrices are supported — the operation is
     applied independently to each trailing 2-D slice.
-    
+
     Parameters
     ----------
     input : Tensor
@@ -5147,17 +5145,17 @@ def tril(input: Tensor, diagonal: _int = ...) -> Tensor:
         Diagonal offset.  ``0`` keeps the main diagonal; positive values
         keep additional super-diagonals; negative values exclude
         sub-diagonals.
-    
+
     Returns
     -------
     Tensor
         Tensor of the same shape as ``input``.
-    
+
     Notes
     -----
     The complementary upper-triangular extraction is :func:`triu`.  Note
     that ``input`` need not be square.
-    
+
     Examples
     --------
     >>> import lucid
@@ -5167,11 +5165,11 @@ def tril(input: Tensor, diagonal: _int = ...) -> Tensor:
     """
     ...
 def triu(input: Tensor, diagonal: _int = ...) -> Tensor:
-    r"""    Return the upper-triangular part of a 2-D-or-higher tensor.
-    
+    r"""Return the upper-triangular part of a 2-D-or-higher tensor.
+
     Elements below the ``diagonal``-th diagonal (where ``j < i + diagonal``) are
     zeroed.  Batched matrices are supported.
-    
+
     Parameters
     ----------
     input : Tensor
@@ -5179,17 +5177,17 @@ def triu(input: Tensor, diagonal: _int = ...) -> Tensor:
     diagonal : int, default 0
         Diagonal offset.  Positive values exclude super-diagonals,
         negative values include sub-diagonals.
-    
+
     Returns
     -------
     Tensor
         Tensor of the same shape as ``input``.
-    
+
     Notes
     -----
     Together :func:`tril` and :func:`triu` decompose any matrix into its
     strict triangles plus the chosen diagonal.
-    
+
     Examples
     --------
     >>> import lucid
@@ -5199,10 +5197,10 @@ def triu(input: Tensor, diagonal: _int = ...) -> Tensor:
     """
     ...
 def sort(input: Tensor, dim: _int = ..., descending: _bool = ..., *, stable: _bool = ...) -> _ValuesIndices[Tensor]:
-    r"""    Sort ``input`` along ``dim`` and return ``(values, indices)``.
-    
+    r"""Sort ``input`` along ``dim`` and return ``(values, indices)``.
+
     The sort is stable: equal keys keep their input order.
-    
+
     Parameters
     ----------
     input : Tensor
@@ -5211,19 +5209,19 @@ def sort(input: Tensor, dim: _int = ..., descending: _bool = ..., *, stable: _bo
         Axis to sort along.
     descending : bool, default False
         Largest first.
-    
+
     Returns
     -------
     _ValuesIndices[Tensor]
         Named-tuple-like ``(values, indices)`` pair along ``dim``.
-    
+
     Notes
     -----
     NaN sorts as the largest value: last ascending, first descending.
     ``lucid.gather(input, dim, lucid.argsort(input, dim))`` equals
     ``lucid.sort(input, dim).values``.  Gradients flow back to the positions
     the values came from.
-    
+
     Examples
     --------
     >>> import lucid
@@ -5235,11 +5233,11 @@ def sort(input: Tensor, dim: _int = ..., descending: _bool = ..., *, stable: _bo
     """
     ...
 def argsort(input: Tensor, dim: _int = ..., descending: _bool = ..., *, stable: _bool = ...) -> Tensor:
-    r"""    Return the indices that would sort ``input`` along ``dim``.
-    
+    r"""Return the indices that would sort ``input`` along ``dim``.
+
     Gathering ``input`` with the returned tensor along ``dim`` gives
     :func:`sort`'s result.
-    
+
     Parameters
     ----------
     input : Tensor
@@ -5248,17 +5246,17 @@ def argsort(input: Tensor, dim: _int = ..., descending: _bool = ..., *, stable: 
         Axis along which to sort.
     descending : bool, default False
         Order largest first.
-    
+
     Returns
     -------
     Tensor
         Integer index tensor of the same shape as ``input``.
-    
+
     Notes
     -----
     The sort is stable in both directions: equal keys keep their input
     order, descending included.  NaN sorts as the largest value.
-    
+
     Examples
     --------
     >>> import lucid
@@ -5270,31 +5268,31 @@ def argsort(input: Tensor, dim: _int = ..., descending: _bool = ..., *, stable: 
     """
     ...
 def nonzero(input: Tensor, *, as_tuple: _bool = ...) -> Tensor:
-    r"""    Return the indices of all non-zero (or True) elements.
-    
+    r"""Return the indices of all non-zero (or True) elements.
+
     The output is a 2-D ``int64`` tensor of shape ``(N, input.ndim)``
     where ``N`` is the number of non-zero entries — each row is one
     multi-index.  With ``as_tuple=True`` it is one 1-D ``int64`` tensor
     per dim instead (a 0-d input counts as 1-D).
-    
+
     Parameters
     ----------
     input : Tensor
         Source tensor.
     as_tuple : bool, default False
         Return the columns of the index matrix as a tuple.
-    
+
     Returns
     -------
     Tensor or tuple of Tensor
         2-D ``int64`` tensor of multi-indices, or its columns.
-    
+
     Notes
     -----
     Because the output size is data-dependent this op forces a CPU
     round-trip on accelerator backends.  For mask-style use cases
     prefer :func:`where` or :func:`masked_select`.
-    
+
     Examples
     --------
     >>> import lucid
@@ -5304,12 +5302,12 @@ def nonzero(input: Tensor, *, as_tuple: _bool = ...) -> Tensor:
     """
     ...
 def unique(input: Tensor, sorted: _bool = ..., return_inverse: _bool = ..., return_counts: _bool = ..., dim: _int | None = ...) -> Tensor:
-    r"""    Return the sorted unique elements of ``input``.
-    
+    r"""Return the sorted unique elements of ``input``.
+
     Duplicate values are removed and the output is sorted in ascending
     order.  By default the input is flattened; with ``dim`` the unique
     values are whole slices along that dim.
-    
+
     Parameters
     ----------
     input : Tensor
@@ -5324,18 +5322,18 @@ def unique(input: Tensor, sorted: _bool = ..., return_inverse: _bool = ..., retu
         Also return how many times each unique value occurs.
     dim : int, optional
         Dim whose slices are compared; ``None`` flattens ``input``.
-    
+
     Returns
     -------
     Tensor or tuple of Tensor
         The unique values, followed by the ``int64`` inverse and counts
         when asked for.
-    
+
     Notes
     -----
     Because the output size is data-dependent this op forces a host
     round-trip on accelerator backends.
-    
+
     Examples
     --------
     >>> import lucid
@@ -5345,11 +5343,11 @@ def unique(input: Tensor, sorted: _bool = ..., return_inverse: _bool = ..., retu
     """
     ...
 def unique_consecutive(input: Tensor, return_inverse: _bool = ..., return_counts: _bool = ..., dim: _int | None = ...) -> Tensor:
-    r"""    Drop elements equal to the one before them.
-    
+    r"""Drop elements equal to the one before them.
+
     Unlike :func:`lucid.unique`, the input is not sorted: a value that returns
     after a different one is kept again.
-    
+
     Parameters
     ----------
     input : Tensor
@@ -5362,13 +5360,13 @@ def unique_consecutive(input: Tensor, return_inverse: _bool = ..., return_counts
     dim : int, optional
         Compare whole slices along this dimension.  ``None`` flattens ``input``
         first.
-    
+
     Returns
     -------
     Tensor or tuple of Tensor
         The first element of each run, followed by the inverse indices and the
         run lengths when asked for, both ``int64``.
-    
+
     Examples
     --------
     >>> import lucid
@@ -5380,12 +5378,12 @@ def unique_consecutive(input: Tensor, return_inverse: _bool = ..., return_counts
     """
     ...
 def topk(input: Tensor, k: _int, dim: _int = ..., largest: _bool = ..., sorted: _bool = ...) -> _ValuesIndices[Tensor]:
-    r"""    Return the ``k`` largest (or smallest) values along ``dim`` and their indices.
-    
+    r"""Return the ``k`` largest (or smallest) values along ``dim`` and their indices.
+
     Both outputs have size ``k`` along ``dim``; all other dims match
     ``input``.  Values come best first: descending for ``largest=True``,
     ascending otherwise.
-    
+
     Parameters
     ----------
     input : Tensor
@@ -5397,12 +5395,12 @@ def topk(input: Tensor, k: _int, dim: _int = ..., largest: _bool = ..., sorted: 
         Reduction axis.
     largest : bool, default True
         ``False`` returns the ``k`` smallest instead.
-    
+
     Returns
     -------
     tuple of (Tensor, Tensor)
         ``(values, indices)``.
-    
+
     Raises
     ------
     NotImplementedError
@@ -5410,14 +5408,14 @@ def topk(input: Tensor, k: _int, dim: _int = ..., largest: _bool = ..., sorted: 
         booleans are the largest is not a question :func:`topk` answers,
         so cast to an integer dtype first.  :func:`sort` and
         :func:`argsort` do take ``bool``.
-    
+
     Notes
     -----
     ``largest=False`` takes the head of the stable ascending order, so equal
     values keep their input order and NaN is taken only when fewer than
     ``k`` numbers remain.  For the ``k``-th order statistic alone, prefer
     :func:`kthvalue`.
-    
+
     Examples
     --------
     >>> import lucid
@@ -5430,12 +5428,12 @@ def topk(input: Tensor, k: _int, dim: _int = ..., largest: _bool = ..., sorted: 
     """
     ...
 def diagonal(input: Tensor, offset: _int = ..., dim1: _int = ..., dim2: _int = ...) -> Tensor:
-    r"""    Return a diagonal of ``input`` as its last dimension.
-    
+    r"""Return a diagonal of ``input`` as its last dimension.
+
     The dimensions ``dim1`` and ``dim2`` are removed and the chosen diagonal of
     the matrices they span is appended.  On either device the result shares
     storage with ``input``, so a write through it reaches ``input``.
-    
+
     Parameters
     ----------
     input : Tensor
@@ -5445,17 +5443,17 @@ def diagonal(input: Tensor, offset: _int = ..., dim1: _int = ..., dim2: _int = .
         below.  Default ``0``.
     dim1, dim2 : int, optional
         The two dimensions spanning the matrices.  Default ``-2`` and ``-1``.
-    
+
     Returns
     -------
     Tensor
         View of the diagonal.
-    
+
     Raises
     ------
     lucid._C.engine.InvalidArgument
         If ``input`` has fewer than two dimensions.
-    
+
     Examples
     --------
     >>> import lucid
@@ -5467,39 +5465,39 @@ def diagonal(input: Tensor, offset: _int = ..., dim1: _int = ..., dim2: _int = .
     """
     ...
 def not_equal(input: Tensor, other: Tensor | Scalar) -> Tensor:
-    r"""    Alias of :func:`lucid.ne`.
-    
+    r"""Alias of :func:`lucid.ne`.
+
     Element-wise inequality predicate.
-    
+
     Element-wise comparison with broadcasting; the result is a boolean tensor that
     is ``True`` where ``input`` does not equal ``other`` and ``False`` elsewhere. Python
     scalars on either side are promoted to a matching tensor before the comparison.
-    
+
     Parameters
     ----------
     input : Tensor
         Left operand.
     other : Tensor or scalar
         Right operand. Broadcasts against ``input``.
-    
+
     Returns
     -------
     Tensor
         Boolean tensor (dtype ``bool``) with shape ``broadcast(input.shape, other.shape)``.
-    
+
     Notes
     -----
     Mathematical definition:
-    
+
     .. math::
-    
+
         \text{out}_i = (\text{input}_i \ne \text{other}_i)
-    
+
     Floating-point comparison is exact bit-pattern equality / strict ordering;
     NaN entries are never equal to anything and produce ``False`` for ordering
     predicates. For tolerance-based comparison use :func:`isclose`. Comparison
     operations are not differentiable; gradients passed to them are dropped.
-    
+
     Examples
     --------
     >>> import lucid
@@ -5510,39 +5508,39 @@ def not_equal(input: Tensor, other: Tensor | Scalar) -> Tensor:
     """
     ...
 def greater(input: Tensor, other: Tensor | Scalar) -> Tensor:
-    r"""    Alias of :func:`lucid.gt`.
-    
+    r"""Alias of :func:`lucid.gt`.
+
     Element-wise strict greater-than predicate.
-    
+
     Element-wise comparison with broadcasting; the result is a boolean tensor that
     is ``True`` where ``input`` is greater than ``other`` and ``False`` elsewhere. Python
     scalars on either side are promoted to a matching tensor before the comparison.
-    
+
     Parameters
     ----------
     input : Tensor
         Left operand.
     other : Tensor or scalar
         Right operand. Broadcasts against ``input``.
-    
+
     Returns
     -------
     Tensor
         Boolean tensor (dtype ``bool``) with shape ``broadcast(input.shape, other.shape)``.
-    
+
     Notes
     -----
     Mathematical definition:
-    
+
     .. math::
-    
+
         \text{out}_i = (\text{input}_i > \text{other}_i)
-    
+
     Floating-point comparison is exact bit-pattern equality / strict ordering;
     NaN entries are never equal to anything and produce ``False`` for ordering
     predicates. For tolerance-based comparison use :func:`isclose`. Comparison
     operations are not differentiable; gradients passed to them are dropped.
-    
+
     Examples
     --------
     >>> import lucid
@@ -5553,39 +5551,39 @@ def greater(input: Tensor, other: Tensor | Scalar) -> Tensor:
     """
     ...
 def greater_equal(input: Tensor, other: Tensor | Scalar) -> Tensor:
-    r"""    Alias of :func:`lucid.ge`.
-    
+    r"""Alias of :func:`lucid.ge`.
+
     Element-wise greater-than-or-equal predicate.
-    
+
     Element-wise comparison with broadcasting; the result is a boolean tensor that
     is ``True`` where ``input`` is greater than or equal to ``other`` and ``False`` elsewhere. Python
     scalars on either side are promoted to a matching tensor before the comparison.
-    
+
     Parameters
     ----------
     input : Tensor
         Left operand.
     other : Tensor or scalar
         Right operand. Broadcasts against ``input``.
-    
+
     Returns
     -------
     Tensor
         Boolean tensor (dtype ``bool``) with shape ``broadcast(input.shape, other.shape)``.
-    
+
     Notes
     -----
     Mathematical definition:
-    
+
     .. math::
-    
+
         \text{out}_i = (\text{input}_i \ge \text{other}_i)
-    
+
     Floating-point comparison is exact bit-pattern equality / strict ordering;
     NaN entries are never equal to anything and produce ``False`` for ordering
     predicates. For tolerance-based comparison use :func:`isclose`. Comparison
     operations are not differentiable; gradients passed to them are dropped.
-    
+
     Examples
     --------
     >>> import lucid
@@ -5596,39 +5594,39 @@ def greater_equal(input: Tensor, other: Tensor | Scalar) -> Tensor:
     """
     ...
 def less(input: Tensor, other: Tensor | Scalar) -> Tensor:
-    r"""    Alias of :func:`lucid.lt`.
-    
+    r"""Alias of :func:`lucid.lt`.
+
     Element-wise strict less-than predicate.
-    
+
     Element-wise comparison with broadcasting; the result is a boolean tensor that
     is ``True`` where ``input`` is less than ``other`` and ``False`` elsewhere. Python
     scalars on either side are promoted to a matching tensor before the comparison.
-    
+
     Parameters
     ----------
     input : Tensor
         Left operand.
     other : Tensor or scalar
         Right operand. Broadcasts against ``input``.
-    
+
     Returns
     -------
     Tensor
         Boolean tensor (dtype ``bool``) with shape ``broadcast(input.shape, other.shape)``.
-    
+
     Notes
     -----
     Mathematical definition:
-    
+
     .. math::
-    
+
         \text{out}_i = (\text{input}_i < \text{other}_i)
-    
+
     Floating-point comparison is exact bit-pattern equality / strict ordering;
     NaN entries are never equal to anything and produce ``False`` for ordering
     predicates. For tolerance-based comparison use :func:`isclose`. Comparison
     operations are not differentiable; gradients passed to them are dropped.
-    
+
     Examples
     --------
     >>> import lucid
@@ -5639,39 +5637,39 @@ def less(input: Tensor, other: Tensor | Scalar) -> Tensor:
     """
     ...
 def less_equal(input: Tensor, other: Tensor | Scalar) -> Tensor:
-    r"""    Alias of :func:`lucid.le`.
-    
+    r"""Alias of :func:`lucid.le`.
+
     Element-wise less-than-or-equal predicate.
-    
+
     Element-wise comparison with broadcasting; the result is a boolean tensor that
     is ``True`` where ``input`` is less than or equal to ``other`` and ``False`` elsewhere. Python
     scalars on either side are promoted to a matching tensor before the comparison.
-    
+
     Parameters
     ----------
     input : Tensor
         Left operand.
     other : Tensor or scalar
         Right operand. Broadcasts against ``input``.
-    
+
     Returns
     -------
     Tensor
         Boolean tensor (dtype ``bool``) with shape ``broadcast(input.shape, other.shape)``.
-    
+
     Notes
     -----
     Mathematical definition:
-    
+
     .. math::
-    
+
         \text{out}_i = (\text{input}_i \le \text{other}_i)
-    
+
     Floating-point comparison is exact bit-pattern equality / strict ordering;
     NaN entries are never equal to anything and produce ``False`` for ordering
     predicates. For tolerance-based comparison use :func:`isclose`. Comparison
     operations are not differentiable; gradients passed to them are dropped.
-    
+
     Examples
     --------
     >>> import lucid
@@ -5682,12 +5680,12 @@ def less_equal(input: Tensor, other: Tensor | Scalar) -> Tensor:
     """
     ...
 def where(condition: Tensor, input: TensorOrScalar | None = ..., other: TensorOrScalar | None = ...) -> Tensor:
-    r"""    Elementwise selection between ``input`` and ``other`` based on ``condition``.
-    
+    r"""Elementwise selection between ``input`` and ``other`` based on ``condition``.
+
     For each element position the result is ``input`` where ``condition`` is
     True and ``other`` otherwise.  All three inputs broadcast against each
     other.  ``where(cond)`` alone is ``nonzero(cond, as_tuple=True)``.
-    
+
     Parameters
     ----------
     condition : Tensor
@@ -5696,27 +5694,27 @@ def where(condition: Tensor, input: TensorOrScalar | None = ..., other: TensorOr
         Values used where ``condition`` is True.
     other : Tensor, optional
         Values used where ``condition`` is False.
-    
+
     Returns
     -------
     Tensor or tuple of Tensor
         Tensor of the broadcast shape, or with ``condition`` alone one
         ``int64`` index tensor per dim.
-    
+
     Notes
     -----
     Mathematically,
-    
+
     .. math::
-    
+
         \text{out}_i \;=\; \begin{cases}
             x_i & \text{if } \text{cond}_i \\
             y_i & \text{otherwise} .
         \end{cases}
-    
+
     Differentiable through both ``input`` and ``other`` — the gradient is gated
     by ``condition``.
-    
+
     Examples
     --------
     >>> import lucid
@@ -5727,11 +5725,11 @@ def where(condition: Tensor, input: TensorOrScalar | None = ..., other: TensorOr
     """
     ...
 def masked_fill(input: Tensor, mask: Tensor, value: _float | Tensor) -> Tensor:
-    r"""    Return ``input`` with positions where ``mask`` is True set to ``value``.
-    
+    r"""Return ``input`` with positions where ``mask`` is True set to ``value``.
+
     The mask must be broadcast-compatible with ``input``.  Out-of-place:
     a fresh tensor is returned; ``input`` is not modified.
-    
+
     Parameters
     ----------
     input : Tensor
@@ -5741,29 +5739,29 @@ def masked_fill(input: Tensor, mask: Tensor, value: _float | Tensor) -> Tensor:
     value : float or Tensor
         The fill value, read as ``input``'s element type.  A tensor must be
         0-d; it receives the gradient of the filled positions, summed.
-    
+
     Returns
     -------
     Tensor
         Tensor of ``input``'s dtype, shaped as ``input`` and ``mask`` broadcast.
-    
+
     Raises
     ------
     RuntimeError
         ``value`` is a tensor that is not 0-d, or has no value in ``input``'s
         dtype.
-    
+
     Notes
     -----
     Often used to apply attention masks:
-    
+
     .. math::
-    
+
         \text{out}_i \;=\; \begin{cases}
             \text{value} & \text{if } \text{mask}_i \\
             \text{input}_i & \text{otherwise} .
         \end{cases}
-    
+
     Examples
     --------
     >>> import lucid
@@ -5774,34 +5772,34 @@ def masked_fill(input: Tensor, mask: Tensor, value: _float | Tensor) -> Tensor:
     """
     ...
 def cat(tensors: Sequence[Tensor], dim: DimLike = ...) -> Tensor:
-    r"""    Concatenate tensors along an existing dimension.
-    
+    r"""Concatenate tensors along an existing dimension.
+
     All tensors must share the same shape *except* along ``dim``.  The
     output dimensionality is unchanged; only the size of ``dim`` grows.
     Contrast with :func:`stack`, which inserts a *new* leading dim.
-    
+
     Parameters
     ----------
     tensors : list of Tensor
         Tensors to concatenate.  Must be non-empty.
     dim : DimLike
         The dimension along which to concatenate.
-    
+
     Returns
     -------
     Tensor
         A newly-allocated tensor — concatenation always copies.
-    
+
     Notes
     -----
     Mathematically, if :math:`x^{(k)}` are the inputs, the result is
-    
+
     .. math::
-    
+
         y_{\dots, i, \dots} \;=\;
             x^{(k)}_{\dots, i - o_k, \dots},
             \quad o_k = \sum_{j<k} x^{(j)}.\text{size}[\dim] .
-    
+
     Examples
     --------
     >>> import lucid
@@ -5812,30 +5810,30 @@ def cat(tensors: Sequence[Tensor], dim: DimLike = ...) -> Tensor:
     """
     ...
 def stack(tensors: Sequence[Tensor], dim: DimLike = ...) -> Tensor:
-    r"""    Stack tensors along a new dimension.
-    
+    r"""Stack tensors along a new dimension.
+
     All inputs must share the same shape.  The output has rank
     ``input.ndim + 1`` — ``dim`` controls where the new axis is inserted.
     Contrast with :func:`cat`, which concatenates along an *existing* dim.
-    
+
     Parameters
     ----------
     tensors : list of Tensor
         Equal-shaped tensors to stack.
     dim : DimLike
         Index at which to insert the new dim.
-    
+
     Returns
     -------
     Tensor
         Tensor of shape ``input.shape`` with size ``len(tensors)`` inserted
         at position ``dim``.
-    
+
     Notes
     -----
     Equivalent to ``cat([t.unsqueeze(dim) for t in tensors], dim=dim)``
     but implemented as a single fused copy.
-    
+
     Examples
     --------
     >>> import lucid
@@ -5846,29 +5844,29 @@ def stack(tensors: Sequence[Tensor], dim: DimLike = ...) -> Tensor:
     """
     ...
 def hstack(tensors: Sequence[Tensor]) -> Tensor:
-    r"""    Stack tensors horizontally (column-wise).
-    
+    r"""Stack tensors horizontally (column-wise).
+
     For 1-D inputs this concatenates along axis 0; for higher rank inputs
     it concatenates along axis 1.  Convenience wrapper around
     :func:`cat`/:func:`concat`.
-    
+
     Parameters
     ----------
     tensors : list of Tensor
         Tensors to stack.  Shapes must agree on all axes except the one
         being concatenated.
-    
+
     Returns
     -------
     Tensor
         Concatenated tensor.
-    
+
     Notes
     -----
     Mirrors NumPy's ``hstack`` behaviour: the *axis selection* depends on
     input rank, which can surprise users — prefer :func:`cat` with an
     explicit ``dim`` when clarity matters.
-    
+
     Examples
     --------
     >>> import lucid
@@ -5879,28 +5877,28 @@ def hstack(tensors: Sequence[Tensor]) -> Tensor:
     """
     ...
 def vstack(tensors: Sequence[Tensor]) -> Tensor:
-    r"""    Stack tensors vertically (row-wise).
-    
+    r"""Stack tensors vertically (row-wise).
+
     1-D inputs are treated as rows of length ``size``; higher-rank
     inputs are concatenated along axis 0.  Convenience wrapper around
     :func:`cat`.
-    
+
     Parameters
     ----------
     tensors : list of Tensor
         Tensors with compatible shapes.
-    
+
     Returns
     -------
     Tensor
         Concatenated tensor.
-    
+
     Notes
     -----
     Counterpart to :func:`hstack` (axis 1) and ``dstack`` (axis 2).  As
     with :func:`hstack`, prefer :func:`cat` with an explicit ``dim`` for
     clarity in generic-rank code.
-    
+
     Examples
     --------
     >>> import lucid
@@ -5911,13 +5909,13 @@ def vstack(tensors: Sequence[Tensor]) -> Tensor:
     """
     ...
 def chunk(input: Tensor, chunks: _int, dim: _int = ...) -> list[Tensor]:
-    r"""    Split a tensor into at most ``chunks`` pieces along ``dim``.
-    
+    r"""Split a tensor into at most ``chunks`` pieces along ``dim``.
+
     Each piece has size :math:`\lceil n / c \rceil` along ``dim`` except the
     last, which holds what remains — so fewer than ``chunks`` pieces come
     back when that size exhausts the dimension early (``n=6, c=4`` gives
     ``[2, 2, 2]``).  :func:`split` takes the piece size instead.
-    
+
     Parameters
     ----------
     input : Tensor
@@ -5926,18 +5924,18 @@ def chunk(input: Tensor, chunks: _int, dim: _int = ...) -> list[Tensor]:
         Desired number of pieces.  Must be positive.
     dim : int, default 0
         Dimension along which to split.
-    
+
     Returns
     -------
     list of Tensor
         The pieces of ``input`` in order — views of its buffer on the CPU,
         copies on metal.
-    
+
     Raises
     ------
     lucid._C.engine.InvalidArgument
         ``chunks`` is not positive.
-    
+
     Examples
     --------
     >>> import lucid
@@ -5949,29 +5947,29 @@ def chunk(input: Tensor, chunks: _int, dim: _int = ...) -> list[Tensor]:
     """
     ...
 def unbind(input: Tensor, dim: DimLike = ...) -> list[Tensor]:
-    r"""    Remove ``dim`` and return the slices along it.
-    
+    r"""Remove ``dim`` and return the slices along it.
+
     Equivalent to ``[x.select(dim, i) for i in range(x.size(dim))]`` but
     implemented as a single op.  On the CPU each slice is a view of
     ``x``'s buffer, so writing to one changes ``x``; on metal each slice
     is a copy.
-    
+
     Parameters
     ----------
     input : Tensor
         Source tensor.
     dim : int, default 0
         Dimension to unbind.
-    
+
     Returns
     -------
     list of Tensor
         ``input.size(dim)`` tensors, each of rank ``input.ndim - 1``.
-    
+
     Notes
     -----
     The inverse operation is :func:`stack` along the same dim.
-    
+
     Examples
     --------
     >>> import lucid
@@ -5982,10 +5980,10 @@ def unbind(input: Tensor, dim: DimLike = ...) -> list[Tensor]:
     """
     ...
 def softmax(input: Tensor, dim: _int = ..., dtype: DTypeLike | None = ...) -> Tensor:
-    r"""    Softmax along one dimension.
-    
+    r"""Softmax along one dimension.
+
     Rescales the entries along ``dim`` to lie in :math:`(0, 1)` and sum to 1.
-    
+
     Parameters
     ----------
     input : Tensor
@@ -5994,23 +5992,23 @@ def softmax(input: Tensor, dim: _int = ..., dtype: DTypeLike | None = ...) -> Te
         Dimension to normalise over.  Default ``-1``.
     dtype : lucid.dtype, optional
         Cast ``input`` to this dtype before the softmax; the result has it.
-    
+
     Returns
     -------
     Tensor
         Tensor of the shape and device of ``input``.
-    
+
     Raises
     ------
     NotImplementedError
         If ``input`` has an integer or bool dtype and ``dtype`` is not given.
-    
+
     Notes
     -----
     .. math::
-    
+
         \text{out}_i = \frac{e^{x_i}}{\sum_j e^{x_j}}
-    
+
     Examples
     --------
     >>> import lucid
@@ -6023,11 +6021,11 @@ def softmax(input: Tensor, dim: _int = ..., dtype: DTypeLike | None = ...) -> Te
     """
     ...
 def log_softmax(input: Tensor, dim: _int = ..., dtype: DTypeLike | None = ...) -> Tensor:
-    r"""    Logarithm of the softmax along one dimension.
-    
+    r"""Logarithm of the softmax along one dimension.
+
     Equal to ``lucid.log(lucid.softmax(input, dim))`` in value, computed in one
     step so that a small probability does not underflow to :math:`-\infty`.
-    
+
     Parameters
     ----------
     input : Tensor
@@ -6036,17 +6034,17 @@ def log_softmax(input: Tensor, dim: _int = ..., dtype: DTypeLike | None = ...) -
         Dimension to normalise over.  Default ``-1``.
     dtype : lucid.dtype, optional
         Cast ``input`` to this dtype first; the result has it.
-    
+
     Returns
     -------
     Tensor
         Tensor of the shape and device of ``input``.
-    
+
     Raises
     ------
     NotImplementedError
         If ``input`` has an integer or bool dtype and ``dtype`` is not given.
-    
+
     Examples
     --------
     >>> import lucid
@@ -6055,30 +6053,30 @@ def log_softmax(input: Tensor, dim: _int = ..., dtype: DTypeLike | None = ...) -
     """
     ...
 def rsqrt(input: Tensor) -> Tensor:
-    r"""    Element-wise reciprocal square root.
-    
+    r"""Element-wise reciprocal square root.
+
     Computes :math:`1/\sqrt{x}` for each entry. ``x`` must be strictly positive.
-    
+
     Parameters
     ----------
     input : Tensor
         Input tensor.
-    
+
     Returns
     -------
     Tensor
         Element-wise result with the same shape as ``input``.
-    
+
     Notes
     -----
     Mathematical definition:
-    
+
     .. math::
-    
+
         \text{out}_i = \frac{1}{\sqrt{\text{input}_i}}, \quad \text{input}_i > 0
-    
+
     Gradient: :math:`-1 / (2 x^{3/2})`. Heavily used inside layer / RMS normalization.
-    
+
     Examples
     --------
     >>> import lucid
@@ -6088,8 +6086,8 @@ def rsqrt(input: Tensor) -> Tensor:
     """
     ...
 def any(input: Tensor, dim: _int | Sequence[_int] | None = ..., keepdim: _bool = ...) -> Tensor:
-    r"""    Whether at least one element is true (non-zero).
-    
+    r"""Whether at least one element is true (non-zero).
+
     Parameters
     ----------
     input : Tensor
@@ -6098,12 +6096,12 @@ def any(input: Tensor, dim: _int | Sequence[_int] | None = ..., keepdim: _bool =
         Dimension or dimensions to reduce.  ``None`` reduces every element.
     keepdim : bool, optional
         Keep the reduced dimensions with size 1.  Default ``False``.
-    
+
     Returns
     -------
     Tensor
         Bool tensor; ``False`` over an empty set.
-    
+
     Examples
     --------
     >>> import lucid
@@ -6115,8 +6113,8 @@ def any(input: Tensor, dim: _int | Sequence[_int] | None = ..., keepdim: _bool =
     """
     ...
 def all(input: Tensor, dim: _int | Sequence[_int] | None = ..., keepdim: _bool = ...) -> Tensor:
-    r"""    Whether every element is true (non-zero).
-    
+    r"""Whether every element is true (non-zero).
+
     Parameters
     ----------
     input : Tensor
@@ -6125,12 +6123,12 @@ def all(input: Tensor, dim: _int | Sequence[_int] | None = ..., keepdim: _bool =
         Dimension or dimensions to reduce.  ``None`` reduces every element.
     keepdim : bool, optional
         Keep the reduced dimensions with size 1.  Default ``False``.
-    
+
     Returns
     -------
     Tensor
         Bool tensor; ``True`` over an empty set.
-    
+
     Examples
     --------
     >>> import lucid
@@ -6142,11 +6140,11 @@ def all(input: Tensor, dim: _int | Sequence[_int] | None = ..., keepdim: _bool =
     """
     ...
 def clip(input: Tensor, min: TensorOrScalar | None = ..., max: TensorOrScalar | None = ...) -> Tensor:
-    r"""    Element-wise clamping to a closed interval.
-    
+    r"""Element-wise clamping to a closed interval.
+
     Clips each entry of ``input`` so that it lies within ``[min, max]``. Either bound
     may be ``None`` to leave that side unbounded.
-    
+
     Parameters
     ----------
     input : Tensor
@@ -6155,24 +6153,24 @@ def clip(input: Tensor, min: TensorOrScalar | None = ..., max: TensorOrScalar | 
         Lower bound. ``None`` disables the lower clip.
     max : scalar or None
         Upper bound. ``None`` disables the upper clip.
-    
+
     Returns
     -------
     Tensor
         Tensor with the same shape and dtype as ``input``, with values constrained
         to ``[min, max]``.
-    
+
     Notes
     -----
     Mathematical definition:
-    
+
     .. math::
-    
+
         \text{out}_i = \min(\max(\text{input}_i, \text{min}), \text{max})
-    
+
     Gradient flows through where ``min < x < max``; at the clipped boundaries it is
     treated as zero. If ``min > max`` every element is set to ``max``.
-    
+
     Examples
     --------
     >>> import lucid
@@ -6182,30 +6180,30 @@ def clip(input: Tensor, min: TensorOrScalar | None = ..., max: TensorOrScalar | 
     """
     ...
 def isinf(input: Tensor) -> Tensor:
-    r"""    Element-wise IEEE 754 infinity check.
-    
+    r"""Element-wise IEEE 754 infinity check.
+
     Returns a boolean tensor that is ``True`` where the entry equals :math:`+\infty` or :math:`-\infty`.
-    
+
     Parameters
     ----------
     input : Tensor
         Input tensor.
-    
+
     Returns
     -------
     Tensor
         Element-wise result with the same shape as ``input``.
-    
+
     Notes
     -----
     Mathematical definition:
-    
+
     .. math::
-    
+
         \text{out}_i = \begin{cases} \text{True} & x_i \in \{+\infty, -\infty\} \\ \text{False} & \text{otherwise} \end{cases}
-    
+
     Output dtype is ``bool``. Not differentiable.
-    
+
     Examples
     --------
     >>> import lucid
@@ -6215,30 +6213,30 @@ def isinf(input: Tensor) -> Tensor:
     """
     ...
 def isnan(input: Tensor) -> Tensor:
-    r"""    Element-wise NaN check.
-    
+    r"""Element-wise NaN check.
+
     Returns a boolean tensor that is ``True`` where the entry is NaN. The only IEEE 754 value that is not equal to itself.
-    
+
     Parameters
     ----------
     input : Tensor
         Input tensor.
-    
+
     Returns
     -------
     Tensor
         Element-wise result with the same shape as ``input``.
-    
+
     Notes
     -----
     Mathematical definition:
-    
+
     .. math::
-    
+
         \text{out}_i = (x_i \ne x_i)
-    
+
     Output dtype is ``bool``. Not differentiable.
-    
+
     Examples
     --------
     >>> import lucid
@@ -6248,30 +6246,30 @@ def isnan(input: Tensor) -> Tensor:
     """
     ...
 def isfinite(input: Tensor) -> Tensor:
-    r"""    Element-wise IEEE 754 finiteness check.
-    
+    r"""Element-wise IEEE 754 finiteness check.
+
     Returns a boolean tensor that is ``True`` where the entry is neither infinite nor NaN.
-    
+
     Parameters
     ----------
     input : Tensor
         Input tensor.
-    
+
     Returns
     -------
     Tensor
         Element-wise result with the same shape as ``input``.
-    
+
     Notes
     -----
     Mathematical definition:
-    
+
     .. math::
-    
+
         \text{out}_i = \neg(\mathrm{isinf}(x_i) \lor \mathrm{isnan}(x_i))
-    
+
     Output dtype is ``bool``. Not differentiable.
-    
+
     Examples
     --------
     >>> import lucid
@@ -6281,14 +6279,14 @@ def isfinite(input: Tensor) -> Tensor:
     """
     ...
 def nan_to_num(input: Tensor, nan: _float | None = ..., posinf: _float | None = ..., neginf: _float | None = ...) -> Tensor:
-    r"""    Replace NaN, positive and negative infinity entries with finite values.
-    
+    r"""Replace NaN, positive and negative infinity entries with finite values.
+
     Returns a tensor identical to ``input`` except that ``NaN``, ``+inf`` and ``-inf``
     entries are substituted by ``nan``, ``posinf`` and ``neginf`` respectively. When
     a replacement argument is ``None`` the engine picks a sensible default
     (typically zero for ``NaN`` and the dtype-specific finite extrema for the
     infinities).
-    
+
     Parameters
     ----------
     input : Tensor
@@ -6299,18 +6297,18 @@ def nan_to_num(input: Tensor, nan: _float | None = ..., posinf: _float | None = 
         Value used to replace ``+inf`` entries.
     neginf : float or None, optional
         Value used to replace ``-inf`` entries.
-    
+
     Returns
     -------
     Tensor
         Sanitized tensor with the same shape and dtype as ``input``.
-    
+
     Notes
     -----
     Useful as a numerical safety net after operations that can produce non-finite
     intermediate values (logs, divisions, large exponentials).  Gradient flows
     through the substitution unchanged.
-    
+
     Examples
     --------
     >>> import lucid
@@ -6320,30 +6318,30 @@ def nan_to_num(input: Tensor, nan: _float | None = ..., posinf: _float | None = 
     """
     ...
 def detach(input: Tensor) -> Tensor:
-    r"""    Return a tensor that shares data but is detached from the autograd graph.
-    
+    r"""Return a tensor that shares data but is detached from the autograd graph.
+
     The returned tensor has ``requires_grad=False`` and is no longer a leaf
     of any computation; gradients flowing into it during backward will be
     silently dropped.  Storage is shared, so mutating the detached view
     *will* affect the original (and may invalidate saved tensors).
-    
+
     Parameters
     ----------
     input : Tensor
         Source tensor.
-    
+
     Returns
     -------
     Tensor
         Detached view sharing storage with ``input``.
-    
+
     Notes
     -----
     Common idiom for capturing intermediate values for logging without
     holding graph references that would inhibit memory reclamation.  Pair
     with :func:`clone` (i.e. ``x.detach().clone()``) when you also need an
     independent buffer.
-    
+
     Examples
     --------
     >>> import lucid
@@ -6354,29 +6352,29 @@ def detach(input: Tensor) -> Tensor:
     """
     ...
 def clone(input: Tensor) -> Tensor:
-    r"""    Return a deep copy of ``input`` with its own storage.
-    
+    r"""Return a deep copy of ``input`` with its own storage.
+
     The clone shares no memory with the source.  Autograd state is
     preserved: gradients flow back through ``clone`` as the identity.  To
     detach from the graph as well, compose with :func:`detach`.
-    
+
     Parameters
     ----------
     input : Tensor
         Source tensor.
-    
+
     Returns
     -------
     Tensor
         Newly-allocated tensor with the same shape, dtype, device and
         contents as ``input``.
-    
+
     Notes
     -----
     Use :func:`clone` (not :func:`contiguous`) when you specifically need
     a fresh buffer regardless of the input's current layout — for example
     before in-place mutation that must not alias the source.
-    
+
     Examples
     --------
     >>> import lucid
@@ -6387,13 +6385,13 @@ def clone(input: Tensor) -> Tensor:
     """
     ...
 def clamp(input: Tensor, min: TensorOrScalar | None = ..., max: TensorOrScalar | None = ...) -> Tensor:
-    r"""    Alias of :func:`lucid.clip`.
-    
+    r"""Alias of :func:`lucid.clip`.
+
     Element-wise clamping to a closed interval.
-    
+
     Clips each entry of ``input`` so that it lies within ``[min, max]``. Either bound
     may be ``None`` to leave that side unbounded.
-    
+
     Parameters
     ----------
     input : Tensor
@@ -6402,24 +6400,24 @@ def clamp(input: Tensor, min: TensorOrScalar | None = ..., max: TensorOrScalar |
         Lower bound. ``None`` disables the lower clip.
     max : scalar or None
         Upper bound. ``None`` disables the upper clip.
-    
+
     Returns
     -------
     Tensor
         Tensor with the same shape and dtype as ``input``, with values constrained
         to ``[min, max]``.
-    
+
     Notes
     -----
     Mathematical definition:
-    
+
     .. math::
-    
+
         \text{out}_i = \min(\max(\text{input}_i, \text{min}), \text{max})
-    
+
     Gradient flows through where ``min < x < max``; at the clipped boundaries it is
     treated as zero. If ``min > max`` every element is set to ``max``.
-    
+
     Examples
     --------
     >>> import lucid
@@ -6429,22 +6427,22 @@ def clamp(input: Tensor, min: TensorOrScalar | None = ..., max: TensorOrScalar |
     """
     ...
 def clamp_min(input: Tensor, min: TensorOrScalar) -> Tensor:
-    r"""    Raise every element below ``min`` to ``min``.
-    
+    r"""Raise every element below ``min`` to ``min``.
+
     Parameters
     ----------
     input : Tensor
         Input tensor.
     min : Tensor or number
         Lower bound.  A tensor broadcasts against ``input``.
-    
+
     Returns
     -------
     Tensor
         Element-wise maximum of ``input`` and ``min``, on the device of
         ``input``.  A fractional bound on an integer tensor gives a floating
         result.
-    
+
     Examples
     --------
     >>> import lucid
@@ -6454,22 +6452,22 @@ def clamp_min(input: Tensor, min: TensorOrScalar) -> Tensor:
     """
     ...
 def clamp_max(input: Tensor, max: TensorOrScalar) -> Tensor:
-    r"""    Lower every element above ``max`` to ``max``.
-    
+    r"""Lower every element above ``max`` to ``max``.
+
     Parameters
     ----------
     input : Tensor
         Input tensor.
     max : Tensor or number
         Upper bound.  A tensor broadcasts against ``input``.
-    
+
     Returns
     -------
     Tensor
         Element-wise minimum of ``input`` and ``max``, on the device of
         ``input``.  A fractional bound on an integer tensor gives a floating
         result.
-    
+
     Examples
     --------
     >>> import lucid
@@ -6479,12 +6477,12 @@ def clamp_max(input: Tensor, max: TensorOrScalar) -> Tensor:
     """
     ...
 def scatter_add(input: Tensor, dim: _int, index: Tensor, src: Tensor) -> Tensor:
-    r"""    Accumulate ``src`` into ``input`` along ``dim`` at positions ``index``.
-    
+    r"""Accumulate ``src`` into ``input`` along ``dim`` at positions ``index``.
+
     Differs from :func:`scatter` in that collisions are *summed* rather
     than overwritten — useful for histogramming and sparse gradient
     accumulation.
-    
+
     Parameters
     ----------
     input : Tensor
@@ -6495,18 +6493,18 @@ def scatter_add(input: Tensor, dim: _int, index: Tensor, src: Tensor) -> Tensor:
         Integer index tensor; same shape as ``src``.
     src : Tensor
         Values to accumulate.
-    
+
     Returns
     -------
     Tensor
         ``input + scatter(src)`` along the indexed dim.
-    
+
     Notes
     -----
     The accumulation is non-deterministic in floating point when several
     threads target the same destination on accelerators; sum the same
     input twice and you may get bitwise-different results.
-    
+
     Examples
     --------
     >>> import lucid
@@ -6518,30 +6516,30 @@ def scatter_add(input: Tensor, dim: _int, index: Tensor, src: Tensor) -> Tensor:
     """
     ...
 def log10(input: Tensor) -> Tensor:
-    r"""    Element-wise base-10 logarithm.
-    
+    r"""Element-wise base-10 logarithm.
+
     Computes :math:`\log_{10}(x)` for each entry. The input must be strictly positive.
-    
+
     Parameters
     ----------
     input : Tensor
         Input tensor.
-    
+
     Returns
     -------
     Tensor
         Element-wise result with the same shape as ``input``.
-    
+
     Notes
     -----
     Mathematical definition:
-    
+
     .. math::
-    
+
         \text{out}_i = \log_{10}(\text{input}_i)
-    
+
     Gradient: :math:`1 / (x \ln 10)`.
-    
+
     Examples
     --------
     >>> import lucid
@@ -6551,30 +6549,30 @@ def log10(input: Tensor) -> Tensor:
     """
     ...
 def log1p(input: Tensor) -> Tensor:
-    r"""    Element-wise natural logarithm of ``1 + x``.
-    
+    r"""Element-wise natural logarithm of ``1 + x``.
+
     Numerically accurate for small ``x`` where ``log(1 + x)`` loses precision.
-    
+
     Parameters
     ----------
     input : Tensor
         Input tensor.
-    
+
     Returns
     -------
     Tensor
         Element-wise result with the same shape as ``input``.
-    
+
     Notes
     -----
     Mathematical definition:
-    
+
     .. math::
-    
+
         \text{out}_i = \ln(1 + \text{input}_i), \quad \text{input}_i > -1
-    
+
     Gradient: :math:`1 / (1 + x)`. Preferred over ``log(1 + x)`` near zero.
-    
+
     Examples
     --------
     >>> import lucid
@@ -6584,30 +6582,30 @@ def log1p(input: Tensor) -> Tensor:
     """
     ...
 def exp2(input: Tensor) -> Tensor:
-    r"""    Element-wise base-2 exponential.
-    
+    r"""Element-wise base-2 exponential.
+
     Computes :math:`2^{x}` for each entry of ``input``.
-    
+
     Parameters
     ----------
     input : Tensor
         Input tensor.
-    
+
     Returns
     -------
     Tensor
         Element-wise result with the same shape as ``input``.
-    
+
     Notes
     -----
     Mathematical definition:
-    
+
     .. math::
-    
+
         \text{out}_i = 2^{\text{input}_i}
-    
+
     Gradient: :math:`2^{x} \ln 2`.
-    
+
     Examples
     --------
     >>> import lucid
@@ -6617,30 +6615,30 @@ def exp2(input: Tensor) -> Tensor:
     """
     ...
 def trunc(input: Tensor) -> Tensor:
-    r"""    Element-wise truncation toward zero.
-    
+    r"""Element-wise truncation toward zero.
+
     Removes the fractional part, returning the integer-valued float nearest to zero.
-    
+
     Parameters
     ----------
     input : Tensor
         Input tensor.
-    
+
     Returns
     -------
     Tensor
         Element-wise result with the same shape as ``input``.
-    
+
     Notes
     -----
     Mathematical definition:
-    
+
     .. math::
-    
+
         \text{out}_i = \mathrm{sgn}(x_i)\,\lfloor |x_i| \rfloor
-    
+
     Equivalent to ``floor`` for positive inputs and ``ceil`` for negative inputs.
-    
+
     Examples
     --------
     >>> import lucid
@@ -6650,30 +6648,30 @@ def trunc(input: Tensor) -> Tensor:
     """
     ...
 def frac(input: Tensor) -> Tensor:
-    r"""    Element-wise fractional part.
-    
+    r"""Element-wise fractional part.
+
     Returns ``x - trunc(x)`` for each entry, preserving the sign of the input.
-    
+
     Parameters
     ----------
     input : Tensor
         Input tensor.
-    
+
     Returns
     -------
     Tensor
         Element-wise result with the same shape as ``input``.
-    
+
     Notes
     -----
     Mathematical definition:
-    
+
     .. math::
-    
+
         \text{out}_i = \text{input}_i - \mathrm{trunc}(\text{input}_i)
-    
+
     Output lies in :math:`(-1, 1)`. Gradient is one almost everywhere.
-    
+
     Examples
     --------
     >>> import lucid
@@ -6683,32 +6681,32 @@ def frac(input: Tensor) -> Tensor:
     """
     ...
 def atan2(input: Tensor, other: Tensor | Scalar) -> Tensor:
-    r"""    Element-wise quadrant-aware inverse tangent.
-    
+    r"""Element-wise quadrant-aware inverse tangent.
+
     Computes :math:`\arctan(y / x)` while using the signs of ``y`` and ``x`` to
     pick the correct quadrant, returning a result in :math:`(-\pi, \pi]`. Unlike
     :func:`arctan`, this handles all four quadrants of the plane and the special
     cases at the axes.
-    
+
     Parameters
     ----------
     other : Tensor or scalar
         The ``x`` (denominator) coordinate.
     input : Tensor
         The ``y`` (numerator) coordinate. Broadcasts against ``other``.
-    
+
     Returns
     -------
     Tensor
         Angles in radians in the range :math:`(-\pi, \pi]`, with shape
         ``broadcast(input.shape, other.shape)``.
-    
+
     Notes
     -----
     Definition by cases:
-    
+
     .. math::
-    
+
         \mathrm{atan2}(y, x) = \begin{cases}
             \arctan(y/x) & x > 0 \\
             \arctan(y/x) + \pi & x < 0,\, y \ge 0 \\
@@ -6716,10 +6714,10 @@ def atan2(input: Tensor, other: Tensor | Scalar) -> Tensor:
             +\pi/2 & x = 0,\, y > 0 \\
             -\pi/2 & x = 0,\, y < 0
         \end{cases}
-    
+
     Useful for polar / spherical coordinate conversions. The argument order is the
     mathematical convention ``atan2(y, x)``.
-    
+
     Examples
     --------
     >>> import lucid
@@ -6730,10 +6728,10 @@ def atan2(input: Tensor, other: Tensor | Scalar) -> Tensor:
     """
     ...
 def fmod(input: Tensor, other: Tensor | Scalar) -> Tensor:
-    r"""    Element-wise C-style floating-point remainder.
-    
+    r"""Element-wise C-style floating-point remainder.
+
     Returns ``input - n * other`` where ``n`` is the result of truncating ``input / other`` toward zero. The sign of the result matches the sign of ``input`` (C / FORTRAN convention), in contrast to :func:`remainder` which follows Python semantics.
-    
+
     Parameters
     ----------
     input : Tensor
@@ -6742,23 +6740,23 @@ def fmod(input: Tensor, other: Tensor | Scalar) -> Tensor:
         Right operand. Broadcasts against ``input`` following the standard
         broadcasting rules; Python scalars are promoted to a tensor of matching
         dtype.
-    
+
     Returns
     -------
     Tensor
         Element-wise result with shape ``broadcast(input.shape, other.shape)`` and
         dtype determined by the usual type-promotion rules.
-    
+
     Notes
     -----
     Mathematical definition:
-    
+
     .. math::
-    
+
         \text{out}_i = \text{input}_i - \text{other}_i \cdot \mathrm{trunc}(\text{input}_i / \text{other}_i)
-    
+
     Useful for matching the behaviour of ``fmod`` from ``<math.h>``.
-    
+
     Examples
     --------
     >>> import lucid
@@ -6769,10 +6767,10 @@ def fmod(input: Tensor, other: Tensor | Scalar) -> Tensor:
     """
     ...
 def remainder(input: Tensor, other: Tensor | Scalar) -> Tensor:
-    r"""    Element-wise Python-style modulo.
-    
+    r"""Element-wise Python-style modulo.
+
     Returns ``input - n * other`` where ``n`` is the result of flooring ``input / other``. The sign of the result matches the sign of ``other`` (Python convention), in contrast to :func:`fmod`.
-    
+
     Parameters
     ----------
     input : Tensor
@@ -6781,23 +6779,23 @@ def remainder(input: Tensor, other: Tensor | Scalar) -> Tensor:
         Right operand. Broadcasts against ``input`` following the standard
         broadcasting rules; Python scalars are promoted to a tensor of matching
         dtype.
-    
+
     Returns
     -------
     Tensor
         Element-wise result with shape ``broadcast(input.shape, other.shape)`` and
         dtype determined by the usual type-promotion rules.
-    
+
     Notes
     -----
     Mathematical definition:
-    
+
     .. math::
-    
+
         \text{out}_i = \text{input}_i - \text{other}_i \cdot \lfloor \text{input}_i / \text{other}_i \rfloor
-    
+
     Equivalent to the Python ``%`` operator on floats.
-    
+
     Examples
     --------
     >>> import lucid
@@ -6808,10 +6806,10 @@ def remainder(input: Tensor, other: Tensor | Scalar) -> Tensor:
     """
     ...
 def hypot(input: Tensor, other: Tensor | Scalar) -> Tensor:
-    r"""    Element-wise Euclidean norm of two operands, computed in a numerically stable way.
-    
+    r"""Element-wise Euclidean norm of two operands, computed in a numerically stable way.
+
     Returns :math:`\sqrt{x^2 + y^2}` while avoiding intermediate overflow / underflow when one operand is much larger than the other.
-    
+
     Parameters
     ----------
     input : Tensor
@@ -6820,23 +6818,23 @@ def hypot(input: Tensor, other: Tensor | Scalar) -> Tensor:
         Right operand. Broadcasts against ``input`` following the standard
         broadcasting rules; Python scalars are promoted to a tensor of matching
         dtype.
-    
+
     Returns
     -------
     Tensor
         Element-wise result with shape ``broadcast(input.shape, other.shape)`` and
         dtype determined by the usual type-promotion rules.
-    
+
     Notes
     -----
     Mathematical definition:
-    
+
     .. math::
-    
+
         \text{out}_i = \sqrt{\text{input}_i^{2} + \text{other}_i^{2}}
-    
+
     Equivalent to ``sqrt(input**2 + other**2)`` but with better numerical properties at the dtype extremes.
-    
+
     Examples
     --------
     >>> import lucid
@@ -6847,10 +6845,10 @@ def hypot(input: Tensor, other: Tensor | Scalar) -> Tensor:
     """
     ...
 def logaddexp(input: Tensor, other: Tensor | Scalar) -> Tensor:
-    r"""    Element-wise log-sum-exp of two operands.
-    
+    r"""Element-wise log-sum-exp of two operands.
+
     Computes :math:`\log(e^{x} + e^{y})` using the log-sum-exp trick to avoid overflow when ``x`` or ``y`` is large.
-    
+
     Parameters
     ----------
     input : Tensor
@@ -6859,23 +6857,23 @@ def logaddexp(input: Tensor, other: Tensor | Scalar) -> Tensor:
         Right operand. Broadcasts against ``input`` following the standard
         broadcasting rules; Python scalars are promoted to a tensor of matching
         dtype.
-    
+
     Returns
     -------
     Tensor
         Element-wise result with shape ``broadcast(input.shape, other.shape)`` and
         dtype determined by the usual type-promotion rules.
-    
+
     Notes
     -----
     Mathematical definition:
-    
+
     .. math::
-    
+
         \text{out}_i = \log(e^{\text{input}_i} + e^{\text{other}_i}) = \max(x, y) + \log(1 + e^{-|x - y|})
-    
+
     Widely used in probabilistic models for marginalizing in log-space.
-    
+
     Examples
     --------
     >>> import lucid
@@ -6886,10 +6884,10 @@ def logaddexp(input: Tensor, other: Tensor | Scalar) -> Tensor:
     """
     ...
 def nextafter(input: Tensor, other: Tensor | Scalar) -> Tensor:
-    r"""    Element-wise IEEE 754 next representable floating-point value.
-    
+    r"""Element-wise IEEE 754 next representable floating-point value.
+
     Returns the next floating-point value after ``input`` in the direction of ``other``. When ``input == other`` the result is exactly ``other``.
-    
+
     Parameters
     ----------
     input : Tensor
@@ -6898,23 +6896,23 @@ def nextafter(input: Tensor, other: Tensor | Scalar) -> Tensor:
         Right operand. Broadcasts against ``input`` following the standard
         broadcasting rules; Python scalars are promoted to a tensor of matching
         dtype.
-    
+
     Returns
     -------
     Tensor
         Element-wise result with shape ``broadcast(input.shape, other.shape)`` and
         dtype determined by the usual type-promotion rules.
-    
+
     Notes
     -----
     Mathematical definition:
-    
+
     .. math::
-    
+
         \text{out}_i = \mathrm{nextafter}(\text{input}_i, \text{other}_i)
-    
+
     Useful for tight numerical tolerances and stepping along the float lattice.
-    
+
     Examples
     --------
     >>> import lucid
@@ -6925,13 +6923,13 @@ def nextafter(input: Tensor, other: Tensor | Scalar) -> Tensor:
     """
     ...
 def logsumexp(input: Tensor, dim: _int | Sequence[_int] | None = ..., keepdim: _bool = ...) -> Tensor:
-    r"""    Compute the numerically stable log-sum-exp along ``dim``.
-    
+    r"""Compute the numerically stable log-sum-exp along ``dim``.
+
     Combines :func:`exp`, :func:`sum` and :func:`log` in a single fused
     operation, subtracting the per-slice maximum before exponentiation to
     avoid overflow.  This is the canonical normaliser of categorical
     log-probabilities and the smooth approximation of :func:`max`.
-    
+
     Parameters
     ----------
     input : Tensor
@@ -6940,25 +6938,25 @@ def logsumexp(input: Tensor, dim: _int | Sequence[_int] | None = ..., keepdim: _
         Dimension(s) over which to reduce.
     keepdim : bool, default False
         Keep reduced dims with size 1 if ``True``.
-    
+
     Returns
     -------
     Tensor
         Reduced tensor.
-    
+
     Notes
     -----
     The stable formulation is
-    
+
     .. math::
-    
+
         \mathrm{LSE}(x) \;=\; m + \log\!\sum_i e^{x_i - m},
         \qquad m = \max_i x_i ,
-    
+
     which avoids ``inf`` even when ``x`` has large positive components.
     LSE is convex, satisfies :math:`\max(x) \le \mathrm{LSE}(x) \le
     \max(x) + \log n`, and its gradient is the softmax.
-    
+
     Examples
     --------
     >>> import lucid
@@ -6968,12 +6966,12 @@ def logsumexp(input: Tensor, dim: _int | Sequence[_int] | None = ..., keepdim: _
     """
     ...
 def mm(input: Tensor, mat2: Tensor) -> Tensor:
-    r"""    Strict 2-D matrix multiplication.
-    
+    r"""Strict 2-D matrix multiplication.
+
     Computes the product of two 2-D tensors of shapes ``(n, k)`` and ``(k, m)``. No
     broadcasting is performed; both operands must be exactly 2-D. For broadcasting
     or batched semantics use :func:`matmul` / :func:`bmm`.
-    
+
     Parameters
     ----------
     input : Tensor
@@ -6981,24 +6979,24 @@ def mm(input: Tensor, mat2: Tensor) -> Tensor:
     mat2 : Tensor or scalar
         Right matrix of shape ``(k, m)``. The inner dimension must match
         ``input``.
-    
+
     Returns
     -------
     Tensor
         Matrix product of shape ``(n, m)``.
-    
+
     Notes
     -----
     Mathematical definition:
-    
+
     .. math::
-    
+
         \mathbf{C}_{ij} = \sum_{r=1}^{k} \mathbf{A}_{ir}\,\mathbf{B}_{rj}
-    
+
     Autograd mirrors :func:`matmul` but without any batch handling. Use this
     function when the rank assumption can be guaranteed for clearer error messages
     and slightly leaner dispatch.
-    
+
     Examples
     --------
     >>> import lucid
@@ -7009,36 +7007,36 @@ def mm(input: Tensor, mat2: Tensor) -> Tensor:
     """
     ...
 def bmm(input: Tensor, mat2: Tensor) -> Tensor:
-    r"""    Batched matrix multiplication.
-    
+    r"""Batched matrix multiplication.
+
     Computes a matmul over a single explicit batch dimension. Both inputs must be
     3-D with matching leading batch size: shapes ``(B, n, k)`` and ``(B, k, m)``.
     No broadcasting is performed on the batch axis; use :func:`matmul` for full
     broadcasting semantics.
-    
+
     Parameters
     ----------
     input : Tensor
         Left operand of shape ``(B, n, k)``.
     mat2 : Tensor or scalar
         Right operand of shape ``(B, k, m)``.
-    
+
     Returns
     -------
     Tensor
         Stack of ``B`` matrix products with shape ``(B, n, m)``.
-    
+
     Notes
     -----
     Mathematical definition for each batch index ``b``:
-    
+
     .. math::
-    
+
         \mathbf{C}_{b,ij} = \sum_{r=1}^{k} \mathbf{A}_{b,ir}\,\mathbf{B}_{b,rj}
-    
+
     Autograd handles each batch independently. Common in attention layers where
     the batch axis carries heads / sequences.
-    
+
     Examples
     --------
     >>> import lucid
@@ -7049,10 +7047,10 @@ def bmm(input: Tensor, mat2: Tensor) -> Tensor:
     """
     ...
 def kron(input: Tensor, other: Tensor | Scalar) -> Tensor:
-    r"""    Kronecker product of two tensors.
-    
+    r"""Kronecker product of two tensors.
+
     Computes the Kronecker (tensor) product :math:`A \otimes B`. For 2-D inputs of shapes ``(m, n)`` and ``(p, q)`` the result has shape ``(m * p, n * q)``; for higher-rank inputs each pair of axes is multiplied in turn.
-    
+
     Parameters
     ----------
     input : Tensor
@@ -7061,23 +7059,23 @@ def kron(input: Tensor, other: Tensor | Scalar) -> Tensor:
         Right operand. Broadcasts against ``input`` following the standard
         broadcasting rules; Python scalars are promoted to a tensor of matching
         dtype.
-    
+
     Returns
     -------
     Tensor
         Element-wise result with shape ``broadcast(input.shape, other.shape)`` and
         dtype determined by the usual type-promotion rules.
-    
+
     Notes
     -----
     Mathematical definition:
-    
+
     .. math::
-    
+
         (\mathbf{A} \otimes \mathbf{B})_{ip + r,\,jq + s} = \mathbf{A}_{ij}\,\mathbf{B}_{rs}
-    
+
     The Kronecker product is bilinear and associative but not commutative.
-    
+
     Examples
     --------
     >>> import lucid
@@ -7088,34 +7086,34 @@ def kron(input: Tensor, other: Tensor | Scalar) -> Tensor:
     """
     ...
 def logical_and(input: Tensor, other: Tensor | Scalar) -> Tensor:
-    r"""    Element-wise logical AND.
-    
+    r"""Element-wise logical AND.
+
     Element-wise boolean operation. Non-boolean inputs are first reduced to their
     truthiness (``False`` iff the value is exactly zero) before the operation is
     applied. The output dtype is ``bool``.
-    
+
     Parameters
     ----------
     input : Tensor
         Left operand (treated as boolean).
     other : Tensor or scalar
         Right operand (treated as boolean). Broadcasts against ``input``.
-    
+
     Returns
     -------
     Tensor
         Boolean tensor with shape ``broadcast(input.shape, other.shape)``.
-    
+
     Notes
     -----
     Mathematical definition (with :math:`\bar x` denoting boolean coercion):
-    
+
     .. math::
-    
+
         \text{out}_i = \bar{x}_i \land \bar{y}_i
-    
+
     Logical operations are not differentiable; gradients are dropped. Equivalent to ``input.bool() & other.bool()``.
-    
+
     Examples
     --------
     >>> import lucid
@@ -7126,34 +7124,34 @@ def logical_and(input: Tensor, other: Tensor | Scalar) -> Tensor:
     """
     ...
 def logical_or(input: Tensor, other: Tensor | Scalar) -> Tensor:
-    r"""    Element-wise logical OR.
-    
+    r"""Element-wise logical OR.
+
     Element-wise boolean operation. Non-boolean inputs are first reduced to their
     truthiness (``False`` iff the value is exactly zero) before the operation is
     applied. The output dtype is ``bool``.
-    
+
     Parameters
     ----------
     input : Tensor
         Left operand (treated as boolean).
     other : Tensor or scalar
         Right operand (treated as boolean). Broadcasts against ``input``.
-    
+
     Returns
     -------
     Tensor
         Boolean tensor with shape ``broadcast(input.shape, other.shape)``.
-    
+
     Notes
     -----
     Mathematical definition (with :math:`\bar x` denoting boolean coercion):
-    
+
     .. math::
-    
+
         \text{out}_i = \bar{x}_i \lor \bar{y}_i
-    
+
     Logical operations are not differentiable; gradients are dropped. Equivalent to ``input.bool() | other.bool()``.
-    
+
     Examples
     --------
     >>> import lucid
@@ -7164,34 +7162,34 @@ def logical_or(input: Tensor, other: Tensor | Scalar) -> Tensor:
     """
     ...
 def logical_xor(input: Tensor, other: Tensor | Scalar) -> Tensor:
-    r"""    Element-wise logical exclusive-OR.
-    
+    r"""Element-wise logical exclusive-OR.
+
     Element-wise boolean operation. Non-boolean inputs are first reduced to their
     truthiness (``False`` iff the value is exactly zero) before the operation is
     applied. The output dtype is ``bool``.
-    
+
     Parameters
     ----------
     input : Tensor
         Left operand (treated as boolean).
     other : Tensor or scalar
         Right operand (treated as boolean). Broadcasts against ``input``.
-    
+
     Returns
     -------
     Tensor
         Boolean tensor with shape ``broadcast(input.shape, other.shape)``.
-    
+
     Notes
     -----
     Mathematical definition (with :math:`\bar x` denoting boolean coercion):
-    
+
     .. math::
-    
+
         \text{out}_i = \bar{x}_i \oplus \bar{y}_i
-    
+
     Logical operations are not differentiable; gradients are dropped. Equivalent to ``input.bool() ^ other.bool()``.
-    
+
     Examples
     --------
     >>> import lucid
@@ -7202,32 +7200,32 @@ def logical_xor(input: Tensor, other: Tensor | Scalar) -> Tensor:
     """
     ...
 def logical_not(input: Tensor) -> Tensor:
-    r"""    Element-wise logical NOT.
-    
+    r"""Element-wise logical NOT.
+
     Returns a boolean tensor that is ``True`` where ``input`` is falsy (numerically
     zero or boolean ``False``) and ``False`` otherwise.
-    
+
     Parameters
     ----------
     input : Tensor
         Input tensor; values are interpreted as booleans (zero → ``False``,
         non-zero → ``True``).
-    
+
     Returns
     -------
     Tensor
         Boolean tensor with the same shape as ``input``.
-    
+
     Notes
     -----
     Mathematical definition:
-    
+
     .. math::
-    
+
         \text{out}_i = \neg \bar{x}_i
-    
+
     Not differentiable; gradients are dropped.
-    
+
     Examples
     --------
     >>> import lucid
@@ -7237,30 +7235,30 @@ def logical_not(input: Tensor) -> Tensor:
     """
     ...
 def take(input: Tensor, index: Tensor) -> Tensor:
-    r"""    Return elements of ``input`` at the given flat ``index``.
-    
+    r"""Return elements of ``input`` at the given flat ``index``.
+
     The input is treated as if it were flattened in row-major order; the
     output has the same shape as ``index``.  Unlike :func:`gather`
     there is no per-axis selection — indices address the entire tensor
     as a 1-D array.
-    
+
     Parameters
     ----------
     input : Tensor
         Source tensor.
     index : Tensor
         Integer indices into the flattened input.
-    
+
     Returns
     -------
     Tensor
         Tensor of the same shape as ``index``.
-    
+
     Notes
     -----
     Useful for sparse lookups when the index pattern does not align with
     a single axis.
-    
+
     Examples
     --------
     >>> import lucid
@@ -7270,12 +7268,12 @@ def take(input: Tensor, index: Tensor) -> Tensor:
     """
     ...
 def index_select(input: Tensor, dim: _int, index: Tensor) -> Tensor:
-    r"""    Select slices of ``input`` along ``dim`` given ``index``.
-    
+    r"""Select slices of ``input`` along ``dim`` given ``index``.
+
     Unlike :func:`gather`, the index is a *1-D* tensor and the output
     preserves all axes of ``input`` — only ``dim`` changes size to
     ``len(index)``.
-    
+
     Parameters
     ----------
     input : Tensor
@@ -7285,19 +7283,19 @@ def index_select(input: Tensor, dim: _int, index: Tensor) -> Tensor:
     index : Tensor
         1-D ``int64`` tensor whose entries lie in
         ``[0, input.size(dim))``.
-    
+
     Returns
     -------
     Tensor
         Tensor with the same shape as ``input`` except size
         ``len(index)`` along ``dim``.
-    
+
     Notes
     -----
     Equivalent to ``input[..., index, ...]`` with the slice placed at
     position ``dim``.  Reordering, duplication and subsetting are all
     supported in one call.
-    
+
     Examples
     --------
     >>> import lucid
@@ -7307,13 +7305,13 @@ def index_select(input: Tensor, dim: _int, index: Tensor) -> Tensor:
     """
     ...
 def narrow(input: Tensor, dim: _int, start: _int, length: _int) -> Tensor:
-    r"""    Return a slice of ``input`` along ``dim``.
-    
+    r"""Return a slice of ``input`` along ``dim``.
+
     Equivalent to ``input[..., start:start+length, ...]`` with the slice
     applied at position ``dim``.  On the CPU the slice is a view of
     ``input``'s buffer — along a later axis a non-contiguous one; on metal
     it is a copy.
-    
+
     Parameters
     ----------
     input : Tensor
@@ -7325,17 +7323,17 @@ def narrow(input: Tensor, dim: _int, start: _int, length: _int) -> Tensor:
     length : int
         Number of elements to take.  Must satisfy
         ``start + length <= input.size(dim)``.
-    
+
     Returns
     -------
     Tensor
         The slice, of size ``length`` along ``dim``.
-    
+
     Notes
     -----
     Unlike NumPy slicing, ``narrow`` accepts only step 1; for general
     strided slicing use indexing syntax.
-    
+
     Examples
     --------
     >>> import lucid
@@ -7345,14 +7343,14 @@ def narrow(input: Tensor, dim: _int, start: _int, length: _int) -> Tensor:
     """
     ...
 def scatter(input: Tensor, dim: _int, index: Tensor, src: Tensor | Scalar, reduce: str | None = ...) -> Tensor:
-    r"""    Write ``src`` into ``input`` along ``dim`` at positions ``index``.
-    
+    r"""Write ``src`` into ``input`` along ``dim`` at positions ``index``.
+
     Inverse of :func:`gather`.  For each entry of ``src`` the destination
     is determined by substituting ``index`` into the ``dim`` coordinate;
     all other coords are inherited from the source position.  If
     multiple sources target the same destination the result is
     implementation-defined unless ``reduce`` is given.
-    
+
     Parameters
     ----------
     input : Tensor
@@ -7368,16 +7366,16 @@ def scatter(input: Tensor, dim: _int, index: Tensor, src: Tensor | Scalar, reduc
     reduce : str, optional
         ``'add'`` or ``'multiply'`` to disambiguate collisions
         deterministically.
-    
+
     Returns
     -------
     Tensor
         Updated tensor of the same shape as ``input``.
-    
+
     Notes
     -----
     For deterministic accumulation prefer :func:`scatter_add`.
-    
+
     Examples
     --------
     >>> import lucid
@@ -7389,10 +7387,10 @@ def scatter(input: Tensor, dim: _int, index: Tensor, src: Tensor | Scalar, reduc
     """
     ...
 def kthvalue(input: Tensor, k: _int, dim: _int = ..., keepdim: _bool = ...) -> _ValuesIndices[Tensor]:
-    r"""    Return the ``k``-th smallest value along ``dim`` and its position.
-    
+    r"""Return the ``k``-th smallest value along ``dim`` and its position.
+
     ``k`` is 1-based: ``k=1`` is the minimum, ``k=size(dim)`` the maximum.
-    
+
     Parameters
     ----------
     input : Tensor
@@ -7403,7 +7401,7 @@ def kthvalue(input: Tensor, k: _int, dim: _int = ..., keepdim: _bool = ...) -> _
         Reduction axis.
     keepdim : bool, default False
         Retain the reduced dim with size 1.
-    
+
     Returns
     -------
     values : Tensor
@@ -7411,12 +7409,12 @@ def kthvalue(input: Tensor, k: _int, dim: _int = ..., keepdim: _bool = ...) -> _
         (or kept as 1).
     indices : Tensor
         ``int64`` position of each along ``dim``, of the same shape.
-    
+
     Raises
     ------
     LucidError
         If ``k`` is outside ``[1, size(dim)]``.
-    
+
     Examples
     --------
     >>> import lucid
@@ -7429,12 +7427,12 @@ def kthvalue(input: Tensor, k: _int, dim: _int = ..., keepdim: _bool = ...) -> _
     """
     ...
 def movedim(input: Tensor, source: _int | Sequence[_int], destination: _int | Sequence[_int]) -> Tensor:
-    r"""    Move one or more dimensions to new positions.
-    
+    r"""Move one or more dimensions to new positions.
+
     The remaining dims keep their relative order.  Equivalent to
     :func:`permute` with an automatically computed permutation but easier
     to read when only a few axes change.
-    
+
     Parameters
     ----------
     input : Tensor
@@ -7444,17 +7442,17 @@ def movedim(input: Tensor, source: _int | Sequence[_int], destination: _int | Se
     destination : int or sequence of int
         Target dimension positions (must have the same length as
         ``source``).
-    
+
     Returns
     -------
     Tensor
         ``input`` with the axes moved — a view on the CPU, a copy on metal.
-    
+
     Notes
     -----
     Common use: convert between channel-first ``(N, C, H, W)`` and
     channel-last ``(N, H, W, C)`` by ``movedim(x, 1, -1)``.
-    
+
     Examples
     --------
     >>> import lucid
@@ -7464,12 +7462,12 @@ def movedim(input: Tensor, source: _int | Sequence[_int], destination: _int | Se
     """
     ...
 def unflatten(input: Tensor, dim: _int, sizes: Sequence[_int]) -> Tensor:
-    r"""    Inverse of :func:`flatten` — split a single dim into a tuple of dims.
-    
+    r"""Inverse of :func:`flatten` — split a single dim into a tuple of dims.
+
     Replaces ``input``'s ``dim``-th axis with the sequence ``sizes``,
     whose product must equal ``input.size(dim)``.  At most one entry of
     ``sizes`` may be ``-1`` (inferred).
-    
+
     Parameters
     ----------
     input : Tensor
@@ -7478,18 +7476,18 @@ def unflatten(input: Tensor, dim: _int, sizes: Sequence[_int]) -> Tensor:
         Dimension to unflatten.
     sizes : sequence of int
         Target sizes for the new dims.
-    
+
     Returns
     -------
     Tensor
         Tensor with one extra dimension (or more) where ``dim`` used to
         be.
-    
+
     Notes
     -----
     Built on :func:`reshape`, so the result is a view of ``input`` on
     the CPU and a copy on metal.
-    
+
     Examples
     --------
     >>> import lucid
@@ -7499,13 +7497,13 @@ def unflatten(input: Tensor, dim: _int, sizes: Sequence[_int]) -> Tensor:
     """
     ...
 def histc(input: Tensor, bins: _int = ..., min: _float = ..., max: _float = ...) -> Tensor:
-    r"""    Compute a histogram of ``input`` with ``bins`` equally-spaced bins.
-    
+    r"""Compute a histogram of ``input`` with ``bins`` equally-spaced bins.
+
     Bins span ``[min, max]`` inclusive of the upper edge; values outside
     the range, and NaN, are discarded.  If ``min == max`` (both 0 by
     default), the range is the data's; a range that is still one point
     ``v`` widens to ``[v - 1, v + 1]``.
-    
+
     Parameters
     ----------
     input : Tensor
@@ -7516,23 +7514,23 @@ def histc(input: Tensor, bins: _int = ..., min: _float = ..., max: _float = ...)
         Lower edge.
     max : float, default 0
         Upper edge.  ``min == max == 0`` means "use data range".
-    
+
     Returns
     -------
     Tensor
         1-D tensor of length ``bins`` containing counts, in ``input``'s
         dtype.
-    
+
     Raises
     ------
     ValueError
         ``min > max``, or the range is not finite.
-    
+
     Notes
     -----
     Bin width is :math:`(max - min) / \text{bins}`.  Right edge is
     inclusive of the final bin only.
-    
+
     Examples
     --------
     >>> import lucid
@@ -7542,28 +7540,28 @@ def histc(input: Tensor, bins: _int = ..., min: _float = ..., max: _float = ...)
     """
     ...
 def cartesian_prod(*tensors: Tensor) -> Tensor:
-    r"""    Return the Cartesian product of the given 1-D tensors.
-    
+    r"""Return the Cartesian product of the given 1-D tensors.
+
     Generalisation of nested ``itertools.product`` to tensor inputs.
     Given ``k`` tensors of sizes ``n_1, ..., n_k`` the output has shape
     ``(prod(n_i), k)``.
-    
+
     Parameters
     ----------
     *tensors : Tensor
         Any number of 1-D tensors.
-    
+
     Returns
     -------
     Tensor
         2-D tensor whose rows are all combinations of input elements,
         in lexicographic order.
-    
+
     Notes
     -----
     For 2-D-style grid coordinates (separate per-axis outputs) use
     :func:`meshgrid` with ``indexing='ij'``.
-    
+
     Examples
     --------
     >>> import lucid
@@ -7574,12 +7572,12 @@ def cartesian_prod(*tensors: Tensor) -> Tensor:
     """
     ...
 def searchsorted(sorted_sequence: Tensor, input: Tensor | Scalar, *, out_int32: _bool = ..., right: _bool = ..., side: str | None = ..., sorter: Tensor | None = ...) -> Tensor:
-    r"""    Find insertion points to maintain order in a sorted sequence.
-    
+    r"""Find insertion points to maintain order in a sorted sequence.
+
     For each ``v = input[i]`` returns the smallest ``j`` such that
     ``v < sorted_sequence[j]`` (or ``<=`` when ``right=True``).  Equivalent
     to per-element binary search.
-    
+
     Parameters
     ----------
     sorted_sequence : Tensor
@@ -7592,18 +7590,18 @@ def searchsorted(sorted_sequence: Tensor, input: Tensor | Scalar, *, out_int32: 
         dtype.
     right : bool, default False
         Use ``<=`` rather than ``<`` for the comparison.
-    
+
     Returns
     -------
     Tensor
         ``int64`` tensor of insertion indices with the same shape as
         ``input``.
-    
+
     Notes
     -----
     Sister function :func:`bucketize` reverses the argument order
     (values first).
-    
+
     Examples
     --------
     >>> import lucid
@@ -7613,12 +7611,12 @@ def searchsorted(sorted_sequence: Tensor, input: Tensor | Scalar, *, out_int32: 
     """
     ...
 def bucketize(input: Tensor | Scalar, boundaries: Tensor, *, out_int32: _bool = ..., right: _bool = ...) -> Tensor:
-    r"""    Return the bucket index of each element of ``input`` in ``boundaries``.
-    
+    r"""Return the bucket index of each element of ``input`` in ``boundaries``.
+
     For each ``v = values[i]`` returns the smallest ``j`` such that
     ``v < boundaries[j]`` (or ``v <= boundaries[j]`` when
     ``right=True``).  Equivalent to a per-element binary search.
-    
+
     Parameters
     ----------
     input : Tensor | Scalar
@@ -7629,19 +7627,19 @@ def bucketize(input: Tensor | Scalar, boundaries: Tensor, *, out_int32: _bool = 
         1-D, sorted, monotonically non-decreasing bucket edges.
     right : bool, default False
         Use ``<=`` rather than ``<`` for the comparison.
-    
+
     Returns
     -------
     Tensor
         ``int64`` tensor of bucket indices with the same shape as
         ``input``.
-    
+
     Notes
     -----
     Indices are in ``[0, len(boundaries)]`` — out-of-range queries map to
     the boundary slots.  Sister function :func:`searchsorted` has the
     same semantics but takes the sorted sequence as the first argument.
-    
+
     Examples
     --------
     >>> import lucid
@@ -7651,37 +7649,37 @@ def bucketize(input: Tensor | Scalar, boundaries: Tensor, *, out_int32: _bool = 
     """
     ...
 def eq(input: Tensor, other: Tensor | Scalar) -> Tensor:
-    r"""    Element-wise equality predicate.
-    
+    r"""Element-wise equality predicate.
+
     Element-wise comparison with broadcasting; the result is a boolean tensor that
     is ``True`` where ``input`` equals ``other`` and ``False`` elsewhere. Python
     scalars on either side are promoted to a matching tensor before the comparison.
-    
+
     Parameters
     ----------
     input : Tensor
         Left operand.
     other : Tensor or scalar
         Right operand. Broadcasts against ``input``.
-    
+
     Returns
     -------
     Tensor
         Boolean tensor (dtype ``bool``) with shape ``broadcast(input.shape, other.shape)``.
-    
+
     Notes
     -----
     Mathematical definition:
-    
+
     .. math::
-    
+
         \text{out}_i = (\text{input}_i = \text{other}_i)
-    
+
     Floating-point comparison is exact bit-pattern equality / strict ordering;
     NaN entries are never equal to anything and produce ``False`` for ordering
     predicates. For tolerance-based comparison use :func:`isclose`. Comparison
     operations are not differentiable; gradients passed to them are dropped.
-    
+
     Examples
     --------
     >>> import lucid
@@ -7692,37 +7690,37 @@ def eq(input: Tensor, other: Tensor | Scalar) -> Tensor:
     """
     ...
 def ne(input: Tensor, other: Tensor | Scalar) -> Tensor:
-    r"""    Element-wise inequality predicate.
-    
+    r"""Element-wise inequality predicate.
+
     Element-wise comparison with broadcasting; the result is a boolean tensor that
     is ``True`` where ``input`` does not equal ``other`` and ``False`` elsewhere. Python
     scalars on either side are promoted to a matching tensor before the comparison.
-    
+
     Parameters
     ----------
     input : Tensor
         Left operand.
     other : Tensor or scalar
         Right operand. Broadcasts against ``input``.
-    
+
     Returns
     -------
     Tensor
         Boolean tensor (dtype ``bool``) with shape ``broadcast(input.shape, other.shape)``.
-    
+
     Notes
     -----
     Mathematical definition:
-    
+
     .. math::
-    
+
         \text{out}_i = (\text{input}_i \ne \text{other}_i)
-    
+
     Floating-point comparison is exact bit-pattern equality / strict ordering;
     NaN entries are never equal to anything and produce ``False`` for ordering
     predicates. For tolerance-based comparison use :func:`isclose`. Comparison
     operations are not differentiable; gradients passed to them are dropped.
-    
+
     Examples
     --------
     >>> import lucid
@@ -7733,37 +7731,37 @@ def ne(input: Tensor, other: Tensor | Scalar) -> Tensor:
     """
     ...
 def lt(input: Tensor, other: Tensor | Scalar) -> Tensor:
-    r"""    Element-wise strict less-than predicate.
-    
+    r"""Element-wise strict less-than predicate.
+
     Element-wise comparison with broadcasting; the result is a boolean tensor that
     is ``True`` where ``input`` is less than ``other`` and ``False`` elsewhere. Python
     scalars on either side are promoted to a matching tensor before the comparison.
-    
+
     Parameters
     ----------
     input : Tensor
         Left operand.
     other : Tensor or scalar
         Right operand. Broadcasts against ``input``.
-    
+
     Returns
     -------
     Tensor
         Boolean tensor (dtype ``bool``) with shape ``broadcast(input.shape, other.shape)``.
-    
+
     Notes
     -----
     Mathematical definition:
-    
+
     .. math::
-    
+
         \text{out}_i = (\text{input}_i < \text{other}_i)
-    
+
     Floating-point comparison is exact bit-pattern equality / strict ordering;
     NaN entries are never equal to anything and produce ``False`` for ordering
     predicates. For tolerance-based comparison use :func:`isclose`. Comparison
     operations are not differentiable; gradients passed to them are dropped.
-    
+
     Examples
     --------
     >>> import lucid
@@ -7774,37 +7772,37 @@ def lt(input: Tensor, other: Tensor | Scalar) -> Tensor:
     """
     ...
 def le(input: Tensor, other: Tensor | Scalar) -> Tensor:
-    r"""    Element-wise less-than-or-equal predicate.
-    
+    r"""Element-wise less-than-or-equal predicate.
+
     Element-wise comparison with broadcasting; the result is a boolean tensor that
     is ``True`` where ``input`` is less than or equal to ``other`` and ``False`` elsewhere. Python
     scalars on either side are promoted to a matching tensor before the comparison.
-    
+
     Parameters
     ----------
     input : Tensor
         Left operand.
     other : Tensor or scalar
         Right operand. Broadcasts against ``input``.
-    
+
     Returns
     -------
     Tensor
         Boolean tensor (dtype ``bool``) with shape ``broadcast(input.shape, other.shape)``.
-    
+
     Notes
     -----
     Mathematical definition:
-    
+
     .. math::
-    
+
         \text{out}_i = (\text{input}_i \le \text{other}_i)
-    
+
     Floating-point comparison is exact bit-pattern equality / strict ordering;
     NaN entries are never equal to anything and produce ``False`` for ordering
     predicates. For tolerance-based comparison use :func:`isclose`. Comparison
     operations are not differentiable; gradients passed to them are dropped.
-    
+
     Examples
     --------
     >>> import lucid
@@ -7815,37 +7813,37 @@ def le(input: Tensor, other: Tensor | Scalar) -> Tensor:
     """
     ...
 def gt(input: Tensor, other: Tensor | Scalar) -> Tensor:
-    r"""    Element-wise strict greater-than predicate.
-    
+    r"""Element-wise strict greater-than predicate.
+
     Element-wise comparison with broadcasting; the result is a boolean tensor that
     is ``True`` where ``input`` is greater than ``other`` and ``False`` elsewhere. Python
     scalars on either side are promoted to a matching tensor before the comparison.
-    
+
     Parameters
     ----------
     input : Tensor
         Left operand.
     other : Tensor or scalar
         Right operand. Broadcasts against ``input``.
-    
+
     Returns
     -------
     Tensor
         Boolean tensor (dtype ``bool``) with shape ``broadcast(input.shape, other.shape)``.
-    
+
     Notes
     -----
     Mathematical definition:
-    
+
     .. math::
-    
+
         \text{out}_i = (\text{input}_i > \text{other}_i)
-    
+
     Floating-point comparison is exact bit-pattern equality / strict ordering;
     NaN entries are never equal to anything and produce ``False`` for ordering
     predicates. For tolerance-based comparison use :func:`isclose`. Comparison
     operations are not differentiable; gradients passed to them are dropped.
-    
+
     Examples
     --------
     >>> import lucid
@@ -7856,37 +7854,37 @@ def gt(input: Tensor, other: Tensor | Scalar) -> Tensor:
     """
     ...
 def ge(input: Tensor, other: Tensor | Scalar) -> Tensor:
-    r"""    Element-wise greater-than-or-equal predicate.
-    
+    r"""Element-wise greater-than-or-equal predicate.
+
     Element-wise comparison with broadcasting; the result is a boolean tensor that
     is ``True`` where ``input`` is greater than or equal to ``other`` and ``False`` elsewhere. Python
     scalars on either side are promoted to a matching tensor before the comparison.
-    
+
     Parameters
     ----------
     input : Tensor
         Left operand.
     other : Tensor or scalar
         Right operand. Broadcasts against ``input``.
-    
+
     Returns
     -------
     Tensor
         Boolean tensor (dtype ``bool``) with shape ``broadcast(input.shape, other.shape)``.
-    
+
     Notes
     -----
     Mathematical definition:
-    
+
     .. math::
-    
+
         \text{out}_i = (\text{input}_i \ge \text{other}_i)
-    
+
     Floating-point comparison is exact bit-pattern equality / strict ordering;
     NaN entries are never equal to anything and produce ``False`` for ordering
     predicates. For tolerance-based comparison use :func:`isclose`. Comparison
     operations are not differentiable; gradients passed to them are dropped.
-    
+
     Examples
     --------
     >>> import lucid
@@ -7897,32 +7895,32 @@ def ge(input: Tensor, other: Tensor | Scalar) -> Tensor:
     """
     ...
 def asin(input: Tensor) -> Tensor:
-    r"""    Alias of :func:`lucid.arcsin`.
-    
+    r"""Alias of :func:`lucid.arcsin`.
+
     Element-wise inverse sine in radians.
-    
+
     Computes :math:`\arcsin(x)` for entries in :math:`[-1, 1]`; out-of-domain values yield ``NaN``.
-    
+
     Parameters
     ----------
     input : Tensor
         Input tensor.
-    
+
     Returns
     -------
     Tensor
         Element-wise result with the same shape as ``input``.
-    
+
     Notes
     -----
     Mathematical definition:
-    
+
     .. math::
-    
+
         \text{out}_i = \arcsin(\text{input}_i), \quad \text{input}_i \in [-1, 1]
-    
+
     Result lies in :math:`[-\pi/2, \pi/2]`. Gradient: :math:`1 / \sqrt{1 - x^{2}}`.
-    
+
     Examples
     --------
     >>> import lucid
@@ -7932,32 +7930,32 @@ def asin(input: Tensor) -> Tensor:
     """
     ...
 def acos(input: Tensor) -> Tensor:
-    r"""    Alias of :func:`lucid.arccos`.
-    
+    r"""Alias of :func:`lucid.arccos`.
+
     Element-wise inverse cosine in radians.
-    
+
     Computes :math:`\arccos(x)` for entries in :math:`[-1, 1]`; out-of-domain values yield ``NaN``.
-    
+
     Parameters
     ----------
     input : Tensor
         Input tensor.
-    
+
     Returns
     -------
     Tensor
         Element-wise result with the same shape as ``input``.
-    
+
     Notes
     -----
     Mathematical definition:
-    
+
     .. math::
-    
+
         \text{out}_i = \arccos(\text{input}_i), \quad \text{input}_i \in [-1, 1]
-    
+
     Result lies in :math:`[0, \pi]`. Gradient: :math:`-1 / \sqrt{1 - x^{2}}`.
-    
+
     Examples
     --------
     >>> import lucid
@@ -7967,32 +7965,32 @@ def acos(input: Tensor) -> Tensor:
     """
     ...
 def atan(input: Tensor) -> Tensor:
-    r"""    Alias of :func:`lucid.arctan`.
-    
+    r"""Alias of :func:`lucid.arctan`.
+
     Element-wise inverse tangent in radians.
-    
+
     Computes :math:`\arctan(x)`. Always returns a value in :math:`(-\pi/2, \pi/2)`.
-    
+
     Parameters
     ----------
     input : Tensor
         Input tensor.
-    
+
     Returns
     -------
     Tensor
         Element-wise result with the same shape as ``input``.
-    
+
     Notes
     -----
     Mathematical definition:
-    
+
     .. math::
-    
+
         \text{out}_i = \arctan(\text{input}_i)
-    
+
     Gradient: :math:`1 / (1 + x^{2})`. For two-argument quadrant-aware arctan, use :func:`atan2`.
-    
+
     Examples
     --------
     >>> import lucid
@@ -8002,31 +8000,31 @@ def atan(input: Tensor) -> Tensor:
     """
     ...
 def bitwise_not(input: Tensor) -> Tensor:
-    r"""    Element-wise bitwise NOT.
-    
+    r"""Element-wise bitwise NOT.
+
     Inverts every bit of each integer entry. For boolean tensors this reduces to
     logical negation (:func:`logical_not`).
-    
+
     Parameters
     ----------
     input : Tensor
         Input tensor. Must have integer or boolean dtype.
-    
+
     Returns
     -------
     Tensor
         Tensor with the same shape and dtype as ``input``, with every bit flipped.
-    
+
     Notes
     -----
     For a signed two's-complement integer ``x`` of width :math:`W` bits:
-    
+
     .. math::
-    
+
         \text{out}_i = \,\sim x_i = -x_i - 1 \pmod{2^{W}}
-    
+
     Not differentiable; gradients are dropped.
-    
+
     Examples
     --------
     >>> import lucid
@@ -8036,35 +8034,35 @@ def bitwise_not(input: Tensor) -> Tensor:
     """
     ...
 def bitwise_and(input: Tensor, other: Tensor | Scalar) -> Tensor:
-    r"""    Element-wise bitwise AND.
-    
+    r"""Element-wise bitwise AND.
+
     Element-wise bitwise operation on integer (or boolean) operands. For boolean
     inputs this reduces to the corresponding logical operation. Floating-point
     inputs are not supported and will raise.
-    
+
     Parameters
     ----------
     input : Tensor
         Left operand. Must have integer or boolean dtype.
     other : Tensor or scalar
         Right operand. Must have integer or boolean dtype. Broadcasts against ``input``.
-    
+
     Returns
     -------
     Tensor
         Tensor with shape ``broadcast(input.shape, other.shape)`` and dtype given
         by the usual integer type-promotion rules.
-    
+
     Notes
     -----
     Bit-level definition (for each bit position ``k`` of every element):
-    
+
     .. math::
-    
+
         \text{out}_i[k] = \text{input}_i[k] \land \text{other}_i[k]
-    
+
     For boolean tensors this is the same as :func:`logical_and`. Bitwise operations are not differentiable; gradients are dropped.
-    
+
     Examples
     --------
     >>> import lucid
@@ -8075,35 +8073,35 @@ def bitwise_and(input: Tensor, other: Tensor | Scalar) -> Tensor:
     """
     ...
 def bitwise_or(input: Tensor, other: Tensor | Scalar) -> Tensor:
-    r"""    Element-wise bitwise OR.
-    
+    r"""Element-wise bitwise OR.
+
     Element-wise bitwise operation on integer (or boolean) operands. For boolean
     inputs this reduces to the corresponding logical operation. Floating-point
     inputs are not supported and will raise.
-    
+
     Parameters
     ----------
     input : Tensor
         Left operand. Must have integer or boolean dtype.
     other : Tensor or scalar
         Right operand. Must have integer or boolean dtype. Broadcasts against ``input``.
-    
+
     Returns
     -------
     Tensor
         Tensor with shape ``broadcast(input.shape, other.shape)`` and dtype given
         by the usual integer type-promotion rules.
-    
+
     Notes
     -----
     Bit-level definition (for each bit position ``k`` of every element):
-    
+
     .. math::
-    
+
         \text{out}_i[k] = \text{input}_i[k] \lor \text{other}_i[k]
-    
+
     For boolean tensors this is the same as :func:`logical_or`. Bitwise operations are not differentiable; gradients are dropped.
-    
+
     Examples
     --------
     >>> import lucid
@@ -8114,35 +8112,35 @@ def bitwise_or(input: Tensor, other: Tensor | Scalar) -> Tensor:
     """
     ...
 def bitwise_xor(input: Tensor, other: Tensor | Scalar) -> Tensor:
-    r"""    Element-wise bitwise XOR.
-    
+    r"""Element-wise bitwise XOR.
+
     Element-wise bitwise operation on integer (or boolean) operands. For boolean
     inputs this reduces to the corresponding logical operation. Floating-point
     inputs are not supported and will raise.
-    
+
     Parameters
     ----------
     input : Tensor
         Left operand. Must have integer or boolean dtype.
     other : Tensor or scalar
         Right operand. Must have integer or boolean dtype. Broadcasts against ``input``.
-    
+
     Returns
     -------
     Tensor
         Tensor with shape ``broadcast(input.shape, other.shape)`` and dtype given
         by the usual integer type-promotion rules.
-    
+
     Notes
     -----
     Bit-level definition (for each bit position ``k`` of every element):
-    
+
     .. math::
-    
+
         \text{out}_i[k] = \text{input}_i[k] \oplus \text{other}_i[k]
-    
+
     For boolean tensors this is the same as :func:`logical_xor`. Bitwise operations are not differentiable; gradients are dropped.
-    
+
     Examples
     --------
     >>> import lucid
@@ -8153,12 +8151,12 @@ def bitwise_xor(input: Tensor, other: Tensor | Scalar) -> Tensor:
     """
     ...
 def bitwise_left_shift(input: Tensor, other: Tensor | Scalar) -> Tensor:
-    r"""    Element-wise bitwise left shift.
-    
+    r"""Element-wise bitwise left shift.
+
     Shifts the bits of ``input`` to the left by ``other`` positions, filling
     vacated low-order bits with zero. Equivalent to integer multiplication by
     :math:`2^{\text{other}}` modulo the dtype width.
-    
+
     Parameters
     ----------
     input : Tensor
@@ -8167,22 +8165,22 @@ def bitwise_left_shift(input: Tensor, other: Tensor | Scalar) -> Tensor:
         Number of positions to shift. Must be a non-negative integer; shifting by
         more than the bit-width of ``input`` is undefined and clamped or wrapped
         depending on the underlying integer dtype.
-    
+
     Returns
     -------
     Tensor
         Shifted tensor with shape ``broadcast(input.shape, other.shape)``.
-    
+
     Notes
     -----
     Mathematical definition (modulo the dtype's bit width :math:`W`):
-    
+
     .. math::
-    
+
         \text{out}_i = (\text{input}_i \cdot 2^{\text{other}_i}) \bmod 2^{W}
-    
+
     High-order bits are lost on overflow.  Not differentiable.
-    
+
     Examples
     --------
     >>> import lucid
@@ -8192,35 +8190,35 @@ def bitwise_left_shift(input: Tensor, other: Tensor | Scalar) -> Tensor:
     """
     ...
 def bitwise_right_shift(input: Tensor, other: Tensor | Scalar) -> Tensor:
-    r"""    Element-wise bitwise right shift.
-    
+    r"""Element-wise bitwise right shift.
+
     Shifts the bits of ``input`` to the right by ``other`` positions. For signed
     integer dtypes the shift is arithmetic (sign-extending); for unsigned dtypes
     it is logical (zero-filling).
-    
+
     Parameters
     ----------
     input : Tensor
         Left operand. Must have integer dtype.
     other : Tensor or scalar
         Number of positions to shift. Must be a non-negative integer.
-    
+
     Returns
     -------
     Tensor
         Shifted tensor with shape ``broadcast(input.shape, other.shape)``.
-    
+
     Notes
     -----
     Mathematical definition (signed, with floor division):
-    
+
     .. math::
-    
+
         \text{out}_i = \lfloor \text{input}_i / 2^{\text{other}_i} \rfloor
-    
+
     Shifting by an amount greater than or equal to the dtype's bit width is
     undefined behaviour and should be avoided.  Not differentiable.
-    
+
     Examples
     --------
     >>> import lucid
@@ -8230,30 +8228,30 @@ def bitwise_right_shift(input: Tensor, other: Tensor | Scalar) -> Tensor:
     """
     ...
 def masked_select(input: Tensor, mask: Tensor) -> Tensor:
-    r"""    Return a 1-D tensor of elements where ``mask`` is True.
-    
+    r"""Return a 1-D tensor of elements where ``mask`` is True.
+
     The mask must be broadcast-compatible with ``input``.  The output is
     always rank 1 regardless of input rank — ordering follows row-major
     traversal.
-    
+
     Parameters
     ----------
     input : Tensor
         Source tensor.
     mask : Tensor
         Boolean tensor broadcastable to ``input``.
-    
+
     Returns
     -------
     Tensor
         1-D tensor of length ``mask.sum().item()``.
-    
+
     Notes
     -----
     Because the output size is data-dependent this operation may force
     a host round-trip on accelerator backends; prefer :func:`where` when
     a fixed-shape result is acceptable.
-    
+
     Examples
     --------
     >>> import lucid
@@ -8264,12 +8262,12 @@ def masked_select(input: Tensor, mask: Tensor) -> Tensor:
     """
     ...
 def isclose(input: Tensor | Scalar, other: Tensor | Scalar, rtol: _float = ..., atol: _float = ..., equal_nan: _bool = ...) -> Tensor:
-    r"""    Element-wise approximate equality with absolute and relative tolerance.
-    
+    r"""Element-wise approximate equality with absolute and relative tolerance.
+
     Returns a boolean tensor that is ``True`` where the two operands are equal up
     to a combined absolute / relative tolerance. Useful for comparing
     floating-point results where bit-exact equality is too strict.
-    
+
     Parameters
     ----------
     input : Tensor
@@ -8282,23 +8280,23 @@ def isclose(input: Tensor | Scalar, other: Tensor | Scalar, rtol: _float = ..., 
         Absolute tolerance.
     equal_nan : bool, optional
         If ``True``, two NaN entries compare equal.
-    
+
     Returns
     -------
     Tensor
         Boolean tensor (dtype ``bool``) with shape ``broadcast(input.shape, other.shape)``.
-    
+
     Notes
     -----
     Mathematical definition:
-    
+
     .. math::
-    
+
         \text{out}_i = \bigl( |x_i - y_i| \le \text{atol} + \text{rtol} \cdot |y_i| \bigr)
-    
+
     When ``equal_nan`` is ``True`` positions where both operands are NaN are
     additionally marked ``True``. Not differentiable.
-    
+
     Examples
     --------
     >>> import lucid
@@ -8309,33 +8307,33 @@ def isclose(input: Tensor | Scalar, other: Tensor | Scalar, rtol: _float = ..., 
     """
     ...
 def view(input: Tensor, size: _int | Sequence[_int]) -> Tensor:
-    r"""    Return ``input`` with a different shape.
-    
+    r"""Return ``input`` with a different shape.
+
     The total number of elements must be preserved.
-    
+
     On the CPU a dense ``input`` is viewed, not copied: the result reads
     the same buffer, so an in-place write to either reaches the other.
     On metal the result is a copy.
-    
+
     Parameters
     ----------
     input : Tensor
         Source tensor.
     size : int or sequence of int
         Target shape.  Exactly one entry may be ``-1`` (auto-inferred).
-    
+
     Returns
     -------
     Tensor
         ``input`` under the new shape — a view on the CPU, a copy on metal.
-    
+
     Notes
     -----
     :func:`view` and :func:`reshape` behave the same, and neither ever
     refuses a layout: a CPU input that is not contiguous — a transpose, a
     column slice — is copied, unless the new shape only adds or drops
     size-1 axes.
-    
+
     Examples
     --------
     >>> import lucid
@@ -8345,33 +8343,33 @@ def view(input: Tensor, size: _int | Sequence[_int]) -> Tensor:
     """
     ...
 def real(input: Tensor) -> Tensor:
-    r"""    Real part of a complex tensor.
-    
+    r"""Real part of a complex tensor.
+
     For a complex input, returns its real component as a real tensor of
     the matching precision that is a view of the input's storage — writing
     into it changes the input, on Metal as on the CPU.  A real input is its
     own real part and is returned itself: ``lucid.real(x) is x``.
-    
+
     Parameters
     ----------
     input : Tensor
         Input tensor, complex or real.
-    
+
     Returns
     -------
     Tensor
         A view with the same shape as ``input``, or ``input`` itself.
-    
+
     Notes
     -----
     Mathematical definition:
-    
+
     .. math::
-    
+
         \text{out}_i = \mathrm{Re}(\text{input}_i)
-    
+
     Gradient flows back as the real part of the upstream cotangent.
-    
+
     Examples
     --------
     >>> import lucid
@@ -8384,38 +8382,38 @@ def real(input: Tensor) -> Tensor:
     """
     ...
 def imag(input: Tensor) -> Tensor:
-    r"""    Imaginary part of a complex tensor.
-    
+    r"""Imaginary part of a complex tensor.
+
     Returns the imaginary component of a complex input as a real tensor of
     the matching precision that is a view of the input's storage — writing
     into it changes the input, on Metal as on the CPU.
-    
+
     Parameters
     ----------
     input : Tensor
         Complex input tensor.
-    
+
     Returns
     -------
     Tensor
         A view with the same shape as ``input``.
-    
+
     Raises
     ------
     NotImplementedError
         ``input`` is not complex: a real tensor has no imaginary part to
         view (a ``RuntimeError`` too, as the reference raises).
-    
+
     Notes
     -----
     Mathematical definition:
-    
+
     .. math::
-    
+
         \text{out}_i = \mathrm{Im}(\text{input}_i)
-    
+
     Gradient flows back as the imaginary part of the upstream cotangent.
-    
+
     Examples
     --------
     >>> import lucid
@@ -8425,26 +8423,26 @@ def imag(input: Tensor) -> Tensor:
     """
     ...
 def complex(real: Tensor, imag: Tensor) -> Tensor:
-    r"""    Build a complex tensor from real and imaginary parts.
-    
+    r"""Build a complex tensor from real and imaginary parts.
+
     Parameters
     ----------
     real : Tensor
         Real parts, floating-point.
     imag : Tensor
         Imaginary parts, floating-point.  The two broadcast together.
-    
+
     Returns
     -------
     Tensor
         ``complex64`` from ``float32`` parts, ``complex128`` from ``float64``
         parts.
-    
+
     Raises
     ------
     lucid._C.engine.DtypeMismatch
         If a part is an integer or bool tensor.
-    
+
     Examples
     --------
     >>> import lucid
@@ -8455,30 +8453,30 @@ def complex(real: Tensor, imag: Tensor) -> Tensor:
     """
     ...
 def conj(input: Tensor) -> Tensor:
-    r"""    Element-wise complex conjugate.
-    
+    r"""Element-wise complex conjugate.
+
     Negates the imaginary part of each entry. For real inputs it is a no-op (returns the input).
-    
+
     Parameters
     ----------
     input : Tensor
         Input tensor.
-    
+
     Returns
     -------
     Tensor
         Element-wise result with the same shape as ``input``.
-    
+
     Notes
     -----
     Mathematical definition:
-    
+
     .. math::
-    
+
         \text{out}_i = \overline{\text{input}_i} = \mathrm{Re}(x_i) - i\,\mathrm{Im}(x_i)
-    
+
     Involution: ``conj(conj(x)) == x``. Used in inner products on complex vector spaces.
-    
+
     Examples
     --------
     >>> import lucid
@@ -8488,12 +8486,12 @@ def conj(input: Tensor) -> Tensor:
     """
     ...
 def multiply(input: Tensor, other: Tensor | Scalar) -> Tensor:
-    r"""    Alias of :func:`lucid.mul`.
-    
+    r"""Alias of :func:`lucid.mul`.
+
     Element-wise multiplication (Hadamard product) with broadcasting.
-    
+
     Computes ``input * other`` element-wise. For matrix multiplication see :func:`matmul` / :func:`mm`.
-    
+
     Parameters
     ----------
     input : Tensor
@@ -8502,23 +8500,23 @@ def multiply(input: Tensor, other: Tensor | Scalar) -> Tensor:
         Right operand. Broadcasts against ``input`` following the standard
         broadcasting rules; Python scalars are promoted to a tensor of matching
         dtype.
-    
+
     Returns
     -------
     Tensor
         Element-wise result with shape ``broadcast(input.shape, other.shape)`` and
         dtype determined by the usual type-promotion rules.
-    
+
     Notes
     -----
     Mathematical definition:
-    
+
     .. math::
-    
+
         \text{out}_i = \text{input}_i \cdot \text{other}_i
-    
+
     Autograd: :math:`\partial \text{out}/\partial \text{input} = \text{other}`, :math:`\partial \text{out}/\partial \text{other} = \text{input}`.
-    
+
     Examples
     --------
     >>> import lucid
@@ -8529,12 +8527,12 @@ def multiply(input: Tensor, other: Tensor | Scalar) -> Tensor:
     """
     ...
 def subtract(input: Tensor, other: Tensor | Scalar, *, alpha: Scalar = ...) -> Tensor:
-    r"""    Alias of :func:`lucid.sub`.
-    
+    r"""Alias of :func:`lucid.sub`.
+
     Element-wise subtraction with broadcasting and dtype promotion.
-    
+
     Computes ``input - other`` element-wise. Broadcasting and dtype promotion follow the standard rules.
-    
+
     Parameters
     ----------
     input : Tensor
@@ -8543,23 +8541,23 @@ def subtract(input: Tensor, other: Tensor | Scalar, *, alpha: Scalar = ...) -> T
         Right operand. Broadcasts against ``input`` following the standard
         broadcasting rules; Python scalars are promoted to a tensor of matching
         dtype.
-    
+
     Returns
     -------
     Tensor
         Element-wise result with shape ``broadcast(input.shape, other.shape)`` and
         dtype determined by the usual type-promotion rules.
-    
+
     Notes
     -----
     Mathematical definition:
-    
+
     .. math::
-    
+
         \text{out}_i = \text{input}_i - \text{other}_i
-    
+
     Autograd: :math:`\partial \text{out}/\partial \text{input} = 1`, :math:`\partial \text{out}/\partial \text{other} = -1`.
-    
+
     Examples
     --------
     >>> import lucid
@@ -8570,12 +8568,12 @@ def subtract(input: Tensor, other: Tensor | Scalar, *, alpha: Scalar = ...) -> T
     """
     ...
 def divide(input: Tensor, other: Tensor | Scalar, *, rounding_mode: str | None = ...) -> Tensor:
-    r"""    Alias of :func:`lucid.div`.
-    
+    r"""Alias of :func:`lucid.div`.
+
     Element-wise division with broadcasting and dtype promotion, rounded as asked.
-    
+
     Computes ``input / other`` element-wise.  With ``rounding_mode=None`` (true division) integer operands are promoted to a floating-point dtype, and division by zero produces ``+/-inf`` or ``NaN`` according to IEEE 754.  ``rounding_mode="trunc"`` rounds the quotient toward zero and ``"floor"`` toward negative infinity (:func:`lucid.floor_divide`); both keep an integer dtype for integer operands.
-    
+
     Parameters
     ----------
     input : Tensor
@@ -8586,13 +8584,13 @@ def divide(input: Tensor, other: Tensor | Scalar, *, rounding_mode: str | None =
         dtype.
     rounding_mode : {None, "trunc", "floor"}, optional
         How the quotient is rounded.  Default ``None``: not at all.
-    
+
     Returns
     -------
     Tensor
         Element-wise result with shape ``broadcast(input.shape, other.shape)`` and
         dtype determined by the usual type-promotion rules.
-    
+
     Raises
     ------
     RuntimeError
@@ -8602,21 +8600,21 @@ def divide(input: Tensor, other: Tensor | Scalar, *, rounding_mode: str | None =
         A bool or complex operand with a ``rounding_mode``.
     lucid._C.engine.InvalidArgument
         Any other ``rounding_mode``.
-    
+
     Notes
     -----
     Mathematical definition:
-    
+
     .. math::
-    
+
         \text{out}_i = \frac{\text{input}_i}{\text{other}_i}, \quad
         \operatorname{trunc}\left(\frac{\text{input}_i}{\text{other}_i}\right), \quad
         \left\lfloor \frac{\text{input}_i}{\text{other}_i} \right\rfloor
-    
+
     for ``None``, ``"trunc"`` and ``"floor"``.  ``"floor"`` is the exact floor of the real quotient; ``"trunc"`` truncates the rounded float quotient, so ``1.0 / 0.1`` truncates to ``10`` while it floors to ``9``, as in the reference.  An integer quotient is exact in both modes.
-    
+
     Autograd: :math:`\partial \text{out}/\partial \text{input} = 1/\text{other}`, :math:`\partial \text{out}/\partial \text{other} = -\text{input}/\text{other}^{2}`; a rounded quotient has a zero gradient.
-    
+
     Examples
     --------
     >>> import lucid
@@ -8631,36 +8629,36 @@ def divide(input: Tensor, other: Tensor | Scalar, *, rounding_mode: str | None =
     """
     ...
 def true_divide(input: Tensor, other: Tensor | Scalar) -> Tensor:
-    r"""    Element-wise true (floating-point) division.
-    
+    r"""Element-wise true (floating-point) division.
+
     Equivalent to :func:`divide`; named ``true_divide`` for parity with
     NumPy / reference-framework spellings that distinguish it from
     integer-flavored ``floor_divide``.
-    
+
     Parameters
     ----------
     input : Tensor
         Numerator.
     other : Tensor | Scalar
         Denominator.
-    
+
     Returns
     -------
     Tensor
         Element-wise quotient in a floating-point dtype.
-    
+
     Notes
     -----
     Mathematical definition:
-    
+
     .. math::
-    
+
         \text{out}_i = \frac{a_i}{b_i}
-    
+
     Even for integer inputs, the output dtype is a floating type — this is
     the defining property that separates ``true_divide`` from
     ``floor_divide``.
-    
+
     Examples
     --------
     >>> import lucid
@@ -8670,34 +8668,34 @@ def true_divide(input: Tensor, other: Tensor | Scalar) -> Tensor:
     """
     ...
 def arctan2(input: Tensor, other: Tensor | Scalar) -> Tensor:
-    r"""    Alias of :func:`lucid.atan2`.
-    
+    r"""Alias of :func:`lucid.atan2`.
+
     Element-wise quadrant-aware inverse tangent.
-    
+
     Computes :math:`\arctan(y / x)` while using the signs of ``y`` and ``x`` to
     pick the correct quadrant, returning a result in :math:`(-\pi, \pi]`. Unlike
     :func:`arctan`, this handles all four quadrants of the plane and the special
     cases at the axes.
-    
+
     Parameters
     ----------
     other : Tensor or scalar
         The ``x`` (denominator) coordinate.
     input : Tensor
         The ``y`` (numerator) coordinate. Broadcasts against ``other``.
-    
+
     Returns
     -------
     Tensor
         Angles in radians in the range :math:`(-\pi, \pi]`, with shape
         ``broadcast(input.shape, other.shape)``.
-    
+
     Notes
     -----
     Definition by cases:
-    
+
     .. math::
-    
+
         \mathrm{atan2}(y, x) = \begin{cases}
             \arctan(y/x) & x > 0 \\
             \arctan(y/x) + \pi & x < 0,\, y \ge 0 \\
@@ -8705,10 +8703,10 @@ def arctan2(input: Tensor, other: Tensor | Scalar) -> Tensor:
             +\pi/2 & x = 0,\, y > 0 \\
             -\pi/2 & x = 0,\, y < 0
         \end{cases}
-    
+
     Useful for polar / spherical coordinate conversions. The argument order is the
     mathematical convention ``atan2(y, x)``.
-    
+
     Examples
     --------
     >>> import lucid
@@ -8719,36 +8717,36 @@ def arctan2(input: Tensor, other: Tensor | Scalar) -> Tensor:
     """
     ...
 def absolute(input: Tensor) -> Tensor:
-    r"""    Alias of :func:`lucid.abs`.
-    
+    r"""Alias of :func:`lucid.abs`.
+
     Element-wise absolute value.
-    
+
     Verbose alias of :func:`lucid.abs`, exposed for parity with reference
     frameworks that publish both ``abs`` and ``absolute`` spellings of the
     same operation.
-    
+
     Parameters
     ----------
     input : Tensor
         Input tensor. Any numeric dtype.
-    
+
     Returns
     -------
     Tensor
         Tensor of the same shape and dtype as ``input`` containing
         :math:`|x_i|` element-wise.
-    
+
     Notes
     -----
     Mathematical definition:
-    
+
     .. math::
-    
+
         \text{out}_i = |x_i|
-    
+
     The gradient is :math:`\operatorname{sign}(x_i)`; the sub-gradient at
     :math:`x_i = 0` is conventionally taken to be ``0``.
-    
+
     Examples
     --------
     >>> import lucid
@@ -8758,32 +8756,32 @@ def absolute(input: Tensor) -> Tensor:
     """
     ...
 def negative(input: Tensor) -> Tensor:
-    r"""    Alias of :func:`lucid.neg`.
-    
+    r"""Alias of :func:`lucid.neg`.
+
     Element-wise negation.
-    
+
     Returns the additive inverse of ``input``. Equivalent to ``-input``.
-    
+
     Parameters
     ----------
     input : Tensor
         Input tensor.
-    
+
     Returns
     -------
     Tensor
         Element-wise result with the same shape as ``input``.
-    
+
     Notes
     -----
     Mathematical definition:
-    
+
     .. math::
-    
+
         \text{out}_i = -\text{input}_i
-    
+
     Gradient: :math:`\partial \text{out}/\partial \text{input} = -1`.
-    
+
     Examples
     --------
     >>> import lucid
@@ -8793,32 +8791,32 @@ def negative(input: Tensor) -> Tensor:
     """
     ...
 def fix(input: Tensor) -> Tensor:
-    r"""    Alias of :func:`lucid.trunc`.
-    
+    r"""Alias of :func:`lucid.trunc`.
+
     Element-wise truncation toward zero.
-    
+
     Removes the fractional part, returning the integer-valued float nearest to zero.
-    
+
     Parameters
     ----------
     input : Tensor
         Input tensor.
-    
+
     Returns
     -------
     Tensor
         Element-wise result with the same shape as ``input``.
-    
+
     Notes
     -----
     Mathematical definition:
-    
+
     .. math::
-    
+
         \text{out}_i = \mathrm{sgn}(x_i)\,\lfloor |x_i| \rfloor
-    
+
     Equivalent to ``floor`` for positive inputs and ``ceil`` for negative inputs.
-    
+
     Examples
     --------
     >>> import lucid
@@ -8828,30 +8826,30 @@ def fix(input: Tensor) -> Tensor:
     """
     ...
 def row_stack(tensors: Sequence[Tensor]) -> Tensor:
-    r"""    Alias of :func:`lucid.vstack`.
-    
+    r"""Alias of :func:`lucid.vstack`.
+
     Stack tensors vertically (row-wise).
-    
+
     1-D inputs are treated as rows of length ``size``; higher-rank
     inputs are concatenated along axis 0.  Convenience wrapper around
     :func:`cat`.
-    
+
     Parameters
     ----------
     tensors : list of Tensor
         Tensors with compatible shapes.
-    
+
     Returns
     -------
     Tensor
         Concatenated tensor.
-    
+
     Notes
     -----
     Counterpart to :func:`hstack` (axis 1) and ``dstack`` (axis 2).  As
     with :func:`hstack`, prefer :func:`cat` with an explicit ``dim`` for
     clarity in generic-rank code.
-    
+
     Examples
     --------
     >>> import lucid
@@ -8862,36 +8860,36 @@ def row_stack(tensors: Sequence[Tensor]) -> Tensor:
     """
     ...
 def concat(tensors: Sequence[Tensor], dim: DimLike = ...) -> Tensor:
-    r"""    Alias of :func:`lucid.cat`.
-    
+    r"""Alias of :func:`lucid.cat`.
+
     Concatenate tensors along an existing dimension.
-    
+
     All tensors must share the same shape *except* along ``dim``.  The
     output dimensionality is unchanged; only the size of ``dim`` grows.
     Contrast with :func:`stack`, which inserts a *new* leading dim.
-    
+
     Parameters
     ----------
     tensors : list of Tensor
         Tensors to concatenate.  Must be non-empty.
     dim : DimLike
         The dimension along which to concatenate.
-    
+
     Returns
     -------
     Tensor
         A newly-allocated tensor — concatenation always copies.
-    
+
     Notes
     -----
     Mathematically, if :math:`x^{(k)}` are the inputs, the result is
-    
+
     .. math::
-    
+
         y_{\dots, i, \dots} \;=\;
             x^{(k)}_{\dots, i - o_k, \dots},
             \quad o_k = \sum_{j<k} x^{(j)}.\text{size}[\dim] .
-    
+
     Examples
     --------
     >>> import lucid
@@ -8904,8 +8902,8 @@ def concat(tensors: Sequence[Tensor], dim: DimLike = ...) -> Tensor:
 
 # ── Reference-compatible overrides (see _ops/__init__.py) ───────────
 def sum(input: Tensor, dim: _int | list[_int] | None = None, keepdim: _bool = False, *, dtype: DTypeLike = None) -> Tensor:
-    r"""    Sum of the elements, over the whole tensor or along given dimensions.
-    
+    r"""Sum of the elements, over the whole tensor or along given dimensions.
+
     Parameters
     ----------
     input : Tensor
@@ -8918,12 +8916,12 @@ def sum(input: Tensor, dim: _int | list[_int] | None = None, keepdim: _bool = Fa
     dtype : lucid.dtype, optional
         Cast ``input`` to this dtype before summing; the result has it.  Without
         it a bool or integer tensor sums to ``int64``.
-    
+
     Returns
     -------
     Tensor
         The sum, on the device of ``input``.
-    
+
     Examples
     --------
     >>> import lucid
@@ -8938,18 +8936,18 @@ def sum(input: Tensor, dim: _int | list[_int] | None = None, keepdim: _bool = Fa
     """
     ...
 def mean(input: Tensor, dim: _int | list[_int] | None = None, keepdim: _bool = False, *, dtype: DTypeLike = None) -> Tensor:
-    r"""    Compute the arithmetic mean along ``dim``.
-    
+    r"""Compute the arithmetic mean along ``dim``.
+
     The sample mean of ``n`` values is
-    
+
     .. math::
-    
+
         \bar{x} \;=\; \frac{1}{n} \sum_{i=1}^{n} x_i .
-    
+
     Floating-point results are accumulated in the same dtype as the input;
     integer inputs are promoted to the default floating dtype before the
     reduction is performed.
-    
+
     Parameters
     ----------
     input : Tensor
@@ -8958,17 +8956,17 @@ def mean(input: Tensor, dim: _int | list[_int] | None = None, keepdim: _bool = F
         Dimension(s) to reduce.  ``None`` reduces over all elements.
     keepdim : bool, default False
         Whether to retain the reduced dim(s) with size 1.
-    
+
     Returns
     -------
     Tensor
         Reduced tensor of floating dtype.
-    
+
     Notes
     -----
     Mean is an unbiased estimator of the population mean.  For empty
     reductions (size-0 ``dim``) the result is ``nan``.
-    
+
     Examples
     --------
     >>> import lucid
@@ -8980,12 +8978,12 @@ def mean(input: Tensor, dim: _int | list[_int] | None = None, keepdim: _bool = F
     """
     ...
 def prod(input: Tensor, dim: _int | list[_int] | None = None, keepdim: _bool = False, *, dtype: DTypeLike = None) -> Tensor:
-    r"""    Compute the product of elements along ``dim``.
-    
+    r"""Compute the product of elements along ``dim``.
+
     The multiplicative analogue of :func:`sum`.  Reducing along ``dim``
     produces a tensor whose entries equal the product of all values that
     were collapsed.
-    
+
     Parameters
     ----------
     input : Tensor
@@ -8994,21 +8992,21 @@ def prod(input: Tensor, dim: _int | list[_int] | None = None, keepdim: _bool = F
         Dimension(s) to reduce.  ``None`` reduces over the whole tensor.
     keepdim : bool, default False
         Keep reduced dims with size 1.
-    
+
     Returns
     -------
     Tensor
         Reduced tensor.
-    
+
     Notes
     -----
     .. math::
-    
+
         y \;=\; \prod_{i} x_i .
-    
+
     For numerical reasons, products of many small values are better
     computed via ``exp(sum(log(x)))``.
-    
+
     Examples
     --------
     >>> import lucid
@@ -9025,8 +9023,8 @@ def max(input: Tensor, dim: _int, keepdim: _bool = False) -> _ValuesIndices[Tens
 def max(input: Tensor, dim: Sequence[_int], keepdim: _bool = False) -> Tensor: ...
 @overload
 def max(input: Tensor, other: Tensor) -> Tensor:
-    r"""    Return the largest element of ``input``, along ``dim``, or the larger of two tensors.
-    
+    r"""Return the largest element of ``input``, along ``dim``, or the larger of two tensors.
+
     ``max`` is three functions under one name, told apart by the second
     argument.  ``max(input)`` and ``max(input, dim, keepdim=False)`` reduce:
     with an ``int`` ``dim`` the result is a ``(values, indices)`` pair with
@@ -9038,7 +9036,7 @@ def max(input: Tensor, other: Tensor) -> Tensor:
     is always ``other``; ``dim`` takes a 0-d integer tensor as the index it
     holds (as ``dim=``, or in the second place with ``keepdim`` after it),
     and any other tensor as ``dim`` is refused.
-    
+
     Parameters
     ----------
     input : Tensor
@@ -9052,21 +9050,21 @@ def max(input: Tensor, other: Tensor) -> Tensor:
         The tensor to compare with, element by element.  Given in the place
         of ``dim`` or as ``other=``; with it the call takes neither ``dim``
         nor ``keepdim``.
-    
+
     Returns
     -------
     Tensor or _ValuesIndices[Tensor]
         The largest values (and first-occurrence ``int64`` indices when ``dim``
         is a single integer axis), or, with ``other``, the elementwise
         maximum.
-    
+
     Raises
     ------
     TypeError
         If ``other`` is combined with ``dim`` or ``keepdim``, or a tensor
         other than a 0-d integer one is given as ``dim``, or any tensor as
         ``keepdim``.
-    
+
     Notes
     -----
     NaN propagates: a slice holding NaN reduces to NaN, and the larger of
@@ -9075,7 +9073,7 @@ def max(input: Tensor, other: Tensor) -> Tensor:
     or a sequence of axes it is shared equally among the tied positions, the
     subgradient the reference framework's ``amax`` gives.  For two tensors a
     tie gives each operand half.
-    
+
     Examples
     --------
     >>> import lucid
@@ -9098,8 +9096,8 @@ def min(input: Tensor, dim: _int, keepdim: _bool = False) -> _ValuesIndices[Tens
 def min(input: Tensor, dim: Sequence[_int], keepdim: _bool = False) -> Tensor: ...
 @overload
 def min(input: Tensor, other: Tensor) -> Tensor:
-    r"""    Return the smallest element of ``input``, along ``dim``, or the smaller of two tensors.
-    
+    r"""Return the smallest element of ``input``, along ``dim``, or the smaller of two tensors.
+
     ``min`` is three functions under one name, told apart by the second
     argument.  ``min(input)`` and ``min(input, dim, keepdim=False)`` reduce:
     with an ``int`` ``dim`` the result is a ``(values, indices)`` pair with
@@ -9111,7 +9109,7 @@ def min(input: Tensor, other: Tensor) -> Tensor:
     is always ``other``; ``dim`` takes a 0-d integer tensor as the index it
     holds (as ``dim=``, or in the second place with ``keepdim`` after it),
     and any other tensor as ``dim`` is refused.
-    
+
     Parameters
     ----------
     input : Tensor
@@ -9125,21 +9123,21 @@ def min(input: Tensor, other: Tensor) -> Tensor:
         The tensor to compare with, element by element.  Given in the place
         of ``dim`` or as ``other=``; with it the call takes neither ``dim``
         nor ``keepdim``.
-    
+
     Returns
     -------
     Tensor or _ValuesIndices[Tensor]
         The smallest values (and first-occurrence ``int64`` indices when ``dim``
         is a single integer axis), or, with ``other``, the elementwise
         minimum.
-    
+
     Raises
     ------
     TypeError
         If ``other`` is combined with ``dim`` or ``keepdim``, or a tensor
         other than a 0-d integer one is given as ``dim``, or any tensor as
         ``keepdim``.
-    
+
     Notes
     -----
     NaN propagates: a slice holding NaN reduces to NaN, and the smaller of
@@ -9148,7 +9146,7 @@ def min(input: Tensor, other: Tensor) -> Tensor:
     or a sequence of axes it is shared equally among the tied positions, the
     subgradient the reference framework's ``amin`` gives.  For two tensors a
     tie gives each operand half.
-    
+
     Examples
     --------
     >>> import lucid
@@ -9164,13 +9162,13 @@ def min(input: Tensor, other: Tensor) -> Tensor:
     """
     ...
 def var(input: Tensor, dim: _int | Sequence[_int] | None = None, unbiased: _bool | None = None, keepdim: _bool = False, *, correction: _int | _float | None = None) -> Tensor:
-    r"""    Compute the variance along ``dim``.
-    
+    r"""Compute the variance along ``dim``.
+
     The sum of squared deviations from the mean, divided by
     :math:`\max(n - c, 0)` for ``n`` reduced elements and correction
     :math:`c`.  ``correction=1`` (the default) is Bessel's unbiased sample
     variance; ``correction=0`` the population variance.
-    
+
     Parameters
     ----------
     input : Tensor
@@ -9186,17 +9184,17 @@ def var(input: Tensor, dim: _int | Sequence[_int] | None = None, unbiased: _bool
         Whether to retain reduced dims with size 1.
     correction : int or float, optional
         Degrees-of-freedom correction :math:`c`.  Default ``1``.
-    
+
     Returns
     -------
     Tensor
         Reduced floating-point tensor.
-    
+
     Raises
     ------
     ValueError
         If ``dim`` names one dimension twice.
-    
+
     Warns
     -----
     LucidDeprecationWarning
@@ -9204,18 +9202,18 @@ def var(input: Tensor, dim: _int | Sequence[_int] | None = None, unbiased: _bool
         still read as ``keepdim`` and becomes ``unbiased`` in 3.18.0, the
         reference's ``var(x, dim, unbiased, keepdim)``; pass
         ``keepdim=`` by keyword.
-    
+
     Notes
     -----
     .. math::
-    
+
         \sigma^2 \;=\; \frac{1}{\max(n - c, 0)}
             \sum_{i=1}^{n} (x_i - \bar{x})^2 .
-    
+
     With :math:`n \le c` the divisor is 0: a slice with no spread gives
     ``nan`` and one with spread ``inf`` — so ``var`` of a single element is
     ``nan`` under the default correction, as is any empty reduction.
-    
+
     Examples
     --------
     >>> import lucid
@@ -9227,11 +9225,11 @@ def var(input: Tensor, dim: _int | Sequence[_int] | None = None, unbiased: _bool
     """
     ...
 def std(input: Tensor, dim: _int | Sequence[_int] | None = None, unbiased: _bool | None = None, keepdim: _bool = False, *, correction: _int | _float | None = None) -> Tensor:
-    r"""    Compute the standard deviation along ``dim``.
-    
+    r"""Compute the standard deviation along ``dim``.
+
     The square root of :func:`var` with the same arguments: ``correction=1``
     (the default) divides by :math:`n-1`, ``correction=0`` by :math:`n`.
-    
+
     Parameters
     ----------
     input : Tensor
@@ -9247,33 +9245,33 @@ def std(input: Tensor, dim: _int | Sequence[_int] | None = None, unbiased: _bool
         Whether to retain reduced dims with size 1.
     correction : int or float, optional
         Degrees-of-freedom correction.  Default ``1``.
-    
+
     Returns
     -------
     Tensor
         Reduced floating-point tensor.
-    
+
     Raises
     ------
     ValueError
         If ``dim`` names one dimension twice.
-    
+
     Warns
     -----
     LucidDeprecationWarning
         For a third positional argument, as :func:`var` does.
-    
+
     Notes
     -----
     .. math::
-    
+
         \sigma \;=\; \sqrt{ \frac{1}{\max(n - c, 0)}
             \sum_{i=1}^{n} (x_i - \bar{x})^2 } .
-    
+
     The gradient of a slice with no spread (``std`` 0) is 0, the
     subgradient the reference picks, rather than ``nan``.  Too few elements
     (:math:`n \le c`) give ``nan`` or ``inf``, as :func:`var` explains.
-    
+
     Examples
     --------
     >>> import lucid
@@ -9285,13 +9283,13 @@ def std(input: Tensor, dim: _int | Sequence[_int] | None = None, unbiased: _bool
     """
     ...
 def argmax(input: Tensor, dim: _int | None = None, keepdim: _bool = False) -> Tensor:
-    r"""    Return the indices of the maximum values along ``dim``.
-    
+    r"""Return the indices of the maximum values along ``dim``.
+
     For each slice along ``dim`` the index of the largest element is returned.
     When ``dim`` is ``None`` the tensor is treated as flattened and a single
     scalar index into the flattened layout is produced.  Ties are broken by
     returning the *first* occurrence in row-major order.
-    
+
     Parameters
     ----------
     input : Tensor
@@ -9301,21 +9299,21 @@ def argmax(input: Tensor, dim: _int | None = None, keepdim: _bool = False) -> Te
         whole tensor.
     keepdim : bool, default False
         Retain the reduced dimension with size 1 when ``True``.
-    
+
     Returns
     -------
     Tensor
         ``int64`` tensor of indices.  Shape matches ``x.shape`` with ``dim``
         removed (or set to 1 when ``keepdim=True``).
-    
+
     Notes
     -----
     Mathematically, for a 1-D input :math:`x`,
-    
+
     .. math::
-    
+
         \mathrm{argmax}(x) = \underset{i}{\arg\max}\; x_i.
-    
+
     Examples
     --------
     >>> import lucid
@@ -9325,13 +9323,13 @@ def argmax(input: Tensor, dim: _int | None = None, keepdim: _bool = False) -> Te
     """
     ...
 def argmin(input: Tensor, dim: _int | None = None, keepdim: _bool = False) -> Tensor:
-    r"""    Return the indices of the minimum values along ``dim``.
-    
+    r"""Return the indices of the minimum values along ``dim``.
+
     Symmetric to :func:`argmax` — for each slice along ``dim`` the index of
     the smallest element is produced, with ties broken by returning the first
     occurrence in row-major order.  ``dim=None`` reduces over the flattened
     tensor.
-    
+
     Parameters
     ----------
     input : Tensor
@@ -9340,18 +9338,18 @@ def argmin(input: Tensor, dim: _int | None = None, keepdim: _bool = False) -> Te
         Reduction dimension.  ``None`` reduces over all elements.
     keepdim : bool, default False
         Whether to keep the reduced dim with size 1.
-    
+
     Returns
     -------
     Tensor
         ``int64`` index tensor.
-    
+
     Notes
     -----
     .. math::
-    
+
         \mathrm{argmin}(x) = \underset{i}{\arg\min}\; x_i.
-    
+
     Examples
     --------
     >>> import lucid
@@ -9361,31 +9359,31 @@ def argmin(input: Tensor, dim: _int | None = None, keepdim: _bool = False) -> Te
     """
     ...
 def squeeze(input: Tensor, dim: _int | list[_int] | None = None) -> Tensor:
-    r"""    Remove dimensions of size 1.
-    
+    r"""Remove dimensions of size 1.
+
     When ``dim`` is ``None`` *every* size-1 axis is removed.  When ``dim``
     is given, only that axis is removed and only if its size is 1
     (otherwise the input is returned unchanged).
-    
+
     Parameters
     ----------
     input : Tensor
         Source tensor.
     dim : int or list of int, optional
         Specific axis (or axes) to squeeze.
-    
+
     Returns
     -------
     Tensor
         ``input`` without the chosen size-1 axes — a view of it on the CPU, a
         copy on metal.
-    
+
     Notes
     -----
     Squeeze is the inverse of :func:`unsqueeze`.  Be cautious in generic
     code: a "safe" :func:`squeeze` for the last axis is
     ``x.squeeze(-1) if x.size(-1) == 1 else x``.
-    
+
     Examples
     --------
     >>> import lucid
@@ -9395,13 +9393,13 @@ def squeeze(input: Tensor, dim: _int | list[_int] | None = None) -> Tensor:
     """
     ...
 def repeat(input: Tensor, repeats: _int, dim: _int | None = None) -> Tensor:
-    r"""    Repeat each element of a tensor along a dimension.
-    
+    r"""Repeat each element of a tensor along a dimension.
+
     Every slice along ``dim`` appears ``repeats`` times in a row, giving
     ``[1, 1, 2, 2]`` from ``[1, 2]``; :func:`tile` repeats the whole block,
     ``[1, 2, 1, 2]``.  This is what :func:`repeat_interleave` does for one
     count.
-    
+
     Parameters
     ----------
     input : Tensor
@@ -9410,17 +9408,17 @@ def repeat(input: Tensor, repeats: _int, dim: _int | None = None) -> Tensor:
         Number of copies of each element.
     dim : int, optional
         Dimension along which to repeat.  ``None`` flattens first.
-    
+
     Returns
     -------
     Tensor
         Newly-allocated tensor — repeating always copies.
-    
+
     Notes
     -----
     For multi-dim tiling patterns use :func:`tile`, which accepts a
     per-axis repetition vector.
-    
+
     Examples
     --------
     >>> import lucid
@@ -9430,12 +9428,12 @@ def repeat(input: Tensor, repeats: _int, dim: _int | None = None) -> Tensor:
     """
     ...
 def repeat_interleave(input: Tensor, repeats: _int | Tensor, dim: _int | None = None, *, output_size: _int | None = None) -> Tensor:
-    r"""    Repeat each element of ``input`` ``repeats`` times along ``dim``.
-    
+    r"""Repeat each element of ``input`` ``repeats`` times along ``dim``.
+
     The opposite ordering of :func:`repeat`: instead of replicating the
     whole block, each individual element (or sub-slice) is replicated
     contiguously before moving on.
-    
+
     Parameters
     ----------
     input : Tensor
@@ -9444,18 +9442,18 @@ def repeat_interleave(input: Tensor, repeats: _int | Tensor, dim: _int | None = 
         Number of repeats per element.
     dim : int, optional
         Axis along which to interleave.  ``None`` flattens first.
-    
+
     Returns
     -------
     Tensor
         Newly-allocated tensor with size ``repeats * x.size(dim)`` along
         ``dim``.
-    
+
     Notes
     -----
     Useful for upsampling tensors by integer factors without
     interpolation (nearest-neighbour upsample = interleave + reshape).
-    
+
     Examples
     --------
     >>> import lucid
@@ -9465,13 +9463,13 @@ def repeat_interleave(input: Tensor, repeats: _int | Tensor, dim: _int | None = 
     """
     ...
 def split(tensor: Tensor, split_size_or_sections: _int | list[_int], dim: _int = 0) -> list[Tensor]:
-    r"""    Split a tensor into pieces of explicit sizes along ``dim``.
-    
+    r"""Split a tensor into pieces of explicit sizes along ``dim``.
+
     If ``split_size_or_sections`` is an integer, the tensor is split into
     equal pieces of that size (except possibly the last, which may be
     smaller).  If it is a list, each entry specifies the size of one
     output piece and the list must sum to ``input.size(dim)``.
-    
+
     Parameters
     ----------
     tensor : Tensor
@@ -9480,13 +9478,13 @@ def split(tensor: Tensor, split_size_or_sections: _int | list[_int], dim: _int =
         Per-piece size, or a list of sizes.
     dim : int, default 0
         Dimension to split along.
-    
+
     Returns
     -------
     list of Tensor
         The pieces of ``tensor`` — views of its buffer on the CPU, copies on
         metal.
-    
+
     Raises
     ------
     lucid._C.engine.InvalidArgument
@@ -9496,12 +9494,12 @@ def split(tensor: Tensor, split_size_or_sections: _int | list[_int], dim: _int =
         a ``RuntimeError``.
     TypeError
         A size that is not an integer.
-    
+
     Notes
     -----
     For "as many pieces as fit" semantics with no remainder constraint,
     prefer :func:`chunk`.
-    
+
     Examples
     --------
     >>> import lucid
@@ -9511,16 +9509,16 @@ def split(tensor: Tensor, split_size_or_sections: _int | list[_int], dim: _int =
     """
     ...
 def tensordot(a: Tensor, b: Tensor, dims: _int | list[list[_int]] = 2) -> Tensor:
-    r"""    Generalized tensor contraction over arbitrary axes.
-    
+    r"""Generalized tensor contraction over arbitrary axes.
+
     Contracts ``a`` and ``b`` along the axes specified by ``dims``, generalizing
     matrix multiplication to higher-rank tensors. ``dims`` may be:
-    
+
     * an ``int`` ``N`` — contract the last ``N`` axes of ``a`` with the first
       ``N`` axes of ``b``;
     * a pair of axis lists ``[[a_axes], [b_axes]]`` — contract the listed axes of
       ``a`` against the listed axes of ``b`` pairwise.
-    
+
     Parameters
     ----------
     a : Tensor
@@ -9529,13 +9527,13 @@ def tensordot(a: Tensor, b: Tensor, dims: _int | list[list[_int]] = 2) -> Tensor
         Second operand.
     dims : int or list of list of int, optional
         Specification of which axes to contract. Default is ``2``.
-    
+
     Returns
     -------
     Tensor
         Contracted result whose remaining axes are the un-contracted axes of ``a``
         followed by those of ``b``.
-    
+
     Raises
     ------
     lucid._C.engine.InvalidArgument
@@ -9543,18 +9541,18 @@ def tensordot(a: Tensor, b: Tensor, dims: _int | list[list[_int]] = 2) -> Tensor
         before any axis list is built.
     lucid._C.engine.IndexError
         If an axis in a list is outside its operand's rank.
-    
+
     Notes
     -----
     Mathematical definition for axis lists :math:`I_a, I_b`:
-    
+
     .. math::
-    
+
         \text{out}_{\bar I_a,\, \bar I_b} = \sum_{I_a = I_b} a_{\dots}\, b_{\dots}
-    
+
     where :math:`\bar I` denotes the axes not contracted. Equivalent to a suitable
     permutation followed by :func:`matmul` and a reshape.
-    
+
     Examples
     --------
     >>> import lucid
@@ -9565,13 +9563,13 @@ def tensordot(a: Tensor, b: Tensor, dims: _int | list[list[_int]] = 2) -> Tensor
     """
     ...
 def meshgrid(*tensors: Tensor, indexing: str = 'ij') -> list[Tensor]:
-    r"""    Construct coordinate grids from 1-D coordinate vectors.
-    
+    r"""Construct coordinate grids from 1-D coordinate vectors.
+
     Given ``k`` 1-D inputs of sizes ``n_1, ..., n_k``, returns ``k``
     tensors of shape ``(n_1, ..., n_k)`` (``'ij'`` indexing) or
     ``(n_2, n_1, n_3, ..., n_k)`` (``'xy'`` indexing) such that
     ``out[i][...]`` enumerates the ``i``-th coordinate.
-    
+
     Parameters
     ----------
     *tensors : Tensor
@@ -9579,18 +9577,18 @@ def meshgrid(*tensors: Tensor, indexing: str = 'ij') -> list[Tensor]:
     indexing : str, default ``'ij'``
         ``'ij'`` for matrix-style indexing, ``'xy'`` for Cartesian
         indexing (swaps the first two output axes).
-    
+
     Returns
     -------
     list of Tensor
         ``len(tensors)`` coordinate grids.
-    
+
     Notes
     -----
     The ``'xy'`` convention matches NumPy's default and is convenient
     for plotting; ``'ij'`` matches the broadcasting/reduction
     conventions used elsewhere in tensor libraries.
-    
+
     Examples
     --------
     >>> import lucid
@@ -9602,13 +9600,13 @@ def meshgrid(*tensors: Tensor, indexing: str = 'ij') -> list[Tensor]:
     """
     ...
 def gather(input: Tensor, dim: _int, index: Tensor, *, sparse_grad: _bool = False) -> Tensor:
-    r"""    Gather values along ``dim`` according to ``index``.
-    
+    r"""Gather values along ``dim`` according to ``index``.
+
     For each output position the value is read from ``input`` with
     ``index`` substituted for the ``dim``-th coordinate.  All other
     coordinates are inherited from the output position itself — a
     "row-wise" lookup.  ``Tensor.gather(dim, index)`` is the same op.
-    
+
     Parameters
     ----------
     input : Tensor
@@ -9619,25 +9617,25 @@ def gather(input: Tensor, dim: _int, index: Tensor, *, sparse_grad: _bool = Fals
         Integer tensor with as many dimensions as ``input``, no larger
         than it along any axis but ``dim``.  Values must be in
         ``[0, input.size(dim))``.
-    
+
     Returns
     -------
     Tensor
         Tensor with the same shape as ``index``.
-    
+
     Notes
     -----
     Mathematically,
-    
+
     .. math::
-    
+
         \text{out}[i_0, \dots, i_d, \dots]
         \;=\;
         \text{input}[i_0, \dots, \text{index}[i_0, \dots, i_d, \dots],
                      \dots] .
-    
+
     Inverse op is :func:`scatter`.
-    
+
     Examples
     --------
     >>> import lucid
@@ -9648,35 +9646,35 @@ def gather(input: Tensor, dim: _int, index: Tensor, *, sparse_grad: _bool = Fals
     """
     ...
 def lerp(input: Tensor, end: Tensor, weight: _float | _complex | Tensor) -> Tensor:
-    r"""    Linearly interpolate between ``input`` and an endpoint with a weight.
-    
+    r"""Linearly interpolate between ``input`` and an endpoint with a weight.
+
     Computes the affine combination
-    
+
     .. math::
-    
+
         \text{out} \;=\; x + w \cdot (\text{end} - x)
         \;=\; (1 - w) \cdot x + w \cdot \text{end} ,
-    
+
     where :math:`w` is the interpolation weight.  ``weight`` may be a
     scalar or a tensor broadcastable to ``input``.  The operands are floating
     or complex; an imaginary part of ``weight`` needs complex ones or a complex
     tensor weight.
-    
+
     Parameters
     ----------
     input : Tensor
         Start point.
-    
+
     Returns
     -------
     Tensor
         Interpolated tensor of the broadcast shape.
-    
+
     Notes
     -----
     With ``w = 0`` the result equals ``input``; with ``w = 1`` it equals
     ``end``; out-of-range weights extrapolate beyond the endpoints.
-    
+
     The value takes one of two forms by the weight, as the reference does:
     ``input + w * (end - input)`` for ``|w| < 0.5`` and
     ``end - (end - input) * (1 - w)`` otherwise, so ``w = 1`` gives ``end``
@@ -9684,7 +9682,7 @@ def lerp(input: Tensor, end: Tensor, weight: _float | _complex | Tensor) -> Tens
     (``lerp(0, inf, 0.5)`` is ``NaN``).  The gradient ignores the form:
     ``grad * (1 - w)`` for ``input``, ``grad * w`` for ``end`` and
     ``grad * (end - input)`` for ``w``.
-    
+
     Examples
     --------
     >>> import lucid
@@ -9695,32 +9693,32 @@ def lerp(input: Tensor, end: Tensor, weight: _float | _complex | Tensor) -> Tens
     """
     ...
 def diff(input: Tensor, n: _int = 1, dim: _int = -1, prepend: Tensor | None = None, append: Tensor | None = None) -> Tensor:
-    r"""    Compute the ``n``-th order finite difference along an axis.
-    
+    r"""Compute the ``n``-th order finite difference along an axis.
+
     The first-order difference is :math:`y_i = x_{i+1} - x_i`; higher
     orders apply the operation recursively.  Each application reduces
     the size of the chosen axis by one.
-    
+
     Parameters
     ----------
     input : Tensor
         Source tensor.
-    
+
     Returns
     -------
     Tensor
         Tensor with the differenced axis shorter by ``n`` elements.
-    
+
     Notes
     -----
     .. math::
-    
+
         \Delta^n x[i] \;=\; \Delta^{n-1} x[i+1] \;-\; \Delta^{n-1} x[i] ,
         \qquad \Delta^0 x = x .
-    
+
     First-order differences are widely used as a discrete approximation
     to the derivative on a unit-spaced grid.
-    
+
     Examples
     --------
     >>> import lucid
@@ -9739,33 +9737,33 @@ newaxis: None
 
 # ── Composite ops (elementwise / shape / blas / reductions / predicates / dtype) ─
 def acosh(input: Tensor) -> Tensor:
-    r"""    Inverse hyperbolic cosine.
-    
+    r"""Inverse hyperbolic cosine.
+
     Short-name alias of :func:`arccosh`. Computes the principal branch of
     :math:`\operatorname{arccosh}(x)` for real inputs.
-    
+
     Parameters
     ----------
     input : Tensor
         Input tensor with values in the domain :math:`x \geq 1`.
-    
+
     Returns
     -------
     Tensor
         Element-wise inverse hyperbolic cosine.
-    
+
     Notes
     -----
     Mathematical definition:
-    
+
     .. math::
-    
+
         \operatorname{acosh}(x) = \log\!\bigl(x + \sqrt{x^{2} - 1}\bigr),
         \qquad x \geq 1.
-    
+
     Inputs with :math:`x < 1` produce NaN. The derivative is
     :math:`1 / \sqrt{x^{2} - 1}`, which is singular at :math:`x = 1`.
-    
+
     Examples
     --------
     >>> import lucid
@@ -9775,13 +9773,13 @@ def acosh(input: Tensor) -> Tensor:
     """
     ...
 def addbmm(input: Tensor, batch1: Tensor, batch2: Tensor, *, beta: _float = ..., alpha: _float = ...) -> Tensor:
-    r"""    Batched matmul with reduction over the batch axis.
-    
+    r"""Batched matmul with reduction over the batch axis.
+
     Computes
     :math:`\beta \cdot \text{input} + \alpha \cdot \sum_{k} (\text{batch1}[k] \cdot \text{batch2}[k])`.
     Useful for accumulating multiple parallel matrix products into a
     single output matrix (e.g. summing per-head attention contributions).
-    
+
     Parameters
     ----------
     input : Tensor
@@ -9794,28 +9792,28 @@ def addbmm(input: Tensor, batch1: Tensor, batch2: Tensor, *, beta: _float = ...,
         Scalar multiplier on ``input``. Defaults to ``1``.
     alpha : int or float, optional
         Scalar multiplier on the batched matmul sum. Defaults to ``1``.
-    
+
     Returns
     -------
     Tensor
         Tensor of shape ``(M, N)``.
-    
+
     Notes
     -----
     Mathematical definition:
-    
+
     .. math::
-    
+
         \text{out} = \beta \cdot \text{input}
         + \alpha \sum_{k = 0}^{B - 1}
         (\text{batch1}[k] \cdot \text{batch2}[k]).
-    
+
     Differs from :func:`baddbmm` in that the batch dimension is reduced
     away; :func:`baddbmm` keeps the per-batch results.  A float16 or bfloat16
     call computes in float32 and rounds once, as :func:`addmm` does; the
     reference adds the batches one :func:`addmm` at a time and rounds after
     each, so it may differ by a rounding or two.
-    
+
     Examples
     --------
     >>> import lucid
@@ -9827,12 +9825,12 @@ def addbmm(input: Tensor, batch1: Tensor, batch2: Tensor, *, beta: _float = ...,
     """
     ...
 def addcdiv(input: Tensor, tensor1: Tensor, tensor2: Tensor, *, value: _float = ...) -> Tensor:
-    r"""    Element-wise fused divide-add.
-    
+    r"""Element-wise fused divide-add.
+
     Computes :math:`\text{input} + \text{value} \cdot (t_1 / t_2)` in
     one expression. Common in optimiser updates (e.g. Adam's
     parameter step uses the form ``param -= lr * m / sqrt(v)``).
-    
+
     Parameters
     ----------
     input : Tensor
@@ -9843,25 +9841,25 @@ def addcdiv(input: Tensor, tensor1: Tensor, tensor2: Tensor, *, value: _float = 
         Denominator. Must broadcast with ``input`` and ``tensor1``.
     value : float, optional
         Scalar multiplier on the quotient. Defaults to ``1``.
-    
+
     Returns
     -------
     Tensor
         Tensor with the broadcast shape of the inputs.
-    
+
     Notes
     -----
     Element-wise definition:
-    
+
     .. math::
-    
+
         \text{out}_i = \text{input}_i
         + \text{value} \cdot \frac{(t_1)_i}{(t_2)_i}.
-    
+
     Division by zero follows standard IEEE 754 rules — no clamping is
     applied. Gradients flow through all three tensor operands.  A float16 or
     bfloat16 call computes in float32 and rounds once, as :func:`addmm` does.
-    
+
     Examples
     --------
     >>> import lucid
@@ -9873,14 +9871,14 @@ def addcdiv(input: Tensor, tensor1: Tensor, tensor2: Tensor, *, value: _float = 
     """
     ...
 def addcmul(input: Tensor, tensor1: Tensor, tensor2: Tensor, *, value: _float = ...) -> Tensor:
-    r"""    Element-wise fused multiply-add with a scalar weight.
-    
+    r"""Element-wise fused multiply-add with a scalar weight.
+
     Computes :math:`\text{input} + \text{value} \cdot (t_1 \odot t_2)`
     element-wise, where :math:`\odot` denotes the Hadamard (element-wise)
     product.  Provided as a single named op for readability and to give
     the dispatcher the chance to fuse the three steps into one kernel on
     backends that support it.
-    
+
     Parameters
     ----------
     input : Tensor
@@ -9894,29 +9892,29 @@ def addcmul(input: Tensor, tensor1: Tensor, tensor2: Tensor, *, value: _float = 
     value : float, optional
         Scalar multiplier applied to the product ``t1 * t2`` before
         addition.  Defaults to ``1`` (plain multiply-and-add).
-    
+
     Returns
     -------
     Tensor
         Element-wise result with the broadcast shape of the three input
         tensors.
-    
+
     Notes
     -----
     Mathematical definition:
-    
+
     .. math::
-    
+
         \text{out}_i =
         \text{input}_i + \text{value} \cdot (t_{1,i} \cdot t_{2,i}).
-    
+
     Sister op of :func:`addcdiv` (``input + value * t1 / t2``).  Common
     in optimisers (e.g. running-mean / running-variance updates) where a
     bias-correction term is added to an existing accumulator.  A float16 or
     bfloat16 call computes in float32 and rounds once, as :func:`addmm` does:
     ``value`` is read as ``float``, not rounded to the half type first.  A 0-d
     tensor given for ``value`` is the number it holds, as for :func:`addmm`.
-    
+
     Examples
     --------
     >>> import lucid
@@ -9928,12 +9926,12 @@ def addcmul(input: Tensor, tensor1: Tensor, tensor2: Tensor, *, value: _float = 
     """
     ...
 def addmm(input: Tensor, mat1: Tensor, mat2: Tensor, *, beta: _float = ..., alpha: _float = ...) -> Tensor:
-    r"""    General matrix multiply with a scaled accumulator (GEMM).
-    
+    r"""General matrix multiply with a scaled accumulator (GEMM).
+
     Computes :math:`\beta \cdot \text{input} + \alpha \cdot (\text{mat1} \times \text{mat2})`,
     the canonical BLAS-3 ``gemm`` operation. Useful for fused linear
     layers: an output bias plus a weight multiplication in one call.
-    
+
     Parameters
     ----------
     input : Tensor
@@ -9946,21 +9944,21 @@ def addmm(input: Tensor, mat1: Tensor, mat2: Tensor, *, beta: _float = ..., alph
         Scalar multiplier on ``input``. Defaults to ``1``.
     alpha : int or float, optional
         Scalar multiplier on ``mat1 @ mat2``. Defaults to ``1``.
-    
+
     Returns
     -------
     Tensor
         Tensor of shape ``(M, N)``.
-    
+
     Notes
     -----
     Mathematical definition:
-    
+
     .. math::
-    
+
         \text{out} = \beta \cdot \text{input}
         + \alpha \cdot (\text{mat1} \cdot \text{mat2}).
-    
+
     The inner dimension ``K`` must match between ``mat1`` and ``mat2``.
     Standard dtype promotion applies; the matmul itself uses Accelerate
     (CPU stream) or MLX (GPU stream).  An integer ``input`` keeps its dtype,
@@ -9981,7 +9979,7 @@ def addmm(input: Tensor, mat1: Tensor, mat2: Tensor, *, beta: _float = ..., alph
     number it holds (``alpha=lucid.tensor(2.5)`` is refused for an integer result as
     ``alpha=2.5`` is, and a float64 one does not promote the result); a tensor with a
     dimension, or one that requires grad, is a ``TypeError``.
-    
+
     Examples
     --------
     >>> import lucid
@@ -9993,12 +9991,12 @@ def addmm(input: Tensor, mat1: Tensor, mat2: Tensor, *, beta: _float = ..., alph
     """
     ...
 def addmv(input: Tensor, mat: Tensor, vec: Tensor, *, beta: _float = ..., alpha: _float = ...) -> Tensor:
-    r"""    Matrix-vector multiply with a scaled accumulator (BLAS-2 gemv).
-    
+    r"""Matrix-vector multiply with a scaled accumulator (BLAS-2 gemv).
+
     Computes
     :math:`\beta \cdot \text{input} + \alpha \cdot (\text{mat} \cdot \text{vec})`,
     the canonical BLAS-2 ``gemv`` operation.
-    
+
     Parameters
     ----------
     input : Tensor
@@ -10011,24 +10009,24 @@ def addmv(input: Tensor, mat: Tensor, vec: Tensor, *, beta: _float = ..., alpha:
         Scalar multiplier on ``input``. Defaults to ``1``.
     alpha : int or float, optional
         Scalar multiplier on ``mat @ vec``. Defaults to ``1``.
-    
+
     Returns
     -------
     Tensor
         Vector of shape ``(M,)``.
-    
+
     Notes
     -----
     Mathematical definition:
-    
+
     .. math::
-    
+
         \text{out}_i = \beta \cdot \text{input}_i
         + \alpha \cdot \sum_{j = 0}^{N - 1} \text{mat}_{ij} \cdot \text{vec}_j.
-    
+
     Implemented by promoting ``vec`` to a column ``(N, 1)``, calling
     :func:`lucid.matmul`, and squeezing the trailing axis.
-    
+
     Examples
     --------
     >>> import lucid
@@ -10040,13 +10038,13 @@ def addmv(input: Tensor, mat: Tensor, vec: Tensor, *, beta: _float = ..., alpha:
     """
     ...
 def addr(input: Tensor, vec1: Tensor, vec2: Tensor, *, beta: _float = ..., alpha: _float = ...) -> Tensor:
-    r"""    Rank-1 update of a matrix by an outer product (BLAS-2 ger).
-    
+    r"""Rank-1 update of a matrix by an outer product (BLAS-2 ger).
+
     Computes
     :math:`\beta \cdot \text{input} + \alpha \cdot (\text{vec1} \otimes \text{vec2})`,
     i.e. updates the matrix ``input`` by adding the (scaled) outer product
     of two vectors. The classical BLAS ``ger`` routine.
-    
+
     Parameters
     ----------
     input : Tensor
@@ -10059,26 +10057,26 @@ def addr(input: Tensor, vec1: Tensor, vec2: Tensor, *, beta: _float = ..., alpha
         Scalar multiplier on ``input``. Defaults to ``1``.
     alpha : int or float, optional
         Scalar multiplier on the outer product. Defaults to ``1``.
-    
+
     Returns
     -------
     Tensor
         Updated matrix of shape ``(M, N)``.
-    
+
     Notes
     -----
     Element-wise:
-    
+
     .. math::
-    
+
         \text{out}_{ij} = \beta \cdot \text{input}_{ij}
         + \alpha \cdot \text{vec1}_i \cdot \text{vec2}_j.
-    
+
     The outer product is a rank-1 matrix, so this update can be used to
     build rank-1 corrections in optimisation algorithms (Broyden / BFGS).
     An integer or bool ``input`` keeps its dtype; unlike ``addmm``, a float
     or complex ``beta`` or ``alpha`` for it is refused rather than cast.
-    
+
     Examples
     --------
     >>> import lucid
@@ -10090,39 +10088,39 @@ def addr(input: Tensor, vec1: Tensor, vec2: Tensor, *, beta: _float = ..., alpha
     """
     ...
 def adjoint(input: Tensor) -> Tensor:
-    r"""    Conjugate (Hermitian) transpose of the trailing two dimensions.
-    
+    r"""Conjugate (Hermitian) transpose of the trailing two dimensions.
+
     For real-valued tensors this is identical to a plain transpose of the
     last two axes. For complex tensors the entries are also conjugated,
     yielding the Hermitian transpose :math:`A^{*} = \overline{A^{T}}`.
-    
+
     Parameters
     ----------
     input : Tensor
         Input tensor with at least 2 dimensions.
-    
+
     Returns
     -------
     Tensor
         Tensor with the last two axes swapped (and complex conjugated
         when applicable).
-    
+
     Raises
     ------
     ValueError
         If ``x.ndim < 2``.
-    
+
     Notes
     -----
     Mathematical definition:
-    
+
     .. math::
-    
+
         \mathbf{A}^{*} = \overline{\mathbf{A}^{T}}.
-    
+
     For real inputs the conjugation step is a no-op, so this is simply
     a permutation of the last two axes. Batch dimensions are preserved.
-    
+
     Examples
     --------
     >>> import lucid
@@ -10132,19 +10130,19 @@ def adjoint(input: Tensor) -> Tensor:
     """
     ...
 def allclose(input: Tensor, other: Tensor, rtol: _float = ..., atol: _float = ..., equal_nan: _bool = ...) -> _bool:
-    r"""    Return ``True`` iff every element pair is close within tolerance.
-    
+    r"""Return ``True`` iff every element pair is close within tolerance.
+
     Closeness predicate:
-    
+
     .. math::
-    
+
         |\text{input}_i - \text{other}_i| \le \text{atol}
             + \text{rtol} \cdot |\text{other}_i|.
-    
+
     Note the asymmetry — the relative term uses ``|other|``, so swapping
     arguments can change the answer for marginal cases.  This matches
     the NumPy / reference-framework convention.
-    
+
     Parameters
     ----------
     input, other : Tensor
@@ -10158,39 +10156,39 @@ def allclose(input: Tensor, other: Tensor, rtol: _float = ..., atol: _float = ..
         When ``True``, ``NaN`` positions are treated as equal to other
         ``NaN`` positions.  Default ``False`` (any ``NaN`` makes the
         predicate ``False``).
-    
+
     Returns
     -------
     bool
         Reduces to a single Python ``bool`` — synchronises any pending
         GPU work to evaluate the final reduction.
-    
+
     Raises
     ------
     RuntimeError
         If a bool tensor meets a tensor of another dtype -- a dtype-mismatch
         refusal, as the reference's.  Two bool tensors compare as truth values.
         Also if ``rtol`` or ``atol`` is negative or NaN.
-    
+
     Notes
     -----
     The answer is :func:`isclose`'s, reduced with ``all``: equal infinities
     are close, and opposite ones are not.  A pair of different floating or
     integer dtypes meets at the dtype they promote to.
-    
+
     See Also
     --------
     isclose : element-wise variant that returns a Tensor of bools.
     """
     ...
 def amax(input: Tensor, dim: _int | Sequence[_int] | None = ..., keepdim: _bool = ...) -> Tensor:
-    r"""    Reduce ``input`` to per-slice maxima along ``dim`` — values only.
-    
+    r"""Reduce ``input`` to per-slice maxima along ``dim`` — values only.
+
     Multi-axis sibling of :func:`lucid.max` that returns *only* the
     reduced values (never the indices) and accepts a tuple of axes
     for a single fused reduction.  Use when you don't need the
     ``(values, indices)`` tuple :func:`lucid.max` returns.
-    
+
     Parameters
     ----------
     input : Tensor
@@ -10201,12 +10199,12 @@ def amax(input: Tensor, dim: _int | Sequence[_int] | None = ..., keepdim: _bool 
     keepdim : bool, optional
         Retain the reduced axes as size-1 dimensions.  Default
         ``False``.
-    
+
     Returns
     -------
     Tensor
         Maxima along ``dim``; shape depends on ``dim`` and ``keepdim``.
-    
+
     See Also
     --------
     amin : analogous minimum reduction.
@@ -10214,12 +10212,12 @@ def amax(input: Tensor, dim: _int | Sequence[_int] | None = ..., keepdim: _bool 
     """
     ...
 def amin(input: Tensor, dim: _int | Sequence[_int] | None = ..., keepdim: _bool = ...) -> Tensor:
-    r"""    Reduce ``input`` to per-slice minima along ``dim`` — values only.
-    
+    r"""Reduce ``input`` to per-slice minima along ``dim`` — values only.
+
     Mirror image of :func:`amax`.  Accepts a tuple of axes for a fused
     multi-axis reduction; returns just the minimum values (never the
     indices).
-    
+
     Parameters
     ----------
     input : Tensor
@@ -10230,12 +10228,12 @@ def amin(input: Tensor, dim: _int | Sequence[_int] | None = ..., keepdim: _bool 
     keepdim : bool, optional
         Retain the reduced axes as size-1 dimensions.  Default
         ``False``.
-    
+
     Returns
     -------
     Tensor
         Minima along ``dim``.
-    
+
     See Also
     --------
     amax : analogous maximum reduction.
@@ -10243,8 +10241,8 @@ def amin(input: Tensor, dim: _int | Sequence[_int] | None = ..., keepdim: _bool 
     """
     ...
 def aminmax(input: Tensor, *, dim: _int | None = ..., keepdim: _bool = ...) -> _MinMax[Tensor]:
-    r"""    Compute the minimum and maximum of ``input``.
-    
+    r"""Compute the minimum and maximum of ``input``.
+
     Parameters
     ----------
     input : Tensor
@@ -10254,12 +10252,12 @@ def aminmax(input: Tensor, *, dim: _int | None = ..., keepdim: _bool = ...) -> _
         (default), reduces over the entire tensor.
     keepdim : bool, optional
         If ``True``, retains the reduced dimensions with size 1.
-    
+
     Returns
     -------
     tuple[Tensor, Tensor]
         Named pair ``(min, max)`` with ``.min`` and ``.max`` attributes.
-    
+
     Examples
     --------
     >>> import lucid
@@ -10269,39 +10267,39 @@ def aminmax(input: Tensor, *, dim: _int | None = ..., keepdim: _bool = ...) -> _
     """
     ...
 def angle(input: Tensor) -> Tensor:
-    r"""    Phase angle (argument) of each element.
-    
+    r"""Phase angle (argument) of each element.
+
     Computes the polar-coordinate angle of each complex element:
     :math:`\arg(z) = \arctan2(\Im(z), \Re(z))`, in radians on the
     interval :math:`[-\pi, \pi]`.  A real element is a complex number on
     the real axis: its angle is :math:`\pi` when it is negative and 0
     otherwise, and NaN stays NaN.
-    
+
     Parameters
     ----------
     input : Tensor
         Complex or real tensor.  A bool or integer one is taken at the
         default floating dtype.
-    
+
     Returns
     -------
     Tensor
         Real tensor with the same shape as ``input``: ``float32`` for
         ``complex64``, ``float64`` for ``complex128``, a real input's own
         floating dtype.
-    
+
     Notes
     -----
     Mathematical definition:
-    
+
     .. math::
-    
+
         \text{out}_i = \arg(z_i) = \arctan2(\Im(z_i), \Re(z_i))
-    
+
     Uses quadrant-correct :func:`lucid.atan2` internally — unlike a naive
     ``arctan(imag / real)``, this returns the proper four-quadrant angle.
     Zero complex inputs yield 0.0 (not NaN).
-    
+
     Examples
     --------
     >>> import lucid
@@ -10313,42 +10311,42 @@ def angle(input: Tensor) -> Tensor:
     """
     ...
 def arccosh(input: Tensor) -> Tensor:
-    r"""    Inverse hyperbolic cosine.
-    
+    r"""Inverse hyperbolic cosine.
+
     Verbose alias of :func:`acosh`.  Computes the principal branch
     :math:`\operatorname{arccosh}(x) = \log\!\bigl(x + \sqrt{x^{2} - 1}\bigr)`,
     defined for real :math:`x \geq 1`.
-    
+
     Parameters
     ----------
     input : Tensor
         Input tensor; element-wise values must satisfy :math:`x \geq 1`
         for a real result.
-    
+
     Returns
     -------
     Tensor
         Element-wise inverse hyperbolic cosine, same shape as ``input``.
-    
+
     Notes
     -----
     Mathematical definition:
-    
+
     .. math::
-    
+
         \operatorname{arccosh}(x) =
         \log\!\bigl(x + \sqrt{x^{2} - 1}\bigr), \qquad x \geq 1.
-    
+
     Inputs with :math:`x < 1` produce NaN through the real ``sqrt``
     branch.  The derivative is :math:`1 / \sqrt{x^{2} - 1}`, singular
     at :math:`x = 1`.  Both ``arccosh`` and :func:`acosh` are one composite.
     Value and derivative hold to a few ulp over the whole dtype range
     (``acosh(3e19)`` is 45.54), through the third derivative (``create_graph``).
-    
+
     A complex ``input`` gives the principal value on either stream and width: the real part is
     non-negative, the imaginary part is in :math:`[-\pi, \pi]`, and the sign of a zero
     imaginary part picks the side of the cut :math:`(-\infty, 1)`.
-    
+
     Examples
     --------
     >>> import lucid
@@ -10358,40 +10356,40 @@ def arccosh(input: Tensor) -> Tensor:
     """
     ...
 def arcsinh(input: Tensor) -> Tensor:
-    r"""    Inverse hyperbolic sine.
-    
+    r"""Inverse hyperbolic sine.
+
     Verbose alias of :func:`asinh`.  Computes
     :math:`\operatorname{arcsinh}(x) = \log\!\bigl(x + \sqrt{x^{2} + 1}\bigr)`,
     defined for all real ``input``.
-    
+
     Parameters
     ----------
     input : Tensor
         Input tensor; domain is all of :math:`\mathbb{R}`.
-    
+
     Returns
     -------
     Tensor
         Element-wise inverse hyperbolic sine, same shape as ``input``.
-    
+
     Notes
     -----
     Mathematical definition:
-    
+
     .. math::
-    
+
         \operatorname{arcsinh}(x) =
         \log\!\bigl(x + \sqrt{x^{2} + 1}\bigr).
-    
+
     Odd function: :math:`\operatorname{arcsinh}(-x) = -\operatorname{arcsinh}(x)`.
     Derivative is :math:`1 / \sqrt{x^{2} + 1}`.  Both ``arcsinh`` and
     :func:`asinh` are one composite.  Value and derivative hold to a few ulp
     over the whole dtype range (``asinh(1e-8)`` is ``1e-8``, ``asinh(1e20)``
     is 46.74), through the third derivative (``create_graph``).
-    
+
     A complex ``input`` gives the principal value on either stream and width: the cuts are the
     imaginary rays beyond :math:`\pm i`, and the sign of a zero real part picks the side.
-    
+
     Examples
     --------
     >>> import lucid
@@ -10401,44 +10399,44 @@ def arcsinh(input: Tensor) -> Tensor:
     """
     ...
 def arctanh(input: Tensor) -> Tensor:
-    r"""    Inverse hyperbolic tangent.
-    
+    r"""Inverse hyperbolic tangent.
+
     Verbose alias of :func:`atanh`.  Computes
     :math:`\operatorname{arctanh}(x) =
     \tfrac{1}{2}\log\!\bigl((1+x)/(1-x)\bigr)`, defined for
     :math:`|x| < 1`.
-    
+
     Parameters
     ----------
     input : Tensor
         Input tensor; element-wise values must satisfy :math:`|x| < 1`
         for a finite real result.
-    
+
     Returns
     -------
     Tensor
         Element-wise inverse hyperbolic tangent, same shape as ``input``.
-    
+
     Notes
     -----
     Mathematical definition:
-    
+
     .. math::
-    
+
         \operatorname{arctanh}(x) =
         \tfrac{1}{2}\log\!\Bigl(\tfrac{1 + x}{1 - x}\Bigr),
         \qquad |x| < 1.
-    
+
     Boundary values :math:`x = \pm 1` produce :math:`\pm\infty`;
     :math:`|x| > 1` produces NaN.  Derivative is :math:`1 / (1 - x^{2})`.
     Both ``arctanh`` and :func:`atanh` are one composite.  Value and
     derivative hold to a few ulp over the whole dtype range
     (``atanh(1e-8)`` is ``1e-8``), through the third derivative (``create_graph``).
-    
+
     A complex ``input`` gives the principal value on either stream and width: the cuts are the
     real rays :math:`|x| > 1`, the sign of a zero imaginary part picks the side, and
     :math:`\pm 1` give :math:`\pm\infty`.
-    
+
     Examples
     --------
     >>> import lucid
@@ -10448,58 +10446,58 @@ def arctanh(input: Tensor) -> Tensor:
     """
     ...
 def argwhere(input: Tensor) -> Tensor:
-    r"""    Return the coordinates of every non-zero element in ``input``.
-    
+    r"""Return the coordinates of every non-zero element in ``input``.
+
     Thin alias for :func:`lucid.nonzero` named to match the NumPy /
     reference-framework convention.  The output is a synchronisation
     point on GPU streams — the kernel can't know how many non-zeros
     there are without a device→host count.
-    
+
     Parameters
     ----------
     input : Tensor
         Input tensor of any shape and dtype; zero is determined by the
         usual truthiness rules (``0`` for numeric dtypes, ``False`` for
         bool).
-    
+
     Returns
     -------
     Tensor
         Shape ``(N, x.ndim)`` ``int64`` tensor; row ``i`` lists the
         multi-dimensional index of the ``i``-th non-zero element in
         row-major order.
-    
+
     See Also
     --------
     lucid.nonzero : the underlying engine call.
     """
     ...
 def asinh(input: Tensor) -> Tensor:
-    r"""    Inverse hyperbolic sine.
-    
+    r"""Inverse hyperbolic sine.
+
     Short-name alias of :func:`arcsinh`. Defined for all real inputs.
-    
+
     Parameters
     ----------
     input : Tensor
         Input tensor. Domain is all of :math:`\mathbb{R}`.
-    
+
     Returns
     -------
     Tensor
         Element-wise inverse hyperbolic sine.
-    
+
     Notes
     -----
     Mathematical definition:
-    
+
     .. math::
-    
+
         \operatorname{asinh}(x) = \log\!\bigl(x + \sqrt{x^{2} + 1}\bigr).
-    
+
     The function is odd: :math:`\operatorname{asinh}(-x) = -\operatorname{asinh}(x)`.
     Derivative is :math:`1 / \sqrt{x^{2} + 1}`.
-    
+
     Examples
     --------
     >>> import lucid
@@ -10509,34 +10507,34 @@ def asinh(input: Tensor) -> Tensor:
     """
     ...
 def atanh(input: Tensor) -> Tensor:
-    r"""    Inverse hyperbolic tangent.
-    
+    r"""Inverse hyperbolic tangent.
+
     Short-name alias of :func:`arctanh`. Domain is the open interval
     :math:`(-1, 1)`; values at the boundary diverge to :math:`\pm\infty`.
-    
+
     Parameters
     ----------
     input : Tensor
         Input tensor with values in :math:`|x| < 1`.
-    
+
     Returns
     -------
     Tensor
         Element-wise inverse hyperbolic tangent.
-    
+
     Notes
     -----
     Mathematical definition:
-    
+
     .. math::
-    
+
         \operatorname{atanh}(x) = \tfrac{1}{2}\,
         \log\!\Bigl(\tfrac{1 + x}{1 - x}\Bigr),
         \qquad |x| < 1.
-    
+
     Values outside :math:`(-1, 1)` produce NaN; :math:`x = \pm 1` produces
     :math:`\pm\infty`. The derivative is :math:`1 / (1 - x^{2})`.
-    
+
     Examples
     --------
     >>> import lucid
@@ -10546,40 +10544,40 @@ def atanh(input: Tensor) -> Tensor:
     """
     ...
 def atleast_1d(*tensors: Tensor) -> Tensor | tuple[Tensor, ...]:
-    r"""    Promote each input to at least 1 dimension.
-    
+    r"""Promote each input to at least 1 dimension.
+
     Scalars (0-D tensors) are reshaped to length-1 vectors; tensors that
     already have rank :math:`\geq 1` pass through unchanged.  Commonly
     used as a defensive guard at the top of routines that vectorise over
     a leading axis.
-    
+
     Parameters
     ----------
     *tensors : Tensor
         One or more input tensors of arbitrary rank.
-    
+
     Returns
     -------
     Tensor | tuple[Tensor, ...]
         A single tensor when called with one argument, otherwise a tuple
         of the promoted tensors in the same order as the inputs.
-    
+
     Notes
     -----
     Promotion rule per input ``t`` with original rank ``r``:
-    
+
     .. math::
-    
+
         \text{shape}'(t) =
         \begin{cases}
             (1,),               & r = 0, \\
             \text{shape}(t),    & r \geq 1.
         \end{cases}
-    
+
     Mirrors NumPy's ``np.atleast_1d``.  Higher-rank ``atleast_2d`` and
     ``atleast_3d`` variants follow the same pattern with extra leading /
     trailing unit axes.
-    
+
     Examples
     --------
     >>> import lucid
@@ -10591,39 +10589,39 @@ def atleast_1d(*tensors: Tensor) -> Tensor | tuple[Tensor, ...]:
     """
     ...
 def atleast_2d(*tensors: Tensor) -> Tensor | tuple[Tensor, ...]:
-    r"""    Promote each input to at least 2 dimensions.
-    
+    r"""Promote each input to at least 2 dimensions.
+
     Scalars become shape ``(1, 1)``, 1-D tensors gain a leading unit axis
     to become ``(1, N)``; tensors that already have rank :math:`\geq 2`
     pass through unchanged.
-    
+
     Parameters
     ----------
     *tensors : Tensor
         One or more input tensors of arbitrary rank.
-    
+
     Returns
     -------
     Tensor | tuple[Tensor, ...]
         A single tensor when called with one argument, otherwise a tuple
         of the promoted tensors in the same order as the inputs.
-    
+
     Notes
     -----
     Promotion rule per input ``t`` with original shape :math:`\mathbf{s}`:
-    
+
     .. math::
-    
+
         \text{shape}'(t) =
         \begin{cases}
             (1, 1),           & \text{ndim}(t) = 0, \\
             (1, N),           & \mathbf{s} = (N,), \\
             \mathbf{s},       & \text{ndim}(t) \geq 2.
         \end{cases}
-    
+
     The leading axis insertion (rather than trailing) matches NumPy's
     ``np.atleast_2d`` convention.
-    
+
     Examples
     --------
     >>> import lucid
@@ -10633,29 +10631,29 @@ def atleast_2d(*tensors: Tensor) -> Tensor | tuple[Tensor, ...]:
     """
     ...
 def atleast_3d(*tensors: Tensor) -> Tensor | tuple[Tensor, ...]:
-    r"""    Promote each input to at least 3 dimensions.
-    
+    r"""Promote each input to at least 3 dimensions.
+
     Scalars become shape ``(1, 1, 1)``, 1-D tensors become ``(1, N, 1)``,
     2-D tensors gain a trailing unit axis to become ``(M, N, 1)``;
     tensors with rank :math:`\geq 3` pass through unchanged.
-    
+
     Parameters
     ----------
     *tensors : Tensor
         One or more input tensors of arbitrary rank.
-    
+
     Returns
     -------
     Tensor | tuple[Tensor, ...]
         A single tensor when called with one argument, otherwise a tuple
         of the promoted tensors in the same order as the inputs.
-    
+
     Notes
     -----
     Promotion rule per input ``t``:
-    
+
     .. math::
-    
+
         \text{shape}'(t) =
         \begin{cases}
             (1, 1, 1),    & \text{ndim}(t) = 0, \\
@@ -10663,13 +10661,13 @@ def atleast_3d(*tensors: Tensor) -> Tensor | tuple[Tensor, ...]:
             (M, N, 1),    & \text{shape}(t) = (M, N), \\
             \text{shape}(t), & \text{ndim}(t) \geq 3.
         \end{cases}
-    
+
     Note the asymmetric padding: 1-D tensors get both a leading and a
     trailing unit axis (so they live in the middle, image-like axis),
     while 2-D tensors gain only a trailing channel axis.  This matches
     NumPy and is convenient for image-processing code that expects
     ``(H, W, C)`` arrays.
-    
+
     Examples
     --------
     >>> import lucid
@@ -10679,13 +10677,13 @@ def atleast_3d(*tensors: Tensor) -> Tensor | tuple[Tensor, ...]:
     """
     ...
 def baddbmm(input: Tensor, batch1: Tensor, batch2: Tensor, *, beta: _float = ..., alpha: _float = ...) -> Tensor:
-    r"""    Batched GEMM with a batched accumulator.
-    
+    r"""Batched GEMM with a batched accumulator.
+
     Computes
     :math:`\beta \cdot \text{input} + \alpha \cdot \operatorname{bmm}(\text{batch1}, \text{batch2})`
     where the batch axis is preserved (unlike :func:`addbmm` which reduces
     it).
-    
+
     Parameters
     ----------
     input : Tensor
@@ -10698,25 +10696,25 @@ def baddbmm(input: Tensor, batch1: Tensor, batch2: Tensor, *, beta: _float = ...
         Scalar multiplier on ``input``. Defaults to ``1``.
     alpha : int or float, optional
         Scalar multiplier on ``bmm(batch1, batch2)``. Defaults to ``1``.
-    
+
     Returns
     -------
     Tensor
         Tensor of shape ``(B, M, N)``.
-    
+
     Notes
     -----
     Per-batch definition:
-    
+
     .. math::
-    
+
         \text{out}[k] = \beta \cdot \text{input}[k]
         + \alpha \cdot (\text{batch1}[k] \cdot \text{batch2}[k]).
-    
+
     The implementation defers to :func:`lucid.bmm`, which dispatches to
     Accelerate-batched GEMM on CPU and MLX on GPU.  A float16 or bfloat16
     call computes in float32 and rounds once, as :func:`addmm` does.
-    
+
     Examples
     --------
     >>> import lucid
@@ -10728,8 +10726,8 @@ def baddbmm(input: Tensor, batch1: Tensor, batch2: Tensor, *, beta: _float = ...
     """
     ...
 def bartlett_window(window_length: _int, periodic: _bool = ..., *, dtype: DTypeLike = ..., device: DeviceLike = ..., requires_grad: _bool = ...) -> Tensor:
-    r"""    Bartlett (triangular) window, periodic by default.
-    
+    r"""Bartlett (triangular) window, periodic by default.
+
     Parameters
     ----------
     window_length, periodic : int, bool
@@ -10737,21 +10735,21 @@ def bartlett_window(window_length: _int, periodic: _bool = ..., *, dtype: DTypeL
     dtype, device, requires_grad : DTypeLike, DeviceLike, bool
         Output dtype (floating point), device and gradient flag, as for
         :func:`hann_window`.
-    
+
     Returns
     -------
     Tensor
         A 1-D tensor of ``window_length`` samples.  It refuses what
         :func:`hann_window` refuses.
-    
+
     Notes
     -----
     .. math::
-    
+
         w[n] = 1 - \left|\frac{2n}{N - 1} - 1\right|,
-    
+
     as :func:`lucid.signal.windows.bartlett` with ``sym=not periodic``.
-    
+
     Examples
     --------
     >>> import lucid
@@ -10760,13 +10758,13 @@ def bartlett_window(window_length: _int, periodic: _bool = ..., *, dtype: DTypeL
     """
     ...
 def bincount(input: Tensor, weights: Tensor | None = ..., minlength: _int = ...) -> Tensor:
-    r"""    Count occurrences of each integer value in ``input``.
-    
+    r"""Count occurrences of each integer value in ``input``.
+
     One ``scatter_add`` into a zero tensor of the output's length.  That
     length depends on the largest value, so it costs one read of the
     input's minimum and maximum back to the host — the device round trip
     every data-dependent output size takes on Metal.
-    
+
     Parameters
     ----------
     input : Tensor
@@ -10778,7 +10776,7 @@ def bincount(input: Tensor, weights: Tensor | None = ..., minlength: _int = ...)
     minlength : int, optional
         Floor for the output length.  The output has length
         ``max(input.max() + 1, minlength)``.  Default ``0``.
-    
+
     Returns
     -------
     Tensor
@@ -10786,7 +10784,7 @@ def bincount(input: Tensor, weights: Tensor | None = ..., minlength: _int = ...)
         ``weights``; with them, the weights' dtype for ``float32`` /
         ``float64`` weights and ``float64`` for any other (``float32`` on
         Metal, which holds no ``float64``).
-    
+
     Raises
     ------
     TypeError
@@ -10794,7 +10792,7 @@ def bincount(input: Tensor, weights: Tensor | None = ..., minlength: _int = ...)
     ValueError
         ``input`` is not 1-D or holds a negative value, ``minlength`` is
         negative, or ``weights`` is not 1-D and as long as ``input``.
-    
+
     Examples
     --------
     >>> import lucid
@@ -10805,8 +10803,8 @@ def bincount(input: Tensor, weights: Tensor | None = ..., minlength: _int = ...)
     """
     ...
 def blackman_window(window_length: _int, periodic: _bool = ..., *, dtype: DTypeLike = ..., device: DeviceLike = ..., requires_grad: _bool = ...) -> Tensor:
-    r"""    Blackman window, in the periodic form ``stft`` expects by default.
-    
+    r"""Blackman window, in the periodic form ``stft`` expects by default.
+
     Parameters
     ----------
     window_length : int
@@ -10816,22 +10814,22 @@ def blackman_window(window_length: _int, periodic: _bool = ..., *, dtype: DTypeL
         for the symmetric one.
     dtype, device, requires_grad : DTypeLike, DeviceLike, bool
         The factory options :func:`hann_window` documents.
-    
+
     Returns
     -------
     Tensor
         The window, shape ``(window_length,)``.  What it refuses is what
         :func:`hann_window` refuses.
-    
+
     Notes
     -----
     .. math::
-    
+
         w[n] = 0.42 - 0.5 \cos\frac{2\pi n}{N - 1}
                + 0.08 \cos\frac{4\pi n}{N - 1},
-    
+
     as :func:`lucid.signal.windows.blackman` with ``sym=not periodic``.
-    
+
     Examples
     --------
     >>> import lucid
@@ -10841,36 +10839,36 @@ def blackman_window(window_length: _int, periodic: _bool = ..., *, dtype: DTypeL
     """
     ...
 def block_diag(*tensors: Tensor) -> Tensor:
-    r"""    Construct a block-diagonal matrix from a sequence of blocks.
-    
+    r"""Construct a block-diagonal matrix from a sequence of blocks.
+
     Each input is placed on the diagonal of a larger matrix, with zeros
     everywhere off-block. Scalars (0-D) become :math:`1 \times 1` blocks
     and 1-D inputs become :math:`1 \times n` blocks before stacking.
-    
+
     Parameters
     ----------
     *tensors : Tensor
         One or more 0-, 1-, or 2-D tensors to place on the diagonal,
         in order from top-left to bottom-right.
-    
+
     Returns
     -------
     Tensor
         2-D block-diagonal matrix of shape
         ``(sum(h_i), sum(w_i))`` where ``h_i, w_i`` are the (promoted)
         block heights and widths.
-    
+
     Raises
     ------
     ValueError
         If an input has more than two dimensions.
-    
+
     Notes
     -----
     For blocks :math:`A_1, A_2, \dots, A_k`, the result is
-    
+
     .. math::
-    
+
         \operatorname{blockdiag}(A_1, A_2, \dots, A_k) =
         \begin{pmatrix}
             A_1 & 0 & \cdots & 0 \\
@@ -10878,13 +10876,13 @@ def block_diag(*tensors: Tensor) -> Tensor:
             \vdots & & \ddots & \vdots \\
             0 & 0 & \cdots & A_k
         \end{pmatrix}.
-    
+
     Called with zero arguments, returns an empty ``(0, 0)`` matrix.
-    
+
     The result's dtype is the promotion of the inputs' dtypes as they are
     given, as in ``a * b``: a 0-d tensor ranks below the ones with a
     dimension, so a 0-d ``int16`` beside an ``int8`` vector answers ``int8``.
-    
+
     Examples
     --------
     >>> import lucid
@@ -10895,24 +10893,24 @@ def block_diag(*tensors: Tensor) -> Tensor:
     """
     ...
 def broadcast_shapes(*shapes: Sequence[_int]) -> tuple[_int, ...]:
-    r"""    Return the common shape to which ``shapes`` broadcast.
-    
+    r"""Return the common shape to which ``shapes`` broadcast.
+
     Applies the standard right-aligned broadcasting rules across zero or
     more shape sequences: two dimensions are compatible when they are
     equal or one of them is ``1``, in which case the output dimension is
     their non-unit size (or ``0`` when an axis has length ``0`` paired
     with ``0`` or ``1``).
-    
+
     Parameters
     ----------
     *shapes : Sequence[int]
         Zero or more shape tuples or lists of non-negative dimension sizes.
-    
+
     Returns
     -------
     tuple[int, ...]
         The broadcasted shape tuple (``()`` when called with no arguments).
-    
+
     Raises
     ------
     ValueError
@@ -10920,7 +10918,7 @@ def broadcast_shapes(*shapes: Sequence[_int]) -> tuple[_int, ...]:
     lucid._C.engine.ShapeMismatch
         If any two shapes have incompatible non-unit dimensions along the
         same right-aligned axis.
-    
+
     Examples
     --------
     >>> import lucid
@@ -10931,29 +10929,29 @@ def broadcast_shapes(*shapes: Sequence[_int]) -> tuple[_int, ...]:
     """
     ...
 def broadcast_tensors(*tensors: Tensor) -> tuple[Tensor, ...]:
-    r"""    Broadcast one or more tensors against each other to a common shape.
-    
+    r"""Broadcast one or more tensors against each other to a common shape.
+
     Computes the joint shape via :func:`lucid.broadcast_shapes` and returns
     a tuple of views produced by :meth:`Tensor.broadcast_to`, preserving
     autograd tracking on every input tensor.
-    
+
     Parameters
     ----------
     *tensors : Tensor
         Zero or more tensors whose shapes are broadcast-compatible.
-    
+
     Returns
     -------
     tuple[Tensor, ...]
         Tuple of broadcasted tensor views sharing the common shape.
-    
+
     Raises
     ------
     TypeError
         If any argument is not a :class:`Tensor`.
     lucid._C.engine.ShapeMismatch
         If the input tensor shapes cannot be broadcast together.
-    
+
     Examples
     --------
     >>> import lucid
@@ -10965,41 +10963,41 @@ def broadcast_tensors(*tensors: Tensor) -> tuple[Tensor, ...]:
     """
     ...
 def can_cast(from_: dtype, to: dtype) -> _bool:
-    r"""    Predicate: can ``from_`` be cast to ``to`` under the promotion rules?
-    
+    r"""Predicate: can ``from_`` be cast to ``to`` under the promotion rules?
+
     Returns ``True`` iff ``to``'s category is at least ``from_``'s
     (bool :math:`<` int :math:`<` float :math:`<` complex).  Casts within
     a category (both widening and narrowing, e.g. ``int8 → int32``,
     ``int64 → int8``, ``float64 → float32``) and casts to a higher
     category are permitted; casts to a lower category (e.g.
     ``float32 → int32``, ``complex64 → float32``) are rejected.
-    
+
     Parameters
     ----------
     from_ : dtype-like
         Source dtype.
     to : dtype-like
         Destination dtype.
-    
+
     Returns
     -------
     bool
         ``True`` if the cast is permitted, ``False`` otherwise.
-    
+
     Notes
     -----
     With ``kind(d)`` denoting the category ordering
     ``bool < int < float < complex``:
-    
+
     .. math::
-    
+
         \operatorname{can\_cast}(\text{from},\;\text{to})
         \;\iff\; \operatorname{kind}(\text{from}) \le \operatorname{kind}(\text{to}).
-    
+
     Contrast with :func:`result_type`, which returns the *target* dtype for
     a mixed-type expression rather than a boolean — use ``can_cast`` for
     pre-flight checks, ``result_type`` for selecting an output dtype.
-    
+
     Examples
     --------
     >>> import lucid
@@ -11012,8 +11010,8 @@ def can_cast(from_: dtype, to: dtype) -> _bool:
     """
     ...
 def cdist(x1: Tensor, x2: Tensor, p: _float = ..., compute_mode: str = ...) -> Tensor:
-    r"""    Pairwise :math:`L_p` distance matrix between rows of ``x1`` and ``x2``.
-    
+    r"""Pairwise :math:`L_p` distance matrix between rows of ``x1`` and ``x2``.
+
     Specialised paths exist for ``p`` in :math:`\{1, 2, \infty, 0\}`;
     other ``p`` values fall back to the general
     :math:`(\sum_k |a_k - b_k|^p)^{1/p}` formula.  For ``p=2`` there are two
@@ -11023,7 +11021,7 @@ def cdist(x1: Tensor, x2: Tensor, p: _float = ..., compute_mode: str = ...) -> T
     :math:`\|a-b\|^2 = \|a\|^2 + \|b\|^2 - 2 a \cdot b^\top`, one matrix
     product that holds only the ``(..., P, R)`` result but cancels when two
     points are close.
-    
+
     Parameters
     ----------
     x1 : Tensor
@@ -11041,20 +11039,20 @@ def cdist(x1: Tensor, x2: Tensor, p: _float = ..., compute_mode: str = ...) -> T
         expansion when either operand has more than 25 rows and the
         difference form otherwise; ``'use_mm_for_euclid_dist'`` always takes
         the expansion; ``'donot_use_mm_for_euclid_dist'`` never does.
-    
+
     Returns
     -------
     Tensor
         Shape ``(..., P, R)``.  Entry :math:`(\ldots, i, j)` =
         :math:`\|x_1[\ldots, i, :] - x_2[\ldots, j, :]\|_p`.
-    
+
     Raises
     ------
     DtypeMismatch
         If ``x1`` or ``x2`` is not a real floating-point tensor, or they differ
         in dtype, as the reference refuses integer, bool, complex and mixed
         inputs — a ``TypeError`` and a ``RuntimeError``.
-    
+
     Notes
     -----
     A float32 square leaves the range at about ``1e19`` and ``1e-19``, long
@@ -11067,7 +11065,7 @@ def cdist(x1: Tensor, x2: Tensor, p: _float = ..., compute_mode: str = ...) -> T
     digits, as the expansion's cancellation already costs it; the difference
     form has one per pair.  Inside the window the evaluation is unchanged, bit
     for bit, and half precision is not rescaled.
-    
+
     Examples
     --------
     >>> import lucid
@@ -11081,36 +11079,36 @@ def cdist(x1: Tensor, x2: Tensor, p: _float = ..., compute_mode: str = ...) -> T
     """
     ...
 def column_stack(tensors: Sequence[Tensor]) -> Tensor:
-    r"""    Stack tensors as columns of a 2-D matrix.
-    
+    r"""Stack tensors as columns of a 2-D matrix.
+
     Each 0-D tensor is first lifted to shape ``(1, 1)`` and each 1-D tensor to
     a column vector of shape ``(N, 1)``; tensors with rank ``>= 2`` are passed
     through unchanged.  The results are then concatenated along axis 1.
-    
+
     Parameters
     ----------
     tensors : Sequence[Tensor]
         Tensors to stack. 0-D and 1-D tensors are reshaped to column form;
         higher-rank tensors must already have matching first-axis size.
-    
+
     Returns
     -------
     Tensor
         2-D tensor formed by concatenating the (possibly promoted)
         inputs along axis 1.
-    
+
     Notes
     -----
     For all-1-D inputs :math:`v^{(1)}, \dots, v^{(k)}` of length ``N``,
     the result has shape ``(N, k)``:
-    
+
     .. math::
-    
+
         \text{out}_{ij} = v^{(j)}_i.
-    
+
     For higher-rank inputs, the first dimension is the "row count" along
     which axis-1 concatenation happens, matching NumPy semantics.
-    
+
     Examples
     --------
     >>> import lucid
@@ -11123,12 +11121,12 @@ def column_stack(tensors: Sequence[Tensor]) -> Tensor:
     """
     ...
 def combinations(input: Tensor, r: _int = ..., with_replacement: _bool = ...) -> Tensor:
-    r"""    All ``r``-length combinations of the elements of a 1-D ``input``.
-    
+    r"""All ``r``-length combinations of the elements of a 1-D ``input``.
+
     The positions of every combination are built on the CPU, then read
     from ``input`` with one ``index_select`` — differentiable through
     ``input``, and on its device.
-    
+
     Parameters
     ----------
     input : Tensor
@@ -11140,19 +11138,19 @@ def combinations(input: Tensor, r: _int = ..., with_replacement: _bool = ...) ->
         appear multiple times in a single row), giving
         :math:`\binom{n + r - 1}{r}` rows.  Default ``False`` (strict
         combinations, :math:`\binom{n}{r}` rows).
-    
+
     Returns
     -------
     Tensor
         Shape ``(C, r)`` where :math:`C` is the combination count, in
         lexicographic order of positions; shape ``(0,)`` when ``r`` is 0.
         Dtype and device follow ``input``.
-    
+
     Raises
     ------
     ValueError
         ``input`` is not 1-D, or ``r`` is negative.
-    
+
     Examples
     --------
     >>> import lucid
@@ -11161,42 +11159,42 @@ def combinations(input: Tensor, r: _int = ..., with_replacement: _bool = ...) ->
     """
     ...
 def concatenate(tensors: Sequence[Tensor], dim: _int = ..., *, axis: _int | None = ...) -> Tensor:
-    r"""    Concatenate a sequence of tensors along an existing dimension (alias of :func:`lucid.cat`)."""
+    r"""Concatenate a sequence of tensors along an existing dimension (alias of :func:`lucid.cat`)."""
     ...
 def conj_physical(input: Tensor) -> Tensor:
-    r"""    Eagerly materialised complex conjugate.
-    
+    r"""Eagerly materialised complex conjugate.
+
     Some reference frameworks distinguish ``conj`` (which may set a lazy
     "conjugated" flag on the tensor's view) from ``conj_physical`` (which
     always writes a new buffer with the conjugated values).  Lucid does
     not carry any lazy conjugation metadata, so both call into the same
     engine op — ``conj_physical`` is provided for API parity and as a
     clear signal to readers that the conjugation is materialised.
-    
+
     Parameters
     ----------
     input : Tensor
         Input tensor.  Typically ``complex64``; for real dtypes the
         conjugate is the identity.
-    
+
     Returns
     -------
     Tensor
         Element-wise complex conjugate of ``input``, same shape and dtype.
-    
+
     Notes
     -----
     Mathematical definition for a complex element :math:`z = a + ib`:
-    
+
     .. math::
-    
+
         \overline{z} = a - i\,b.
-    
+
     Use this spelling when porting code that explicitly depends on the
     conjugation being physically present in the storage (e.g. for
     interop with external libraries that would otherwise see the lazy
     flag).  Functionally identical to :func:`lucid.conj` in Lucid.
-    
+
     Examples
     --------
     >>> import lucid
@@ -11206,14 +11204,14 @@ def conj_physical(input: Tensor) -> Tensor:
     """
     ...
 def constant_pad_nd(input: Tensor, pad: Sequence[_int], value: Scalar = ...) -> Tensor:
-    r"""    Pad the trailing dimensions of ``input`` with constant ``value`` according to ``pad`` pairs."""
+    r"""Pad the trailing dimensions of ``input`` with constant ``value`` according to ``pad`` pairs."""
     ...
 def copysign(input: Tensor, other: TensorOrScalar) -> Tensor:
-    r"""    Element-wise sign transplant: magnitudes from ``input``, signs from ``other``.
-    
+    r"""Element-wise sign transplant: magnitudes from ``input``, signs from ``other``.
+
     Useful for sign-preserving operations that need to preserve a sign
     bit independent of an arbitrary magnitude computation.
-    
+
     Parameters
     ----------
     input : Tensor
@@ -11221,7 +11219,7 @@ def copysign(input: Tensor, other: TensorOrScalar) -> Tensor:
     other : Tensor or Scalar
         Sign source; result takes the IEEE-754 sign bit of ``other``
         (broadcastable to the shape of ``input``).
-    
+
     Returns
     -------
     Tensor
@@ -11229,38 +11227,38 @@ def copysign(input: Tensor, other: TensorOrScalar) -> Tensor:
     """
     ...
 def corrcoef(input: Tensor) -> Tensor:
-    r"""    Pearson correlation-coefficient matrix.
-    
+    r"""Pearson correlation-coefficient matrix.
+
     Composite of :func:`cov` divided by the outer product of the
     per-variable standard deviations:
-    
+
     .. math::
-    
+
         R_{ij} = \frac{C_{ij}}{\sqrt{C_{ii}} \sqrt{C_{jj}}}.
-    
+
     Diagonal entries are ``1.0`` (up to floating-point); off-diagonal
     entries fall in :math:`[-1, 1]`, or inside the unit disc for a complex
     ``input`` (whose covariance is Hermitian, see :func:`cov`).
-    
+
     Parameters
     ----------
     input : Tensor
         Shape ``(N,)`` for a single-variable degenerate case, or
         ``(N, M)`` for ``N`` variables observed at ``M`` time points.
-    
+
     Returns
     -------
     Tensor
         Shape ``(N, N)`` Pearson correlation matrix.
-    
+
     See Also
     --------
     cov : raw covariance matrix without the std-normalisation.
     """
     ...
 def count_nonzero(input: Tensor, dim: _int | Sequence[_int] | None = ...) -> Tensor:
-    r"""    Count non-zero elements along ``dim`` (or whole tensor when ``None``).
-    
+    r"""Count non-zero elements along ``dim`` (or whole tensor when ``None``).
+
     Parameters
     ----------
     input : Tensor
@@ -11269,13 +11267,13 @@ def count_nonzero(input: Tensor, dim: _int | Sequence[_int] | None = ...) -> Ten
     dim : int, sequence of int, or None, optional
         Axis or axes to reduce.  ``None`` (default) reduces the entire
         tensor to a 0-D scalar.
-    
+
     Returns
     -------
     Tensor
         ``int64`` count(s).  Shape mirrors :func:`lucid.sum` over the
         same ``dim`` argument.
-    
+
     Notes
     -----
     The sum of the bool mask ``x != 0``, which is int64 and exact.  It
@@ -11285,8 +11283,8 @@ def count_nonzero(input: Tensor, dim: _int | Sequence[_int] | None = ...) -> Ten
     """
     ...
 def cov(input: Tensor, *, correction: _int = ..., fweights: Tensor | None = ..., aweights: Tensor | None = ...) -> Tensor:
-    r"""    Covariance matrix of ``input``.
-    
+    r"""Covariance matrix of ``input``.
+
     Parameters
     ----------
     input : Tensor
@@ -11300,18 +11298,18 @@ def cov(input: Tensor, *, correction: _int = ..., fweights: Tensor | None = ...,
         1-D integer tensor of observation repeat counts (length ``M``).
     aweights : Tensor, optional
         1-D numeric tensor of relative observation weights (length ``M``).
-    
+
     Returns
     -------
     Tensor
         Shape ``(N, N)``.  Entry :math:`(i, j)` =
         :math:`\frac{1}{M - \text{correction}}\sum_k (x_{i,k} - \bar x_i)\,\overline{(x_{j,k} - \bar x_j)}`,
         so a complex ``input`` gives a Hermitian matrix with a real diagonal.
-    
+
     See Also
     --------
     corrcoef : normalised counterpart (Pearson correlation).
-    
+
     Notes
     -----
     A complex ``input`` is centred and multiplied by its conjugate transpose,
@@ -11319,8 +11317,8 @@ def cov(input: Tensor, *, correction: _int = ..., fweights: Tensor | None = ...,
     """
     ...
 def cumulative_trapezoid(y: Tensor, x: Tensor | None = ..., *, dx: _float | None = ..., dim: _int = ...) -> Tensor:
-    r"""    Compute the running trapezoidal integral of ``y`` along ``dim``.
-    
+    r"""Compute the running trapezoidal integral of ``y`` along ``dim``.
+
     Parameters
     ----------
     y : Tensor
@@ -11332,12 +11330,12 @@ def cumulative_trapezoid(y: Tensor, x: Tensor | None = ..., *, dx: _float | None
         Constant grid spacing when ``x`` is omitted.
     dim : int, optional
         Axis of cumulative integration (default ``-1``).
-    
+
     Returns
     -------
     Tensor
         Running integral whose ``dim`` extent is ``y.shape[dim] - 1``.
-    
+
     Examples
     --------
     >>> import lucid
@@ -11346,20 +11344,20 @@ def cumulative_trapezoid(y: Tensor, x: Tensor | None = ..., *, dx: _float | None
     """
     ...
 def deg2rad(input: Tensor) -> Tensor:
-    r"""    Convert angles from degrees to radians element-wise (:math:`x \cdot \pi / 180`)."""
+    r"""Convert angles from degrees to radians element-wise (:math:`x \cdot \pi / 180`)."""
     ...
 def diag(input: Tensor, diagonal: _int = ...) -> Tensor:
-    r"""    Extract a diagonal from a 2-D tensor or construct a 2-D diagonal matrix from a 1-D tensor."""
+    r"""Extract a diagonal from a 2-D tensor or construct a 2-D diagonal matrix from a 1-D tensor."""
     ...
 def diag_embed(input: Tensor, offset: _int = ..., dim1: _int = ..., dim2: _int = ...) -> Tensor:
-    r"""    Embed the last dimension of ``input`` as the diagonal of a new matrix.
-    
+    r"""Embed the last dimension of ``input`` as the diagonal of a new matrix.
+
     Inverse of :func:`lucid.diagonal`.  For a 1-D input of length ``n``
     the result is shape ``(n+|offset|, n+|offset|)``.  For batch
     inputs the last axis is treated as the diagonal vector and
     ``dim1`` / ``dim2`` pick which two axes of the *output* carry the
     matrix.
-    
+
     Parameters
     ----------
     input : Tensor
@@ -11373,14 +11371,14 @@ def diag_embed(input: Tensor, offset: _int = ..., dim1: _int = ..., dim2: _int =
         First axis of the output matrix dimensions.  Default ``-2``.
     dim2 : int, optional
         Second axis of the output matrix dimensions.  Default ``-1``.
-    
+
     Returns
     -------
     Tensor
         ``input.ndim + 1`` dims: ``input``'s leading dims in order, and two
         of size ``n + |offset|`` at ``dim1`` (rows) and ``dim2`` (columns).
         Off-diagonal positions are zero.
-    
+
     Raises
     ------
     IndexError
@@ -11390,8 +11388,8 @@ def diag_embed(input: Tensor, offset: _int = ..., dim1: _int = ..., dim2: _int =
     """
     ...
 def diagflat(input: Tensor, offset: _int = ...) -> Tensor:
-    r"""    Flatten ``input`` to 1-D and construct a 2-D matrix with the elements placed on ``offset`` diagonal.
-    
+    r"""Flatten ``input`` to 1-D and construct a 2-D matrix with the elements placed on ``offset`` diagonal.
+
     Parameters
     ----------
     input : Tensor
@@ -11401,11 +11399,11 @@ def diagflat(input: Tensor, offset: _int = ...) -> Tensor:
     """
     ...
 def diagonal_scatter(input: Tensor, src: Tensor, offset: _int = ..., dim1: _int = ..., dim2: _int = ...) -> Tensor:
-    r"""    Embed the values of ``src`` into ``input`` along the ``offset`` diagonal of ``(dim1, dim2)``."""
+    r"""Embed the values of ``src`` into ``input`` along the ``offset`` diagonal of ``(dim1, dim2)``."""
     ...
 def digamma(input: Tensor) -> Tensor:
-    r"""    Digamma function :math:`\psi(x) = \frac{d}{dx} \ln \Gamma(x)`.
-    
+    r"""Digamma function :math:`\psi(x) = \frac{d}{dx} \ln \Gamma(x)`.
+
     Implemented as a composite of engine primitives so autograd flows
     through naturally, and its gradient is the trigamma function.  For
     ``x >= 0`` the argument is shifted by 8 (4 in float32) via
@@ -11413,26 +11411,26 @@ def digamma(input: Tensor) -> Tensor:
     asymptotic Bernoulli series is evaluated there; for ``x < 0`` the
     reflection formula :math:`\psi(x) = \psi(1 - x) - \pi \cot(\pi x)`
     maps the argument onto the right half.
-    
+
     Parameters
     ----------
     input : Tensor
         Real input.  The negative integers and ``-inf`` are poles and give
         NaN; ``psi(+0)`` is ``-inf`` and ``psi(-0)`` is ``+inf``.
-    
+
     Returns
     -------
     Tensor
         Same shape as ``input``.
-    
+
     See Also
     --------
     lgamma : :math:`\ln \Gamma(x)` itself.
     """
     ...
 def dist(input: Tensor, other: Tensor, p: _float = ...) -> Tensor:
-    r"""    Compute the ``p``-norm of ``(input - other)`` across all elements.
-    
+    r"""Compute the ``p``-norm of ``(input - other)`` across all elements.
+
     Parameters
     ----------
     input, other : Tensor
@@ -11442,11 +11440,11 @@ def dist(input: Tensor, other: Tensor, p: _float = ...) -> Tensor:
     """
     ...
 def dsplit(input: Tensor, indices_or_sections: _int | Sequence[_int]) -> list[Tensor]:
-    r"""    Split a tensor along its third (depth) axis.
-    
+    r"""Split a tensor along its third (depth) axis.
+
     NumPy-style depth-wise split: cuts the input into pieces along axis 2.
     Mirrors :func:`vsplit` (axis 0) and :func:`hsplit` (axis 1).
-    
+
     Parameters
     ----------
     input : Tensor
@@ -11455,22 +11453,22 @@ def dsplit(input: Tensor, indices_or_sections: _int | Sequence[_int]) -> list[Te
         - ``int``: number of equal-sized splits along axis 2; it must
           divide the axis length.
         - ``Sequence[int]``: cut indices along axis 2.
-    
+
     Returns
     -------
     list[Tensor]
         Sub-tensors whose concatenation along axis 2 reproduces ``input``.
-    
+
     Raises
     ------
     lucid._C.engine.InvalidArgument
         If ``input.ndim < 3``, or a section count does not divide axis 2.
-    
+
     Notes
     -----
     For a tensor of shape :math:`(\dots, D, \dots)` split into ``k`` pieces
     along axis 2, each piece has shape :math:`(\dots, D/k, \dots)`.
-    
+
     Examples
     --------
     >>> import lucid
@@ -11480,31 +11478,31 @@ def dsplit(input: Tensor, indices_or_sections: _int | Sequence[_int]) -> list[Te
     """
     ...
 def dstack(tensors: Sequence[Tensor]) -> Tensor:
-    r"""    Stack tensors along the third (depth) axis.
-    
+    r"""Stack tensors along the third (depth) axis.
+
     Reshapes lower-rank inputs to give them a depth dimension, then
     concatenates along axis 2. 0-D scalars become ``(1, 1, 1)``, 1-D
     vectors of length ``N`` become ``(1, N, 1)``, and 2-D matrices of
     shape ``(H, W)`` become ``(H, W, 1)``.
-    
+
     Parameters
     ----------
     tensors : Sequence[Tensor]
         Tensors to stack. 0-, 1-, and 2-D inputs are auto-promoted to
         3-D as described above; 3-D inputs pass through unchanged.
-    
+
     Returns
     -------
     Tensor
         3-D tensor formed by concatenating the (possibly promoted)
         inputs along axis 2.
-    
+
     Notes
     -----
     The promotion rules ensure the result is always at least 3-D, which
     is useful for stacking colour channels of images: ``dstack([R, G, B])``
     produces an ``(H, W, 3)`` tensor from three ``(H, W)`` planes.
-    
+
     Examples
     --------
     >>> import lucid
@@ -11515,36 +11513,36 @@ def dstack(tensors: Sequence[Tensor]) -> Tensor:
     """
     ...
 def equal(input: Tensor, other: Tensor) -> _bool:
-    r"""    Predicate: do two tensors have the same shape and the same elements?
-    
+    r"""Predicate: do two tensors have the same shape and the same elements?
+
     One Python ``bool`` for the whole pair, unlike the element-wise
     :func:`lucid.eq`.  The shapes must match exactly — no broadcasting —
     and the elements are compared at the pair's promoted dtype, so an
     integer tensor equals the float tensor holding the same values.
-    
+
     Parameters
     ----------
     input : Tensor
         First tensor.
     other : Tensor
         Second tensor.
-    
+
     Returns
     -------
     bool
         ``True`` iff ``input.shape == other.shape`` and every element pair
         compares equal.  ``NaN`` equals nothing, itself included, and
         ``-0.0`` equals ``0.0``.  Two empty tensors of one shape are equal.
-    
+
     Raises
     ------
     TypeError
         If either argument is not a :class:`Tensor`.
-    
+
     Notes
     -----
     Reading the answer synchronises any pending Metal work on the pair.
-    
+
     Examples
     --------
     >>> import lucid
@@ -11555,26 +11553,27 @@ def equal(input: Tensor, other: Tensor) -> _bool:
     """
     ...
 def erfc(input: Tensor) -> Tensor:
-    r"""    Complementary error function :math:`\text{erfc}(x) = 1 - \text{erf}(x)`.
-    
+    r"""Complementary error function :math:`\text{erfc}(x) = 1 - \text{erf}(x)`.
+
     Computed directly, not as ``1 - erf(x)``: past ``x ≈ 4`` that
     difference is a few units of float32's spacing below one, so
     ``erfc(4)`` came back 0 where the answer is 1.54e-8 — and every tail
     probability built on it inherited the zero.  The form used is the
     Chebyshev fit from Numerical Recipes (``erfcc``), whose relative error
     stays below 1.2e-7 for every ``input``, carried to negative ``input`` by
-    :math:`\text{erfc}(-x) = 2 - \text{erfc}(x)`.
-    
+    :math:`\text{erfc}(-x) = 2 - \text{erfc}(x)`.  A float64 ``input`` is
+    instead computed to a few units in the last place.
+
     Parameters
     ----------
     input : Tensor
         Real-valued input; a bool or integer one is taken at the default float.
-    
+
     Returns
     -------
     Tensor
         Same shape as ``input``, values in :math:`[0, 2]`.
-    
+
     Examples
     --------
     >>> import lucid
@@ -11583,35 +11582,35 @@ def erfc(input: Tensor) -> Tensor:
     """
     ...
 def expm1(input: Tensor) -> Tensor:
-    r"""    Element-wise :math:`e^{x} - 1`.
-    
+    r"""Element-wise :math:`e^{x} - 1`.
+
     Computes the exponential-minus-one function to full relative precision,
     including for :math:`|x| \ll 1`, where ``exp(x) - 1`` cancels: in
     float32 that naive form returned ``1.19e-7`` for ``x = 1e-7`` (19% off)
     and ``0`` below it.
-    
+
     Parameters
     ----------
     input : Tensor
         Input tensor. Any floating-point dtype.
-    
+
     Returns
     -------
     Tensor
         Element-wise :math:`e^{x} - 1`.
-    
+
     Notes
     -----
     Mathematical definition:
-    
+
     .. math::
-    
+
         \text{out}_i = e^{x_i} - 1.
-    
+
     The function is useful in probability and finance where :math:`x` is
     a small log-difference, since ``log(1 + y) = expm1⁻¹(y)`` and the pair
     avoids subtractive cancellation when chained.
-    
+
     Examples
     --------
     >>> import lucid
@@ -11621,36 +11620,36 @@ def expm1(input: Tensor) -> Tensor:
     """
     ...
 def float_power(input: Tensor | Scalar | _complex, exponent: Tensor | Scalar | _complex) -> Tensor:
-    r"""    Element-wise power that always promotes operands to ``float64``.
-    
+    r"""Element-wise power that always promotes operands to ``float64``.
+
     Unlike the regular :func:`lucid.pow`, ``float_power`` upcasts both
     operands to ``float64`` before exponentiation, so that negative bases
     raised to non-integer powers and very large exponents behave
     consistently without integer overflow or domain errors.
-    
+
     Parameters
     ----------
     input : Tensor | Scalar
         Base.
     exponent : Tensor | Scalar
         Exponent.
-    
+
     Returns
     -------
     Tensor
         Element-wise ``x ** y`` evaluated in ``float64``.
-    
+
     Notes
     -----
     Mathematical definition:
-    
+
     .. math::
-    
+
         \text{out}_i = x_i^{y_i}.
-    
+
     Promotion is mandatory — even integer inputs are cast to ``float64``.
     The result is always ``float64`` regardless of input dtype.
-    
+
     Examples
     --------
     >>> import lucid
@@ -11660,39 +11659,39 @@ def float_power(input: Tensor | Scalar | _complex, exponent: Tensor | Scalar | _
     """
     ...
 def fmax(input: TensorOrScalar, other: TensorOrScalar) -> Tensor:
-    r"""    Element-wise NaN-quiet maximum.
-    
+    r"""Element-wise NaN-quiet maximum.
+
     Like :func:`lucid.maximum`, but treats NaN as missing data: if exactly
     one operand is NaN at a given position, the non-NaN value is returned.
     Only when both are NaN does the result remain NaN.
-    
+
     Parameters
     ----------
     input : Tensor
         First operand.
     other : Tensor
         Second operand. Must broadcast with ``input``.
-    
+
     Returns
     -------
     Tensor
         Element-wise NaN-quiet maximum.
-    
+
     Notes
     -----
     Mathematical definition:
-    
+
     .. math::
-    
+
         \text{fmax}(a_i, b_i) =
         \begin{cases}
             b_i,           & a_i = \text{NaN}, \\
             a_i,           & b_i = \text{NaN}, \\
             \max(a_i, b_i),& \text{otherwise.}
         \end{cases}
-    
+
     Contrast with :func:`lucid.maximum`, which propagates NaN per IEEE 754.
-    
+
     Examples
     --------
     >>> import lucid
@@ -11704,39 +11703,39 @@ def fmax(input: TensorOrScalar, other: TensorOrScalar) -> Tensor:
     """
     ...
 def fmin(input: TensorOrScalar, other: TensorOrScalar) -> Tensor:
-    r"""    Element-wise NaN-quiet minimum.
-    
+    r"""Element-wise NaN-quiet minimum.
+
     Like :func:`lucid.minimum`, but treats NaN as missing data: if exactly
     one operand is NaN at a given position, the non-NaN value is returned.
     Only when both are NaN does the result remain NaN.
-    
+
     Parameters
     ----------
     input : Tensor
         First operand.
     other : Tensor
         Second operand. Must broadcast with ``input``.
-    
+
     Returns
     -------
     Tensor
         Element-wise NaN-quiet minimum.
-    
+
     Notes
     -----
     Mathematical definition:
-    
+
     .. math::
-    
+
         \text{fmin}(a_i, b_i) =
         \begin{cases}
             b_i,           & a_i = \text{NaN}, \\
             a_i,           & b_i = \text{NaN}, \\
             \min(a_i, b_i),& \text{otherwise.}
         \end{cases}
-    
+
     Contrast with :func:`lucid.minimum`, which propagates NaN per IEEE 754.
-    
+
     Examples
     --------
     >>> import lucid
@@ -11748,9 +11747,9 @@ def fmin(input: TensorOrScalar, other: TensorOrScalar) -> Tensor:
     """
     ...
 def frexp(input: Tensor) -> tuple[Tensor, Tensor]:
-    r"""    Decompose ``input`` into mantissa ``m`` and exponent ``e`` such that
+    r"""Decompose ``input`` into mantissa ``m`` and exponent ``e`` such that
     ``input = m * 2**e`` with ``|m|`` in ``[0.5, 1)`` (or ``m == 0``).
-    
+
     Returns a ``(mantissa, exponent)`` tuple.  Exponent dtype is int32.
     Non-finite inputs and signed zero propagate verbatim:
     ``NaN -> (NaN, 0)``, ``±inf -> (±inf, 0)``, ``±0.0 -> (±0.0, 0)``.
@@ -11760,19 +11759,19 @@ def frexp(input: Tensor) -> tuple[Tensor, Tensor]:
     """
     ...
 def gcd(input: Tensor, other: Tensor) -> Tensor:
-    r"""    Element-wise greatest common divisor for integer tensors.
-    
+    r"""Element-wise greatest common divisor for integer tensors.
+
     Falls through to Python's ``math.gcd`` per element — the engine
     has no native GCD kernel and this path is for low-rate utility use
     (e.g. shape arithmetic), not hot-loop computation.  Non-differentiable.
-    
+
     Parameters
     ----------
     input, other : Tensor
         Tensors whose common dtype is an integer one — an integer tensor
         beside a bool one promotes to the integer — broadcastable against
         each other.  A 0-d CPU tensor follows the other operand's device.
-    
+
     Returns
     -------
     Tensor
@@ -11780,7 +11779,7 @@ def gcd(input: Tensor, other: Tensor) -> Tensor:
         device.  Each element is ``math.gcd(input_i, other_i)`` wrapped to
         that dtype, as the reference's kernel wraps: non-negative except
         ``gcd(-2**63, 0)`` in int64, which wraps back to ``-2**63``.
-    
+
     Raises
     ------
     TypeError
@@ -11789,7 +11788,7 @@ def gcd(input: Tensor, other: Tensor) -> Tensor:
         dtype.
     lucid._C.engine.DeviceMismatch
         If the operands are on two devices and neither is a 0-d CPU tensor.
-    
+
     Examples
     --------
     >>> import lucid
@@ -11798,34 +11797,34 @@ def gcd(input: Tensor, other: Tensor) -> Tensor:
     """
     ...
 def ger(input: Tensor, vec2: Tensor) -> Tensor:
-    r"""    Outer product of two 1-D tensors.
-    
+    r"""Outer product of two 1-D tensors.
+
     Forwards to :func:`lucid.linalg.outer`. Provided under the legacy BLAS
     name (``ger`` = "general rank-one update") for API parity.
-    
+
     Parameters
     ----------
     input : Tensor
         1-D tensor of length ``M``.
     vec2 : Tensor
         1-D tensor of length ``N``.
-    
+
     Returns
     -------
     Tensor
         2-D tensor of shape ``(M, N)`` holding the outer product.
-    
+
     Notes
     -----
     Mathematical definition:
-    
+
     .. math::
-    
+
         \text{out}_{ij} = \text{vec1}_i \cdot \text{vec2}_j.
-    
+
     The result is always rank-1 (in the linear-algebra sense). Use
     :func:`addr` to perform a rank-1 update in place of an accumulator.
-    
+
     Examples
     --------
     >>> import lucid
@@ -11836,11 +11835,11 @@ def ger(input: Tensor, vec2: Tensor) -> Tensor:
     """
     ...
 def gradient(input: Tensor, *, spacing: _float | Sequence[_float | Tensor] | Tensor | None = ..., dim: _int | Sequence[_int] | None = ..., edge_order: _int = ...) -> tuple[Tensor, ...]:
-    r"""    Estimate the numerical gradient of ``input`` along ``dim`` using second-order central differences."""
+    r"""Estimate the numerical gradient of ``input`` along ``dim`` using second-order central differences."""
     ...
 def hamming_window(window_length: _int, periodic: _bool = ..., alpha: _float = ..., beta: _float = ..., *, dtype: DTypeLike = ..., device: DeviceLike = ..., requires_grad: _bool = ...) -> Tensor:
-    r"""    Hamming window, or the two-term cosine window ``alpha``/``beta`` give.
-    
+    r"""Hamming window, or the two-term cosine window ``alpha``/``beta`` give.
+
     Parameters
     ----------
     window_length, periodic : int, bool
@@ -11852,23 +11851,23 @@ def hamming_window(window_length: _int, periodic: _bool = ..., alpha: _float = .
         Cosine coefficient; ``0.46`` (default) for Hamming.
     dtype, device, requires_grad : DTypeLike, DeviceLike, bool
         As for :func:`hann_window`.
-    
+
     Returns
     -------
     Tensor
         1-D tensor of length ``window_length``; refusals as for
         :func:`hann_window`.
-    
+
     Notes
     -----
     .. math::
-    
+
         w[n] = \alpha - \beta \cos\frac{2\pi n}{N - 1},
-    
+
     computed by :func:`lucid.signal.windows.general_cosine` with
     coefficients ``[alpha, beta]``.  ``alpha = beta = 0.5`` is the Hann
     window.
-    
+
     Examples
     --------
     >>> import lucid
@@ -11877,8 +11876,8 @@ def hamming_window(window_length: _int, periodic: _bool = ..., alpha: _float = .
     """
     ...
 def hann_window(window_length: _int, periodic: _bool = ..., *, dtype: DTypeLike = ..., device: DeviceLike = ..., requires_grad: _bool = ...) -> Tensor:
-    r"""    Hann window, in the periodic form ``stft`` expects by default.
-    
+    r"""Hann window, in the periodic form ``stft`` expects by default.
+
     Parameters
     ----------
     window_length : int
@@ -11894,29 +11893,29 @@ def hann_window(window_length: _int, periodic: _bool = ..., *, dtype: DTypeLike 
         Target device.
     requires_grad : bool, optional
         Whether the returned window records gradients.
-    
+
     Returns
     -------
     Tensor
         1-D tensor of length ``window_length``.
-    
+
     Raises
     ------
     lucid._C.engine.InvalidArgument
         ``window_length`` is negative.
     lucid._C.engine.DtypeMismatch
         ``dtype`` is not a floating-point dtype.
-    
+
     Notes
     -----
     .. math::
-    
+
         w[n] = \frac{1}{2}\left(1 - \cos\frac{2\pi n}{N - 1}\right),
-    
+
     with :math:`N` the window length, plus one when ``periodic``.  The
     same window as :func:`lucid.signal.windows.hann` with ``sym`` set to
     ``not periodic``.
-    
+
     Examples
     --------
     >>> import lucid
@@ -11926,12 +11925,12 @@ def hann_window(window_length: _int, periodic: _bool = ..., *, dtype: DTypeLike 
     """
     ...
 def heaviside(input: Tensor, values: Tensor | Scalar) -> Tensor:
-    r"""    Heaviside step function with a user-selectable value at :math:`x = 0`.
-    
+    r"""Heaviside step function with a user-selectable value at :math:`x = 0`.
+
     Produces ``0`` for negative inputs and ``1`` for positive inputs; the
     value at exactly zero is taken from ``values`` (typically ``0``,
     ``0.5``, or ``1`` depending on convention).
-    
+
     Parameters
     ----------
     input : Tensor
@@ -11939,34 +11938,34 @@ def heaviside(input: Tensor, values: Tensor | Scalar) -> Tensor:
     values : Tensor | Scalar
         Value(s) used wherever ``x == 0``. If a scalar, it is broadcast to
         the shape of ``input``; if a tensor, it must broadcast against ``input``.
-    
+
     Returns
     -------
     Tensor
         Element-wise Heaviside step.
-    
+
     Raises
     ------
     DtypeMismatch
         If ``input`` and a tensor ``values`` have different dtypes, a 0-d ``values``
         included.  The reference does not promote the pair.
-    
+
     Notes
     -----
     Mathematical definition:
-    
+
     .. math::
-    
+
         H(x_i) =
         \begin{cases}
             0,            & x_i < 0, \\
             \text{values}_i, & x_i = 0, \\
             1,            & x_i > 0.
         \end{cases}
-    
+
     The gradient is zero almost everywhere — the derivative is a Dirac
     delta in the distributional sense, which autograd does not propagate.
-    
+
     Examples
     --------
     >>> import lucid
@@ -11976,14 +11975,14 @@ def heaviside(input: Tensor, values: Tensor | Scalar) -> Tensor:
     """
     ...
 def histogram(input: Tensor, bins: _int | Sequence[_float] | Tensor = ..., *, range: tuple[_float, _float] | None = ..., weight: Tensor | None = ..., density: _bool = ...) -> tuple[Tensor, Tensor]:
-    r"""    Compute a 1-D histogram of ``input`` values.
-    
+    r"""Compute a 1-D histogram of ``input`` values.
+
     Everything happens on ``input``'s device, without reading a value back
     to the host: the range, when not given, is the input's extremes as
     tensors; each value's bin is its position on the uniform grid,
     corrected against the edges themselves, or a ``searchsorted`` over
     explicit edges; and the bins fill with one ``scatter_add``.
-    
+
     Parameters
     ----------
     input : Tensor
@@ -12002,7 +12001,7 @@ def histogram(input: Tensor, bins: _int | Sequence[_float] | Tensor = ..., *, ra
     weight : Tensor, optional
         As many elements as ``input``.  When supplied, sums weights per
         bin rather than counting.  Default ``None``.
-    
+
     Returns
     -------
     tuple of Tensor
@@ -12012,7 +12011,7 @@ def histogram(input: Tensor, bins: _int | Sequence[_float] | Tensor = ..., *, ra
         holds its right edge.  When the range comes from an ``input``
         holding a NaN or an infinity, ``hist`` is all NaN — the reference
         refuses there, which would take a read back to the host.
-    
+
     Raises
     ------
     ValueError
@@ -12023,7 +12022,7 @@ def histogram(input: Tensor, bins: _int | Sequence[_float] | Tensor = ..., *, ra
         ``input`` is a bool, integer, complex, float16 or bfloat16 tensor, as in the
         reference framework (``input.float()`` is the spelling).  A bool or integer
         ``bins`` or ``weight`` is a dtype ``RuntimeError``.
-    
+
     Examples
     --------
     >>> import lucid
@@ -12035,8 +12034,8 @@ def histogram(input: Tensor, bins: _int | Sequence[_float] | Tensor = ..., *, ra
     """
     ...
 def histogram2d(x: Tensor, y: Tensor, bins: _int | tuple[_int, _int] = ..., range: tuple[tuple[_float, _float], tuple[_float, _float]] | None = ..., density: _bool = ...) -> tuple[Tensor, Tensor, Tensor]:
-    r"""    Joint 2-D histogram of paired observations ``(x[i], y[i])``.
-    
+    r"""Joint 2-D histogram of paired observations ``(x[i], y[i])``.
+
     Parameters
     ----------
     x : Tensor
@@ -12053,7 +12052,7 @@ def histogram2d(x: Tensor, y: Tensor, bins: _int | tuple[_int, _int] = ..., rang
     density : bool, optional
         When ``True`` divide by the number of counted samples × bin area to
         yield a probability density (sums × bin-area = 1).  Default ``False``.
-    
+
     Returns
     -------
     tuple of Tensor
@@ -12062,7 +12061,7 @@ def histogram2d(x: Tensor, y: Tensor, bins: _int | tuple[_int, _int] = ..., rang
         ``x_edges`` length ``bins_x + 1``, ``y_edges`` length ``bins_y + 1``.
         A sample on an edge belongs to the bin that edge opens; the last bin
         holds its right edge too.
-    
+
     Raises
     ------
     ValueError
@@ -12070,7 +12069,7 @@ def histogram2d(x: Tensor, y: Tensor, bins: _int | tuple[_int, _int] = ..., rang
         above ``hi``.
     NotImplementedError
         ``x`` or ``y`` is a bool or complex tensor.
-    
+
     Examples
     --------
     >>> import lucid
@@ -12081,8 +12080,8 @@ def histogram2d(x: Tensor, y: Tensor, bins: _int | tuple[_int, _int] = ..., rang
     """
     ...
 def histogramdd(input: Tensor, bins: _int | Sequence[_int] = ..., range: Sequence[tuple[_float, _float]] | None = ..., weight: Tensor | None = ..., density: _bool = ...) -> tuple[Tensor, list[Tensor]]:
-    r"""    N-dimensional histogram for arbitrary sample dimension.
-    
+    r"""N-dimensional histogram for arbitrary sample dimension.
+
     Parameters
     ----------
     input : Tensor
@@ -12101,7 +12100,7 @@ def histogramdd(input: Tensor, bins: _int | Sequence[_int] = ..., range: Sequenc
     density : bool, optional
         When ``True`` divide by the counted total × bin volume to yield a
         density that integrates to 1.  Default ``False``.
-    
+
     Returns
     -------
     tuple
@@ -12109,7 +12108,7 @@ def histogramdd(input: Tensor, bins: _int | Sequence[_int] = ..., range: Sequenc
         ``(bins_0, …, bins_{D-1})``; ``edges`` is a length-:math:`D`
         list of 1-D tensors of size ``bins_i + 1``.  Both are in ``input``'s
         dtype and on its device.
-    
+
     Raises
     ------
     ValueError
@@ -12119,7 +12118,7 @@ def histogramdd(input: Tensor, bins: _int | Sequence[_int] = ..., range: Sequenc
     NotImplementedError
         ``input`` is a bool, integer, complex, float16 or bfloat16 tensor, as in the reference
         framework (``input.float()`` is the spelling).
-    
+
     Examples
     --------
     >>> import lucid
@@ -12130,12 +12129,12 @@ def histogramdd(input: Tensor, bins: _int | Sequence[_int] = ..., range: Sequenc
     """
     ...
 def hsplit(input: Tensor, indices_or_sections: _int | Sequence[_int]) -> list[Tensor]:
-    r"""    Split a tensor horizontally (along axis 1 for rank :math:`\geq 2`).
-    
+    r"""Split a tensor horizontally (along axis 1 for rank :math:`\geq 2`).
+
     NumPy-style horizontal split: cuts the input column-wise along axis 1
     for tensors of rank :math:`\geq 2`.  For 1-D inputs the axis collapses
     to 0, since there is only one dimension available.
-    
+
     Parameters
     ----------
     input : Tensor
@@ -12145,34 +12144,34 @@ def hsplit(input: Tensor, indices_or_sections: _int | Sequence[_int]) -> list[Te
           length (:func:`tensor_split` takes one that does not).
         - ``Sequence[int]``: cut indices along the split axis (axis 1
           for rank :math:`\geq 2`, axis 0 for 1-D).
-    
+
     Returns
     -------
     list[Tensor]
         Sub-tensors whose concatenation along the split axis reproduces
         ``input``.
-    
+
     Raises
     ------
     lucid._C.engine.InvalidArgument
         If ``input`` is 0-d, or a section count does not divide the axis.
-    
+
     Notes
     -----
     Companion to :func:`vsplit` (axis 0) and :func:`dsplit` (axis 2).
     The axis-selection rule
-    
+
     .. math::
-    
+
         \text{axis} =
         \begin{cases}
             0, & \text{ndim}(x) = 1, \\
             1, & \text{ndim}(x) \geq 2,
         \end{cases}
-    
+
     matches NumPy's convention so that 1-D inputs behave intuitively
     rather than raising on the missing column axis.
-    
+
     Examples
     --------
     >>> import lucid
@@ -12185,25 +12184,25 @@ def hsplit(input: Tensor, indices_or_sections: _int | Sequence[_int]) -> list[Te
     """
     ...
 def i0(input: Tensor) -> Tensor:
-    r"""    Modified Bessel function of the first kind, order 0: :math:`I_0(x)`.
-    
+    r"""Modified Bessel function of the first kind, order 0: :math:`I_0(x)`.
+
     Composite implementation via the Abramowitz & Stegun polynomial
     approximation (Table 9.8.1):
-    
+
     * ``|x| <= 3.75`` — polynomial series in :math:`(x / 3.75)^2`.
     * ``|x| >  3.75`` — polynomial series in :math:`3.75 / |x|`, multiplied
       by :math:`e^{|x|} / \sqrt{|x|}` to recover the exponential growth.
-    
+
     Each branch runs on ``input`` clamped into its own interval, so the one
     ``where`` does not pick contributes no ``nan`` to the gradient.
-    
+
     A ``float64`` input takes the Cephes double-precision series instead.
-    
+
     Parameters
     ----------
     input : Tensor
         Real input.
-    
+
     Returns
     -------
     Tensor
@@ -12211,12 +12210,12 @@ def i0(input: Tensor) -> Tensor:
     """
     ...
 def index_add(input: Tensor, dim: _int, index: Tensor, source: Tensor, *, alpha: _float = ...) -> Tensor:
-    r"""    Return ``input`` with ``alpha * source`` accumulated at ``index`` positions along ``dim``.
-    
+    r"""Return ``input`` with ``alpha * source`` accumulated at ``index`` positions along ``dim``.
+
     Differentiable through both ``input`` and ``source``.  ``alpha`` is
     accumulated as a Python constant — gradients pass through cleanly
     as if the multiplication were inlined.
-    
+
     Parameters
     ----------
     input : Tensor
@@ -12234,13 +12233,13 @@ def index_add(input: Tensor, dim: _int, index: Tensor, source: Tensor, *, alpha:
         Scalar multiplier applied to ``source`` before accumulation.
         Default ``1.0``.  A 0-d tensor is the number it holds; one with a
         dimension, or that requires grad, is a ``TypeError``.
-    
+
     Returns
     -------
     Tensor
         Same shape and dtype as ``input``; positions listed in
         ``index`` carry ``input[..., index[i], ...] + alpha * source[..., i, ...]``.
-    
+
     Raises
     ------
     lucid._C.engine.DtypeMismatch
@@ -12259,7 +12258,7 @@ def index_add(input: Tensor, dim: _int, index: Tensor, source: Tensor, *, alpha:
         ``source`` and ``input`` differ on a dim other than ``dim``.
     lucid._C.engine.DeviceMismatch
         ``index`` or ``source`` lives on another device than ``input``.
-    
+
     Examples
     --------
     >>> import lucid
@@ -12268,14 +12267,14 @@ def index_add(input: Tensor, dim: _int, index: Tensor, source: Tensor, *, alpha:
     """
     ...
 def index_copy(input: Tensor, dim: _int, index: Tensor, source: Tensor) -> Tensor:
-    r"""    Return a copy of ``input`` with slices at ``index`` replaced by ``source``.
-    
+    r"""Return a copy of ``input`` with slices at ``index`` replaced by ``source``.
+
     Single set-scatter: the 1-D ``index`` is broadcast along ``dim`` to
     ``source``'s shape and applied through the engine ``scatter_set`` primitive
     — one MPSGraph ``scatterAlongAxis`` (Set mode) op when compiled, or
     ``mlx.put_along_axis`` eager on GPU.  Differentiable through both ``input``
     and ``source``.
-    
+
     Parameters
     ----------
     input : Tensor
@@ -12290,13 +12289,13 @@ def index_copy(input: Tensor, dim: _int, index: Tensor, source: Tensor) -> Tenso
         ``input``; ``source.shape[dim]`` must equal ``index.numel()``.
         A 0-d ``input`` or ``source`` counts as a one-element vector.
         Must have ``input``'s dtype.
-    
+
     Returns
     -------
     Tensor
         Same shape and dtype as ``input``; values at the indexed
         positions are taken from ``source``, others from ``input``.
-    
+
     Raises
     ------
     lucid._C.engine.DtypeMismatch
@@ -12314,7 +12313,7 @@ def index_copy(input: Tensor, dim: _int, index: Tensor, source: Tensor) -> Tenso
         A dim of ``source`` other than ``dim`` differs from ``input``'s.
     lucid._C.engine.DeviceMismatch
         ``input``, ``index`` and ``source`` are not all on one device.
-    
+
     Examples
     --------
     >>> import lucid
@@ -12323,11 +12322,11 @@ def index_copy(input: Tensor, dim: _int, index: Tensor, source: Tensor) -> Tenso
     """
     ...
 def index_fill(input: Tensor, dim: _int, index: Tensor, value: Tensor | _float) -> Tensor:
-    r"""    Return a copy of ``input`` with positions ``index`` along ``dim`` set to ``value``.
-    
+    r"""Return a copy of ``input`` with positions ``index`` along ``dim`` set to ``value``.
+
     Autograd flows through the *unmasked* positions; filled positions
     receive zero gradient (they're overwritten by ``value``).
-    
+
     Parameters
     ----------
     input : Tensor
@@ -12340,13 +12339,13 @@ def index_fill(input: Tensor, dim: _int, index: Tensor, value: Tensor | _float) 
         Scalar to write into every indexed position.  A tensor must be 0-d;
         one that requires grad receives the gradient of the filled
         positions, summed.
-    
+
     Returns
     -------
     Tensor
         Same shape and dtype as ``input``; indexed slices replaced by
         ``value``, others unchanged.
-    
+
     Raises
     ------
     RuntimeError
@@ -12360,7 +12359,7 @@ def index_fill(input: Tensor, dim: _int, index: Tensor, value: Tensor | _float) 
         ``IndexError`` and a ``RuntimeError``).
     lucid._C.engine.DeviceMismatch
         ``index`` is not on ``input``'s device.
-    
+
     Examples
     --------
     >>> import lucid
@@ -12369,8 +12368,8 @@ def index_fill(input: Tensor, dim: _int, index: Tensor, value: Tensor | _float) 
     """
     ...
 def index_put(input: Tensor, indices: list[Tensor] | tuple[Tensor, ...], values: Tensor, accumulate: _bool = ...) -> Tensor:
-    r"""    Out-of-place advanced-indexing write.
-    
+    r"""Out-of-place advanced-indexing write.
+
     Equivalent to ``out = input.clone(); out[tuple(indices)] = values``
     (adding at each position when ``accumulate=True``): ``indices`` is
     read as the key ``Tensor.__setitem__`` reads, by the same owner
@@ -12378,7 +12377,7 @@ def index_put(input: Tensor, indices: list[Tensor] | tuple[Tensor, ...], values:
     True positions; integer index tensors broadcast together and address
     the leading dimensions, the rest taken whole —
     ``index_put(x, (i,), v)`` on a ``(4, 3)`` tensor writes whole rows.
-    
+
     Parameters
     ----------
     input : Tensor
@@ -12395,12 +12394,12 @@ def index_put(input: Tensor, indices: list[Tensor] | tuple[Tensor, ...], values:
         write on the CPU (and on Metal under
         :func:`lucid.use_deterministic_algorithms`), and an unspecified
         one of its values on Metal otherwise.
-    
+
     Returns
     -------
     Tensor
         A new tensor of ``input``'s shape and dtype.
-    
+
     Raises
     ------
     ValueError
@@ -12412,7 +12411,7 @@ def index_put(input: Tensor, indices: list[Tensor] | tuple[Tensor, ...], values:
         CPU — an index out of range; Metal drops such a write.
     lucid._C.engine.DtypeMismatch
         ``values``'s dtype is not ``input``'s.
-    
+
     Examples
     --------
     >>> import lucid
@@ -12422,15 +12421,15 @@ def index_put(input: Tensor, indices: list[Tensor] | tuple[Tensor, ...], values:
     """
     ...
 def index_put_(input: Tensor, indices: list[Tensor] | tuple[Tensor, ...], values: Tensor, accumulate: _bool = ...) -> Tensor:
-    r"""    In-place variant of :func:`index_put`: writes into ``input``'s storage.
-    
+    r"""In-place variant of :func:`index_put`: writes into ``input``'s storage.
+
     The values land in ``input``'s own buffer, so a view of ``input`` (or
     the tensor ``input`` is a view of) sees them, and ``input`` takes the
     write's place in the autograd graph, as the engine's in-place ops do.
     A leaf that requires grad is refused while autograd records — wrap the
     write in :func:`lucid.no_grad`, which leaves a Parameter a trainable
     leaf.
-    
+
     Parameters
     ----------
     input : Tensor
@@ -12447,12 +12446,12 @@ def index_put_(input: Tensor, indices: list[Tensor] | tuple[Tensor, ...], values
         last write on the CPU (and on Metal under
         :func:`lucid.use_deterministic_algorithms`), and an unspecified
         one of its values on Metal otherwise.
-    
+
     Returns
     -------
     Tensor
         The same ``input`` tensor, now holding the updated values.
-    
+
     Raises
     ------
     RuntimeError
@@ -12460,28 +12459,28 @@ def index_put_(input: Tensor, indices: list[Tensor] | tuple[Tensor, ...], values
     """
     ...
 def is_conj(input: Tensor) -> _bool:
-    r"""    Predicate: does the tensor carry a lazy "conjugated" flag?
-    
+    r"""Predicate: does the tensor carry a lazy "conjugated" flag?
+
     Some reference frameworks track complex conjugation as a lazy view
     flag. Lucid materialises every operation eagerly, so this predicate
     is always ``False``.
-    
+
     Parameters
     ----------
     input : Tensor
         Tensor to query.
-    
+
     Returns
     -------
     bool
         Always ``False``.
-    
+
     Notes
     -----
     See :func:`is_neg` for the analogous discussion on lazy flag bits.
     Conjugation in Lucid is performed by :func:`lucid.conj`, which
     produces a materialised result rather than toggling a flag.
-    
+
     Examples
     --------
     >>> import lucid
@@ -12490,29 +12489,29 @@ def is_conj(input: Tensor) -> _bool:
     """
     ...
 def is_neg(input: Tensor) -> _bool:
-    r"""    Predicate: does the tensor carry a lazy "negated" flag?
-    
+    r"""Predicate: does the tensor carry a lazy "negated" flag?
+
     Some reference frameworks track negation as a lazy view flag that is
     materialised on access. Lucid eagerly materialises every operation,
     so this predicate is always ``False``.
-    
+
     Parameters
     ----------
     input : Tensor
         Tensor to query.
-    
+
     Returns
     -------
     bool
         Always ``False``.
-    
+
     Notes
     -----
     Lucid's tensor model has no lazy-flag bits — negation is realised by
     the engine ``neg`` op which produces a fresh buffer (or, under
     fusion, an in-pipeline transformation that still yields concrete
     values). There is therefore nothing to query.
-    
+
     Examples
     --------
     >>> import lucid
@@ -12521,41 +12520,41 @@ def is_neg(input: Tensor) -> _bool:
     """
     ...
 def is_nonzero(input: Tensor) -> _bool:
-    r"""    Predicate: is a single-element tensor non-zero?
-    
+    r"""Predicate: is a single-element tensor non-zero?
+
     Reduces a scalar (one-element) tensor to a Python ``bool``. Raises if
     the tensor has more than one element so that the caller is forced to
     pick an explicit reduction (e.g. ``.any()`` / ``.all()``) for
     multi-element inputs.
-    
+
     Parameters
     ----------
     input : Tensor
         Single-element tensor (i.e. ``x.numel() == 1``).
-    
+
     Returns
     -------
     bool
         ``True`` iff the (sole) element is non-zero.
-    
+
     Raises
     ------
     RuntimeError
         If ``x.numel() != 1``.
-    
+
     Notes
     -----
     Equivalent to:
-    
+
     .. math::
-    
+
         \text{out} = (x_0 \neq 0)
-    
+
     where :math:`x_0` is the single scalar value extracted via
     :meth:`Tensor.item`. The strict shape check prevents the silent
     bug where one would accidentally call ``bool(tensor)`` on an
     unintentionally multi-element tensor.
-    
+
     Examples
     --------
     >>> import lucid
@@ -12566,35 +12565,35 @@ def is_nonzero(input: Tensor) -> _bool:
     """
     ...
 def is_same_size(input: Tensor, other: Tensor) -> _bool:
-    r"""    Predicate: do two tensors have identical shapes?
-    
+    r"""Predicate: do two tensors have identical shapes?
+
     Compares the shape tuples exactly — no broadcasting compatibility is
     implied. Use :func:`lucid.broadcast_to` if broadcastability is the
     question.
-    
+
     Parameters
     ----------
     input : Tensor
         First tensor.
     other : Tensor
         Second tensor.
-    
+
     Returns
     -------
     bool
         ``True`` iff ``tuple(a.shape) == tuple(b.shape)``.
-    
+
     Notes
     -----
     Compares all dimensions including singleton axes:
-    
+
     .. math::
-    
+
         \text{out} = \bigwedge_{i} (\text{shape}_a[i] = \text{shape}_b[i]).
-    
+
     A ``(1, 3)`` tensor is not the same size as a ``(3,)`` tensor, even
     though they broadcast.
-    
+
     Examples
     --------
     >>> import lucid
@@ -12605,29 +12604,29 @@ def is_same_size(input: Tensor, other: Tensor) -> _bool:
     """
     ...
 def is_storage(obj: object, /) -> _bool:
-    r"""    Predicate: is the object a separate Storage container?
-    
+    r"""Predicate: is the object a separate Storage container?
+
     Lucid does not expose a distinct Storage type — tensor data ownership
     is folded into the :class:`Tensor` class itself — so this predicate
     always returns ``False``. Provided for API parity with reference
     frameworks that maintain a Tensor/Storage split.
-    
+
     Parameters
     ----------
     obj : object
         Object to test.
-    
+
     Returns
     -------
     bool
         Always ``False`` in Lucid.
-    
+
     Notes
     -----
     Lucid uses an arc-buffer model where every :class:`Tensor` directly
     owns its byte buffer (see the ``arch-storage-ownership`` ADR). There
     is therefore no separate Storage handle to query.
-    
+
     Examples
     --------
     >>> import lucid
@@ -12636,12 +12635,12 @@ def is_storage(obj: object, /) -> _bool:
     """
     ...
 def isin(elements: Tensor | TensorLike, test_elements: Tensor | TensorLike, *, assume_unique: _bool = ..., invert: _bool = ...) -> Tensor:
-    r"""    Per-element set-membership test.
-    
+    r"""Per-element set-membership test.
+
     For each entry of ``elements``, checks whether the value appears
     anywhere in ``test_elements``. Implemented as a broadcasted
     equality compare followed by an OR reduction.
-    
+
     Parameters
     ----------
     elements : Tensor | TensorLike
@@ -12660,27 +12659,27 @@ def isin(elements: Tensor | TensorLike, test_elements: Tensor | TensorLike, *, a
     invert : bool, optional
         If ``True``, return the negation of the membership test.
         Defaults to ``False``.
-    
+
     Returns
     -------
     Tensor
         Boolean tensor of the same shape as ``elements``.
-    
+
     Notes
     -----
     Mathematical definition (with :math:`E = \text{elements}` and
     :math:`T = \text{test\_elements}`):
-    
+
     .. math::
-    
+
         \text{out}_i = \bigvee_{j} (E_i = T_j).
-    
+
     Cost is :math:`\mathcal{O}(|E| \cdot |T|)`. For large ``test_elements``
     a sort-based implementation would be cheaper, but this composite
     form keeps the operation differentiable-by-default (the gradient
     is zero everywhere — the output dtype is boolean — but the structure
     is preserved).
-    
+
     Examples
     --------
     >>> import lucid
@@ -12693,34 +12692,34 @@ def isin(elements: Tensor | TensorLike, test_elements: Tensor | TensorLike, *, a
     """
     ...
 def isneginf(input: Tensor) -> Tensor:
-    r"""    Element-wise test for negative infinity.
-    
+    r"""Element-wise test for negative infinity.
+
     Identifies entries that are exactly :math:`-\infty` in the IEEE 754
     floating-point sense. Finite values and :math:`+\infty` both report
     ``False``.
-    
+
     Parameters
     ----------
     input : Tensor
         Floating-point input tensor.
-    
+
     Returns
     -------
     Tensor
         Boolean tensor of the same shape as ``input``.
-    
+
     Notes
     -----
     Defined as the conjunction of "is infinite" and "is negative":
-    
+
     .. math::
-    
+
         \text{out}_i =
         \operatorname{isinf}(x_i) \wedge (x_i < 0).
-    
+
     NaN inputs report ``False`` because NaN compares false against any
     real value, including in ``isinf``.
-    
+
     Examples
     --------
     >>> import lucid
@@ -12731,33 +12730,33 @@ def isneginf(input: Tensor) -> Tensor:
     """
     ...
 def isposinf(input: Tensor) -> Tensor:
-    r"""    Element-wise test for positive infinity.
-    
+    r"""Element-wise test for positive infinity.
+
     Identifies entries that are exactly :math:`+\infty` in the IEEE 754
     floating-point sense. Finite values and :math:`-\infty` both report
     ``False``.
-    
+
     Parameters
     ----------
     input : Tensor
         Floating-point input tensor.
-    
+
     Returns
     -------
     Tensor
         Boolean tensor of the same shape as ``input``.
-    
+
     Notes
     -----
     Defined as the conjunction of "is infinite" and "is positive":
-    
+
     .. math::
-    
+
         \text{out}_i =
         \operatorname{isinf}(x_i) \wedge (x_i > 0).
-    
+
     NaN inputs report ``False``.
-    
+
     Examples
     --------
     >>> import lucid
@@ -12768,31 +12767,31 @@ def isposinf(input: Tensor) -> Tensor:
     """
     ...
 def isreal(input: Tensor) -> Tensor:
-    r"""    Element-wise test for real-valued entries.
-    
+    r"""Element-wise test for real-valued entries.
+
     An entry is real when its imaginary part is exactly zero, so every
     entry of a real (or integer, or bool) tensor is, and an entry of a
     complex tensor is where its imaginary part is ``0``.
-    
+
     Parameters
     ----------
     input : Tensor
         Input tensor.
-    
+
     Returns
     -------
     Tensor
         Boolean tensor of the same shape as ``input``.
-    
+
     Notes
     -----
     .. math::
-    
+
         \text{out}_i = (\operatorname{Im}(\text{input}_i) = 0).
-    
+
     ``NaN`` and infinite real parts do not matter; a ``NaN`` imaginary
     part is not zero.
-    
+
     Examples
     --------
     >>> import lucid
@@ -12801,13 +12800,13 @@ def isreal(input: Tensor) -> Tensor:
     """
     ...
 def istft(input: Tensor, n_fft: _int, hop_length: _int | None = ..., win_length: _int | None = ..., window: Tensor | None = ..., center: _bool = ..., normalized: _bool = ..., onesided: _bool | None = ..., length: _int | None = ..., return_complex: _bool = ...) -> Tensor:
-    r"""    Inverse short-time Fourier transform.
-    
+    r"""Inverse short-time Fourier transform.
+
     Inverts every frame of a spectrum ``stft`` produced, multiplies it by
     ``window`` again, overlap-adds the frames and divides by the
     overlap-added squared window, so ``istft(stft(x))`` returns ``x`` for
     any window that satisfies the non-zero overlap-add (NOLA) condition.
-    
+
     Parameters
     ----------
     input : Tensor
@@ -12833,14 +12832,14 @@ def istft(input: Tensor, n_fft: _int, hop_length: _int | None = ..., win_length:
     return_complex : bool, optional
         Return a complex signal, from a two-sided spectrum.  ``False``
         (default) returns a real one, reading the spectrum as Hermitian.
-    
+
     Returns
     -------
     Tensor
         ``([batch,] length)``; without ``length``, the frames' span
         ``n_fft + hop_length * (n_frames - 1)``, less ``2 * (n_fft // 2)``
         when ``center``.
-    
+
     Raises
     ------
     lucid._C.engine.InvalidArgument
@@ -12849,18 +12848,18 @@ def istft(input: Tensor, n_fft: _int, hop_length: _int | None = ..., win_length:
     lucid._C.engine.ShapeMismatch, lucid._C.engine.DtypeMismatch
         ``input`` is not a complex spectrum of the right rank and bin count,
         or ``window`` has the wrong shape.
-    
+
     Notes
     -----
     With :math:`y_m` the inverse transform of frame :math:`m`, hop :math:`H`:
-    
+
     .. math::
-    
+
         x[t] = \frac{\sum_m w[t - mH]\, y_m[t - mH]}{\sum_m w[t - mH]^2}.
-    
+
     Differentiable in ``input`` and ``window``.  The NOLA check reads one
     value back to the host, as the reference does.
-    
+
     Examples
     --------
     >>> import lucid
@@ -12873,8 +12872,8 @@ def istft(input: Tensor, n_fft: _int, hop_length: _int | None = ..., win_length:
     """
     ...
 def kaiser_window(window_length: _int, periodic: _bool = ..., beta: _float = ..., *, dtype: DTypeLike = ..., device: DeviceLike = ..., requires_grad: _bool = ...) -> Tensor:
-    r"""    Kaiser window with shape parameter ``beta``, periodic by default.
-    
+    r"""Kaiser window with shape parameter ``beta``, periodic by default.
+
     Parameters
     ----------
     window_length, periodic : int, bool
@@ -12885,22 +12884,22 @@ def kaiser_window(window_length: _int, periodic: _bool = ..., beta: _float = ...
         lobe and lower the side lobes.
     dtype, device, requires_grad : DTypeLike, DeviceLike, bool
         See :func:`hann_window`.
-    
+
     Returns
     -------
     Tensor
         The ``window_length`` samples, 1-D; the refusals are
         :func:`hann_window`'s.
-    
+
     Notes
     -----
     .. math::
-    
+
         w[n] = \frac{I_0\left(\beta\sqrt{1 - (2n/(N - 1) - 1)^2}\right)}
                     {I_0(\beta)},
-    
+
     as :func:`lucid.signal.windows.kaiser` with ``sym=not periodic``.
-    
+
     Examples
     --------
     >>> import lucid
@@ -12909,26 +12908,26 @@ def kaiser_window(window_length: _int, periodic: _bool = ..., beta: _float = ...
     """
     ...
 def lcm(input: Tensor, other: Tensor) -> Tensor:
-    r"""    Element-wise least common multiple for integer tensors.
-    
+    r"""Element-wise least common multiple for integer tensors.
+
     :func:`gcd`'s contract — the same operands, broadcast, promotion,
     devices and refusals — with the least common multiple per element,
     ``0`` wherever either operand is ``0``.  A multiple past the dtype's
     range wraps as the reference's kernel wraps it: ``lcm`` of the int8
     ``100`` and ``99`` is ``-84``, and of the int64 ``2**62`` and ``3`` is
     ``2**62``.  Non-differentiable.
-    
+
     Parameters
     ----------
     input, other : Tensor
         Integer tensors, broadcastable against each other.
-    
+
     Returns
     -------
     Tensor
         The least common multiple of each pair, at the broadcast shape and
         the operands' common dtype and device.
-    
+
     Examples
     --------
     >>> import lucid
@@ -12937,8 +12936,8 @@ def lcm(input: Tensor, other: Tensor) -> Tensor:
     """
     ...
 def ldexp(input: Tensor, other: Tensor | Scalar) -> Tensor:
-    r"""    Element-wise :math:`\text{input} \cdot 2^{\text{other}}`.
-    
+    r"""Element-wise :math:`\text{input} \cdot 2^{\text{other}}`.
+
     For an integral exponent the product is rounded once, so it is exact
     wherever it is representable.  That holds on every device and at every
     magnitude, subnormal operands and answers included, and also where
@@ -12947,7 +12946,7 @@ def ldexp(input: Tensor, other: Tensor | Scalar) -> Tensor:
     :math:`\partial / \partial\,\text{input} = 2^{\text{other}}` (exact
     for an integral exponent) and :math:`\partial / \partial\,\text{other}
     = \text{input} \cdot 2^{\text{other}} \ln 2` (within a few ulp).
-    
+
     Parameters
     ----------
     input : Tensor
@@ -12957,7 +12956,7 @@ def ldexp(input: Tensor, other: Tensor | Scalar) -> Tensor:
         Power-of-two exponent; broadcastable to the shape of ``input``.  A
         complex one turns the product by ``cos(b ln 2) + i sin(b ln 2)`` for
         its imaginary part ``b``.
-    
+
     Returns
     -------
     Tensor
@@ -12966,23 +12965,23 @@ def ldexp(input: Tensor, other: Tensor | Scalar) -> Tensor:
         ``input`` as in any binary op; an integral ``other`` or a Python
         number leaves a float or complex ``input`` as it is and takes an
         integral one to the default float.
-    
+
     Raises
     ------
     lucid._C.engine.NotImplementedError
         If ``input`` is a real floating tensor and ``other`` a bool tensor: the
         reference has no kernel for the pair.  An integral or complex ``input``
         takes a bool exponent.
-    
+
     See Also
     --------
     frexp : inverse decomposition into mantissa / exponent.
-    
+
     Notes
     -----
     On Metal a subnormal gradient flushes to zero, as in every backward
     there; under ``lucid.compile`` float32 subnormal values flush too.
-    
+
     Examples
     --------
     >>> import lucid
@@ -12992,8 +12991,8 @@ def ldexp(input: Tensor, other: Tensor | Scalar) -> Tensor:
     """
     ...
 def lgamma(input: Tensor) -> Tensor:
-    r"""    Natural log of the gamma function :math:`\ln \Gamma(x)`.
-    
+    r"""Natural log of the gamma function :math:`\ln \Gamma(x)`.
+
     Implemented as a pure composite over engine primitives — a Lanczos
     approximation (error ``2e-10`` in float32, ``1e-15`` in float64) read as a
     difference from its own value at ``x = 1``, so that the two zeros
@@ -13002,25 +13001,25 @@ def lgamma(input: Tensor) -> Tensor:
     through Euler's reflection.  The gradient is :func:`digamma`, including at
     the poles: ``-inf`` at ``+0`` (``+inf`` at ``-0``) and NaN at the negative
     integers, as the reference has it.
-    
+
     Parameters
     ----------
     input : Tensor
         Real input.  The non-positive integers and ``±inf`` give ``+inf``.
-    
+
     Returns
     -------
     Tensor
         Same shape as ``input``.
-    
+
     See Also
     --------
     digamma : derivative :math:`\psi(x) = \frac{d}{dx} \ln \Gamma(x)`.
     """
     ...
 def logaddexp2(input: TensorOrScalar, other: TensorOrScalar) -> Tensor:
-    r"""    Logarithm of the sum of exponentiations in base 2.
-    
+    r"""Logarithm of the sum of exponentiations in base 2.
+
     Parameters
     ----------
     input, other : Tensor or Scalar
@@ -13028,8 +13027,8 @@ def logaddexp2(input: TensorOrScalar, other: TensorOrScalar) -> Tensor:
     """
     ...
 def logcumsumexp(input: Tensor, dim: _int) -> Tensor:
-    r"""    Return the logarithm of the cumulative sum of exponentials of ``input`` along ``dim``.
-    
+    r"""Return the logarithm of the cumulative sum of exponentials of ``input`` along ``dim``.
+
     Parameters
     ----------
     input : Tensor
@@ -13037,12 +13036,12 @@ def logcumsumexp(input: Tensor, dim: _int) -> Tensor:
         term at a time, the terms ordered by their real parts.
     dim : int
         Dimension along which to compute the scan.
-    
+
     Returns
     -------
     Tensor
         Tensor of the same shape and dtype as ``input``.
-    
+
     Examples
     --------
     >>> import lucid
@@ -13051,21 +13050,21 @@ def logcumsumexp(input: Tensor, dim: _int) -> Tensor:
     """
     ...
 def logdet(input: Tensor) -> Tensor:
-    r"""    Log-determinant of a square matrix (or batch).
-    
+    r"""Log-determinant of a square matrix (or batch).
+
     Returns ``log(det(A))``: NaN where the determinant is negative,
     ``-inf`` where it is zero.  Computed from ``linalg.slogdet``, so it
     stays finite where ``det`` itself would overflow or underflow.
     """
     ...
 def logit(input: Tensor, eps: _float | None = ...) -> Tensor:
-    r"""    Logit function — inverse of the logistic sigmoid.
-    
+    r"""Logit function — inverse of the logistic sigmoid.
+
     Maps a probability in :math:`(0, 1)` to a log-odds value in
     :math:`\mathbb{R}`. Optionally clamps the input to
     :math:`[\epsilon, 1 - \epsilon]` first to avoid divergence at the
     boundaries.
-    
+
     Parameters
     ----------
     input : Tensor
@@ -13074,26 +13073,26 @@ def logit(input: Tensor, eps: _float | None = ...) -> Tensor:
         If provided, ``input`` is clamped to ``[eps, 1 - eps]`` before the
         log-ratio is taken, preventing infinities. Defaults to ``None``
         (no clamping).
-    
+
     Returns
     -------
     Tensor
         Element-wise logit value.
-    
+
     Notes
     -----
     Mathematical definition:
-    
+
     .. math::
-    
+
         \operatorname{logit}(x) = \log\!\Bigl(\tfrac{x}{1 - x}\Bigr).
-    
+
     Inverse of the sigmoid:
     :math:`\operatorname{logit}(\sigma(z)) = z`. Without ``eps``, inputs
     of exactly ``0`` or ``1`` produce :math:`-\infty` and :math:`+\infty`
     respectively.  Outside :math:`[0, 1]` the value and the gradient are NaN;
     the gradient :math:`1 / (x (1 - x))` is :math:`+\infty` at both ends.
-    
+
     Examples
     --------
     >>> import lucid
@@ -13103,14 +13102,14 @@ def logit(input: Tensor, eps: _float | None = ...) -> Tensor:
     """
     ...
 def masked_scatter(input: Tensor, mask: Tensor, source: Tensor) -> Tensor:
-    r"""    Fill the positions where ``mask`` holds with ``source``'s leading elements.
-    
+    r"""Fill the positions where ``mask`` holds with ``source``'s leading elements.
+
     ``input`` and ``mask`` broadcast together; the ``k``-th position the
     mask selects, in row-major order, takes ``source.reshape(-1)[k]``, and
     every other position keeps ``input``'s value.  Differentiable through
     ``input`` (where the mask is False) and ``source`` (its elements that
     were written).
-    
+
     Parameters
     ----------
     input : Tensor
@@ -13120,14 +13119,14 @@ def masked_scatter(input: Tensor, mask: Tensor, source: Tensor) -> Tensor:
     source : Tensor
         Values to write, of ``input``'s dtype and any shape, with at least
         as many elements as the mask selects.
-    
+
     Returns
     -------
     Tensor
         A new tensor of the broadcast shape of ``input`` and ``mask``, in
         ``input``'s dtype — never ``input`` itself, even when the mask
         selects nothing.
-    
+
     Raises
     ------
     lucid._C.engine.DtypeMismatch
@@ -13136,7 +13135,7 @@ def masked_scatter(input: Tensor, mask: Tensor, source: Tensor) -> Tensor:
         ``source`` has fewer elements than the mask selects.
     IndexError
         ``input`` and ``mask`` do not broadcast together.
-    
+
     Examples
     --------
     >>> import lucid
@@ -13146,12 +13145,12 @@ def masked_scatter(input: Tensor, mask: Tensor, source: Tensor) -> Tensor:
     """
     ...
 def median(input: Tensor, dim: _int | None = ..., keepdim: _bool = ...) -> Tensor | tuple[Tensor, Tensor]:
-    r"""    Median of a tensor along ``dim`` (or over the whole tensor when ``None``).
-    
+    r"""Median of a tensor along ``dim`` (or over the whole tensor when ``None``).
+
     Unlike :func:`nanmedian`, a ``NaN`` entry in a reduced slice propagates
     to the slice's median and its index names the first ``NaN`` in input
     order, matching the reference framework.
-    
+
     Parameters
     ----------
     input : Tensor
@@ -13160,13 +13159,13 @@ def median(input: Tensor, dim: _int | None = ..., keepdim: _bool = ...) -> Tenso
         Axis along which to take the median, or ``None`` for all elements.
     keepdim : bool, optional
         Whether the reduced dimension is kept with size ``1`` (default ``False``).
-    
+
     Returns
     -------
     Tensor or tuple of Tensor
         With ``dim is None``, the scalar median.  With ``dim`` given,
         a ``(values, indices)`` named tuple.
-    
+
     Examples
     --------
     >>> import lucid
@@ -13175,8 +13174,8 @@ def median(input: Tensor, dim: _int | None = ..., keepdim: _bool = ...) -> Tenso
     """
     ...
 def mode(input: Tensor, dim: _int = ..., keepdim: _bool = ...) -> tuple[Tensor, Tensor]:
-    r"""    Return a ``(values, indices)`` pair of the modal value of each slice along ``dim``.
-    
+    r"""Return a ``(values, indices)`` pair of the modal value of each slice along ``dim``.
+
     Parameters
     ----------
     input : Tensor
@@ -13186,13 +13185,13 @@ def mode(input: Tensor, dim: _int = ..., keepdim: _bool = ...) -> tuple[Tensor, 
     keepdim : bool, optional
         Whether the output tensors have ``dim`` retained with size 1.
         Defaults to ``False``.
-    
+
     Returns
     -------
     tuple of Tensor
         ``(values, indices)`` named tuple of modal values and their ``int64``
         indices along ``dim``.
-    
+
     Examples
     --------
     >>> import lucid
@@ -13202,14 +13201,14 @@ def mode(input: Tensor, dim: _int = ..., keepdim: _bool = ...) -> tuple[Tensor, 
     """
     ...
 def moveaxis(input: Tensor, source: _int | Sequence[_int], destination: _int | Sequence[_int]) -> Tensor:
-    r"""    Move one or more axes to new positions.
-    
+    r"""Move one or more axes to new positions.
+
     More flexible than :func:`swapaxes` — instead of pairwise swapping,
     ``moveaxis`` re-positions a whole set of axes while preserving the
     relative order of the remaining axes.  Thin wrapper around
     :func:`lucid.movedim` that accepts either a single ``int`` or a
     sequence on both endpoints.
-    
+
     Parameters
     ----------
     input : Tensor
@@ -13221,12 +13220,12 @@ def moveaxis(input: Tensor, source: _int | Sequence[_int], destination: _int | S
         Final position(s) for each moved axis.  Must have the same length
         as ``source`` (after normalisation) and be a permutation-compatible
         target set.
-    
+
     Returns
     -------
     Tensor
         Tensor whose axes have been re-ordered as requested.
-    
+
     Notes
     -----
     Equivalent to applying a permutation :math:`\pi` to the axes such
@@ -13234,7 +13233,7 @@ def moveaxis(input: Tensor, source: _int | Sequence[_int], destination: _int | S
     other axes slide to fill in the gaps preserving their relative
     order.  Useful for vectorised code that needs to ferry a batch
     dimension across the rank of a tensor.
-    
+
     Examples
     --------
     >>> import lucid
@@ -13246,18 +13245,18 @@ def moveaxis(input: Tensor, source: _int | Sequence[_int], destination: _int | S
     """
     ...
 def msort(input: Tensor) -> Tensor:
-    r"""    Sort the elements of ``input`` along its first dimension in ascending order.
-    
+    r"""Sort the elements of ``input`` along its first dimension in ascending order.
+
     Parameters
     ----------
     input : Tensor
         Input tensor.
-    
+
     Returns
     -------
     Tensor
         Tensor of the same shape and dtype as ``input`` sorted along ``dim=0``.
-    
+
     Examples
     --------
     >>> import lucid
@@ -13266,20 +13265,20 @@ def msort(input: Tensor) -> Tensor:
     """
     ...
 def multinomial(input: Tensor, num_samples: _int, replacement: _bool = ..., *, generator: _C_engine.Generator | None = ...) -> Tensor:
-    r"""    Draw ``num_samples`` indices from the categorical distribution defined by ``input``.
-    
+    r"""Draw ``num_samples`` indices from the categorical distribution defined by ``input``.
+
     Non-differentiable — gradients of ``input`` are not propagated
     through the sampling step.  Pass an explicit ``generator`` for an
     isolated PRNG stream; without one, draws come from Lucid's
     :func:`manual_seed`-controlled default Philox generator.  The draws
     are made on ``input``'s device.
-    
+
     With replacement, each draw inverts the cumulative weights at a
     uniform sample.  Without replacement, the categories are ranked by
     log-weight plus Gumbel noise and the first ``num_samples`` are kept,
     which has the same law as drawing one at a time and removing each
     pick.
-    
+
     Parameters
     ----------
     input : Tensor
@@ -13296,13 +13295,13 @@ def multinomial(input: Tensor, num_samples: _int, replacement: _bool = ..., *, g
     generator : engine.Generator, optional
         Override Lucid's default Philox generator with an isolated
         stream.
-    
+
     Returns
     -------
     Tensor
         Integer tensor.  Shape ``(num_samples,)`` for 1-D input,
         ``(B, num_samples)`` for 2-D input.
-    
+
     Raises
     ------
     lucid._C.engine.InvalidArgument
@@ -13312,36 +13311,36 @@ def multinomial(input: Tensor, num_samples: _int, replacement: _bool = ..., *, g
     """
     ...
 def mv(input: Tensor, vec: Tensor) -> Tensor:
-    r"""    Matrix-vector product.
-    
+    r"""Matrix-vector product.
+
     Computes the standard matrix-vector product
     :math:`y = M v`. Equivalent to ``M @ v`` for 2-D / 1-D inputs.
-    
+
     Parameters
     ----------
     input : Tensor
         2-D matrix of shape ``(M, N)``.
     vec : Tensor
         1-D vector of shape ``(N,)``.
-    
+
     Returns
     -------
     Tensor
         1-D tensor of shape ``(M,)``.
-    
+
     Notes
     -----
     Element-wise definition:
-    
+
     .. math::
-    
+
         y_i = \sum_{j = 0}^{N - 1} \text{mat}_{ij} \cdot \text{vec}_j.
-    
+
     Implemented by promoting ``vec`` to a column vector, calling
     :func:`lucid.matmul`, and then squeezing the trailing axis. Dispatches
     to BLAS-2 ``gemv`` on the CPU stream and the matmul kernel on the
     GPU stream.
-    
+
     Examples
     --------
     >>> import lucid
@@ -13352,12 +13351,12 @@ def mv(input: Tensor, vec: Tensor) -> Tensor:
     """
     ...
 def nanmean(input: Tensor, dim: _int | Sequence[_int] | None = ..., keepdim: _bool = ..., *, dtype: DTypeLike | None = ...) -> Tensor:
-    r"""    Mean of the tensor, ignoring NaN entries.
-    
+    r"""Mean of the tensor, ignoring NaN entries.
+
     A NaN-safe variant of :func:`lucid.mean`. Both the numerator (sum)
     and the denominator (element count) are computed only over the
     non-NaN entries.
-    
+
     Parameters
     ----------
     input : Tensor
@@ -13371,26 +13370,26 @@ def nanmean(input: Tensor, dim: _int | Sequence[_int] | None = ..., keepdim: _bo
     dtype : DTypeLike | None, optional
         Target floating-point or complex dtype for the reduction. When
         given, ``input`` is cast to ``dtype`` before averaging.
-    
+
     Returns
     -------
     Tensor
         Reduced tensor.
-    
+
     Notes
     -----
     With :math:`\mathcal{S}` the set of indices being reduced and
     :math:`\mathbb{1}_i = 1 - \mathbb{1}_{x_i \text{ is NaN}}`,
-    
+
     .. math::
-    
+
         \text{nanmean}(x) =
         \frac{\sum_{i \in \mathcal{S}} \mathbb{1}_i \cdot x_i}
              {\sum_{i \in \mathcal{S}} \mathbb{1}_i}.
-    
+
     A slice that is entirely NaN produces ``0 / 0 = NaN``; this is the
     standard convention. The gradient at NaN positions is zero.
-    
+
     Examples
     --------
     >>> import lucid
@@ -13401,13 +13400,13 @@ def nanmean(input: Tensor, dim: _int | Sequence[_int] | None = ..., keepdim: _bo
     """
     ...
 def nanmedian(input: Tensor, dim: _int | None = ..., keepdim: _bool = ...) -> Tensor | tuple[Tensor, Tensor]:
-    r"""    Median of a tensor, ignoring NaN entries.
-    
+    r"""Median of a tensor, ignoring NaN entries.
+
     Computes the median over the requested axis (or the entire tensor
     when ``dim`` is ``None``), treating NaN entries as missing data
     rather than propagating them.  This is the NaN-safe counterpart of
     :func:`median`.
-    
+
     Parameters
     ----------
     input : Tensor
@@ -13418,7 +13417,7 @@ def nanmedian(input: Tensor, dim: _int | None = ..., keepdim: _bool = ...) -> Te
         If ``True``, retain the reduced axis as a singleton in the
         output shape.  Ignored when ``dim is None``.  Defaults to
         ``False``.
-    
+
     Returns
     -------
     Tensor or tuple of Tensor
@@ -13427,14 +13426,14 @@ def nanmedian(input: Tensor, dim: _int | None = ..., keepdim: _bool = ...) -> Te
         slice along ``dim`` and the ``int64`` position of that median in
         ``input``, both the input shape with ``dim`` removed (or kept as
         size 1 if ``keepdim=True``).
-    
+
     Raises
     ------
     NotImplementedError
         For a ``bool`` or complex input.
     IndexError
         When ``dim`` is out of range, or the reduced axis has length 0.
-    
+
     Notes
     -----
     Every slice keeps its own count :math:`n` of non-NaN entries.  NaN
@@ -13443,12 +13442,12 @@ def nanmedian(input: Tensor, dim: _int | None = ..., keepdim: _bool = ...) -> Te
     count, matching the reference framework.  A slice that is all NaN
     has no number to take and answers NaN, at the position of its first
     entry.  Integer inputs hold no NaN and take the plain lower median.
-    
+
     The gradient of a ``dim`` reduction flows to the entry ``indices``
     names.  The whole-tensor median shares its gradient evenly between
     every entry equal to it (every NaN, when the answer is NaN), as the
     reference does.
-    
+
     Examples
     --------
     >>> import lucid
@@ -13466,10 +13465,10 @@ def nanmedian(input: Tensor, dim: _int | None = ..., keepdim: _bool = ...) -> Te
     """
     ...
 def nanquantile(input: Tensor, q: _float | Tensor, dim: _int | None = ..., keepdim: _bool = ..., *, interpolation: str = ...) -> Tensor:
-    r"""    NaN-aware quantile — same interface as :func:`quantile`, but
+    r"""NaN-aware quantile — same interface as :func:`quantile`, but
     every ``NaN`` is excluded from the sort and the per-axis quantile
     is computed over the remaining values.
-    
+
     Parameters
     ----------
     input : Tensor
@@ -13490,14 +13489,14 @@ def nanquantile(input: Tensor, q: _float | Tensor, dim: _int | None = ..., keepd
     interpolation : str, optional
         Interpolation rule between two surrounding samples.  Currently
         ``"linear"`` is supported (default).
-    
+
     Returns
     -------
     Tensor
         Same dtype as ``input``; shape depends on ``q`` / ``dim`` /
         ``keepdim``.  Returns ``NaN`` for slices that contain only
         ``NaN`` values.
-    
+
     Raises
     ------
     RuntimeError
@@ -13506,19 +13505,19 @@ def nanquantile(input: Tensor, q: _float | Tensor, dim: _int | None = ..., keepd
         float32 or float64 tensor.
     TypeError
         As :func:`quantile`: ``q`` is neither a number nor a tensor.
-    
+
     See Also
     --------
     quantile : NaN-unaware version (a single ``NaN`` poisons the slice).
     """
     ...
 def nansum(input: Tensor, dim: _int | Sequence[_int] | None = ..., keepdim: _bool = ..., *, dtype: DTypeLike | None = ...) -> Tensor:
-    r"""    Sum the tensor, treating NaN entries as zero.
-    
+    r"""Sum the tensor, treating NaN entries as zero.
+
     A NaN-safe variant of :func:`lucid.sum`. NaN values are replaced by
     ``0`` before the reduction, so they neither contaminate the result
     nor contribute to it.
-    
+
     Parameters
     ----------
     input : Tensor
@@ -13532,27 +13531,27 @@ def nansum(input: Tensor, dim: _int | Sequence[_int] | None = ..., keepdim: _boo
     dtype : DTypeLike | None, optional
         Target dtype for the reduction. When given, the input is cast to
         ``dtype`` before summing.
-    
+
     Returns
     -------
     Tensor
         Reduced tensor.
-    
+
     Notes
     -----
     With :math:`\mathcal{S}` the set of indices being reduced and
     :math:`\mathbb{1}_{x_i \text{ is NaN}}` an indicator,
-    
+
     .. math::
-    
+
         \text{nansum}(x) =
         \sum_{i \in \mathcal{S}}
         (1 - \mathbb{1}_{x_i \text{ is NaN}}) \cdot x_i.
-    
+
     The gradient at NaN positions is zero — those entries contribute
     nothing to the forward sum, so they cannot influence it through
     perturbation.
-    
+
     Examples
     --------
     >>> import lucid
@@ -13563,34 +13562,34 @@ def nansum(input: Tensor, dim: _int | Sequence[_int] | None = ..., keepdim: _boo
     """
     ...
 def numel(input: Tensor) -> _int:
-    r"""    Return the total number of elements in a tensor.
-    
+    r"""Return the total number of elements in a tensor.
+
     Equivalent to the product of the shape dimensions, returned as a
     plain Python ``int`` so it can be used in pure-Python control flow
     (loops, conditionals) without triggering autograd tracing.
-    
+
     Parameters
     ----------
     input : Tensor
         Input tensor.
-    
+
     Returns
     -------
     int
         Total number of scalar elements:
         :math:`\prod_{d} \text{shape}[d]`.
-    
+
     Notes
     -----
     For a tensor of shape :math:`(s_0, s_1, \dots, s_{n-1})`:
-    
+
     .. math::
-    
+
         \text{numel}(x) = \prod_{i = 0}^{n - 1} s_i.
-    
+
     A 0-D (scalar) tensor has ``numel == 1``; a tensor with any dimension
     of size ``0`` has ``numel == 0``.
-    
+
     Examples
     --------
     >>> import lucid
@@ -13600,8 +13599,8 @@ def numel(input: Tensor) -> _int:
     """
     ...
 def poisson(input: Tensor, generator: _C_engine.Generator | None = ...) -> Tensor:
-    r"""    Sample element-wise from :math:`\mathrm{Poisson}(\text{rate} = \text{input}[i])`.
-    
+    r"""Sample element-wise from :math:`\mathrm{Poisson}(\text{rate} = \text{input}[i])`.
+
     Parameters
     ----------
     input : Tensor
@@ -13611,13 +13610,13 @@ def poisson(input: Tensor, generator: _C_engine.Generator | None = ...) -> Tenso
         Override Lucid's default Philox generator with an isolated
         stream.  When ``None`` (default), draws are controlled by
         :func:`manual_seed`.
-    
+
     Returns
     -------
     Tensor
         Integral counts with the shape, device and floating dtype of
         ``input``.  Zero rates always return zero.
-    
+
     Raises
     ------
     ValueError
@@ -13625,20 +13624,20 @@ def poisson(input: Tensor, generator: _C_engine.Generator | None = ...) -> Tenso
     NotImplementedError
         If ``input`` is a bool or an integer tensor, as in the reference
         framework: cast the rates (``rates.float()``).
-    
+
     Notes
     -----
     Exact for every rate, and the algorithm is chosen per element:
-    
+
     * **Inversion** for :math:`\lambda < 10`: the pmf table is accumulated
       and a uniform draw is placed in it.
     * **Transformed rejection with squeeze (PTRS**, Hoermann 1993) for
       :math:`\lambda \ge 10`: elements whose proposal is rejected are
       redrawn, as whole-tensor rounds, until every element has one.
-    
+
     Arithmetic is float64 on the CPU and float32 on Metal, where rates beyond
     about :math:`1.6 \times 10^7` are no longer representable.
-    
+
     Examples
     --------
     >>> _ = lucid.manual_seed(0)
@@ -13648,13 +13647,13 @@ def poisson(input: Tensor, generator: _C_engine.Generator | None = ...) -> Tenso
     """
     ...
 def polar(abs: TensorOrScalar, angle: TensorOrScalar) -> Tensor:
-    r"""    Build a complex tensor from polar coordinates (magnitude, phase).
-    
+    r"""Build a complex tensor from polar coordinates (magnitude, phase).
+
     Constructs each complex output entry as
     :math:`z = r e^{i\theta} = r\cos\theta + i\,r\sin\theta`, where ``r``
     comes from ``abs`` and :math:`\theta` from ``angle``.  Both inputs are
     real-valued and follow standard broadcasting rules.
-    
+
     Parameters
     ----------
     abs : Tensor
@@ -13664,31 +13663,31 @@ def polar(abs: TensorOrScalar, angle: TensorOrScalar) -> Tensor:
     angle : Tensor
         Real F32 tensor of phase angles, in radians. Must broadcast with
         ``abs``.
-    
+
     Returns
     -------
     Tensor
         ``complex64`` tensor whose shape is the broadcast shape of the two
         inputs.
-    
+
     Raises
     ------
     DtypeMismatch
         If ``abs`` and ``angle`` are tensors of different dtypes, or either is a
         bool or integer tensor.  The reference does not promote the pair.
-    
+
     Notes
     -----
     Mathematical definition:
-    
+
     .. math::
-    
+
         z = r\,e^{i\theta} = r\cos\theta + i\,r\sin\theta.
-    
+
     Inverse of the pair :func:`lucid.abs` / :func:`angle` for complex
     tensors: ``polar(abs(z), angle(z))`` reconstructs ``z`` up to
     floating-point round-off.
-    
+
     Examples
     --------
     >>> import lucid
@@ -13700,27 +13699,27 @@ def polar(abs: TensorOrScalar, angle: TensorOrScalar) -> Tensor:
     """
     ...
 def positive(input: Tensor) -> Tensor:
-    r"""    Element-wise identity — returns the input unchanged.
-    
+    r"""Element-wise identity — returns the input unchanged.
+
     Provided as the unary-``+`` counterpart of :func:`negative`, matching
     the convention that ``+x`` is a no-op on numeric data.
-    
+
     Parameters
     ----------
     input : Tensor
         Input tensor.
-    
+
     Returns
     -------
     Tensor
         ``input`` itself, returned without modification (no copy, no
         autograd op inserted).
-    
+
     Raises
     ------
     RuntimeError
         If ``input`` is a boolean tensor: ``+`` is not defined on booleans.
-    
+
     Examples
     --------
     >>> import lucid
@@ -13730,35 +13729,35 @@ def positive(input: Tensor) -> Tensor:
     """
     ...
 def promote_types(type1: dtype, type2: dtype) -> dtype:
-    r"""    Compute the joint promotion of two dtypes.
-    
+    r"""Compute the joint promotion of two dtypes.
+
     Operates on dtype objects directly (no tensor required). Combines
     the two dtypes according to the standard kind/width ordering:
     higher kind (bool :math:`<` int :math:`<` float :math:`<` complex)
     wins outright, and ties in kind are broken by the wider bit-width.
     A complex dtype beside float64 gives complex128, and float16 beside
     bfloat16 — neither holds the other — gives float32.
-    
+
     Parameters
     ----------
     type1 : DType
         First dtype.
     type2 : DType
         Second dtype.
-    
+
     Returns
     -------
     DType
         The dtype that values of either input dtype would be promoted to
         in a binary operation.
-    
+
     Notes
     -----
     With ``kind(d)`` and ``width(d)`` denoting the kind and bit-width
     of a dtype:
-    
+
     .. math::
-    
+
         \text{promote}(d_a, d_b) =
         \begin{cases}
             d_a, & \text{kind}(d_a) > \text{kind}(d_b), \\
@@ -13766,10 +13765,10 @@ def promote_types(type1: dtype, type2: dtype) -> dtype:
             d_a, & \text{kind equal and width}(d_a) \geq \text{width}(d_b), \\
             d_b, & \text{otherwise}.
         \end{cases}
-    
+
     The relation is symmetric (up to ties) and commutative on the
     output dtype.
-    
+
     Examples
     --------
     >>> import lucid
@@ -13780,8 +13779,8 @@ def promote_types(type1: dtype, type2: dtype) -> dtype:
     """
     ...
 def put(input: Tensor, index: Tensor, source: Tensor, accumulate: _bool = ...) -> Tensor:
-    r"""    Write ``source`` into ``input`` at the *flat* positions in ``index``.
-    
+    r"""Write ``source`` into ``input`` at the *flat* positions in ``index``.
+
     Mirrors the reference framework's ``Tensor.put`` semantics: indices
     refer to the row-major linearisation of ``input``, regardless of its
     shape, and a negative one counts from the end.  ``accumulate=True``
@@ -13789,7 +13788,7 @@ def put(input: Tensor, index: Tensor, source: Tensor, accumulate: _bool = ...) -
     named twice keeps the last write on the CPU (and on Metal under
     :func:`lucid.use_deterministic_algorithms`), and one of its values,
     which one unspecified, on Metal otherwise (``scatter`` semantics).
-    
+
     Parameters
     ----------
     input : Tensor
@@ -13802,12 +13801,12 @@ def put(input: Tensor, index: Tensor, source: Tensor, accumulate: _bool = ...) -
     accumulate : bool, default False
         If True, add to the existing value at each position; otherwise
         overwrite.
-    
+
     Returns
     -------
     Tensor
         A new tensor of ``input``'s shape and dtype.
-    
+
     Raises
     ------
     lucid._C.engine.DtypeMismatch
@@ -13823,8 +13822,8 @@ def put(input: Tensor, index: Tensor, source: Tensor, accumulate: _bool = ...) -
     """
     ...
 def quantile(input: Tensor, q: _float | Tensor, dim: _int | None = ..., keepdim: _bool = ..., *, interpolation: str = ...) -> Tensor:
-    r"""    Compute the *q*-th quantile of ``input``.
-    
+    r"""Compute the *q*-th quantile of ``input``.
+
     Parameters
     ----------
     input : Tensor
@@ -13847,13 +13846,13 @@ def quantile(input: Tensor, q: _float | Tensor, dim: _int | None = ..., keepdim:
         Rule for interpolating between the two samples bracketing the
         quantile.  One of ``'linear'`` (default), ``'lower'``,
         ``'higher'``, ``'midpoint'``, ``'nearest'``.
-    
+
     Returns
     -------
     Tensor
         Same dtype as ``input``.  Shape depends on ``q`` / ``dim`` /
         ``keepdim``.
-    
+
     Raises
     ------
     RuntimeError
@@ -13864,18 +13863,18 @@ def quantile(input: Tensor, q: _float | Tensor, dim: _int | None = ..., keepdim:
         first).
     TypeError
         ``q`` is neither a number nor a tensor (a list or a tuple, for one).
-    
+
     See Also
     --------
     nanquantile : NaN-aware sibling.
     """
     ...
 def rad2deg(input: Tensor) -> Tensor:
-    r"""    Convert angles from radians to degrees element-wise (:math:`x \cdot 180 / \pi`)."""
+    r"""Convert angles from radians to degrees element-wise (:math:`x \cdot 180 / \pi`)."""
     ...
 def renorm(input: Tensor, p: _float, dim: _int, maxnorm: _float) -> Tensor:
-    r"""    Rescale each sub-tensor along ``dim`` whose ``p``-norm exceeds ``maxnorm``.
-    
+    r"""Rescale each sub-tensor along ``dim`` whose ``p``-norm exceeds ``maxnorm``.
+
     Parameters
     ----------
     input : Tensor
@@ -13886,12 +13885,12 @@ def renorm(input: Tensor, p: _float, dim: _int, maxnorm: _float) -> Tensor:
         Dimension to slice over in order to obtain the sub-tensors.
     maxnorm : float
         Maximum allowed norm for each sub-tensor (must be non-negative).
-    
+
     Returns
     -------
     Tensor
         Renormalized tensor of the same shape and dtype as ``input``.
-    
+
     Examples
     --------
     >>> import lucid
@@ -13901,37 +13900,37 @@ def renorm(input: Tensor, p: _float, dim: _int, maxnorm: _float) -> Tensor:
     """
     ...
 def resolve_conj(input: Tensor) -> Tensor:
-    r"""    Materialise any pending lazy conjugation — no-op in Lucid.
-    
+    r"""Materialise any pending lazy conjugation — no-op in Lucid.
+
     Reference frameworks that maintain a lazy "is_conj" flag on complex
     tensors use ``resolve_conj`` to force the flag to be applied to the
     underlying buffer.  Lucid has no such flag (see
     :func:`conj_physical`), so this routine simply returns the input
     unchanged.  It is provided for API parity so that ported code keeps
     working without behavioural drift.
-    
+
     Parameters
     ----------
     input : Tensor
         Input tensor.
-    
+
     Returns
     -------
     Tensor
         The input ``input`` returned unchanged (no copy, no autograd op
         inserted).
-    
+
     Notes
     -----
     Equivalent to the identity map:
-    
+
     .. math::
-    
+
         \text{resolve\_conj}(x) = x.
-    
+
     See :func:`conj_physical` for an explicit, always-materialised
     conjugation.
-    
+
     Examples
     --------
     >>> import lucid
@@ -13941,34 +13940,34 @@ def resolve_conj(input: Tensor) -> Tensor:
     """
     ...
 def resolve_neg(input: Tensor) -> Tensor:
-    r"""    Materialise any pending lazy negation — no-op in Lucid.
-    
+    r"""Materialise any pending lazy negation — no-op in Lucid.
+
     Reference frameworks that maintain a lazy-negation flag use this op
     to force the flag to be applied to the underlying buffer. Lucid has
     no such flag (see :func:`is_neg`), so this returns the input
     unchanged.
-    
+
     Parameters
     ----------
     input : Tensor
         Input tensor.
-    
+
     Returns
     -------
     Tensor
         The input ``input``, returned unchanged.
-    
+
     Notes
     -----
     Equivalent to the identity map:
-    
+
     .. math::
-    
+
         \text{out} = x.
-    
+
     Provided strictly for API parity. Calling this op is free — no copy
     is made, no autograd node is inserted.
-    
+
     Examples
     --------
     >>> import lucid
@@ -13978,24 +13977,24 @@ def resolve_neg(input: Tensor) -> Tensor:
     """
     ...
 def result_type(tensor: Tensor | Scalar, other: Tensor | Scalar) -> dtype:
-    r"""    Compute the dtype that a binary operation on the inputs would produce.
-    
+    r"""Compute the dtype that a binary operation on the inputs would produce.
+
     The dtype ``a + b`` (and every other binary op) computes in: the same
     rule, from the same place, as the operators themselves.
-    
+
     Parameters
     ----------
     tensor : Tensor | Scalar
         First operand — a tensor or a Python number.
     other : Tensor | Scalar
         Second operand. Same convention as ``tensor``.
-    
+
     Returns
     -------
     DType
         The dtype that an arithmetic operation on ``tensor`` and ``other`` would
         produce.
-    
+
     Notes
     -----
     Operands fall into three tiers: tensors with at least one dimension,
@@ -14003,20 +14002,20 @@ def result_type(tensor: Tensor | Scalar, other: Tensor | Scalar) -> dtype:
     :func:`promote_types` lattice, and a lower tier can lift the result's
     category (bool :math:`<` int :math:`<` float :math:`<` complex) but
     never its width within a category:
-    
+
     .. math::
-    
+
         \text{result\_type}(a, b) =
         \operatorname{combine}\bigl(\text{dim},\;
         \operatorname{combine}(\text{zero-dim},\; \text{number})\bigr)
-    
+
     A Python ``bool`` counts as bool, an ``int`` as int64, a ``float`` as
     the default dtype and a ``complex`` as its complex counterpart.  Where
     the reference would answer complex32 (float16 beside a complex
     operand), Lucid answers complex64.
-    
+
     See also :func:`promote_types` (operates directly on dtype objects).
-    
+
     Examples
     --------
     >>> import lucid
@@ -14031,13 +14030,13 @@ def result_type(tensor: Tensor | Scalar, other: Tensor | Scalar) -> dtype:
     """
     ...
 def rot90(input: Tensor, k: _int = ..., dims: Sequence[_int] = ...) -> Tensor:
-    r"""    Rotate a tensor by 90° in a chosen plane.
-    
+    r"""Rotate a tensor by 90° in a chosen plane.
+
     Applies ``k`` successive 90° rotations in the plane spanned by the
     two axes ``dims = (d_0, d_1)``. The rotation direction is from
     ``d_0`` toward ``d_1`` (counter-clockwise when those axes are
     displayed as the usual ``(row, column)`` pair).
-    
+
     Parameters
     ----------
     input : Tensor
@@ -14049,20 +14048,20 @@ def rot90(input: Tensor, k: _int = ..., dims: Sequence[_int] = ...) -> Tensor:
         to ``1``.
     dims : Sequence[int], optional
         Pair of axes defining the rotation plane. Defaults to ``(0, 1)``.
-    
+
     Returns
     -------
     Tensor
         Tensor of the same rank as ``input``; the two axes in ``dims`` are
         permuted and one of them is flipped (their lengths swap when
         ``k`` is odd).
-    
+
     Notes
     -----
     Implemented via flip + axis-swap:
-    
+
     .. math::
-    
+
         \text{rot90}_k(x) =
         \begin{cases}
             x,                                    & k \bmod 4 = 0, \\
@@ -14070,9 +14069,9 @@ def rot90(input: Tensor, k: _int = ..., dims: Sequence[_int] = ...) -> Tensor:
             \operatorname{flip}_{d_0, d_1}(x),    & k \bmod 4 = 2, \\
             \operatorname{swap}_{d_0, d_1}(\operatorname{flip}_{d_0}(x)), & k \bmod 4 = 3.
         \end{cases}
-    
+
     Applying ``rot90`` four times returns the original tensor.
-    
+
     Examples
     --------
     >>> import lucid
@@ -14082,11 +14081,11 @@ def rot90(input: Tensor, k: _int = ..., dims: Sequence[_int] = ...) -> Tensor:
     """
     ...
 def rsub(input: Tensor, other: Tensor | Scalar, *, alpha: _float = ...) -> Tensor:
-    r"""    Reverse subtraction: :math:`b - \alpha \cdot a`.
-    
+    r"""Reverse subtraction: :math:`b - \alpha \cdot a`.
+
     Useful when ``other`` is a Python scalar that cannot left-bind the ``-``
     operator against a tensor in a particular calling convention.
-    
+
     Parameters
     ----------
     input : Tensor
@@ -14095,26 +14094,26 @@ def rsub(input: Tensor, other: Tensor | Scalar, *, alpha: _float = ...) -> Tenso
         Left operand (minuend).
     alpha : float, optional
         Scalar multiplier applied to ``input``. Defaults to ``1``.
-    
+
     Returns
     -------
     Tensor
         Element-wise difference of the broadcast shape of ``input`` and ``other``.
-    
+
     Notes
     -----
     Mathematical definition:
-    
+
     .. math::
-    
+
         \text{out}_i = b_i - \alpha \cdot a_i
-    
+
     Equivalent to :func:`subtract` with the operands reversed (and ``alpha``
     re-attached to the new second argument), so ``alpha`` is held to the same
     rules: a float or complex ``alpha`` is refused for an integral result and a
     complex one for a floating result. A 0-d tensor ``alpha`` is the number it
     holds. Gradient w.r.t. ``input`` is :math:`-\alpha`; w.r.t. ``other`` is :math:`1`.
-    
+
     Examples
     --------
     >>> import lucid
@@ -14124,13 +14123,13 @@ def rsub(input: Tensor, other: Tensor | Scalar, *, alpha: _float = ...) -> Tenso
     """
     ...
 def scatter_reduce(input: Tensor, dim: _int, index: Tensor, src: Tensor, reduce: str = ..., *, include_self: _bool = ...) -> Tensor:
-    r"""    Reduce ``src`` into ``input`` along ``dim`` at positions given by ``index``.
-    
+    r"""Reduce ``src`` into ``input`` along ``dim`` at positions given by ``index``.
+
     Multi-reduction sibling of :func:`scatter_add`.  When several entries
     of ``src`` target the same position the chosen ``reduce`` op decides
     how they combine.  ``include_self`` controls whether the existing
     value in ``input`` participates in the reduction or is replaced.
-    
+
     Every reduction treats a position no ``index`` entry names the same
     way: it keeps ``input``'s value, and the gradient reaches ``input``
     there.  With ``include_self=False`` a position ``index`` does name
@@ -14141,7 +14140,7 @@ def scatter_reduce(input: Tensor, dim: _int, index: Tensor, src: Tensor, reduce:
     so the shares still add up to the incoming gradient.  This differs
     from the reference framework, which counts that value as a tie and
     then drops its share.
-    
+
     Parameters
     ----------
     input : Tensor
@@ -14166,12 +14165,12 @@ def scatter_reduce(input: Tensor, dim: _int, index: Tensor, src: Tensor, reduce:
         When ``True`` (default) the existing value in ``input`` is part
         of the reduction set; when ``False`` it is overwritten at every
         position ``index`` names and only the scattered values count.
-    
+
     Returns
     -------
     Tensor
         Same shape and dtype as ``input``.
-    
+
     Raises
     ------
     ValueError
@@ -14180,7 +14179,7 @@ def scatter_reduce(input: Tensor, dim: _int, index: Tensor, src: Tensor, reduce:
         ``src``'s dtype is not ``input``'s.
     NotImplementedError
         ``'amax'`` / ``'amin'`` on a complex tensor, which has no order.
-    
+
     Examples
     --------
     >>> import lucid
@@ -14194,8 +14193,8 @@ def scatter_reduce(input: Tensor, dim: _int, index: Tensor, src: Tensor, reduce:
     """
     ...
 def select(input: Tensor, dim: _int, index: _int) -> Tensor:
-    r"""    Slice ``input`` along ``dim`` at ``index``, removing that dimension.
-    
+    r"""Slice ``input`` along ``dim`` at ``index``, removing that dimension.
+
     Parameters
     ----------
     input : Tensor
@@ -14204,12 +14203,12 @@ def select(input: Tensor, dim: _int, index: _int) -> Tensor:
         Dimension to slice.
     index : int
         Index to select along ``dim``. Negative indices count from the end.
-    
+
     Returns
     -------
     Tensor
         View of ``input`` with dimension ``dim`` removed.
-    
+
     Examples
     --------
     >>> import lucid
@@ -14219,8 +14218,8 @@ def select(input: Tensor, dim: _int, index: _int) -> Tensor:
     """
     ...
 def select_scatter(input: Tensor, src: Tensor, dim: _int, index: _int) -> Tensor:
-    r"""    Embed the values of ``src`` into a copy of ``input`` at ``index`` along ``dim``.
-    
+    r"""Embed the values of ``src`` into a copy of ``input`` at ``index`` along ``dim``.
+
     Parameters
     ----------
     input : Tensor
@@ -14234,40 +14233,40 @@ def select_scatter(input: Tensor, src: Tensor, dim: _int, index: _int) -> Tensor
     """
     ...
 def sgn(input: Tensor) -> Tensor:
-    r"""    Compute the element-wise sign (:math:`z / |z|` for complex, :func:`lucid.sign` for real)."""
+    r"""Compute the element-wise sign (:math:`z / |z|` for complex, :func:`lucid.sign` for real)."""
     ...
 def signbit(input: Tensor) -> Tensor:
-    r"""    Element-wise IEEE-754 sign-bit predicate.
-    
+    r"""Element-wise IEEE-754 sign-bit predicate.
+
     Returns a boolean tensor that is ``True`` wherever the sign bit of
     ``input`` is set (including ``-0.0``, ``-inf``, and negative ``NaN``
     for floating-point inputs, and strictly negative values for integers).
-    
+
     Parameters
     ----------
     input : Tensor
         Input tensor. Any real numeric dtype.
-    
+
     Returns
     -------
     Tensor
         Boolean tensor of the same shape as ``input``.
-    
+
     Notes
     -----
     Mathematical definition:
-    
+
     .. math::
-    
+
         \text{signbit}(x_i) =
         \begin{cases}
             \text{True},  & \text{sign bit of } x_i \text{ is } 1, \\
             \text{False}, & \text{otherwise.}
         \end{cases}
-    
+
     Non-differentiable: the gradient is zero almost everywhere and the
     output dtype is boolean.
-    
+
     Examples
     --------
     >>> import lucid
@@ -14277,41 +14276,41 @@ def signbit(input: Tensor) -> Tensor:
     """
     ...
 def sinc(input: Tensor) -> Tensor:
-    r"""    Normalised sinc function with the standard removable singularity at 0.
-    
+    r"""Normalised sinc function with the standard removable singularity at 0.
+
     The "normalised" sinc carries a factor of :math:`\pi` inside the sine,
     so its zeros coincide with the non-zero integers — the convention used
     in signal processing.
-    
+
     Parameters
     ----------
     input : Tensor
         Input tensor. Any floating-point dtype.
-    
+
     Returns
     -------
     Tensor
         Element-wise normalised sinc with ``sinc(0) = 1``.
-    
+
     Notes
     -----
     Mathematical definition:
-    
+
     .. math::
-    
+
         \operatorname{sinc}(x) =
         \begin{cases}
             \dfrac{\sin(\pi x)}{\pi x}, & x \neq 0, \\
             1,                          & x = 0.
         \end{cases}
-    
+
     For :math:`|\pi x| < 1` the value is the Maclaurin series in
     :math:`(\pi x)^2`: ``sin(u) / u`` and its derivative
     ``cos(u) / u - sin(u) / u²`` cancel to nothing there (float32 at
     ``x = 1e-30`` had a slope of ``-inf`` where the reference has ``0``;
     float64 at ``1e-6`` was off in the fifth digit), and a polynomial has
     neither the removable singularity at 0 nor the cancellation, to any order.
-    
+
     Examples
     --------
     >>> import lucid
@@ -14321,19 +14320,19 @@ def sinc(input: Tensor) -> Tensor:
     """
     ...
 def slice_scatter(input: Tensor, src: Tensor, dim: _int = ..., start: _int | None = ..., end: _int | None = ..., step: _int = ...) -> Tensor:
-    r"""    Embed the values of ``src`` into ``input`` along slice ``start:end:step`` of ``dim``."""
+    r"""Embed the values of ``src`` into ``input`` along slice ``start:end:step`` of ``dim``."""
     ...
 def split_with_sizes(input: Tensor, split_sizes: Sequence[_int], dim: _int = ...) -> tuple[Tensor, ...]:
-    r"""    Split ``input`` into a tuple of views with the exact section lengths ``split_sizes`` along ``dim``."""
+    r"""Split ``input`` into a tuple of views with the exact section lengths ``split_sizes`` along ``dim``."""
     ...
 def std_mean(input: Tensor, dim: _int | Sequence[_int] | None = None, unbiased: _bool | None = None, keepdim: _bool = False, *, correction: _int | _float | None = None) -> tuple[Tensor, Tensor]:
-    r"""    Return ``(std, mean)`` along ``dim`` in a single call.
-    
+    r"""Return ``(std, mean)`` along ``dim`` in a single call.
+
     Fused convenience over :func:`lucid.std` + :func:`lucid.mean` — the
     engine reduction still scans ``input`` twice, but the call site is
     shorter and the two outputs share an explicit ``correction`` /
     ``keepdim`` contract.
-    
+
     Parameters
     ----------
     input : Tensor
@@ -14352,24 +14351,24 @@ def std_mean(input: Tensor, dim: _int | Sequence[_int] | None = None, unbiased: 
     correction : int or float, optional
         Bessel correction, as :func:`lucid.std` takes it.  ``1`` is the
         unbiased sample std (default); ``0`` the population std.
-    
+
     Returns
     -------
     tuple of Tensor
         ``(std, mean)`` — same shape relationship as
         :func:`lucid.std` / :func:`lucid.mean` would produce
         individually.
-    
+
     Notes
     -----
     ``correction`` and ``keepdim`` apply with ``dim=None`` too; they used
     to be dropped there.  Too few elements — no more than ``correction``
     — give ``nan`` or ``inf``, as :func:`lucid.var` explains.
-    
+
     See Also
     --------
     var_mean : variance + mean variant.
-    
+
     Examples
     --------
     >>> import lucid
@@ -14378,11 +14377,11 @@ def std_mean(input: Tensor, dim: _int | Sequence[_int] | None = None, unbiased: 
     """
     ...
 def stft(input: Tensor, n_fft: _int, hop_length: _int | None = ..., win_length: _int | None = ..., window: Tensor | None = ..., center: _bool = ..., pad_mode: str = ..., normalized: _bool = ..., onesided: _bool | None = ..., return_complex: _bool | None = ..., align_to_window: _bool | None = ...) -> Tensor:
-    r"""    Short-time Fourier transform.
-    
+    r"""Short-time Fourier transform.
+
     Cuts ``input`` into frames of ``n_fft`` samples, ``hop_length`` apart,
     multiplies each by ``window`` and returns the DFT of every frame.
-    
+
     Parameters
     ----------
     input : Tensor
@@ -14413,14 +14412,14 @@ def stft(input: Tensor, n_fft: _int, hop_length: _int | None = ..., win_length: 
     align_to_window : bool, optional
         With ``center=False``, start the first frame where the window
         starts rather than where its zero-padded ``n_fft`` frame does.
-    
+
     Returns
     -------
     Tensor
         ``([batch,] n_freq, n_frames)``: ``n_freq`` is ``n_fft // 2 + 1``
         one-sided and ``n_fft`` otherwise, ``n_frames`` is
         ``1 + (L - n_fft) // hop_length`` for the padded length ``L``.
-    
+
     Raises
     ------
     lucid._C.engine.InvalidArgument
@@ -14428,18 +14427,18 @@ def stft(input: Tensor, n_fft: _int, hop_length: _int | None = ..., win_length: 
     lucid._C.engine.ShapeMismatch, lucid._C.engine.DtypeMismatch
         ``input`` is not a 1-D or 2-D floating or complex signal, or
         ``window`` is not 1-D of length ``win_length``.
-    
+
     Notes
     -----
     .. math::
-    
+
         X[\omega, m] = \sum_{k=0}^{n_{fft}-1}
             w[k]\, x[m \cdot \text{hop} + k]\, e^{-2\pi i\, \omega k / n_{fft}}.
-    
+
     Differentiable in ``input`` and ``window``.  A ``float64`` signal on CPU
     produces a ``complex128`` spectrum via the Accelerate double-precision
     FFT path.
-    
+
     Examples
     --------
     >>> import lucid
@@ -14450,11 +14449,11 @@ def stft(input: Tensor, n_fft: _int, hop_length: _int | None = ..., win_length: 
     """
     ...
 def swapaxes(input: Tensor, axis0: _int, axis1: _int) -> Tensor:
-    r"""    Return ``input`` with axes ``axis0`` and ``axis1`` exchanged.
-    
+    r"""Return ``input`` with axes ``axis0`` and ``axis1`` exchanged.
+
     NumPy-style spelling of pairwise axis transposition.  Verbose alias of
     :func:`swapdims`; both names refer to the same composite.
-    
+
     Parameters
     ----------
     input : Tensor
@@ -14463,31 +14462,31 @@ def swapaxes(input: Tensor, axis0: _int, axis1: _int) -> Tensor:
         First axis to swap.  Negative values count from the end.
     axis1 : int
         Second axis to swap.  Negative values count from the end.
-    
+
     Returns
     -------
     Tensor
         Tensor with the same data as ``input`` but with ``axis0`` and
         ``axis1`` exchanged — a view of ``input``'s buffer on the CPU, so a
         write through it reaches ``input``; a copy on metal.
-    
+
     Notes
     -----
     For a tensor with shape :math:`(s_0, \dots, s_{n-1})`, the output
     shape is
-    
+
     .. math::
-    
+
         s'_i =
         \begin{cases}
             s_{a_1}, & i = a_0, \\
             s_{a_0}, & i = a_1, \\
             s_i,     & \text{otherwise.}
         \end{cases}
-    
+
     As in the reference, the result is a view on the CPU: no data moves,
     only the two strides trade places.
-    
+
     Examples
     --------
     >>> import lucid
@@ -14497,12 +14496,12 @@ def swapaxes(input: Tensor, axis0: _int, axis1: _int) -> Tensor:
     """
     ...
 def swapdims(input: Tensor, dim0: _int, dim1: _int) -> Tensor:
-    r"""    Swap two named dimensions of a tensor.
-    
+    r"""Swap two named dimensions of a tensor.
+
     Returns a tensor whose dimensions ``dim0`` and ``dim1`` have been
     exchanged — a view on the CPU, a copy on metal. All other
     dimensions retain their position.
-    
+
     Parameters
     ----------
     input : Tensor
@@ -14511,30 +14510,30 @@ def swapdims(input: Tensor, dim0: _int, dim1: _int) -> Tensor:
         First dimension to swap. Negative values count from the end.
     dim1 : int
         Second dimension to swap. Negative values count from the end.
-    
+
     Returns
     -------
     Tensor
         Tensor with the same data as ``input`` but with axes ``dim0`` and
         ``dim1`` exchanged.
-    
+
     Notes
     -----
     For a tensor with shape :math:`(s_0, \dots, s_{n-1})`, the result
     has shape
-    
+
     .. math::
-    
+
         s'_i =
         \begin{cases}
             s_{d_1}, & i = d_0, \\
             s_{d_0}, & i = d_1, \\
             s_i,     & \text{otherwise.}
         \end{cases}
-    
+
     Equivalent to :func:`swapaxes`; both names are provided for parity
     with NumPy and reference-framework conventions.
-    
+
     Examples
     --------
     >>> import lucid
@@ -14544,43 +14543,43 @@ def swapdims(input: Tensor, dim0: _int, dim1: _int) -> Tensor:
     """
     ...
 def t(input: Tensor) -> Tensor:
-    r"""    Short-form transpose for tensors of rank at most 2.
-    
+    r"""Short-form transpose for tensors of rank at most 2.
+
     A convenience analogue of MATLAB's ``A'`` or the reference
     framework's ``Tensor.t()``: returns the transpose of a 2-D matrix,
     or the input unchanged for 0-D and 1-D tensors.
-    
+
     Parameters
     ----------
     input : Tensor
         Input tensor with at most 2 dimensions.
-    
+
     Returns
     -------
     Tensor
         For ``ndim <= 1``, returns ``input`` unchanged.
         For ``ndim == 2``, returns the 2-D transpose.
-    
+
     Raises
     ------
     RuntimeError
         If ``input`` has 3 or more dimensions.
-    
+
     Notes
     -----
     Defined as
-    
+
     .. math::
-    
+
         \text{t}(x) =
         \begin{cases}
             x,            & \text{ndim}(x) \leq 1, \\
             x^{T},        & \text{ndim}(x) = 2.
         \end{cases}
-    
+
     Use :func:`adjoint` or :func:`lucid.transpose` for batched / higher
     rank inputs.
-    
+
     Examples
     --------
     >>> import lucid
@@ -14590,14 +14589,14 @@ def t(input: Tensor) -> Tensor:
     """
     ...
 def take_along_dim(input: Tensor, indices: Tensor, dim: _int | None = ...) -> Tensor:
-    r"""    Gather elements from ``input`` at positions ``indices`` along ``dim``.
-    
+    r"""Gather elements from ``input`` at positions ``indices`` along ``dim``.
+
     Advanced indexing primitive analogous to ``np.take_along_axis``:
     selects one element from ``input`` for every entry in ``indices``,
     broadcasting the remaining (non-``dim``) axes between the two
     tensors — :func:`lucid.gather` after that broadcast, which ``gather``
     itself does not do.  With ``dim=None`` both are read flattened.
-    
+
     Parameters
     ----------
     input : Tensor
@@ -14612,14 +14611,14 @@ def take_along_dim(input: Tensor, indices: Tensor, dim: _int | None = ...) -> Te
     dim : int, optional
         Axis along which to gather.  Negative values count from the end.
         ``None`` (default) reads ``input`` and ``indices`` flattened.
-    
+
     Returns
     -------
     Tensor
         Tensor with the broadcast shape of ``input`` and ``indices`` (with
         the size along ``dim`` taken from ``indices``), 1-D when ``dim``
         is ``None``.  Dtype matches ``input``.
-    
+
     Raises
     ------
     lucid._C.engine.DtypeMismatch
@@ -14629,22 +14628,22 @@ def take_along_dim(input: Tensor, indices: Tensor, dim: _int | None = ...) -> Te
         ``indices`` has another number of dims than ``input``.
     IndexError
         The shapes do not broadcast on an axis other than ``dim``.
-    
+
     Notes
     -----
     For 1-D inputs the operation reduces to plain integer indexing.  For
     higher-rank inputs, the result satisfies
-    
+
     .. math::
-    
+
         \text{out}[i_0, \dots, i_{d-1}, j, i_{d+1}, \dots] =
         x[i_0, \dots, i_{d-1},\;
           \text{indices}[i_0, \dots, i_{d-1}, j, i_{d+1}, \dots],\;
           i_{d+1}, \dots].
-    
+
     Typical uses include "gather the top-k elements per row" patterns
     after :func:`lucid.argsort` / :func:`lucid.topk`.
-    
+
     Examples
     --------
     >>> import lucid
@@ -14656,8 +14655,8 @@ def take_along_dim(input: Tensor, indices: Tensor, dim: _int | None = ...) -> Te
     """
     ...
 def tensor_split(input: Tensor, indices_or_sections: _int | Sequence[_int], dim: _int = ...) -> list[Tensor]:
-    r"""    Split a tensor along ``dim``, permitting unequal final-piece sizes.
-    
+    r"""Split a tensor along ``dim``, permitting unequal final-piece sizes.
+
     More permissive than :func:`lucid.split`: when ``indices_or_sections``
     is an integer ``k`` and ``x.shape[dim]`` is not divisible by ``k``,
     the first ``x.shape[dim] % k`` pieces receive one extra element each
@@ -14665,7 +14664,7 @@ def tensor_split(input: Tensor, indices_or_sections: _int | Sequence[_int], dim:
     NumPy's ``np.array_split`` semantics, where ``split`` raises on
     non-divisible counts but ``tensor_split`` quietly returns ragged
     pieces.
-    
+
     Parameters
     ----------
     input : Tensor
@@ -14676,38 +14675,38 @@ def tensor_split(input: Tensor, indices_or_sections: _int | Sequence[_int], dim:
         - ``Sequence[int]``: cut indices along ``dim``.
     dim : int, optional
         Axis to split along.  Defaults to ``0``.
-    
+
     Returns
     -------
     list[Tensor]
         Sub-tensors whose concatenation along ``dim`` reproduces ``input``.
-    
+
     Notes
     -----
     For integer ``k`` with :math:`n = \text{shape}(x)[\text{dim}]` and
     :math:`b = \lfloor n / k \rfloor`, :math:`r = n \bmod k`, the piece
     sizes are
-    
+
     .. math::
-    
+
         \underbrace{b + 1, \dots, b + 1}_{r\text{ terms}},\;
         \underbrace{b, \dots, b}_{k - r\text{ terms}}.
-    
+
     Contrast with :func:`lucid.split`, whose integer argument is a piece
     size and whose size list must sum to ``n``.
-    
+
     With a list of indices, piece :math:`i` is the slice
     ``x[indices[i-1]:indices[i]]`` along ``dim``: a negative index counts
     from the end, an index past either end is clamped to it, and an index
     below the one before it gives an empty piece, with the next piece
     starting from that index again.
-    
+
     Raises
     ------
     lucid._C.engine.InvalidArgument
         If ``input`` is 0-d, or ``indices_or_sections`` is an integer that
         is not positive.
-    
+
     Examples
     --------
     >>> import lucid
@@ -14721,8 +14720,8 @@ def tensor_split(input: Tensor, indices_or_sections: _int | Sequence[_int], dim:
     """
     ...
 def trapezoid(y: Tensor, x: Tensor | None = ..., *, dx: _float | None = ..., dim: _int = ...) -> Tensor:
-    r"""    Integrate ``y`` along ``dim`` using the composite trapezoidal rule.
-    
+    r"""Integrate ``y`` along ``dim`` using the composite trapezoidal rule.
+
     Parameters
     ----------
     y : Tensor
@@ -14735,12 +14734,12 @@ def trapezoid(y: Tensor, x: Tensor | None = ..., *, dx: _float | None = ..., dim
         Uniform step width used when ``x`` is ``None`` (defaults to ``1.0``).
     dim : int, optional
         Integration axis (default ``-1``).
-    
+
     Returns
     -------
     Tensor
         Definite trapezoidal integral with ``dim`` reduced.
-    
+
     Examples
     --------
     >>> import lucid
@@ -14749,8 +14748,8 @@ def trapezoid(y: Tensor, x: Tensor | None = ..., *, dx: _float | None = ..., dim
     """
     ...
 def tril_indices(row: _int, col: _int | None = ..., offset: _int = ..., *, dtype: DTypeLike = ..., device: DeviceLike = ...) -> Tensor:
-    r"""    Indices of the lower-triangular part of an ``(row, col)`` matrix.
-    
+    r"""Indices of the lower-triangular part of an ``(row, col)`` matrix.
+
     Parameters
     ----------
     row : int
@@ -14767,7 +14766,7 @@ def tril_indices(row: _int, col: _int | None = ..., offset: _int = ..., *, dtype
         Output dtype (default: int64).
     device : DeviceLike, optional
         Placement of the result.
-    
+
     Returns
     -------
     Tensor
@@ -14776,11 +14775,11 @@ def tril_indices(row: _int, col: _int | None = ..., offset: _int = ..., *, dtype
     """
     ...
 def triu_indices(row: _int, col: _int | None = ..., offset: _int = ..., *, dtype: DTypeLike = ..., device: DeviceLike = ...) -> Tensor:
-    r"""    Indices of the upper-triangular part of an ``(row, col)`` matrix.
-    
+    r"""Indices of the upper-triangular part of an ``(row, col)`` matrix.
+
     Mirrors :func:`tril_indices` with the inequality flipped — keeps
     entries where ``j - i >= offset``.
-    
+
     Parameters
     ----------
     row : int
@@ -14795,7 +14794,7 @@ def triu_indices(row: _int, col: _int | None = ..., offset: _int = ..., *, dtype
         Output dtype (default: int64).
     device : DeviceLike, optional
         Placement of the result.
-    
+
     Returns
     -------
     Tensor
@@ -14804,14 +14803,14 @@ def triu_indices(row: _int, col: _int | None = ..., offset: _int = ..., *, dtype
     """
     ...
 def unravel_index(indices: Tensor, shape: _int | Sequence[_int]) -> tuple[Tensor, ...]:
-    r"""    Convert flat integer ``indices`` into a tuple of coordinate tensors for ``shape``."""
+    r"""Convert flat integer ``indices`` into a tuple of coordinate tensors for ``shape``."""
     ...
 def unsafe_chunk(input: Tensor, chunks: _int, dim: _int = ...) -> tuple[Tensor, ...]:
-    r"""    Split ``input`` into ``chunks`` pieces along ``dim`` (alias of :func:`lucid.chunk`)."""
+    r"""Split ``input`` into ``chunks`` pieces along ``dim`` (alias of :func:`lucid.chunk`)."""
     ...
 def unsafe_split(input: Tensor, split_size: _int | Sequence[_int], dim: _int = ...) -> tuple[Tensor, ...]:
-    r"""    Split ``input`` into sections along ``dim`` (alias of :func:`lucid.split`).
-    
+    r"""Split ``input`` into sections along ``dim`` (alias of :func:`lucid.split`).
+
     Parameters
     ----------
     input : Tensor
@@ -14823,13 +14822,13 @@ def unsafe_split(input: Tensor, split_size: _int | Sequence[_int], dim: _int = .
     """
     ...
 def var_mean(input: Tensor, dim: _int | Sequence[_int] | None = None, unbiased: _bool | None = None, keepdim: _bool = False, *, correction: _int | _float | None = None) -> tuple[Tensor, Tensor]:
-    r"""    Return ``(var, mean)`` along ``dim`` in a single call.
-    
+    r"""Return ``(var, mean)`` along ``dim`` in a single call.
+
     Variance counterpart to :func:`std_mean`.  Useful inside
     normalisation layers where the squared deviation is the quantity
     actually wanted (e.g. BatchNorm / LayerNorm forward computes
     ``(x - mean) / sqrt(var + eps)``).
-    
+
     Parameters
     ----------
     input : Tensor
@@ -14847,25 +14846,25 @@ def var_mean(input: Tensor, dim: _int | Sequence[_int] | None = None, unbiased: 
     correction : int or float, optional
         Bessel correction, as :func:`lucid.var` takes it.  Default ``1``
         (unbiased sample variance).
-    
+
     Returns
     -------
     tuple of Tensor
         ``(var, mean)``.
-    
+
     Notes
     -----
     ``correction`` and ``keepdim`` apply with ``dim=None`` too; they used
     to be dropped there.  A single element has no spread to divide by
     :math:`n - 1`, so ``var_mean(tensor([5.0]))`` is ``(nan, 5)``.
-    
+
     See Also
     --------
     std_mean : standard-deviation + mean variant.
-    
+
     Of a complex ``input`` the variance is that of :math:`|x_i - ar{x}|`,
     a real tensor beside a complex mean.
-    
+
     Examples
     --------
     >>> import lucid
@@ -14874,35 +14873,35 @@ def var_mean(input: Tensor, dim: _int | Sequence[_int] | None = None, unbiased: 
     """
     ...
 def vdot(input: Tensor, other: Tensor) -> Tensor:
-    r"""    Vector dot product (complex-conjugating on the first argument).
-    
+    r"""Vector dot product (complex-conjugating on the first argument).
+
     Forwards to :func:`lucid.linalg.dot`. For real tensors this is the
     usual inner product; for complex tensors (when supported) the first
     argument is conjugated, matching NumPy's ``vdot`` convention.
-    
+
     Parameters
     ----------
     input : Tensor
         1-D tensor.
     other : Tensor
         1-D tensor of the same length as ``input``.
-    
+
     Returns
     -------
     Tensor
         0-D scalar tensor holding the dot product.
-    
+
     Notes
     -----
     Mathematical definition (general case):
-    
+
     .. math::
-    
+
         \text{out} = \sum_{i = 0}^{N - 1} \overline{a_i} \cdot b_i.
-    
+
     For real ``input`` this reduces to the standard inner product
     :math:`\sum_i a_i b_i`. Tensors must be 1-D and of equal length.
-    
+
     Examples
     --------
     >>> import lucid
@@ -14913,45 +14912,45 @@ def vdot(input: Tensor, other: Tensor) -> Tensor:
     """
     ...
 def view_as_complex(input: Tensor) -> Tensor:
-    r"""    Reinterpret a real tensor with a trailing pair axis as a complex tensor.
-    
+    r"""Reinterpret a real tensor with a trailing pair axis as a complex tensor.
+
     Inverse of :func:`view_as_real`.  Given a real input of shape
     :math:`(\dots, 2)`, returns a zero-copy ``complex64`` or ``complex128``
     view of shape :math:`(\dots)` whose last axis is consumed.
-    
+
     Parameters
     ----------
     input : Tensor
         Real tensor whose final dimension has size 2 with stride 1 and even
         strides / storage offset along all preceding dimensions; the two
         components are interpreted as ``(real, imag)``.
-    
+
     Returns
     -------
     Tensor
         Complex view of shape ``input.shape[:-1]`` sharing storage with
         ``input``.
-    
+
     Raises
     ------
     ValueError
         If ``input.ndim < 1``, the last axis does not have size 2 or unit
         stride, or any non-singleton preceding dimension stride or the
         storage offset is odd.
-    
+
     Notes
     -----
     Conceptually:
-    
+
     .. math::
-    
+
         (a_i, b_i) \;\mapsto\; z_i = a_i + i\,b_i.
-    
+
     Returns a zero-copy storage view on both CPU and Metal: in-place writes
     into the returned tensor reach ``input`` and vice versa, with stride
     ``tuple(s // 2 for s in input.stride()[:-1])`` and
     ``input.storage_offset() // 2``.
-    
+
     Examples
     --------
     >>> import lucid
@@ -14961,36 +14960,36 @@ def view_as_complex(input: Tensor) -> Tensor:
     """
     ...
 def view_as_real(input: Tensor) -> Tensor:
-    r"""    Reinterpret a complex tensor as a real tensor with a trailing pair axis.
-    
+    r"""Reinterpret a complex tensor as a real tensor with a trailing pair axis.
+
     Given an input of shape :math:`(\dots)` and dtype ``complex64`` or
     ``complex128``, returns a zero-copy ``float32`` or ``float64`` view of
     shape :math:`(\dots, 2)` where the trailing axis carries ``[real, imag]``
     pairs.
-    
+
     Parameters
     ----------
     input : Tensor
         Complex-valued tensor (dtype ``complex64`` or ``complex128``).
-    
+
     Returns
     -------
     Tensor
         Real view of shape ``input.shape + (2,)`` sharing storage with
         ``input``.
-    
+
     Notes
     -----
     Conceptually this is the map
-    
+
     .. math::
-    
+
         z_i = a_i + i\,b_i \;\mapsto\; (a_i, b_i).
-    
+
     Returns a zero-copy storage view on both CPU and Metal: in-place writes
     into the returned tensor reach ``input`` and vice versa, with stride
     ``(*(2 * s for s in input.stride()), 1)`` and ``2 * input.storage_offset()``.
-    
+
     Examples
     --------
     >>> import lucid
@@ -15000,12 +14999,12 @@ def view_as_real(input: Tensor) -> Tensor:
     """
     ...
 def vsplit(input: Tensor, indices_or_sections: _int | Sequence[_int]) -> list[Tensor]:
-    r"""    Split a tensor along its first (vertical) axis.
-    
+    r"""Split a tensor along its first (vertical) axis.
+
     NumPy-style vertical split: cuts the input into pieces along axis 0.
     With an integer ``k``, the tensor is divided into ``k`` equal pieces;
     with a sequence of indices, the cuts occur at those positions.
-    
+
     Parameters
     ----------
     input : Tensor
@@ -15014,22 +15013,22 @@ def vsplit(input: Tensor, indices_or_sections: _int | Sequence[_int]) -> list[Te
         - ``int``: number of equal-sized splits; it must divide the axis
           length (:func:`tensor_split` takes one that does not).
         - ``Sequence[int]``: cut indices along axis 0.
-    
+
     Returns
     -------
     list[Tensor]
         Sub-tensors whose stacking along axis 0 reproduces ``input``.
-    
+
     Raises
     ------
     lucid._C.engine.InvalidArgument
         If ``input.ndim < 2``, or a section count does not divide axis 0.
-    
+
     Notes
     -----
     For a tensor of shape :math:`(N, \dots)` split into ``k`` pieces, each
     piece has shape :math:`(N/k, \dots)`.
-    
+
     Examples
     --------
     >>> import lucid
@@ -15039,43 +15038,43 @@ def vsplit(input: Tensor, indices_or_sections: _int | Sequence[_int]) -> list[Te
     """
     ...
 def xlogy(input: Tensor | Scalar, other: Tensor | Scalar) -> Tensor:
-    r"""    Compute :math:`x \log y` with the convention :math:`0 \cdot \log y = 0`.
-    
+    r"""Compute :math:`x \log y` with the convention :math:`0 \cdot \log y = 0`.
+
     Frequently used to compute cross-entropy losses and log-densities
     where the limit :math:`\lim_{x \to 0^{+}} x \log x = 0` must be
     honoured to avoid NaN contamination from probability values that
     are exactly zero.
-    
+
     Parameters
     ----------
     input : Tensor | Scalar
         Left operand (multiplier).
     other : Tensor | Scalar
         Argument of the logarithm. Must be non-negative for a real result.
-    
+
     Returns
     -------
     Tensor
         Element-wise :math:`x \log y` with the ``x == 0`` convention
         applied.
-    
+
     Notes
     -----
     Mathematical definition:
-    
+
     .. math::
-    
+
         \operatorname{xlogy}(x, y) =
         \begin{cases}
             \mathrm{NaN},  & y = \mathrm{NaN}, \\
             0,             & x = 0, \\
             x \cdot \log y, & x \neq 0.
         \end{cases}
-    
+
     The convention covers only ``x == 0``: with ``x != 0`` the plain
     definition applies, so ``xlogy(2, 0)`` is ``-inf`` and a negative
     ``other`` gives NaN.
-    
+
     Gradients are :math:`\partial/\partial x = \log y` and
     :math:`\partial/\partial y = x / y`, except where ``x == 0`` and
     :math:`\log y` is not finite (``y <= 0`` or ``other`` infinite): there
@@ -15087,7 +15086,7 @@ def xlogy(input: Tensor | Scalar, other: Tensor | Scalar) -> Tensor:
     :math:`+\infty` and Lucid's is ``0`` (a composite cannot give a
     value of 0 a gradient of :math:`+\infty` without forming
     ``0 \cdot \infty`` in the forward pass).
-    
+
     Examples
     --------
     >>> import lucid

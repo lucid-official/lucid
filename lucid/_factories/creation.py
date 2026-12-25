@@ -753,8 +753,8 @@ def _complex_linspace(
 
 
 def linspace(
-    start: float,
-    end: float,
+    start: complex,
+    end: complex,
     steps: int,
     *,
     dtype: DTypeLike = None,

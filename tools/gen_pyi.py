@@ -1604,8 +1604,8 @@ def arange(
     requires_grad: _bool = False,
 ) -> Tensor: ...
 def linspace(
-    start: _float,
-    end: _float,
+    start: _complex,
+    end: _complex,
     steps: _int,
     *,
     dtype: DTypeLike = None,
@@ -1849,7 +1849,7 @@ def _attach_docstrings(content: str, owner: object, scope: str | None = None) ->
             raise ValueError(f"the docstring of {name} cannot be written as a raw string")
         first = node.body[0]
         indent = " " * (node.col_offset + 4)
-        text = "\n".join(indent + line for line in doc.split("\n"))
+        text = "\n".join((indent + line).rstrip() for line in doc.split("\n")).lstrip()
         # A closing quote on a line of its own leaves a one-line docstring
         # with that line's indent when it is read back.
         close = f"\n{indent}" if "\n" in doc else ""
