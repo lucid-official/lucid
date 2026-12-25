@@ -3861,6 +3861,24 @@
       "float32",
       "float64"
     ],
+    "Tensor.scatter_reduce": [
+      "int8",
+      "int16",
+      "int32",
+      "int64",
+      "float16",
+      "float32",
+      "float64"
+    ],
+    "Tensor.scatter_reduce_": [
+      "int8",
+      "int16",
+      "int32",
+      "int64",
+      "float16",
+      "float32",
+      "float64"
+    ],
     "Tensor.select": [
       "bool",
       "int8",
@@ -7291,6 +7309,15 @@
       "float32",
       "float64"
     ],
+    "lucid.scatter_reduce": [
+      "int8",
+      "int16",
+      "int32",
+      "int64",
+      "float16",
+      "float32",
+      "float64"
+    ],
     "lucid.searchsorted": [
       "int8",
       "int16",
@@ -7987,6 +8014,16 @@
       "float32",
       "float64"
     ],
+    "lucid.transpose": [
+      "bool",
+      "int8",
+      "int16",
+      "int32",
+      "int64",
+      "float16",
+      "float32",
+      "float64"
+    ],
     "lucid.trapezoid": [
       "int8",
       "int16",
@@ -8405,6 +8442,8 @@
     "Tensor.round": "NotImplementedError",
     "Tensor.round_": "NotImplementedError",
     "Tensor.rsqrt_": "RuntimeError",
+    "Tensor.scatter_reduce": "NotImplementedError",
+    "Tensor.scatter_reduce_": "NotImplementedError",
     "Tensor.sigmoid_": "RuntimeError",
     "Tensor.sin_": "RuntimeError",
     "Tensor.sinc_": "RuntimeError",
@@ -8541,6 +8580,7 @@
     "lucid.renorm": "RuntimeError",
     "lucid.round": "NotImplementedError",
     "lucid.rsub": "RuntimeError",
+    "lucid.scatter_reduce": "NotImplementedError",
     "lucid.searchsorted": "NotImplementedError",
     "lucid.selu": "NotImplementedError",
     "lucid.softmax": "NotImplementedError",
@@ -8872,6 +8912,7 @@
     "F.kernel_scalar",
     "F.nearest_codebook",
     "F.noisy_linear",
+    "F.pad_fill",
     "F.refuse_complex_argument",
     "F.repeat_kv",
     "F.scaled_noise",
@@ -10093,8 +10134,6 @@
     "Tensor.relu6",
     "Tensor.requires_grad",
     "Tensor.retain_grad",
-    "Tensor.scatter_reduce",
-    "Tensor.scatter_reduce_",
     "Tensor.select_scatter",
     "Tensor.selu",
     "Tensor.shape",
@@ -10180,7 +10219,6 @@
     "lucid.row_stack",
     "lucid.save",
     "lucid.scalar_tensor",
-    "lucid.scatter_reduce",
     "lucid.seed",
     "lucid.select_scatter",
     "lucid.set_default_device",
@@ -10193,7 +10231,6 @@
     "lucid.stft",
     "lucid.strided",
     "lucid.to_dlpack",
-    "lucid.transpose",
     "lucid.tril_indices",
     "lucid.triu_indices",
     "lucid.unravel_index",

@@ -47,6 +47,7 @@ from lucid import _promotion
 from lucid._dispatch import _cannot_cast_inplace, _unwrap, _wrap
 from lucid._ops._autocast import _autocast_entry
 from lucid._ops._dims import _dim_size, _wrap_dim
+from lucid._ops._bool_refusal import refuse
 from lucid._ops._masked import _in_place_fill_value, _refuse_tracked_integer_fill
 from lucid._scalar_args import _as_int
 from lucid._scalar_cast import cast_scalar, refuse_complex_fill, scale_factors
@@ -817,7 +818,8 @@ def scatter_reduce(
     lucid._C.engine.DtypeMismatch
         ``src``'s dtype is not ``input``'s.
     NotImplementedError
-        ``'amax'`` / ``'amin'`` on a complex tensor, which has no order.
+        ``'amax'`` / ``'amin'`` on a complex tensor, which has no order, or
+        ``'mean'`` on a bool one.
 
     Examples
     --------
@@ -836,6 +838,8 @@ def scatter_reduce(
             "expected 'sum', 'mean', 'prod', 'amax', or 'amin'."
         )
     _require_input_dtype("scatter_reduce", input, src, "src")
+    if reduce == "mean":  # the one reduction the reference has no bool kernel for
+        refuse("scatter_reduce", input)
     dim = _as_int("scatter_reduce", "dim", dim)
     if include_self:
         out = _scatter_into(input, dim, index, src, reduce)

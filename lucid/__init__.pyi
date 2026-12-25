@@ -14176,7 +14176,8 @@ def scatter_reduce(input: Tensor, dim: _int, index: Tensor, src: Tensor, reduce:
     lucid._C.engine.DtypeMismatch
         ``src``'s dtype is not ``input``'s.
     NotImplementedError
-        ``'amax'`` / ``'amin'`` on a complex tensor, which has no order.
+        ``'amax'`` / ``'amin'`` on a complex tensor, which has no order, or
+        ``'mean'`` on a bool one.
 
     Examples
     --------

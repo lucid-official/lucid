@@ -68,6 +68,10 @@ PINS: dict[str, Pin] = {
         "histogram", lambda fw, x, m: fw.histogram(x.float(), 2, weight=x), role="weight"
     ),
     "histogramdd": pin("histogramdd", lambda fw, x, m: fw.histogramdd(m, 2)),
+    "scatter_reduce": pin(
+        "scatter_reduce",
+        lambda fw, x, m: fw.scatter_reduce(x, 0, x.long() * 0, x, "mean"),
+    ),
     "poisson": pin("poisson", lambda fw, x, m: fw.poisson(x)),
     "multinomial": pin("multinomial", lambda fw, x, m: fw.multinomial(x, 1)),
     # ── moments ─────────────────────────────────────────────────────────────────────────────────

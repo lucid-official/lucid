@@ -310,6 +310,8 @@ _DECLARED: tuple[Row, ...] = (
     # Elementwise.  ``pow`` refuses a bool base only beside a tensor exponent
     # (``mask ** True`` is a number), ``clamp`` a bool result of two bounds.
     _row("clamp", bool=KERNEL_INTEGER),
+    # The entry asks for ``reduce="mean"`` only; the other reductions answer a bool.
+    _row("scatter_reduce", bool=KERNEL_NUMBER),
     _row("pow", bool=KERNEL_NUMBER),
     _row("frexp", bool=GUARD_FLOATING, ints=GUARD_FLOATING, complexes=GUARD_FLOATING),
     # The reference's CPU has no half kernel for ``polar``; the entry asks for float16 only,
