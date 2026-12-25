@@ -39,8 +39,11 @@ from lucid._tensor.tensor import Tensor
 from lucid.models._tasks import SemanticSegmentationModel
 from lucid.models._output import SemanticSegmentationOutput
 from lucid.models._utils._detection import multi_scale_deformable_attention, solve_assignment
+from lucid.models._utils._common import host_ints
 from lucid.models._utils._segmentation import (
     dice_loss,
+    num_target_masks,
+    query_class_loss,
     pairwise_dice,
     pairwise_sigmoid_ce,
     point_sample,
@@ -1208,34 +1211,29 @@ def _m2f_stage_loss(
         cfg:          Supplies the weights and the point budget.
 
     Returns:
-        ``(class_loss, mask_ce_loss, dice_loss)``, each already summed over
-        the batch and divided by the number of images.
+        ``(class_loss, mask_ce_loss, dice_loss)``: one weighted cross-entropy
+        over every query of the batch, and the two mask terms summed over the
+        matched pairs and divided by the segment count of the batch.
     """
     b = int(class_logits.shape[0])
     dev = class_logits.device.type
     bg_index = int(class_logits.shape[-1]) - 1
 
-    cls_parts: list[Tensor] = []
+    target_classes: list[list[int]] = []
     ce_parts: list[Tensor] = []
     dice_parts: list[Tensor] = []
+    num_masks = num_target_masks(targets)
 
     for i in range(b):
         cls_i = class_logits[i]  # (N, K+1)
         msk_i = mask_logits[i]  # (N, h, w)
         gt_labels = targets[i]["labels"]
         gt_masks = targets[i]["masks"]
-        n = int(cls_i.shape[0])
-
         # Every query defaults to "no object"; matching overwrites the
-        # matched ones.  Weighting that class down by no_object_weight is
-        # what keeps the N - M unmatched queries from dominating.
-        weights = [1.0] * (bg_index + 1)
-        weights[bg_index] = cfg.no_object_weight
-        weight_t = lucid.tensor(weights, dtype=cls_i.dtype, device=cls_i.device)
-
+        # matched ones.
+        classes = [bg_index] * int(cls_i.shape[0])
         if int(gt_labels.shape[0]) == 0:
-            targets_i = lucid.full((n,), float(bg_index), device=dev).long()
-            cls_parts.append(F.cross_entropy(cls_i, targets_i, weight=weight_t))
+            target_classes.append(classes)
             continue
 
         # Matching uses uniform points; the loss re-samples with the
@@ -1245,11 +1243,10 @@ def _m2f_stage_loss(
 
         pred_t = lucid.tensor(pred_idx, device=dev).long()
         gt_t = lucid.tensor(gt_idx, device=dev).long()
-        # Matched queries take their target's class, on device.
-        targets_i = lucid.full((n,), float(bg_index), device=dev).long()
-        if pred_idx:
-            targets_i[pred_t] = gt_labels.long()[gt_t]
-        cls_parts.append(F.cross_entropy(cls_i, targets_i, weight=weight_t))
+        labels = host_ints(gt_labels)
+        for pi, gi in zip(pred_idx, gt_idx, strict=True):
+            classes[pi] = labels[gi]
+        target_classes.append(classes)
 
         if not pred_idx:
             continue
@@ -1261,15 +1258,16 @@ def _m2f_stage_loss(
         )
         src_pts = point_sample(src, coords)
         tgt_pts = point_sample(tgt, coords)
-        ce_parts.append(sigmoid_ce_loss(src_pts, tgt_pts))
-        dice_parts.append(dice_loss(src_pts, tgt_pts))
+        ce_parts.append(sigmoid_ce_loss(src_pts, tgt_pts, num_masks))
+        dice_parts.append(dice_loss(src_pts, tgt_pts, num_masks))
 
-    def _mean(parts: list[Tensor]) -> Tensor:
+    def _total(parts: list[Tensor]) -> Tensor:
         if not parts:
             return class_logits.new_zeros()
-        return lucid.cat([t.reshape(1) for t in parts]).sum() / float(b)
+        return lucid.cat([t.reshape(1) for t in parts]).sum()
 
-    return _mean(cls_parts), _mean(ce_parts), _mean(dice_parts)
+    cls_loss = query_class_loss(class_logits, target_classes, cfg.no_object_weight)
+    return cls_loss, _total(ce_parts), _total(dice_parts)
 
 
 class Mask2FormerForSemanticSegmentation(SemanticSegmentationModel):

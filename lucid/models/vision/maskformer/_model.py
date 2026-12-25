@@ -51,6 +51,7 @@ import lucid.nn.functional as F
 from lucid._tensor.tensor import Tensor
 from lucid.models._tasks import SemanticSegmentationModel
 from lucid.models._output import SemanticSegmentationOutput
+from lucid.models._utils._segmentation import num_target_masks, query_class_loss
 from lucid.models.vision._common._mask_pixel_decoder import PIXEL_DECODER_NORM_GROUPS
 from lucid.models.vision._common._position import SinePositionEmbedding
 from lucid.models.vision.maskformer._config import MaskFormerConfig
@@ -946,6 +947,10 @@ class MaskFormerForSemanticSegmentation(SemanticSegmentationModel):
     ) -> Tensor:
         """Compute Hungarian-matched mask + class loss across batch.
 
+        The class term is one weighted cross-entropy over every query of the
+        batch; the mask terms are summed over the matched pairs and divided
+        by the segment count of the batch, as the released criterion does.
+
         Every tensor the loss builds itself — class targets, the no-object
         class weight, match indices, the zero fallback — is created on the
         predictions' device and, if floating, in their dtype: a CPU one
@@ -959,8 +964,8 @@ class MaskFormerForSemanticSegmentation(SemanticSegmentationModel):
         fH, fW = feat_size
         dev = class_logits.device.type
 
-        cls_losses: list[Tensor] = []
-        mask_losses: list[Tensor] = []
+        target_classes: list[list[int]] = []
+        mask_sums: list[Tensor] = []
 
         for b in range(B):
             cl_b: Tensor = class_logits[b]  # (N, K+1)
@@ -973,10 +978,8 @@ class MaskFormerForSemanticSegmentation(SemanticSegmentationModel):
             seg_W = int(gt_masks_t.shape[2])
 
             if M == 0:
-                # An image with no segment.
-                bg_tgt_data: list[int] = [K] * N  # "no-object" class index = K
-                bg_tgt: Tensor = lucid.tensor(bg_tgt_data, device=dev)
-                cls_losses.append(F.cross_entropy(cl_b, bg_tgt, reduction="mean"))
+                # An image with no segment: every query is "no object" (K).
+                target_classes.append([K] * N)
                 continue
 
             # Downsample GT masks to feature resolution for matching
@@ -1000,11 +1003,7 @@ class MaskFormerForSemanticSegmentation(SemanticSegmentationModel):
             cls_tgt_data: list[int] = [K] * N
             for pi, gi in zip(pred_idx, gt_idx, strict=True):
                 cls_tgt_data[pi] = classes[gi]
-            cls_tgt: Tensor = lucid.tensor(cls_tgt_data, device=dev)
-            cls_weight: Tensor = lucid.tensor(
-                [1.0] * K + [_NO_OBJECT_WEIGHT], dtype=cl_b.dtype, device=cl_b.device
-            )
-            cls_losses.append(F.cross_entropy(cl_b, cls_tgt, weight=cls_weight, reduction="mean"))
+            target_classes.append(cls_tgt_data)
 
             # Mask loss on matched pairs.  Section 4.1 weights the terms
             # lambda_mask=20 and lambda_dice=1 against a class term of 1, so
@@ -1038,18 +1037,13 @@ class MaskFormerForSemanticSegmentation(SemanticSegmentationModel):
                 ).long()
                 focal_d: Tensor = focal_m.reshape(-1).index_select(0, diag)
                 dice_d: Tensor = dice_m.reshape(-1).index_select(0, diag)
-                mask_losses.append((_MASK_WEIGHT * focal_d + _DICE_WEIGHT * dice_d).mean())
+                mask_sums.append((_MASK_WEIGHT * focal_d + _DICE_WEIGHT * dice_d).sum())
 
-        # Scalar fallbacks: a (1,) zero made the loss shape (1,) whenever no
-        # image in the batch held a valid class, and a scalar everywhere else.
-        cls_loss: Tensor = (
-            lucid.cat([l.reshape(1) for l in cls_losses]).mean()
-            if cls_losses
-            else class_logits.new_zeros()
-        )
+        cls_loss = query_class_loss(class_logits, target_classes, _NO_OBJECT_WEIGHT)
+        # Scalar in both branches: a batch without a matched pair has no mask term.
         mask_loss: Tensor = (
-            lucid.cat([l.reshape(1) for l in mask_losses]).mean()
-            if mask_losses
+            lucid.cat([l.reshape(1) for l in mask_sums]).sum() / num_target_masks(targets)
+            if mask_sums
             else class_logits.new_zeros()
         )
 

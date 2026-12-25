@@ -20,6 +20,8 @@ __all__ = [
     "pairwise_dice",
     "sigmoid_ce_loss",
     "dice_loss",
+    "num_target_masks",
+    "query_class_loss",
     "sample_point_coords",
     "point_sample",
     "uncertain_point_coords",
@@ -93,16 +95,73 @@ def pairwise_dice(mask_logits: Tensor, gt_masks: Tensor) -> Tensor:
     return 1.0 - (2.0 * inter + 1.0) / (denom + 1.0)
 
 
-def sigmoid_ce_loss(mask_logits: Tensor, gt_masks: Tensor) -> Tensor:
-    """Mean sigmoid cross-entropy for already-matched pairs.
+def num_target_masks(targets: list[dict[str, Tensor]]) -> float:
+    """Normaliser of the mask terms: the segments of the whole batch.
+
+    Dividing by this, rather than averaging each image and then averaging
+    the images, gives a segment the same weight however crowded its image
+    is — the normalisation of the released criteria.
+
+    Args:
+        targets: Per-image mappings holding ``"labels"`` of shape ``(M,)``.
+
+    Returns:
+        The total segment count, at least 1 so an empty batch divides.
+
+    Examples
+    --------
+    >>> import lucid
+    >>> from lucid.models._utils._segmentation import num_target_masks
+    >>> num_target_masks([{"labels": lucid.tensor([0, 1])}, {"labels": lucid.tensor([2])}])
+    3.0
+    """
+    return float(max(sum(int(t["labels"].shape[0]) for t in targets), 1))
+
+
+def query_class_loss(
+    class_logits: Tensor, target_classes: list[list[int]], no_object_weight: float
+) -> Tensor:
+    """One weighted cross-entropy over every query of the batch.
+
+    Args:
+        class_logits:     ``(B, N, K + 1)``; the last column is "no object".
+        target_classes:   ``B`` lists of ``N`` class ids, ``K`` for a query
+            matched to nothing.  An image without segments is all ``K``.
+        no_object_weight: Weight of the "no object" class.
+
+    Returns:
+        Scalar, ``sum(w_i * ce_i) / sum(w_i)`` over all ``B * N`` queries.
+
+    Examples
+    --------
+    >>> import lucid
+    >>> from lucid.models._utils._segmentation import query_class_loss
+    >>> logits = lucid.zeros(2, 3, 4)
+    >>> round(float(query_class_loss(logits, [[0, 3, 3], [3, 3, 3]], 0.1).item()), 6)
+    1.386294
+    """
+    b, n, c = (int(d) for d in class_logits.shape)
+    weight = lucid.tensor(
+        [1.0] * (c - 1) + [no_object_weight], dtype=class_logits.dtype, device=class_logits.device
+    )
+    target = lucid.tensor(target_classes, device=class_logits.device.type).long()
+    return F.cross_entropy(class_logits.reshape(b * n, c), target.reshape(b * n), weight=weight)
+
+
+def sigmoid_ce_loss(
+    mask_logits: Tensor, gt_masks: Tensor, num_masks: float | None = None
+) -> Tensor:
+    """Point-averaged sigmoid cross-entropy for already-matched pairs.
 
     Args:
         mask_logits: ``(M, P)`` logits of the matched queries.
         gt_masks:    ``(M, P)`` their targets.
+        num_masks:   Divisor of the sum over pairs.  ``None`` is ``M``; a
+            criterion passes the segment count of the whole batch.
 
     Returns:
-        Scalar — the mean over points, summed over pairs and divided by the
-        pair count, as the reference normalises it.
+        Scalar — the mean over points, summed over pairs and divided by
+        ``num_masks``, as the reference normalises it.
 
     Examples
     --------
@@ -114,20 +173,24 @@ def sigmoid_ce_loss(mask_logits: Tensor, gt_masks: Tensor) -> Tensor:
     log 2, which is what a logit of zero costs: the prediction is exactly
     undecided.
     """
-    if int(mask_logits.shape[0]) == 0:
+    m = int(mask_logits.shape[0])
+    if m == 0:
         return mask_logits.new_zeros()
-    return F.binary_cross_entropy_with_logits(mask_logits, gt_masks)
+    per_point = F.binary_cross_entropy_with_logits(mask_logits, gt_masks, reduction="none")
+    return per_point.mean(dim=-1).sum() / (float(m) if num_masks is None else num_masks)
 
 
-def dice_loss(mask_logits: Tensor, gt_masks: Tensor) -> Tensor:
+def dice_loss(mask_logits: Tensor, gt_masks: Tensor, num_masks: float | None = None) -> Tensor:
     """Dice loss for already-matched pairs.
 
     Args:
         mask_logits: ``(M, P)`` logits of the matched queries.
         gt_masks:    ``(M, P)`` their targets.
+        num_masks:   Divisor of the sum over pairs.  ``None`` is ``M``; a
+            criterion passes the segment count of the whole batch.
 
     Returns:
-        Scalar mean over the matched pairs.
+        Scalar, the per-pair dice losses summed and divided by ``num_masks``.
 
     Examples
     --------
@@ -146,7 +209,8 @@ def dice_loss(mask_logits: Tensor, gt_masks: Tensor) -> Tensor:
     prob = F.sigmoid(mask_logits)
     inter = (prob * gt_masks).sum(dim=-1)
     denom = prob.sum(dim=-1) + gt_masks.sum(dim=-1)
-    return (1.0 - (2.0 * inter + 1.0) / (denom + 1.0)).mean()
+    per_pair = 1.0 - (2.0 * inter + 1.0) / (denom + 1.0)
+    return per_pair.sum() / (float(m) if num_masks is None else num_masks)
 
 
 def sample_point_coords(num_points: int, *, device: str | None = None) -> Tensor:

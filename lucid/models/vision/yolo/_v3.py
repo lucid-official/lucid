@@ -827,7 +827,7 @@ def _yolov3_loss(
             localisation.append((box_loss + cls_loss).reshape(1))
             objectness.append(obj_loss.reshape(1))
             n_pos += float(len(positives))
-            n_cells += float(B * nA * fH * fW)
+            n_cells += float(nA * fH * fW)
 
     if not localisation:
         return raw_preds[0].new_zeros(1)
