@@ -460,16 +460,19 @@ Storage CpuBackend::elu(const Storage& a, const Shape& shape, Dtype dt, double a
         const float* p = reinterpret_cast<const float*>(cs.ptr.get());
         float* q = reinterpret_cast<float*>(ptr.get());
         const float fa = static_cast<float>(alpha);
+        // ``exp(x) - 1`` is 0 for |x| below half an ulp of 1.
+        cpu::vexpm1_f32(p, q, n);
         for (std::size_t i = 0; i < n; ++i) {
             const float x = p[i];
-            q[i] = x >= 0.f ? x : fa * (std::exp(x) - 1.f);
+            q[i] = x >= 0.f ? x : fa * q[i];
         }
     } else if (dt == Dtype::F64) {
         const double* p = reinterpret_cast<const double*>(cs.ptr.get());
         double* q = reinterpret_cast<double*>(ptr.get());
+        cpu::vexpm1_f64(p, q, n);
         for (std::size_t i = 0; i < n; ++i) {
             const double x = p[i];
-            q[i] = x >= 0.0 ? x : alpha * (std::exp(x) - 1.0);
+            q[i] = x >= 0.0 ? x : alpha * q[i];
         }
     } else {
         ErrorBuilder("cpu_backend::elu").not_implemented("dtype not supported");
@@ -534,13 +537,15 @@ Storage CpuBackend::selu(const Storage& a, const Shape& shape, Dtype dt) {
         float* q = reinterpret_cast<float*>(ptr.get());
         const float s = static_cast<float>(kScale);
         const float al = static_cast<float>(kAlpha);
+        cpu::vexpm1_f32(p, q, n);
         for (std::size_t i = 0; i < n; ++i)
-            q[i] = s * (p[i] >= 0.f ? p[i] : al * (std::exp(p[i]) - 1.f));
+            q[i] = s * (p[i] >= 0.f ? p[i] : al * q[i]);
     } else if (dt == Dtype::F64) {
         const double* p = reinterpret_cast<const double*>(cs.ptr.get());
         double* q = reinterpret_cast<double*>(ptr.get());
+        cpu::vexpm1_f64(p, q, n);
         for (std::size_t i = 0; i < n; ++i)
-            q[i] = kScale * (p[i] >= 0.0 ? p[i] : kAlpha * (std::exp(p[i]) - 1.0));
+            q[i] = kScale * (p[i] >= 0.0 ? p[i] : kAlpha * q[i]);
     } else {
         ErrorBuilder("cpu_backend::selu").not_implemented("dtype not supported");
     }

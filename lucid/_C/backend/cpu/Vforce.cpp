@@ -311,6 +311,7 @@ LUCID_VFORCE_EDGED(vtanh, vvtanhf, vvtanh, kOddEdge)
 
 LUCID_VFORCE_UNARY(vtanh_unfixed, vvtanhf, vvtanh)
 LUCID_VFORCE_UNARY(vlog2, vvlog2f, vvlog2)
+LUCID_VFORCE_UNARY(vexpm1, vvexpm1f, vvexpm1)
 LUCID_VFORCE_UNARY(vfabs, vvfabsf, vvfabs)
 LUCID_VFORCE_UNARY(vfloor, vvfloorf, vvfloor)
 LUCID_VFORCE_UNARY(vceil, vvceilf, vvceil)

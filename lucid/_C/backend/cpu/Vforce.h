@@ -557,6 +557,10 @@ LUCID_INTERNAL void vlog2_f64(const double* in, double* out, std::size_t n);
 LUCID_INTERNAL void vlog1p_f32(const float* in, float* out, std::size_t n);
 LUCID_INTERNAL void vlog1p_f64(const double* in, double* out, std::size_t n);
 
+// $e^x - 1$ to full relative precision near 0.  Uses ``vvexpm1f`` / ``vvexpm1``.
+LUCID_INTERNAL void vexpm1_f32(const float* in, float* out, std::size_t n);
+LUCID_INTERNAL void vexpm1_f64(const double* in, double* out, std::size_t n);
+
 // Single-precision Gauss error function.
 //
 // Computes $\text{out}_i = \mathrm{erf}(\text{in}_i)$ via ``vverff``, where

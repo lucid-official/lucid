@@ -99,12 +99,16 @@ TensorImplPtr LeakyReluBackward::grad_formula_impl(const TensorImplPtr& g,
     return zero_derivative_through(mul_op(g, slope), x);
 }
 
-// softplus'(x) = sigmoid(beta * x); the threshold branch is linear, and
-// its derivative is 1, which is what sigmoid already tends to there.
+// softplus'(x) = sigmoid(x), written as 1 - sigmoid(-x) where x > 0.  The
+// value is the same; its derivative is not: ``z (1 - z)`` from a z rounded to
+// 1 is 0 from x = 17 on in float32, so each side takes the sigmoid that stays
+// small.  Only the graph path (``create_graph``) pays for the second one.
 TensorImplPtr SoftplusBackward::grad_formula_impl(const TensorImplPtr& g,
                                                   const TensorImplPtr& x,
                                                   const TensorImplPtr&) {
-    return mul_op(g, sigmoid_op(x));
+    auto positive = greater_op(x, zeros_like_op(x));
+    auto mirrored = sub_op(ones_like_op(x), sigmoid_op(neg_op(x)));
+    return mul_op(g, where_op(positive, mirrored, sigmoid_op(x)));
 }
 
 // elu'(x) = 1 for x > 0, and alpha*exp(x) elsewhere.

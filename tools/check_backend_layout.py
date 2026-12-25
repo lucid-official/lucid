@@ -147,8 +147,8 @@ CPU_LIBM_ALLOWLIST: dict[tuple[str, str], tuple[int, str]] = {
         "gelu_exact / gelu_exact_backward F64 branch (Accelerate has no double vForce erf)",
     ),
     ("lucid/_C/backend/cpu/methods/Activation.cpp", "exp"): (
-        13,
-        "silu_backward (2), gelu_exact_backward F64 (1), softplus (2), elu/elu_backward (4), selu/selu_backward (4)",
+        9,
+        "silu_backward (2), gelu_exact_backward F64 (1), softplus (2), elu_backward (2), selu_backward (2)",
     ),
     ("lucid/_C/backend/cpu/methods/Loss.cpp", "exp"): (
         5,

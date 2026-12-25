@@ -988,8 +988,10 @@ def logsigmoid(input: Tensor) -> Tensor:
     _refuse("logsigmoid", input)  # ahead of the negation, which refuses bool in its own name
     # No autocast row, as the reference's log_sigmoid has none; softplus's FP32
     # Metal row must not apply inside it.
+    # An infinite threshold takes the engine kernel at every input: past the
+    # default 20, ``softplus`` is the identity and the second derivative 0.
     with _autocast_suspended(_unwrap(input).device):
-        return -softplus(-input)
+        return -softplus(-input, threshold=math.inf)
 
 
 def softsign(input: Tensor) -> Tensor:
