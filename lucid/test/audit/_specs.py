@@ -1116,7 +1116,7 @@ _FAMILIES: list[tuple[str, Callable[[str, str], Iterator[Call]]]] = [
         _indexing,
     ),
     (
-        r"^(broadcast_to|expand|as_strided|permute|moveaxis|movedim|swapaxes|swapdims|tile|"
+        r"^(broadcast_to|expand|as_strided|permute|moveaxis|movedim|swapaxes|swapdims|transpose|tile|"
         r"repeat|roll|unflatten|unfold|dsplit|hsplit|vsplit|tensor_split|view)$",
         _shape_with_args,
     ),
