@@ -96,8 +96,6 @@ _.decoder_attentions  # Seq2SeqLMOutput field in lucid/models/_output.py
 _.encoder_attentions  # Seq2SeqLMOutput field in lucid/models/_output.py
 _.overshoot_kl_loss  # PlaNetOutput field in lucid/models/generative/planet/_model.py
 _.overshoot_reward_loss  # PlaNetOutput field in lucid/models/generative/planet/_model.py
-_.class_queries_logits  # MaskFormerOutput field in lucid/models/vision/maskformer/_model.py
-_.masks_queries_logits  # MaskFormerOutput field in lucid/models/vision/maskformer/_model.py
 _.short_context  # VJEPAPredictorOutput field in lucid/models/vision/vjepa/_model.py
 _.short_targets  # VJEPAPredictorOutput field in lucid/models/vision/vjepa/_model.py
 _.long_context  # VJEPAPredictorOutput field in lucid/models/vision/vjepa/_model.py
