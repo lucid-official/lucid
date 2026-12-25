@@ -66,6 +66,24 @@ inline ::mlx::core::Shape to_mlx(const Shape& shape) {
     return ::mlx::core::Shape(shape.begin(), shape.end());
 }
 
+// The elements of ``a``, row-major, on one axis of ``dt``: the one way to
+// reinterpret them when ``dt`` may be narrower than ``a``'s element.
+//
+// MLX counts an axis of length one as contiguous at any stride, and ``view``
+// keeps that stride on the lanes it splits the element into.  On one element
+// broadcast from a scalar (stride 0) every lane then read the first, so the
+// imaginary part answered the real one.  ``contiguous`` is a no-op there
+// (the flags already claim it), so the unit stride is stated instead; the
+// buffer holds the lanes in order, and nothing is copied.
+inline ::mlx::core::array flat_view(const ::mlx::core::array& a, ::mlx::core::Dtype dt) {
+    namespace mx = ::mlx::core;
+    const mx::array flat = mx::flatten(a);
+    mx::array lanes = mx::view(flat, dt);
+    if (flat.size() != 1 || dt.size() >= flat.itemsize())
+        return lanes;
+    return mx::as_strided(lanes, lanes.shape(), mx::Strides{1}, 0);
+}
+
 // The member's elements, as a row-contiguous array of its shape.
 inline ::mlx::core::array read(const ::mlx::core::array& root, const Geometry& g) {
     namespace mx = ::mlx::core;
@@ -278,7 +296,7 @@ inline ::mlx::core::array read(const ::mlx::core::array& root,
     if (shape_numel(shape) == 0)
         return mx::zeros(to_mlx(shape), dt);
     if (root.itemsize() > elem) {
-        const mx::array r = mx::view(mx::flatten(root), dt);
+        const mx::array r = flat_view(root, dt);
         return read(r, Geometry(shape, byte_stride, byte_offset, elem));
     }
     const Geometry g_lane = lane_geometry(shape, byte_stride, byte_offset, root.itemsize());
@@ -301,14 +319,14 @@ inline ::mlx::core::array write(const ::mlx::core::array& root,
     if (shape_numel(shape) == 0)
         return root;
     if (root.itemsize() > elem) {
-        const mx::array r = mx::view(mx::flatten(root), value.dtype());
+        const mx::array r = flat_view(root, value.dtype());
         const mx::array next =
             mx::contiguous(write(r, value, Geometry(shape, byte_stride, byte_offset, elem)));
         return mx::reshape(mx::view(next, root.dtype()), root.shape());
     }
     const Geometry g_lane = lane_geometry(shape, byte_stride, byte_offset, root.itemsize());
     const mx::array flat_val = mx::contiguous(mx::flatten(value));
-    const mx::array val_lane = mx::reshape(mx::view(flat_val, root.dtype()), to_mlx(g_lane.shape));
+    const mx::array val_lane = mx::reshape(flat_view(flat_val, root.dtype()), to_mlx(g_lane.shape));
     return write(root, val_lane, g_lane);
 }
 

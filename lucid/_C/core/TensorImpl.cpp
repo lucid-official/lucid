@@ -1238,10 +1238,10 @@ Storage& TensorImpl::mutable_storage() {
     check_wholesale_writable("mutable_storage");
     auto& root = std::get<GpuStorage>(*family_->root);
     if (root.arr && root.dtype != meta_.dtype) {
-        root.arr = gpu::wrap_mlx_array(::mlx::core::view(::mlx::core::flatten(*root.arr),
-                                                         gpu::to_mlx_dtype(meta_.dtype)),
-                                       meta_.dtype)
-                       .arr;
+        root.arr =
+            gpu::wrap_mlx_array(gpu_strided::flat_view(*root.arr, gpu::to_mlx_dtype(meta_.dtype)),
+                                meta_.dtype)
+                .arr;
         root.dtype = meta_.dtype;
     }
     if (root.arr &&
