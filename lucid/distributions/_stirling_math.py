@@ -131,9 +131,8 @@ _RECUR_TO_32, _RECUR_TO_64 = 6.0, 10.0
 _ENTROPY_FROM = 4.0
 
 # The slope of ``S`` for ``z >= 1``: ``D(z) = u^2 Q(u)`` with ``u = 1/z``, one polynomial (lowest
-# power first, fitted at 60 digits).  Float32's covers all of ``(0, 1]`` (weighted for value and derivative: under an epsilon of the
-# slope and of its derivative that they are added to);
-# float64's covers ``[0.1, 1]`` (about an epsilon, its derivative 4; written in ``v = u - 0.5``)
+# power first, fitted at 60 digits).  Float32's covers all of ``(0, 1]``, weighted for value and
+# derivative: each is under an epsilon of what it is added to.  Float64's covers ``[0.1, 1]`` (about an epsilon, its derivative 4; written in ``v = u - 0.5``)
 # and the asymptotic series takes over beyond ``z = 10``.
 _D_POLY_32: tuple[float, ...] = (
     0.0833305418,
@@ -620,7 +619,8 @@ class _Stirling:
         """``lgamma`` of the ``K`` components and of the total, in one pass.
 
         A component of a ``big`` lane that is ``>= _SERIES_FROM`` (or, ``wide``, too small for
-        its reciprocal) reads no ``lgamma`` and holds 1 here; every other component is its own raw value: a small one of a centred lane
+        its reciprocal) reads no ``lgamma`` and holds 1 here; every other component is its own raw
+        value: a small one of a centred lane
         (whose remainder is ``lgamma - closed part``) and every one of a plain lane (whose log-beta
         is the plain ``lgamma`` sum) share the one pass.  The total of a plain lane is the last row
         (a ``big`` lane holds 1: its remainder is the polynomial).
