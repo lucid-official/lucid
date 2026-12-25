@@ -1,7 +1,9 @@
 """Window functions for spectral analysis (``lucid.signal.windows``).
 
 All twelve windows are pure-Python composites built on ``lucid.arange`` and
-elementwise math — no numpy, no engine work.  Each window is parameterised
+elementwise math — no numpy, no engine work.  They are computed in float64 on
+the CPU and rounded once to the requested dtype, so every sample is the
+nearest representable value but for near-ties.  Each window is parameterised
 by ``M`` (the window length, must be ``>= 0``) plus a few shape-specific
 hyperparameters.
 
@@ -39,13 +41,16 @@ if TYPE_CHECKING:
 # ── shared helpers ─────────────────────────────────────────────────────────
 
 
-def _ramp(M: int, *, dtype: DTypeLike, device: DeviceLike) -> Tensor:
-    """``arange(M)`` cast to a F32 (default) ramp.
+def _ramp(M: int) -> Tensor:
+    """``arange(M)`` in float64 on the CPU, where every window is computed.
 
-    Pulled out as a helper because every window starts from this index
-    vector and threads ``dtype`` / ``device`` through identically.
+    Evaluated in the window's own dtype the arguments are rounded before the
+    cosine or the power sees them (7000 ulp near a zero of float32's cosine
+    window); computed in float64 and rounded once by :func:`_finish`, a sample
+    is the nearest value of ``dtype`` but for near-ties.  The CPU because the
+    GPU stream has no float64.
     """
-    return lucid.arange(0.0, float(M), 1.0, dtype=dtype, device=device)
+    return lucid.arange(0.0, float(M), 1.0, dtype=lucid.float64, device="cpu")
 
 
 def _length_for_sym(M: int, sym: bool) -> int:
@@ -90,10 +95,23 @@ def _degenerate(
     return None
 
 
-def _trim(window: Tensor, M: int, sym: bool, requires_grad: bool = False) -> Tensor:
-    """Drop the last sample when ``sym=False`` so the periodic form has the
-    user-requested length ``M``."""
+def _finish(
+    window: Tensor,
+    M: int,
+    sym: bool,
+    dtype: DTypeLike,
+    device: DeviceLike,
+    requires_grad: bool,
+) -> Tensor:
+    """Turn the float64 working window into the one asked for.
+
+    Drops the last sample when ``sym=False`` so the periodic form has the
+    user-requested length ``M``, rounds to ``dtype`` and then moves to
+    ``device``, in that order since the GPU takes no float64.
+    """
     out = window if sym else window[:M]
+    out = out.to(dtype=lucid.get_default_dtype() if dtype is None else dtype)
+    out = out.to(device=lucid.get_default_device() if device is None else device)
     return out.requires_grad_(True) if requires_grad else out
 
 
@@ -165,9 +183,9 @@ def bartlett(
     if degenerate is not None:
         return degenerate
     N = _length_for_sym(M, sym)
-    n = _ramp(N, dtype=dtype, device=device)
+    n = _ramp(N)
     w = 1.0 - lucid.abs(2.0 * n / float(N - 1) - 1.0)
-    return _trim(w, M, sym, requires_grad)
+    return _finish(w, M, sym, dtype, device, requires_grad)
 
 
 def cosine(
@@ -230,9 +248,9 @@ def cosine(
     if degenerate is not None:
         return degenerate
     N = _length_for_sym(M, sym)
-    n = _ramp(N, dtype=dtype, device=device)
+    n = _ramp(N)
     w = lucid.sin(math.pi * (n + 0.5) / float(N))
-    return _trim(w, M, sym, requires_grad)
+    return _finish(w, M, sym, dtype, device, requires_grad)
 
 
 def hann(
@@ -436,9 +454,11 @@ def general_hamming(
     if degenerate is not None:
         return degenerate
     N = _length_for_sym(M, sym)
-    n = _ramp(N, dtype=dtype, device=device)
+    n = _ramp(N)
+    if isinstance(alpha, lucid.Tensor):  # keeps its gradient through the move
+        alpha = alpha.to(device="cpu").to(dtype=lucid.float64)
     w = alpha - (1.0 - alpha) * lucid.cos(2.0 * math.pi * n / float(N - 1))
-    return _trim(w, M, sym, requires_grad)
+    return _finish(w, M, sym, dtype, device, requires_grad)
 
 
 # ── multi-term cosine windows ──────────────────────────────────────────────
@@ -513,14 +533,14 @@ def general_cosine(
     if degenerate is not None:
         return degenerate
     N = _length_for_sym(M, sym)
-    n = _ramp(N, dtype=dtype, device=device)
+    n = _ramp(N)
     base = 2.0 * math.pi * n / float(N - 1)
     w = lucid.full_like(n, float(a[0]))
     sign = -1.0
     for k in range(1, len(a)):
         w = w + sign * float(a[k]) * lucid.cos(float(k) * base)
         sign = -sign
-    return _trim(w, M, sym, requires_grad)
+    return _finish(w, M, sym, dtype, device, requires_grad)
 
 
 def blackman(
@@ -733,10 +753,10 @@ def gaussian(
     if degenerate is not None:
         return degenerate
     N = _length_for_sym(M, sym)
-    n = _ramp(N, dtype=dtype, device=device)
+    n = _ramp(N)
     centred = n - 0.5 * float(N - 1)
     w = lucid.exp(-0.5 * (centred / float(std)) ** 2)
-    return _trim(w, M, sym, requires_grad)
+    return _finish(w, M, sym, dtype, device, requires_grad)
 
 
 @number_arguments("p", "sig")
@@ -809,11 +829,11 @@ def general_gaussian(
     if degenerate is not None:
         return degenerate
     N = _length_for_sym(M, sym)
-    n = _ramp(N, dtype=dtype, device=device)
+    n = _ramp(N)
     centred = lucid.abs(n - 0.5 * float(N - 1))
     twop = 2.0 * float(p)
     w = lucid.exp(-0.5 * (centred**twop) / (float(sig) ** twop))
-    return _trim(w, M, sym, requires_grad)
+    return _finish(w, M, sym, dtype, device, requires_grad)
 
 
 # ── exponential window ────────────────────────────────────────────────────
@@ -892,9 +912,9 @@ def exponential(
     N = _length_for_sym(M, sym)
     if center is None:
         center = 0.5 * float(N - 1)
-    n = _ramp(N, dtype=dtype, device=device)
+    n = _ramp(N)
     w = lucid.exp(-lucid.abs(n - float(center)) / float(tau))
-    return _trim(w, M, sym, requires_grad)
+    return _finish(w, M, sym, dtype, device, requires_grad)
 
 
 # ── Kaiser window — uses the modified Bessel function I0 ───────────────────
@@ -971,17 +991,17 @@ def kaiser(
     if degenerate is not None:
         return degenerate
     N = _length_for_sym(M, sym)
-    n = _ramp(N, dtype=dtype, device=device)
+    n = _ramp(N)
     arg = n * (2.0 / float(N - 1)) - 1.0
     radical = lucid.sqrt(lucid.clip(1.0 - arg * arg, 0.0, 1.0))
     beta_f = float(beta)
     if beta_f == 0.0:
         w = lucid.ones_like(radical)
-        return _trim(w, M, sym, requires_grad)
+        return _finish(w, M, sym, dtype, device, requires_grad)
     num = lucid.i0(beta_f * radical)
     denom = _i0_scalar(beta_f, n.dtype)
     w = num * (1.0 / denom)
-    return _trim(w, M, sym, requires_grad)
+    return _finish(w, M, sym, dtype, device, requires_grad)
 
 
 __all__ = [

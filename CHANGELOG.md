@@ -660,6 +660,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - keep float64 erfc to a few ulp on [0.5, 3) (LCD-1032)
 
+- round windows once; linspace takes complex ends (LCD-1177)
+
 ### Added
 
 - `sigmoid` and `silu` take complex64 and complex128 (Metal: complex64), with gradients. `sigmoid` stays finite for a large real part of either sign (LCD-1150).

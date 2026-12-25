@@ -697,7 +697,11 @@ def arange(
 
 
 def _refuse_sequence_ends(
-    dtype: _C_engine.Dtype, start: float, end: float, count: int, base: float | None = None
+    dtype: _C_engine.Dtype,
+    start: complex,
+    end: complex,
+    count: int,
+    base: float | None = None,
 ) -> None:
     r"""Refuse the ends of a ``count``-point sequence that ``dtype`` cannot hold.
 
@@ -713,10 +717,39 @@ def _refuse_sequence_ends(
         point = _python_scalar(start)
         if base is not None:
             try:
-                point = math.pow(base, start)
+                point = math.pow(base, start.real)
             except (OverflowError, ValueError):
                 point = math.inf  # no finite value: only an integer dtype refuses it
         cast_scalar(dtype, point, read=ScalarRead.ASSIGN)
+
+
+def _complex_linspace(
+    start: complex,
+    end: complex,
+    count: int,
+    requested: DTypeLike,
+    dtype: _C_engine.Dtype,
+    device: _C_engine.Device,
+) -> _C_engine.TensorImpl:
+    """``linspace`` between complex ends, one real sequence for each lane.
+
+    The engine takes real ends.  Its complex sequence of them rounds after
+    every operation in the component's width, which is what the reference
+    does to each lane of a complex one.  With no ``requested`` dtype the
+    result takes the complex width of the default ``dtype``.
+    """
+    if requested is None:
+        dtype = _C_engine.C128 if dtype == _C_engine.F64 else _C_engine.C64
+    elif dtype not in (_C_engine.C64, _C_engine.C128):
+        raise _C_engine.DtypeMismatch(
+            f"linspace: complex ends need a complex dtype, got {requested}"
+        )
+    _refuse_sequence_ends(dtype, start, end, count)
+    re, im = (
+        _C_engine.real(_C_engine.linspace(lo, hi, count, dtype, device))
+        for lo, hi in ((start.real, end.real), (start.imag, end.imag))
+    )
+    return _C_engine.complex(re, im)
 
 
 def linspace(
@@ -747,17 +780,21 @@ def linspace(
 
     Parameters
     ----------
-    start : float
+    start : float or complex
         Starting value of the sequence (inclusive).
-    end : float
-        Ending value of the sequence (inclusive).
+    end : float or complex
+        Ending value of the sequence (inclusive).  If either end is complex
+        the result is, and each of its parts is a sequence of its own.
     steps : int
         Number of evenly spaced samples.  Must be $\geq 1$.
         When ``steps = 1`` the output contains only ``start``.
     dtype : lucid.dtype, optional
-        Scalar data type.  Defaults to the global default float dtype.
+        Scalar data type.  Defaults to the global default float dtype, and for
+        complex ends to the complex dtype of its width (``complex64``, or
+        ``complex128`` under a ``float64`` default).
     device : str or lucid.device, optional
-        Target device — ``"cpu"`` or ``"metal"``.
+        Target device — ``"cpu"`` or ``"metal"``; the latter has ``complex64``
+        only.
     requires_grad : bool, optional
         If ``True``, the samples form a leaf tensor that autograd tracks.
         Default: ``False``.
@@ -772,6 +809,7 @@ def linspace(
     RuntimeError
         An end has no value in ``dtype`` (past its range, or inf / NaN for an
         integer).  A single point reads only ``start``; a half takes any.
+        Or an end is complex and ``dtype`` is not.
 
     Notes
     -----
@@ -787,14 +825,7 @@ def linspace(
     so the output satisfies $x_{\texttt{steps}-1} = \texttt{end}$ to
     within floating-point precision.
 
-    For frequency grids in signal processing the common pattern is:
-
-    .. math::
-
-        f_k = \frac{k}{N} \cdot f_s, \quad k = 0, \ldots, N-1
-
-    which can be constructed as ``linspace(0, fs, N, endpoint=False)``
-    (use ``arange(N) / N * fs`` for the half-open variant).
+    For a half-open frequency grid use ``arange(N) / N * fs``.
 
     Examples
     --------
@@ -815,8 +846,12 @@ def linspace(
     """
     _dt, _dev, _rg = normalize_factory_kwargs(dtype, device, requires_grad)
     count = _as_int("linspace", "steps", steps)
-    _refuse_sequence_ends(_dt, start, end, count)
-    return _wrap(_leaf(_C_engine.linspace(start, end, count, _dt, _dev), _rg))
+    lo, hi = _python_scalar(start), _python_scalar(end)
+    if isinstance(lo, complex) or isinstance(hi, complex):
+        impl = _complex_linspace(lo, hi, count, dtype, _dt, _dev)
+        return _wrap(_leaf(impl, _rg))
+    _refuse_sequence_ends(_dt, lo, hi, count)
+    return _wrap(_leaf(_C_engine.linspace(lo, hi, count, _dt, _dev), _rg))
 
 
 def zeros_like(
