@@ -17,6 +17,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A `lucid.compile` program given a complex64 operand no longer aborts the process. It did for `cumsum`, `cumprod`, `sort`, `argsort`, `topk`, `tile`, `Tensor.repeat`, `scatter`, pooling, and group and batch normalization. Others compiled to a different answer from eager (`clamp`, `tanh`, `div`, `log`, `sqrt` and more). Such a call now runs eagerly, with the usual fallback warning (LCD-1181).
+
+- A compiled training step whose gradient crosses a complex value runs eagerly. One case, a cast to real, compiled to a wrong gradient. `compiled_step`, which has no eager fallback, raises for such a model (LCD-1181).
+
+- `nn.functional.linear` takes complex operands on the CPU, forward and backward (LCD-1150).
+
+- `PeftModel.generate` on an X-LoRA model works with the default arguments, where it raised `ValueError` after the first step. It runs without a KV cache, whatever `use_cache` says (LCD-968).
+
 - A dilated max pool window that holds no input element answers `-inf` with index `-1`, instead of a value from elsewhere in the input. CPU max pooling of `int64` keeps every bit of a value above 2**53 (LCD-1164).
 
 - `linalg.ldl_solve`, `lu_solve`, `solve`, `solve_ex`, `lstsq` and `multi_dot` refuse a wrong operand with the reference's exception class and wording, in its order of checks. `lu_solve` with a 0-d or 1-D factor no longer raises a raw `IndexError` (LCD-1092, LCD-1093, LCD-1096, LCD-1097).
@@ -640,17 +648,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - A complex `masked_fill` value tensor, complex bounds of `hardtanh_` and `rrelu`, a complex number scattered through an empty index, and `softplus` on a bool tensor answer or refuse as the reference does (LCD-1174)
 
-- refuse complex where the reference has no kernel (LCD-1150)
-
-- refuse a complex operand a lowering is not proven for
-
-- match the complex allow-list to what eager now refuses
-
-- convert_adapters reads through _adapter_reading (LCD-968)
-
-- give the owed members the reference's meanings (LCD-968)
-
 ### Added
+
+- `sigmoid` and `silu` take complex64 and complex128 (Metal: complex64), with gradients. `sigmoid` stays finite for a large real part of either sign (LCD-1150).
+
+- `lucid.peft` has the reference members it still lacked: `CPTEmbedding.set_updated_tokens`, `get_epsilon`, `get_projection` and `calculate_loss`; `CartridgeEncoder.embedding`; `AdaLoraModel.resize_state_dict_by_rank_pattern`; `subtract_mutated_init` on the LoRA and AdaLoRA tuners; `PolyModel.generate` and `XLoraModel.generate`; and `prepare_inputs_for_generation` on the causal and sequence-to-sequence wrappers (LCD-968).
 
 - `quantile` and `nanquantile` differentiate a `q` tensor that requires grad. Only `"linear"` depends on it; the other rules leave `q.grad` as `None` (LCD-1176).
 
@@ -789,22 +791,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `lucid.lerp`, `Tensor.lerp` and `lerp_` take complex tensors, on CPU and Metal, with a real or complex number as the weight or a complex weight tensor. The form is chosen by the weight's magnitude, and the gradient conjugates the coefficient (LCD-1079).
 
-- complex sigmoid and CPU complex linear (LCD-1150)
-
-- complex silu as x * sigmoid(x) on both devices
-
-- CPTEmbedding helper members (LCD-968)
-
-- CartridgeEncoder.embedding (LCD-968)
-
-- AdaLoraModel.resize_state_dict_by_rank_pattern (LCD-968)
-
-- subtract_mutated_init on the LoRA-family tuners (LCD-968)
-
-- generate on PolyModel and XLoraModel (LCD-968)
-
-- prepare_inputs_for_generation on the LM wrappers (LCD-968)
-
 ### Performance
 
 - `max_pool{1,2,3}d` with a dilation or `return_indices=True` runs in one engine kernel instead of a composite of windows. On an M4 Max the forward of a dilated 2-D pool goes from 36.7 to 0.37 ms on Metal and from 35.6 to 1.4 ms on the CPU; with indices the CPU goes from 55.6 to 3.1 ms (LCD-1164).
@@ -888,6 +874,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Behaviour change:** a complex operand raises `NotImplementedError` in `relu`, `relu6`, `leaky_relu`, `elu`, `celu`, `selu`, `mish`, `hardswish`, `hardsigmoid`, `rrelu`, `prelu`, `gelu`, `softplus`, `softmax`, `log_softmax`, `softmin`, `round`, `floor`, `ceil`, `trunc`, `sign` and `frac`, on both devices, as in the reference. Metal used to answer most of them (LCD-1150).
+- **Behaviour change:** `prepare_inputs_for_generation` on a PEFT model whose base has no such method raises `NotImplementedError` instead of `AttributeError` (LCD-968).
 - **Behaviour change:** a dilated max pool of an integer 1-D input without `return_indices` is refused, as the plain one is (LCD-1164).
 - **Behaviour change:** `linalg.ldl_solve`, `lu_solve` (adjoint path) and `lstsq` refuse a right-hand side of another dtype. Some shapes used to be answered (LCD-1096, LCD-1097).
 - **Behaviour change:** `linalg.inv` and `inv_ex` refuse an empty non-square matrix, `multi_dot` refuses operands of more than two dimensions, and `lu_solve` refuses unbatched pivots beside a batched factor on the adjoint path (LCD-1117).
@@ -1044,8 +1032,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Behaviour change:** Swin's patch-embedding stem zero-pads right and bottom when height or width is not a multiple of `patch_size`, matching the `transformers` reference instead of silently dropping border pixels; inputs already on the patch grid are bit-identical (LCD-1115).
 - JEPA and CLIP configs use the shared range checks
 - The backward of `linalg.eig` and `eigvals` forms its complex products with one `matmul` each instead of four real products. The whole backward is 6–22% faster on the CPU (n = 2: 332 → 258 µs, n = 64: 1833 → 1725 µs) and 5–12% on Metal (LCD-1079).
-- drop the _adapter_reading split (LCD-968)
-
 ---
 
 ## [3.16.4] — 2026-11-07
