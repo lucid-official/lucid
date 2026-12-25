@@ -674,15 +674,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `kl_divergence` between distant Beta or Dirichlet laws keeps its digits when the first law's total is large, and is never negative. In float32, `KL(Beta(1355809.49, 1752978.19) || Beta(1.2698, 1.9444))` was 5.375 for 6.4976. The Gamma KL of a large first shape against a small second one is in range too (LCD-1190).
 
-- document every public function and method at runtime
+- `help()` shows the documentation of every public function and `Tensor` method. 171 functions, `sum` among them, and 120 methods had an empty `__doc__` at run time. Runtime text and type stubs are now one text. Several statements in it were wrong and are corrected: `repeat` repeats elements, `kthvalue` returns values and indices, and many examples showed output that did not match (LCD-1187).
 
-- linspace takes complex ends; no stray indent in stub docstrings
+- `trapezoid` of zero samples keeps an integer `y`'s dtype. `trapezoid` and `cumulative_trapezoid` check the dimension and the bool dtypes in the reference's order (LCD-1184).
 
-- refuse ints past int64 with ValueError (LCD-1184)
-
-- finish the operand rules for complex, 0-d and empty (LCD-1184)
+- `lucid.tensor` of a very large Python int with a floating or bool dtype answers, or raises `OverflowError`, where it leaked `struct.error` (LCD-1184).
 
 ### Added
+
+- `multi_margin_loss` and `multilabel_margin_loss` take a 0-d input, one sample of one class. `poisson_nll_loss(full=True)` takes a complex input beside a real target (LCD-1184).
+
+- Documentation for 19 public functions that had none anywhere, among them `softmax`, `abs`, `pow` and `round`. An alias such as `lucid.multiply` shows the text of the op it names (LCD-1187).
 
 - `lucid.linspace` takes complex ends and answers a complex tensor (LCD-1177).
 
@@ -913,6 +915,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The zoo's accept-side config guard (`test_the_zoo_matrix_shrunken_config_is_not_refused`) replays the compile-matrix shrink over every registered default in every domain, not only vision (LCD-1113).
 
 ### Changed
+
+- **Behaviour change:** a Python int outside int64 assigned into a tensor (`x[0] = 2**63`), or given to an integer `lucid.tensor` or `full`, raises `ValueError`. It raised `OverflowError` or was stored as another number (LCD-1184).
+
+- **Behaviour change:** a complex operand given to a loss or a real-variable special function with no complex kernel raises `NotImplementedError` instead of `TypeError` (LCD-1184).
 
 - **Behaviour change:** `atan2` of a complex operand raises `NotImplementedError`, as in the reference. It returned meaningless values (LCD-1182).
 
