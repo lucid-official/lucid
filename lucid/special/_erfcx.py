@@ -36,7 +36,7 @@ class _Erfcx(lucid.autograd.Function):
     and 0 instead.
     """
 
-    _trace_form = staticmethod(_plain_erfcx)
+    _traced_backward = True
 
     @override
     @staticmethod

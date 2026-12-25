@@ -147,7 +147,7 @@ class _HalfLineEdge(Function):
     would put a NaN into the gradient of every *valid* point.
     """
 
-    _trace_form = staticmethod(_edge_value)
+    _traced_backward = True
 
     @override
     @staticmethod
@@ -360,7 +360,7 @@ class _I0(Function):
     the slope is ``inf``, as the value is.  ``I1`` is the one term.
     """
 
-    _trace_form = staticmethod(_i0_value)
+    _traced_backward = True
 
     @override
     @staticmethod

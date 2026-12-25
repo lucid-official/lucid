@@ -162,7 +162,7 @@ class _Ndtri(lucid.autograd.Function):
     it gave 0 at all of them.
     """
 
-    _trace_form = staticmethod(_ndtri_value)
+    _traced_backward = True
 
     @override
     @staticmethod

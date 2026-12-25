@@ -36,7 +36,7 @@ class _Entr(lucid.autograd.Function):
     follow.
     """
 
-    _trace_form = staticmethod(_plain_entr)
+    _traced_backward = True
 
     @override
     @staticmethod

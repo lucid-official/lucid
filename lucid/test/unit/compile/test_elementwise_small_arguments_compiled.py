@@ -10,6 +10,7 @@ A new emitter under ``OpEmitters/elementwise`` fails ``test_every_emitter_is_lis
 until it has a case here or a reason not to.
 """
 
+import ast
 import math
 import re
 import warnings
@@ -22,8 +23,11 @@ import pytest
 import lucid
 import lucid.nn as nn
 import lucid.nn.functional as F
+from lucid.autograd import checkpoint
 from lucid.compile import make_step
 from lucid.compile._core.fallback import CompileFallbackWarning
+from lucid.distributions import _stirling_math as _stirling
+from lucid.quantization import fake_quantize
 
 _MAGNITUDES = (
     1e-30,
@@ -69,6 +73,7 @@ _DTYPES = (
 )
 
 _Fn = Callable[[lucid.Tensor], lucid.Tensor]
+_Fn2 = Callable[[lucid.Tensor, lucid.Tensor], lucid.Tensor]
 
 
 @dataclass(frozen=True)
@@ -308,89 +313,285 @@ _EDGES = (
     *(sign * m for m in (1.0, 1.0 + _NEXT, 1.0 - _NEXT, 2.0) for sign in (1.0, -1.0)),
 )
 
-_EDGE_FNS: dict[str, _Fn] = {
-    "asinh": lucid.asinh,
-    "acosh": lucid.acosh,
-    "atanh": lucid.atanh,
-    "arcsin": lucid.arcsin,
-    "arccos": lucid.arccos,
-    "log": lucid.log,
-    "log1p": lucid.log1p,
-    "log2": lucid.log2,
-    "log10": lucid.log10,
-    "sqrt": lucid.sqrt,
-    "rsqrt": lucid.rsqrt,
-    "reciprocal": lucid.reciprocal,
-    "tan": lucid.tan,
-    "erfinv": lucid.erfinv,
-    "logit": lucid.logit,
-    "xlogy_x": lambda t: lucid.xlogy(t, 2.0),
-    "xlogy_y": lambda t: lucid.xlogy(2.0, t),
-    "xlogy_zero": lambda t: lucid.xlogy(0.0, t),
-    "digamma": lucid.digamma,
-    "lgamma": lucid.lgamma,
+
+def _total(out: lucid.Tensor, _: lucid.Tensor) -> lucid.Tensor:
+    return out.abs().sum()
+
+
+@dataclass(frozen=True)
+class _Edge:
+    fn: _Fn
+    # None is ``_EDGES`` in the dtype under test; complex and matrix operands
+    # give their own, in single precision only.
+    points: tuple[complex, ...] | tuple[tuple[float, ...], ...] | None = None
+    # A complex operand makes the step run eagerly.
+    compiles: bool = True
+
+
+_CPOINTS = (
+    complex(math.nan, 0.0),
+    complex(math.inf, 0.0),
+    complex(-math.inf, 0.0),
+    1.0 + 0j,
+    -1.0 + 0j,
+    0j,
+    1j,
+    -1j,
+    2.0 + 1j,
+)
+# Finite: a NaN or an infinity fed to a factorisation is a different question,
+# and not one an abort in a test process should answer.
+_SPD = ((4.0, 1.0, 1.0), (1.0, 3.0, -1.0), (1.0, -1.0, 2.0))
+
+
+def _written_in_place(t: lucid.Tensor) -> lucid.Tensor:
+    y = t * 1.0
+    y[0] = y[1] * 2.0
+    return y
+
+
+def _complex_edge(fn: _Fn) -> _Edge:
+    return _Edge(fn, points=_CPOINTS, compiles=False)
+
+
+def _matrix_edge(fn: _Fn) -> _Edge:
+    return _Edge(fn, points=_SPD)
+
+
+_EDGE_CASES: dict[str, _Edge] = {
+    "asinh": _Edge(lucid.asinh),
+    "acosh": _Edge(lucid.acosh),
+    "atanh": _Edge(lucid.atanh),
+    "arcsin": _Edge(lucid.arcsin),
+    "arccos": _Edge(lucid.arccos),
+    "log": _Edge(lucid.log),
+    "log1p": _Edge(lucid.log1p),
+    "log2": _Edge(lucid.log2),
+    "log10": _Edge(lucid.log10),
+    "sqrt": _Edge(lucid.sqrt),
+    "rsqrt": _Edge(lucid.rsqrt),
+    "reciprocal": _Edge(lucid.reciprocal),
+    "tan": _Edge(lucid.tan),
+    "erfinv": _Edge(lucid.erfinv),
+    "logit": _Edge(lucid.logit),
+    "xlogy_x": _Edge(lambda t: lucid.xlogy(t, 2.0)),
+    "xlogy_y": _Edge(lambda t: lucid.xlogy(2.0, t)),
+    "xlogy_zero": _Edge(lambda t: lucid.xlogy(0.0, t)),
+    "digamma": _Edge(lucid.digamma),
+    "polygamma": _Edge(lambda t: lucid.special.polygamma(1, t)),
+    "lgamma": _Edge(lucid.lgamma),
+    "i0": _Edge(lucid.i0),
+    "entr": _Edge(lucid.special.entr),
+    "erfcx": _Edge(lucid.special.erfcx),
+    "ndtri": _Edge(lucid.special.ndtri),
+    "bessel_y0": _Edge(lucid.special.bessel_y0),
+    "bessel_y1": _Edge(lucid.special.bessel_y1),
+    "modified_bessel_k0": _Edge(lucid.special.modified_bessel_k0),
+    "modified_bessel_k1": _Edge(lucid.special.modified_bessel_k1),
+    "scaled_modified_bessel_k0": _Edge(lucid.special.scaled_modified_bessel_k0),
+    "scaled_modified_bessel_k1": _Edge(lucid.special.scaled_modified_bessel_k1),
+    "bd0_x": _Edge(lambda t: _stirling._bd0(t, lucid.ones_like(t))),
+    "bd0_m": _Edge(lambda t: _stirling._bd0(lucid.ones_like(t), t)),
+    "stirling_series": _Edge(_stirling._stirling_series),
+    "slope_from_one": _Edge(lambda t: _stirling._slope_from_one(t, t * t, t >= 1.0)),
+    "value_and_slopes": _Edge(
+        lambda t: _stirling._value_and_slopes(2.0 * t, 2.0 * t, t > 0.0, t > 1.0)
+    ),
+    "trunc_quotient": _Edge(lambda t: lucid.div(t, 0.7, rounding_mode="trunc")),
+    "round_decimals": _Edge(lambda t: lucid.round(t, decimals=2)),
+    "lerp": _Edge(lambda t: lucid.lerp(t, t * 0.0 + 1.0, 0.5)),
+    "snapshot": _Edge(_written_in_place),
+    "overwritten": _Edge(lambda t: (t * 1.0).copy_(t * t)),
+    "checkpoint": _Edge(lambda t: checkpoint(lucid.sqrt, t, use_reentrant=False)),
+    "fake_quantize": _Edge(lambda t: fake_quantize(t, 0.01, 0, -128, 127)),
+    "sgn": _complex_edge(lucid.sgn),
+    "angle": _complex_edge(lucid.angle),
+    "complex_power": _complex_edge(lambda t: t**0.5),
+    "complex_exp2": _complex_edge(lucid.exp2),
+    "complex_expm1": _complex_edge(lucid.expm1),
+    "complex_log10": _complex_edge(lucid.log10),
+    "complex_log1p": _complex_edge(lucid.log1p),
+    "complex_sinc": _complex_edge(lucid.sinc),
+    "matrix_power_zero": _matrix_edge(lambda a: lucid.linalg.matrix_power(a, 0) @ a),
+    "cholesky": _matrix_edge(lucid.linalg.cholesky),
+    "svd": _matrix_edge(lambda a: lucid.linalg.svd(a)[1]),
+    "qr": _matrix_edge(lambda a: lucid.linalg.qr(a)[1]),
+    "eigh": _matrix_edge(lambda a: lucid.linalg.eigh(a)[0]),
+    "pinv": _matrix_edge(lucid.linalg.pinv),
+    "slogdet": _matrix_edge(lambda a: lucid.linalg.slogdet(a)[1]),
 }
+
+# Every ``Function`` a compiled step replaces or traces, and the edge cases that
+# reach it; a string is why there is none.
+_FUNCTION_CASES: dict[str, tuple[str, ...] | str] = {
+    "_Asinh": ("asinh",),
+    "_Acosh": ("acosh",),
+    "_Atanh": ("atanh",),
+    "_Entr": ("entr",),
+    "_Erfcx": ("erfcx",),
+    "_Ndtri": ("ndtri",),
+    "_I0": ("i0",),
+    "_HalfLineEdge": (
+        "bessel_y0",
+        "bessel_y1",
+        "modified_bessel_k0",
+        "modified_bessel_k1",
+        "scaled_modified_bessel_k0",
+        "scaled_modified_bessel_k1",
+    ),
+    "_LogGamma": ("lgamma",),
+    "_Polygamma": ("digamma", "polygamma"),
+    "_Bd0": ("bd0_x", "bd0_m"),
+    "_StirlingSeries": ("stirling_series",),
+    "_SlopeFromOne": ("slope_from_one",),
+    "_ValueAndSlopes": ("value_and_slopes",),
+    "_TruncQuotient": ("trunc_quotient",),
+    "_RoundDecimals": ("round_decimals",),
+    "_Lerp": ("lerp",),
+    "_Overwritten": ("overwritten",),
+    "_Snapshot": ("snapshot",),
+    "_CheckpointFn": ("checkpoint",),
+    "_FakeQuantizeAffine": ("fake_quantize",),
+    "_Sgn": ("sgn",),
+    "_Angle": ("angle",),
+    "_ComplexScalarPower": ("complex_power",),
+    "_ComplexExp2": ("complex_exp2",),
+    "_ComplexExpm1": ("complex_expm1",),
+    "_ComplexLog10": ("complex_log10",),
+    "_ComplexLog1p": ("complex_log1p",),
+    "_ComplexSinc": ("complex_sinc",),
+    "_MatrixPowerZero": ("matrix_power_zero",),
+    "_CholeskyAutograd": ("cholesky",),
+    "_SVD": ("svd",),
+    "_QR": ("qr",),
+    "_Eigh": ("eigh",),
+    "_Pinv": ("pinv",),
+    "_SlogdetFromLU": ("slogdet",),
+    "_StandardGamma": "a random draw; compile/_sampler_probes.py compares its law",
+    "_StandardLogGamma": "a random draw; compile/_sampler_probes.py compares its law",
+}
+
+_COMPILE_MARKERS = frozenset({"_trace_form", "_traced_backward", "_exact_derivative"})
+
+
+def _marked_functions() -> set[str]:
+    """The ``Function`` classes of the library that carry a compile marker."""
+    root = Path(__file__).resolve().parents[3]
+    found: set[str] = set()
+    for path in root.rglob("*.py"):
+        if root / "test" in path.parents:
+            continue
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if not isinstance(node, ast.ClassDef):
+                continue
+            bases = {getattr(b, "id", getattr(b, "attr", None)) for b in node.bases}
+            if not bases & {"Function", "_AutogradFunction"}:
+                continue
+            assigned = {
+                t.id
+                for stmt in node.body
+                if isinstance(stmt, (ast.Assign, ast.AnnAssign))
+                for t in (stmt.targets if isinstance(stmt, ast.Assign) else [stmt.target])
+                if isinstance(t, ast.Name)
+            }
+            if assigned & _COMPILE_MARKERS:
+                found.add(node.name)
+    return found
+
+
+def test_every_compile_marked_function_has_an_edge_case() -> None:
+    marked = _marked_functions()
+    assert marked == set(_FUNCTION_CASES), (
+        f"add a case, or a reason: {sorted(marked - set(_FUNCTION_CASES))}; "
+        f"gone: {sorted(set(_FUNCTION_CASES) - marked)}"
+    )
+    named = {c for cases in _FUNCTION_CASES.values() if not isinstance(cases, str) for c in cases}
+    assert not named - set(_EDGE_CASES)
+
 
 # Still different, each a strict xfail so that a fix shows.
 _EDGE_OPEN: dict[tuple[str, str], str] = {
     **{
-        ("lgamma", d): "compiled slope at +-0 is NaN, eager's is -+inf (_LogGamma's trace form)"
+        (name, d): f"LCD-1211: _gamma.py's trace forms ({name}) differ at the poles"
+        for name in ("lgamma", "digamma", "polygamma")
         for d in ("float32", "float16")
     },
     **{
-        ("digamma", d): "compiled slope at -1, -2, -inf is 0, eager's is inf (_Polygamma's form)"
+        (name, d): "LCD-1211: _Bd0's trace form is NaN at the ends of its domain"
+        for name in ("bd0_x", "bd0_m")
         for d in ("float32", "float16")
     },
-    ("erfinv", "float16"): "compiled half-precision slope next to +-1 is 0.6% low",
+    ("erfinv", "float16"): "LCD-1197 found: compiled half-precision slope next to +-1 is 0.6% low",
 }
 
 
 def _edge_params() -> list[object]:
     out: list[object] = []
-    for name in _EDGE_FNS:
-        for dtype in _DTYPES:
+    for name, case in _EDGE_CASES.items():
+        for dtype in _DTYPES if case.points is None else _DTYPES[:1]:
             why = _EDGE_OPEN.get((name, dtype.name))
-            marks = [pytest.mark.xfail(strict=True, reason=f"LCD-1197 found: {why}")] if why else []
+            marks = [pytest.mark.xfail(strict=True, reason=why)] if why else []
             out.append(pytest.param(name, dtype, id=f"{name}-{dtype.name}", marks=marks))
     return out
 
 
-def _compiled_and_eager_gradient(fn: _Fn, x: lucid.Tensor) -> tuple[list[float], list[float]]:
-    ones = lucid.ones(x.shape, dtype=x.dtype, device=x.device)
+def _compiled_and_eager_gradient(
+    fn: _Fn, x: lucid.Tensor, loss: _Fn2 = _weighted_sum, *, compiles: bool = True
+) -> tuple[list[object], list[object]]:
+    ones = lucid.ones(x.shape, dtype=lucid.float32, device=x.device).to(x.dtype)
     eager = _Holds(x.clone(), fn)
-    _weighted_sum(eager(ones), ones).backward()
+    loss(eager(ones), ones).backward()
     model = _Holds(x.clone(), fn)
     with warnings.catch_warnings():
-        warnings.simplefilter("error", CompileFallbackWarning)
-        step = make_step(model, _weighted_sum)
+        if compiles:
+            warnings.simplefilter("error", CompileFallbackWarning)
+        else:
+            warnings.simplefilter("ignore", CompileFallbackWarning)
+        step = make_step(model, loss)
         step(ones, ones).backward()
-    assert not step.eager_only
+    assert bool(step.eager_only) is not compiles
     assert eager.a.grad is not None and model.a.grad is not None
-    return model.a.grad.tolist(), eager.a.grad.tolist()
+    return model.a.grad.flatten().tolist(), eager.a.grad.flatten().tolist()
+
+
+def _agrees_either(got: object, want: object, rtol: float, atol: float, tiny: float) -> bool:
+    if isinstance(got, complex) or isinstance(want, complex):
+        g, w = complex(got), complex(want)  # type: ignore[arg-type]
+        return _agrees(g.real, w.real, rtol, atol, tiny) and _agrees(
+            g.imag, w.imag, rtol, atol, tiny
+        )
+    return _agrees(got, want, rtol, atol, tiny)  # type: ignore[arg-type]
 
 
 @pytest.mark.parametrize(("name", "dtype"), _edge_params())
 def test_compiled_is_eagers_at_the_ends_of_the_domain(
     name: str, dtype: _Dtype, device_gpu_only: str
 ) -> None:
-    fn = _EDGE_FNS[name]
-    x = lucid.tensor(_EDGES, dtype=getattr(lucid, dtype.name), device=device_gpu_only)
-    compiled = lucid.compile(fn)
+    case = _EDGE_CASES[name]
+    if case.points is None:
+        x = lucid.tensor(_EDGES, dtype=getattr(lucid, dtype.name), device=device_gpu_only)
+    else:
+        x = lucid.tensor(case.points, device=device_gpu_only)
+    compiled = lucid.compile(case.fn)
     with lucid.no_grad(), warnings.catch_warnings():
-        warnings.simplefilter("error", CompileFallbackWarning)
-        want = fn(x).tolist()
+        warnings.simplefilter("error" if case.compiles else "ignore", CompileFallbackWarning)
+        want = case.fn(x).flatten().tolist()
         compiled(x)
-        got = compiled(x).tolist()
-    got_grad, want_grad = _compiled_and_eager_gradient(fn, x)
+        got = compiled(x).flatten().tolist()
+    loss = _weighted_sum if case.points is None else _total
+    got_grad, want_grad = _compiled_and_eager_gradient(case.fn, x, loss, compiles=case.compiles)
 
-    atol = 4.0 * dtype.eps
+    # A factorisation's kernels differ in the last bits; a scalar op's do not.
+    matrix = x.ndim == 2
+    rtol = 1e-4 if matrix else dtype.rtol
+    atol = 1e-5 if matrix else 4.0 * dtype.eps
     off = [
-        (what, at, g, w)
+        (what, i, g, w)
         for what, gs, ws in (("value", got, want), ("slope", got_grad, want_grad))
-        for at, g, w in zip(x.tolist(), gs, ws, strict=True)
-        if not _agrees(g, w, dtype.rtol, atol, dtype.smallest_normal)
+        for i, (g, w) in enumerate(zip(gs, ws, strict=True))
+        if not _agrees_either(g, w, rtol, atol, dtype.smallest_normal)
     ]
-    assert not off, f"(which, x, compiled, eager): {off}"
+    assert not off, f"(which, index, compiled, eager): {off}"
 
 
 # The reference's slopes where the closed form leaves the open domain.
