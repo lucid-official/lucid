@@ -14738,7 +14738,8 @@ def trapezoid(y: Tensor, x: Tensor | None = ..., *, dx: _float | None = ..., dim
     Returns
     -------
     Tensor
-        Definite trapezoidal integral with ``dim`` reduced.
+        Definite trapezoidal integral with ``dim`` reduced.  With no samples
+        along ``dim`` it is zeros of ``y``'s own dtype, an integer one kept.
 
     Examples
     --------
