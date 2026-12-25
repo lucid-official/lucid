@@ -780,6 +780,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - polygamma of a large argument to a few eps (LCD-1214)
 
+- order-0 norm runs backward and leaves grad None (LCD-1215)
+
 ### Added
 
 - `engine.compile.live_executable_count()` answers how many compiled graph executables the process holds. (LCD-1114)

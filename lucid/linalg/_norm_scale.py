@@ -30,6 +30,18 @@ _RANGE_EXPONENT = {_C_engine.F32: 100.0, _C_engine.F64: 900.0}
 _HALF = frozenset({_C_engine.F16, _C_engine.BF16})
 
 
+def _tape_count(count: _Impl, x: _Impl, dtype: _C_engine.Dtype) -> _Impl:
+    """``count``, the order-0 norm of ``x``, in ``dtype`` and on a graph if ``x`` is.
+
+    A count has no slope, but the reference tapes it: ``backward`` runs and
+    leaves the input's ``grad`` at None.  An empty leaf gives that graph.
+    """
+    count = _C_engine.astype(count, dtype)
+    if x.requires_grad and _C_engine.grad_enabled():
+        return _C_engine.add(count, _C_engine.zeros([], dtype, count.device, True))
+    return count
+
+
 def _read_ord[T](op: str, order: T) -> T | float:
     """The norm order ``order`` as the Python value the order tables key on.
 

@@ -18,7 +18,7 @@ from lucid._scalar_args import _as_int
 from lucid._tensor._indexing import broadcast_shapes as _broadcast_batch
 from lucid._tensor.tensor import Tensor
 from lucid.linalg._dtype_guard import _check_solve_operands, _inv_operand
-from lucid.linalg._norm_scale import _read_ord, _scaled, _scaled_p_norm
+from lucid.linalg._norm_scale import _read_ord, _scaled, _scaled_p_norm, _tape_count
 from lucid.linalg._operand_guard import (
     _check_ldl_solve_operands,
     _chain_product,
@@ -2016,8 +2016,8 @@ def vector_norm(
         # Every axis, rather than a flatten, for ``dim=None`` so ``keepdim`` retains rank.
         axes = list(range(len(r.shape))) if dim is None else _reduction_axes(r, dim, "vector_norm")
         if (ord := _read_ord("vector_norm", ord)) == 0:
-            nz = _truth_mask(xi)
-            return _wrap(_C_engine.astype(_C_engine.sum(nz, axes, keepdim), r.dtype))
+            count = _C_engine.sum(_truth_mask(xi), axes, keepdim)
+            return _wrap(_tape_count(count, xi, r.dtype))
         return _wrap(_scaled_p_norm(r, float(ord), axes, keepdim))
 
 
