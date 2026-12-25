@@ -40,7 +40,6 @@ import lucid.nn as nn
 import lucid.nn.functional as F
 from lucid._tensor.tensor import Tensor
 from lucid.models._base import ModelConfig
-from lucid.models._tasks import ObjectDetectionModel
 from lucid.models._meta import model_family_meta
 from lucid.models._output import ObjectDetectionOutput
 from lucid.models._registry import register_model
@@ -54,21 +53,10 @@ from lucid.models._utils._common import (
     check_input_sides,
 )
 from lucid.models._utils._targets import check_box_targets
-from lucid.models.vision.yolo._v3 import _postprocess_detections, _sizes_per_image
+from lucid.models.vision.yolo._v3 import _YOLODetector
 
 if TYPE_CHECKING:
     pass
-
-
-def _identity(scores: Tensor) -> Tensor:
-    """YOLOv1's class channels are already the probabilities.
-
-    darknet's ``yolov1.cfg`` ends in a *linear* connected layer with
-    ``softmax=0``, fitted to the one-hot by MSE and used directly at test
-    time; squashing them through a sigmoid made every background class sit
-    at 0.5 and clear the threshold.
-    """
-    return scores
 
 
 # ---------------------------------------------------------------------------
@@ -280,7 +268,7 @@ def _build_darknet(in_channels: int, arch: list[object]) -> tuple[nn.Sequential,
 # ---------------------------------------------------------------------------
 
 
-class YOLOForObjectDetection(ObjectDetectionModel):
+class YOLOForObjectDetection(_YOLODetector):
     r"""YOLOv1 single-shot object detector (Redmon et al., CVPR 2016).
 
     The original "You Only Look Once" detector — recasts object detection
@@ -610,6 +598,17 @@ class YOLOForObjectDetection(ObjectDetectionModel):
         return img_loss.reshape(1)
 
     @override
+    def _class_probabilities(self, logits: Tensor) -> Tensor:
+        """The class channels as they are.
+
+        darknet's ``yolov1.cfg`` ends in a *linear* connected layer with
+        ``softmax=0``, fitted to the one-hot by MSE and used directly at
+        test time; squashing them through a sigmoid made every background
+        class sit at 0.5 and clear the threshold.
+        """
+        return logits
+
+    @override
     def forward(
         self,
         x: Tensor,
@@ -645,38 +644,6 @@ class YOLOForObjectDetection(ObjectDetectionModel):
 
         return ObjectDetectionOutput(
             logits=logits, pred_boxes=pred_boxes, loss=loss, objectness=objectness
-        )
-
-    def postprocess(
-        self,
-        output: ObjectDetectionOutput,
-        image_size: tuple[int, int] | list[tuple[int, int]] | None = None,
-        *,
-        image_sizes: list[tuple[int, int]] | None = None,
-    ) -> list[dict[str, Tensor]]:
-        """Filter by score, clip to the image, apply per-class NMS.
-
-        Args:
-            output:      Output from :meth:`forward`.
-            image_size:  One (H, W) for every image of the batch; a list is
-                         read as ``image_sizes``.
-            image_sizes: (H, W) per image, as the other YOLO detectors take.
-                         With neither, boxes are not clipped.
-
-        Returns:
-            List of per-image result dicts with ``"boxes"``, ``"scores"``,
-            ``"labels"``, best score first.
-
-        Raises:
-            ValueError: If the sizes do not number one per image.
-            TypeError: If both ``image_size`` and ``image_sizes`` are given.
-        """
-        return _postprocess_detections(
-            output,
-            _sizes_per_image(int(output.logits.shape[0]), image_size, image_sizes),
-            self.config.score_thresh,
-            self.config.nms_thresh,
-            activation=_identity,
         )
 
 

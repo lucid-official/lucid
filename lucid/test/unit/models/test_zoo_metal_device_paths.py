@@ -61,10 +61,8 @@ def _yolo_detect(model: Any, style: str, device: str) -> list[dict[str, Tensor]]
     with lucid.no_grad():
         if style == "v1":
             out = model(x, image_size=(_SIDE, _SIDE))
-            return model.postprocess(out, image_size=(_SIDE, _SIDE))
-        out = model(x)
-        if style == "v2":
-            return model.postprocess(out, image_size=(_SIDE, _SIDE))
+        else:
+            out = model(x)
         return model.postprocess(out, image_sizes=[(_SIDE, _SIDE)] * 2)
 
 
@@ -127,10 +125,7 @@ class TestYOLOPostprocess:
             return original(self)
 
         monkeypatch.setattr(Tensor, "item", counting_item)
-        if style == "v3":
-            model.postprocess(out, image_sizes=[(_SIDE, _SIDE)])
-        else:
-            model.postprocess(out, image_size=(_SIDE, _SIDE))
+        model.postprocess(out, image_sizes=[(_SIDE, _SIDE)])
         assert calls == 0, f"{name}: {calls} .item() calls"
 
 

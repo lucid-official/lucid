@@ -523,8 +523,8 @@ def batched_nms(boxes: Tensor, scores: Tensor, idxs: Tensor, iou_threshold: floa
     The class indices keep the suppression inside each class, so a person
     and a car that overlap never suppress one another.
     """
-    max_coord = float(boxes.max().item())
-    offsets = idxs.float() * (max_coord + 1.0)
+    # The span, not the largest coordinate, which a negative corner reaches back across.
+    offsets = idxs.float() * (float((boxes.max() - boxes.min()).item()) + 1.0)
     boxes_for_nms = boxes + offsets[:, None]
     return nms(boxes_for_nms, scores, iou_threshold)
 

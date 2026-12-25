@@ -73,7 +73,13 @@ def _targets(seed: int, n_per_image: list[int], ncls: int) -> list[dict]:
 
 def _stub(cls: type, cfg: object) -> object:
     """The loss/postprocess methods read only ``self.config``."""
-    names = ("_compute_loss", "_image_loss", "_decode_boxes", "postprocess")
+    names = (
+        "_compute_loss",
+        "_image_loss",
+        "_decode_boxes",
+        "_class_probabilities",
+        "postprocess",
+    )
     ns = {k: getattr(cls, k) for k in names if hasattr(cls, k)}
     ns["config"] = cfg
     return type("Stub", (), ns)()
@@ -323,8 +329,8 @@ def test_yolo_postprocess_labels_are_int64(empty: bool) -> None:
     v1 = _stub(YOLOForObjectDetection, YOLOConfig(num_classes=4, score_thresh=thresh))
     v2 = _stub(YOLOV2ForObjectDetection, YOLOV2Config(num_classes=4, score_thresh=thresh))
     results = [
-        YOLOForObjectDetection.postprocess(v1, out, (96, 96))[0],
-        YOLOV2ForObjectDetection.postprocess(v2, out, (96, 96))[0],
+        YOLOForObjectDetection.postprocess(v1, out, [(96, 96)])[0],
+        YOLOV2ForObjectDetection.postprocess(v2, out, [(96, 96)])[0],
         _postprocess_detections(out, [(96, 96)], thresh, 0.5)[0],
     ]
     for r in results:

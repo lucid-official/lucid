@@ -70,12 +70,11 @@ import lucid.nn as nn
 import lucid.nn.functional as F
 from lucid._tensor.tensor import Tensor
 from lucid.models._base import ModelConfig
-from lucid.models._tasks import ObjectDetectionModel
 from lucid.models._meta import model_family_meta
 from lucid.models._output import ObjectDetectionOutput
 from lucid.models._registry import register_model
 from lucid.models._utils._detection import box_iou
-from lucid.models.vision.yolo._v3 import _postprocess_detections, _sizes_per_image
+from lucid.models.vision.yolo._v3 import _YOLODetector
 from lucid.models.vision.yolo._weights import YOLOV2Weights
 from lucid.models._utils._common import apply_overrides, check_non_negative, check_positive
 from lucid.models.vision._common._yolo import check_yolo_head
@@ -378,12 +377,7 @@ def _check_passthrough_sides(owner: object, x: Tensor) -> None:
     )
 
 
-def _softmax_classes(logits: Tensor) -> Tensor:
-    """YOLOv2's class probabilities: a softmax over the classes."""
-    return F.softmax(logits, dim=-1)
-
-
-class YOLOV2ForObjectDetection(ObjectDetectionModel):
+class YOLOV2ForObjectDetection(_YOLODetector):
     r"""YOLOv2 / YOLO9000 object detector (Redmon & Farhadi, CVPR 2017).
 
     The successor to YOLOv1 with several decisive upgrades: a deeper
@@ -741,6 +735,10 @@ class YOLOV2ForObjectDetection(ObjectDetectionModel):
         return img_loss.reshape(1)
 
     @override
+    def _class_probabilities(self, logits: Tensor) -> Tensor:
+        return F.softmax(logits, dim=-1)
+
+    @override
     def forward(
         self,
         x: Tensor,
@@ -793,38 +791,6 @@ class YOLOV2ForObjectDetection(ObjectDetectionModel):
 
         return ObjectDetectionOutput(
             logits=logits, pred_boxes=pred_boxes, loss=loss, objectness=objectness
-        )
-
-    def postprocess(
-        self,
-        output: ObjectDetectionOutput,
-        image_size: tuple[int, int] | list[tuple[int, int]] | None = None,
-        *,
-        image_sizes: list[tuple[int, int]] | None = None,
-    ) -> list[dict[str, Tensor]]:
-        """Filter by score, clip to the image, apply per-class NMS.
-
-        Args:
-            output:      Output from :meth:`forward`.
-            image_size:  One (H, W) for every image of the batch; a list is
-                         read as ``image_sizes``.
-            image_sizes: (H, W) per image, as the other YOLO detectors take.
-                         With neither, boxes are not clipped.
-
-        Returns:
-            List of per-image result dicts with ``"boxes"``, ``"scores"``,
-            ``"labels"``, best score first.
-
-        Raises:
-            ValueError: If the sizes do not number one per image.
-            TypeError: If both ``image_size`` and ``image_sizes`` are given.
-        """
-        return _postprocess_detections(
-            output,
-            _sizes_per_image(int(output.logits.shape[0]), image_size, image_sizes),
-            self.config.score_thresh,
-            self.config.nms_thresh,
-            activation=_softmax_classes,
         )
 
 

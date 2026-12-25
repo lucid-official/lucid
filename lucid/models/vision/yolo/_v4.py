@@ -57,7 +57,6 @@ import lucid.nn.functional as F
 from lucid._dtype import _float32_or_wider
 from lucid._tensor.tensor import Tensor
 from lucid.models._base import ModelConfig
-from lucid.models._tasks import ObjectDetectionModel
 from lucid.models._meta import model_family_meta
 from lucid.models._output import ObjectDetectionOutput
 from lucid.models._registry import register_model
@@ -67,12 +66,7 @@ import lucid.weights as weights_mod
 # v4 reuses v3's anchor-ignore rule verbatim; only the threshold differs
 # (yolov4.cfg says .7, yolov3's paper text says .5).  Its detection scoring
 # and NMS are v3's too.
-from lucid.models.vision.yolo._v3 import (
-    _gt_rows,
-    _ignore_mask,
-    _postprocess_detections,
-    _scale_priors,
-)
+from lucid.models.vision.yolo._v3 import _gt_rows, _ignore_mask, _YOLODetector, _scale_priors
 from lucid.models._utils._common import apply_overrides, check_positive
 from lucid.models.vision._common._yolo import check_yolo_head
 from lucid.models._utils._targets import check_box_targets
@@ -866,7 +860,7 @@ def _yolov4_loss(
 # ---------------------------------------------------------------------------
 
 
-class YOLOV4ForObjectDetection(ObjectDetectionModel):
+class YOLOV4ForObjectDetection(_YOLODetector):
     r"""YOLOv4 multi-scale object detector (Bochkovskiy et al., 2020).
 
     A heavily engineered iteration over YOLOv3 that combines several
@@ -1027,28 +1021,6 @@ class YOLOV4ForObjectDetection(ObjectDetectionModel):
 
         return ObjectDetectionOutput(
             logits=logits, pred_boxes=pred_boxes, loss=loss, objectness=objectness
-        )
-
-    def postprocess(
-        self, output: ObjectDetectionOutput, image_sizes: list[tuple[int, int]]
-    ) -> list[dict[str, Tensor]]:
-        """Filter by score, clip boxes, apply per-class NMS.
-
-        Args:
-            output:      Forward pass output.
-            image_sizes: List of (H, W) per image.
-
-        Returns:
-            Per-image list of dicts with "boxes", "scores", "labels", on
-            the model's device.
-        """
-        # score = sigmoid(objectness) * sigmoid(class), as darknet's
-        # ``get_yolo_detections`` does — objectness is the only head in v4
-        # that receives box-quality supervision.  The scoring, threshold and
-        # NMS are YOLOv3's, shared so the device handling and the single
-        # read-back of the score matrix cannot drift between versions.
-        return _postprocess_detections(
-            output, image_sizes, self._cfg.score_thresh, self._cfg.nms_thresh
         )
 
 

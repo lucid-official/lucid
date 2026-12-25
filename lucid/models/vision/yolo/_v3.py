@@ -70,7 +70,7 @@ from lucid.models._utils._common import (
     check_positive,
     check_input_sides,
 )
-from lucid.models.vision._common._yolo import check_yolo_head
+from lucid.models.vision._common._yolo import _YOLOHeadConfig, check_yolo_head
 import lucid.weights as weights_mod
 from lucid.models._utils._targets import check_box_targets
 
@@ -874,24 +874,9 @@ def _yolov3_output(
 # ---------------------------------------------------------------------------
 
 
-def _sizes_per_image(
-    batch: int,
-    image_size: tuple[int, int] | list[tuple[int, int]] | None,
-    image_sizes: list[tuple[int, int]] | None,
-) -> list[tuple[int, int]] | None:
-    """YOLOv1/v2's two spellings of the image sizes as one list, or ``None``."""
-    if image_size is not None and image_sizes is not None:
-        raise TypeError("postprocess takes image_size or image_sizes, not both")
-    if image_size is None:
-        return image_sizes
-    if isinstance(image_size, list):
-        return image_size
-    return [image_size] * batch
-
-
 def _postprocess_detections(
     output: ObjectDetectionOutput,
-    image_sizes: list[tuple[int, int]] | None,
+    image_sizes: list[tuple[int, int]],
     score_thresh: float,
     nms_thresh: float,
     activation: Callable[[Tensor], Tensor] = F.sigmoid,
@@ -902,8 +887,8 @@ def _postprocess_detections(
     (v3, v4), softmax (v2) or nothing (v1).  The score is
     Pr(object)·Pr(class|object), as darknet's ``get_yolo_detections``
     computes it, and each image's detections come back best score first.
-    ``image_sizes`` clips the boxes of image ``b`` to ``image_sizes[b]``;
-    ``None`` leaves them as predicted.  Every tensor built here —
+    ``image_sizes`` clips the boxes of image ``b`` to ``image_sizes[b]``.
+    Every tensor built here —
     selection indices, scores, class ids, the empty result — is placed on
     the predictions' device; built on the CPU they made ``batched_nms``
     raise on a Metal model.
@@ -925,41 +910,21 @@ def _postprocess_detections(
             cls_probs = cls_probs * output.objectness[b][:, None]
         C = int(cls_probs.shape[1])
 
-        # One .tolist() instead of N_anc * C device syncs.  At 416px
-        # with 80 classes that scan was 10,647 * 80 = 851,760 scalar
-        # round-trips per image; darknet and every reference thresholds
-        # the (N, C) score matrix in one go.
-        flat = cast(list[float], cls_probs.reshape(-1).tolist())
-        anchor_ids: list[int] = []
-        scores: list[float] = []
-        labels: list[int] = []
-        for idx, sc in enumerate(flat):
-            if sc >= score_thresh:
-                a, c = divmod(idx, C)
-                anchor_ids.append(a)
-                scores.append(sc)
-                labels.append(c)
-
-        if not anchor_ids:
+        # One threshold over the whole (N, C) score matrix, read back once: at
+        # 416px with 80 classes that is 851,760 scores per image.
+        flat = cls_probs.reshape(-1)
+        hits = lucid.nonzero(flat >= score_thresh).reshape(-1)
+        if int(hits.shape[0]) == 0:
             results.append(empty_detection_result(dev))
             continue
 
-        # One gather rather than a (1, 4) slice and two scalar tensors per
-        # detection, which at a low threshold meant thousands of tiny device
-        # allocations followed by a concatenation.
-        det_boxes = boxes[lucid.tensor(anchor_ids, device=dev).long()]  # (K, 4)
-        det_scores = lucid.tensor(scores, device=dev)
-        det_labels = lucid.tensor(labels, dtype=lucid.int64, device=dev)
+        det_boxes = boxes[hits // C]  # (K, 4)
+        det_scores = flat[hits]
+        det_labels = hits % C
 
-        if image_sizes is None:
-            # batched_nms separates the classes by offsetting each past the
-            # largest coordinate, which a negative corner would reach back
-            # across; IoU does not change under the shift.
-            nms_boxes = det_boxes - det_boxes.min()
-        else:
-            det_boxes = nms_boxes = clip_boxes_to_image(det_boxes, image_sizes[b])
+        det_boxes = clip_boxes_to_image(det_boxes, image_sizes[b])
 
-        keep_idx = batched_nms(nms_boxes, det_scores, det_labels, nms_thresh)
+        keep_idx = batched_nms(det_boxes, det_scores, det_labels, nms_thresh)
         if int(keep_idx.shape[0]) == 0:
             results.append(empty_detection_result(dev))
             continue
@@ -972,11 +937,49 @@ def _postprocess_detections(
 
 
 # ---------------------------------------------------------------------------
+# Shared detector base
+# ---------------------------------------------------------------------------
+
+
+class _YOLODetector(ObjectDetectionModel):
+    """The post-processing every YOLO generation shares."""
+
+    def _class_probabilities(self, logits: Tensor) -> Tensor:
+        """The ``(anchors, classes)`` channels as probabilities; v1 and v2 read them otherwise."""
+        return F.sigmoid(logits)
+
+    def postprocess(
+        self, output: ObjectDetectionOutput, image_sizes: list[tuple[int, int]]
+    ) -> list[dict[str, Tensor]]:
+        """Filter by score, clip boxes to the image, apply per-class NMS.
+
+        Args:
+            output:      Forward pass output.
+            image_sizes: List of (H, W) per image.
+
+        Returns:
+            Per-image list of dicts with "boxes", "scores", "labels", best
+            score first, on the model's device.
+
+        Raises:
+            ValueError: If the sizes do not number one per image.
+        """
+        config = cast(_YOLOHeadConfig, self.config)
+        return _postprocess_detections(
+            output,
+            image_sizes,
+            config.score_thresh,
+            config.nms_thresh,
+            activation=self._class_probabilities,
+        )
+
+
+# ---------------------------------------------------------------------------
 # YOLOv3 model
 # ---------------------------------------------------------------------------
 
 
-class YOLOV3ForObjectDetection(ObjectDetectionModel):
+class YOLOV3ForObjectDetection(_YOLODetector):
     r"""YOLOv3 multi-scale object detector (Redmon & Farhadi, 2018).
 
     Adds a 53-layer **Darknet-53** backbone (residual connections, more
@@ -1121,30 +1124,13 @@ class YOLOV3ForObjectDetection(ObjectDetectionModel):
         raw_preds = [p5_raw, p4_raw_pred, p3_raw_pred]
         return _yolov3_output(raw_preds, targets, cfg)
 
-    def postprocess(
-        self, output: ObjectDetectionOutput, image_sizes: list[tuple[int, int]]
-    ) -> list[dict[str, Tensor]]:
-        """Filter by score, clip boxes, apply per-class NMS.
-
-        Args:
-            output:      Forward pass output.
-            image_sizes: List of (H, W) per image.
-
-        Returns:
-            Per-image list of dicts with "boxes", "scores", "labels", on
-            the model's device.
-        """
-        return _postprocess_detections(
-            output, image_sizes, self._cfg.score_thresh, self._cfg.nms_thresh
-        )
-
 
 # ---------------------------------------------------------------------------
 # YOLOv3-Tiny model
 # ---------------------------------------------------------------------------
 
 
-class YOLOV3TinyForObjectDetection(ObjectDetectionModel):
+class YOLOV3TinyForObjectDetection(_YOLODetector):
     r"""YOLOv3-Tiny — the 2-scale lightweight YOLOv3 (Redmon & Farhadi, 2018).
 
     A shallow Darknet backbone (six conv + max-pool stages, no residual
@@ -1249,23 +1235,6 @@ class YOLOV3TinyForObjectDetection(ObjectDetectionModel):
 
         # Coarse to fine, as the config's table is walked.
         return _yolov3_output([p5_raw_pred, p4_raw_pred], targets, self._cfg)
-
-    def postprocess(
-        self, output: ObjectDetectionOutput, image_sizes: list[tuple[int, int]]
-    ) -> list[dict[str, Tensor]]:
-        """Filter by score, clip boxes, apply per-class NMS.
-
-        Args:
-            output:      Forward pass output.
-            image_sizes: List of (H, W) per image.
-
-        Returns:
-            Per-image list of dicts with "boxes", "scores", "labels", on
-            the model's device.
-        """
-        return _postprocess_detections(
-            output, image_sizes, self._cfg.score_thresh, self._cfg.nms_thresh
-        )
 
 
 # ---------------------------------------------------------------------------

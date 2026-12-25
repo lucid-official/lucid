@@ -11,6 +11,7 @@ import lucid
 import lucid.nn as nn
 from lucid.models import create_model
 from lucid.models._output import ObjectDetectionOutput
+from lucid.models._utils._detection import batched_nms
 
 _YOLO = ["yolo_tiny", "yolo_v2"]
 
@@ -29,43 +30,25 @@ def detector(request: pytest.FixtureRequest) -> nn.Module:
     return create_model(request.param, num_classes=3, score_thresh=0.7)
 
 
-@pytest.mark.parametrize(
-    ("args", "kwargs", "corner"),
-    [
-        (((100, 100),), {}, [100.0, 100.0]),
-        (([(50, 80)],), {}, [80.0, 50.0]),
-        ((), {"image_sizes": [(50, 80)]}, [80.0, 50.0]),
-        ((), {"image_size": (100, 100)}, [100.0, 100.0]),
-        ((), {}, [600.0, 600.0]),
-    ],
-)
-def test_yolo_postprocess_clips_and_sorts(
-    detector: nn.Module,
-    args: tuple[object, ...],
-    kwargs: dict[str, object],
-    corner: list[float],
-) -> None:
-    found = detector.postprocess(_two_detections(), *args, **kwargs)[0]
-    scores = found["scores"].tolist()
-    assert scores == sorted(scores, reverse=True)
+def test_yolo_postprocess_clips_and_sorts(detector: nn.Module) -> None:
+    found = detector.postprocess(_two_detections(), [(50, 80)])[0]
+    assert found["scores"].tolist() == sorted(found["scores"].tolist(), reverse=True)
     assert found["labels"].tolist() == [1, 0]
-    assert found["boxes"][1, 2:].tolist() == corner
-    assert (found["boxes"][1, 0].item() == 0.0) == bool(args or kwargs)
+    assert found["boxes"][1].tolist() == [0.0, 0.0, 80.0, 50.0]
 
 
-@pytest.mark.parametrize(
-    ("kwargs", "error"),
-    [
-        ({"image_sizes": []}, ValueError),
-        ({"image_sizes": [(9, 9), (9, 9)]}, ValueError),
-        ({"image_size": (9, 9), "image_sizes": [(9, 9)]}, TypeError),
-    ],
-)
-def test_yolo_postprocess_refuses_bad_sizes(
-    detector: nn.Module, kwargs: dict[str, object], error: type[Exception]
+@pytest.mark.parametrize("sizes", [[], [(9, 9), (9, 9)]], ids=["none", "two"])
+def test_yolo_postprocess_refuses_a_wrong_count(
+    detector: nn.Module, sizes: list[tuple[int, int]]
 ) -> None:
-    with pytest.raises(error):
-        detector.postprocess(_two_detections(), **kwargs)
+    with pytest.raises(ValueError):
+        detector.postprocess(_two_detections(), image_sizes=sizes)
+
+
+def test_nms_keeps_classes_apart_left_of_the_origin() -> None:
+    boxes = lucid.tensor([[0.0, 0.0, 100.0, 100.0], [-101.0, -101.0, -1.0, -1.0]])
+    kept = batched_nms(boxes, lucid.tensor([0.9, 0.8]), lucid.tensor([0, 1]), 0.5)
+    assert kept.tolist() == [0, 1]
 
 
 @pytest.mark.parametrize("method", ["pc", "euler", "ode"])
