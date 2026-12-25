@@ -186,6 +186,8 @@ _ZERO_OK: dict[tuple[str, str], str] = {
     ("DriftingConfig", "noise_classes"): "no style codebook",
     ("DriftingConfig", "n_cls_tokens"): "no in-context tokens",
     ("DriftingConfig", "neg_per_sample"): "no guidance negatives",
+    ("JiTConfig", "in_context_len"): "no class tokens",
+    ("JiTConfig", "in_context_start"): "the class tokens enter before the first block",
     ("FasterRCNNConfig", "roi_sampling_ratio"): "0 = adaptive sampling (RoIAlign)",
     ("MaskRCNNConfig", "roi_sampling_ratio"): "0 = adaptive sampling (RoIAlign)",
     ("RCNNConfig", "context_pad"): "a tight crop",
@@ -816,6 +818,7 @@ _FLOAT_OVERRIDES: dict[tuple[str, str], _Domain] = {
     # kappa mixes the model's own conditional field into the target; the config has always let
     # any value below 1 through and no lower bound is cited, so none is invented here.
     ("MeanFlowConfig", "guidance_mix"): (FINITE, "an unbounded-below mixing weight, capped at 1"),
+    ("JiTConfig", "noise_scale"): (POS, "the deviation of the noise the flow starts from"),
 }
 
 #: A tuple field that defaults to ``None``: the exemplar to put the bad entry into.

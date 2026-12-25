@@ -272,7 +272,7 @@ class TestLatentCheckDelegates:
 # ── the sweep: every config with a patch field has a stated answer ───────────
 
 #: Refused by ``check_patch_grid`` at the patch embedding (this file).
-_REFUSED_HERE = {"ViTConfig", "IJEPAConfig", "CLIPConfig"}
+_REFUSED_HERE = {"ViTConfig", "IJEPAConfig", "CLIPConfig", "JiTConfig"}
 
 #: Refused by ``check_latent_size``, which delegates to ``check_patch_grid``
 #: with a latent's wording.

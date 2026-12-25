@@ -26,6 +26,7 @@ from lucid.models.generative.dreamer import DreamerConfig
 from lucid.models.generative.dreamer_v2 import DreamerV2Config
 from lucid.models.generative.dreamer_v3 import DreamerV3Config
 from lucid.models.generative.genie import GenieConfig
+from lucid.models.generative.jit import JiTConfig
 from lucid.models.generative.mean_flow import MeanFlowConfig
 from lucid.models.generative.planet import PlaNetConfig
 from lucid.models.generative.tvm import TVMConfig
@@ -38,6 +39,7 @@ _SQUARE_ONLY: dict[str, type[GenerativeModelConfig]] = {
     "mean_flow": MeanFlowConfig,
     "tvm": TVMConfig,
     "drifting": DriftingConfig,
+    "jit": JiTConfig,
     "dreamer": DreamerConfig,
     "dreamer_v2": DreamerV2Config,
     "dreamer_v3": DreamerV3Config,

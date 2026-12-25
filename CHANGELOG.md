@@ -943,6 +943,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `nextafter` works on float16 and bfloat16, on CPU and Metal, bit for bit with the reference (LCD-1104).
 
+- add JiT (arXiv 2511.13720)
+
 ### Performance
 
 - `kl_divergence` of `Beta`, `Dirichlet` and `Gamma` on the CPU (eager, float32 and float64) runs in engine kernels that compute only each element's own branch. It had become 1.7x to 4.7x slower when the KL was made accurate (LCD-1051); forward plus backward is now 0.1x to 0.5x of the time it took before that change (1e5 elements, M-series laptop). Values and gradients are those of the plain-op form, which `lucid.compile`, Metal, `create_graph` backward and parameters outside 1e-12..1e12 (Dirichlet, Beta) or 1e-18..1e18 (Gamma), including zero, infinite, NaN and negative ones, still use (LCD-1050).

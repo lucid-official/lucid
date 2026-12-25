@@ -49,6 +49,7 @@ from lucid.models.generative.dreamer_v2 import DreamerV2Config, DreamerV2Model
 from lucid.models.generative.dreamer_v3 import DreamerV3Config, DreamerV3Model
 from lucid.models.generative.flow_matching import FlowMatchingModel
 from lucid.models.generative.flow_matching._model import _path_coefficients
+from lucid.models.generative.jit import JiTForImageGeneration
 from lucid.models.generative.mean_flow import MeanFlowForImageGeneration
 from lucid.models.generative.ncsn import NCSNModel
 from lucid.models.generative.nice import NICEModel
@@ -737,12 +738,30 @@ def _probe_solver(site: _Site) -> None:
     _all_different(seen)
 
 
+def _probe_sampling_method(site: _Site) -> None:
+    """Each stepper the config lists gives its own sample."""
+    seen: dict[str, Hashable] = {}
+    for value in ("heun", "euler"):
+        lucid.manual_seed(8)
+        config = _registered_config(site.config_class, sampling_method=value)
+        model = JiTForImageGeneration(config).eval()
+        for p in model.parameters():
+            nn.init.normal_(p, std=0.1)
+        lucid.manual_seed(9)
+        size = model.config.sample_size
+        assert isinstance(size, int)
+        noise = lucid.randn(1, model.config.in_channels, size, size)
+        seen[value] = _fingerprint(model.generate(1, steps=2, noise=noise).samples)
+    _all_different(seen)
+
+
 def _decay(t: lucid.Tensor, y: lucid.Tensor) -> lucid.Tensor:
     return -y
 
 
 _PROBES: dict[str, Callable[[_Site], None]] = {
     "solver": _probe_solver,
+    "sampling_method": _probe_sampling_method,
     "act_fn": lambda site: (
         _probe_clip_activation(site)
         if site.config_class.__module__.startswith("lucid.models.multimodal")

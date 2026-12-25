@@ -39,6 +39,7 @@ import math
 import warnings
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from functools import partial
 from typing import ClassVar, Self, override
 
 import lucid
@@ -52,7 +53,10 @@ from lucid.models._tasks import ImageGenerationModel
 from lucid.models._utils._common import reject_unavailable_pretrained
 from lucid.models._utils._generative import model_dtype, resolve_generation_device, start_noise
 from lucid.models.generative._common._transformers import (
+    RotaryAttention,
+    adaln_residual,
     check_latent_size,
+    modulate,
     sincos_position_embedding,
     timestep_embedding,
     unpatchify,
@@ -110,11 +114,6 @@ def _guidance_per_row(
 # ─────────────────────────────────────────────────────────────────────────────
 
 
-def _modulate(x: Tensor, shift: Tensor, scale: Tensor) -> Tensor:
-    """AdaLN modulation ``x * (1 + scale) + shift``, broadcast over tokens."""
-    return x * (1.0 + scale.unsqueeze(1)) + shift.unsqueeze(1)
-
-
 def _norm(width: int, rms: bool, affine: bool) -> nn.Module:
     """The release's norm choice: RMSNorm (always affine) or LayerNorm, eps 1e-6.
 
@@ -147,48 +146,6 @@ class _CFGEmbedder(nn.Module):
         """Embed ``(B,)`` guidance scales into ``(B, cond_dim)``."""
         emb = timestep_embedding(alpha, self.frequency_embedding_size, dtype=self.fc1.weight.dtype)
         return self.fc2(F.silu(self.fc1(emb)))
-
-
-class _Attention(nn.Module):
-    """Multi-head self-attention with optional QK-norm and 1-D RoPE.
-
-    Order matches the release: project, normalise ``q`` and ``k`` per head,
-    rotate them, then scale and softmax — in float32 when ``attn_fp32``.
-    """
-
-    def __init__(
-        self, dim: int, num_heads: int, qk_norm: bool, use_rmsnorm: bool, attn_fp32: bool
-    ) -> None:
-        """Initialise the attention. See the class docstring."""
-        super().__init__()
-        self.num_heads = num_heads
-        self.head_dim = dim // num_heads
-        self.qk_norm = qk_norm
-        self.attn_fp32 = attn_fp32
-        self.qkv = nn.Linear(dim, 3 * dim, bias=True)
-        if qk_norm:
-            self.q_norm = _norm(self.head_dim, use_rmsnorm, affine=True)
-            self.k_norm = _norm(self.head_dim, use_rmsnorm, affine=True)
-        self.proj = nn.Linear(dim, dim, bias=True)
-
-    @override
-    def forward(self, x: Tensor, cos: Tensor | None = None, sin: Tensor | None = None) -> Tensor:
-        """Attend over ``(B, N, C)``; ``cos``/``sin`` are the RoPE tables or ``None``."""
-        b, n, c = (int(s) for s in x.shape)
-        qkv = self.qkv(x).reshape(b, n, 3, self.num_heads, self.head_dim)
-        q, k, v = qkv[:, :, 0], qkv[:, :, 1], qkv[:, :, 2]
-        if self.qk_norm:
-            q = self.q_norm(q)
-            k = self.k_norm(k)
-        # ``(B, N, H, D)`` -> ``(B, H, N, D)``: the layout RoPE and SDPA expect.
-        q, k, v = (t.permute(0, 2, 1, 3) for t in (q, k, v))
-        work = _float32_or_wider(x.dtype) if self.attn_fp32 else x.dtype
-        q, k, v = q.to(work), k.to(work), v.to(work)
-        if cos is not None and sin is not None:
-            q, k = F.apply_rotary_emb(q, k, cos.to(work), sin.to(work))
-        out = F.scaled_dot_product_attention(q, k, v)
-        out = out.permute(0, 2, 1, 3).reshape(b, n, c).to(x.dtype)
-        return self.proj(out)
 
 
 class _SwiGLU(nn.Module):
@@ -231,8 +188,13 @@ class _LightningDiTBlock(nn.Module):
         h = config.hidden_size
         self.norm1 = _norm(h, config.use_rmsnorm, affine=False)
         self.norm2 = _norm(h, config.use_rmsnorm, affine=False)
-        self.attn = _Attention(
-            h, config.num_heads, config.use_qknorm, config.use_rmsnorm, config.attn_fp32
+        # Order matches the release: project, normalise ``q`` and ``k`` per head,
+        # rotate them, then scale and softmax — in float32 when ``attn_fp32``.
+        self.attn = RotaryAttention(
+            h,
+            config.num_heads,
+            partial(_norm, rms=config.use_rmsnorm, affine=True) if config.use_qknorm else None,
+            config.attn_fp32,
         )
         self.mlp: _SwiGLU | _MLP = (
             _SwiGLU(h, config.swiglu_hidden_size)
@@ -249,10 +211,8 @@ class _LightningDiTBlock(nn.Module):
         shift_a, scale_a, gate_a, shift_m, scale_m, gate_m = self.ada_ln(F.silu(cond)).chunk(
             6, dim=1
         )
-        x = x + gate_a.unsqueeze(1) * self.attn(
-            _modulate(self.norm1(x), shift_a, scale_a), cos, sin
-        )
-        return x + gate_m.unsqueeze(1) * self.mlp(_modulate(self.norm2(x), shift_m, scale_m))
+        x = adaln_residual(x, self.norm1, self.attn, shift_a, scale_a, gate_a, cos, sin)
+        return adaln_residual(x, self.norm2, self.mlp, shift_m, scale_m, gate_m)
 
 
 class _FinalLayer(nn.Module):
@@ -270,7 +230,7 @@ class _FinalLayer(nn.Module):
     def forward(self, x: Tensor, cond: Tensor) -> Tensor:
         """Project ``(B, N, H)`` tokens to ``(B, N, p*p*C)``."""
         shift, scale = self.ada_ln(F.silu(cond)).chunk(2, dim=1)
-        return self.proj(_modulate(self.norm(x), shift, scale))
+        return self.proj(modulate(self.norm(x), shift, scale))
 
 
 class DriftingModel(PretrainedModel):

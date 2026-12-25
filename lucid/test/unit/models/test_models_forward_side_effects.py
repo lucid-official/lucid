@@ -158,6 +158,21 @@ _FIXED_GRID = [
         "tvm_imagenet256", _GRID, (4, 8), lambda m, x: m(x, _two(0.7), _two(0.2)), id="tvm"
     ),
     pytest.param(
+        "jit_base_16",
+        {
+            "sample_size": 8,
+            "patch_size": 4,
+            "hidden_size": 16,
+            "depth": 1,
+            "num_heads": 2,
+            "bottleneck_dim": 4,
+            "in_context_start": 0,
+        },
+        (3, 8),
+        lambda m, x: m(x, _two(0.5)),
+        id="jit",
+    ),
+    pytest.param(
         "vae",
         {"latent_dim": 8, "down_block_channels": (8, 16, 32)},
         (3, 32),

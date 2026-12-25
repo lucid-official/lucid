@@ -170,6 +170,7 @@ def test_the_families_that_fix_silu_are_exactly_the_ones_named() -> None:
         "DiTConfig",
         "DIAMONDConfig",
         "DriftingConfig",
+        "JiTConfig",
         "MeanFlowConfig",
         "TVMConfig",
         "StableDiffusionConfig",

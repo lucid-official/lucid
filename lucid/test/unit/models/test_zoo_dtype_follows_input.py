@@ -485,7 +485,7 @@ _GENERATE_SMALLER: dict[str, dict[str, object]] = {
     },
 }
 
-_STEPPED = {"dit", "flow_matching", "mean_flow", "rectified_flow", "score_sde", "tvm"}
+_STEPPED = {"dit", "flow_matching", "jit", "mean_flow", "rectified_flow", "score_sde", "tvm"}
 
 
 def _generate(family: str, model: Any, device: str, dtype: lucid.dtype) -> Any:

@@ -21,10 +21,12 @@ keeps a module inside its family, two or more move it here.
 """
 
 import math
+from collections.abc import Callable
 from typing import cast, override
 
 import lucid
 import lucid.nn as nn
+import lucid.nn.functional as F
 from lucid._dtype import _float32_or_wider
 from lucid._tensor.tensor import Tensor
 from lucid.models._utils._patch_grid import check_patch_grid
@@ -37,6 +39,9 @@ __all__ = [
     "unpatchify",
     "DiTBlock",
     "DiTFinalLayer",
+    "modulate",
+    "adaln_residual",
+    "RotaryAttention",
 ]
 
 
@@ -287,6 +292,73 @@ def unpatchify(x: Tensor, grid: int, patch: int, channels: int) -> Tensor:
     return x.reshape(-1, channels, grid * patch, grid * patch)
 
 
+def modulate(x: Tensor, shift: Tensor, scale: Tensor) -> Tensor:
+    """AdaLN modulation ``x * (1 + scale) + shift``, broadcast over tokens.
+
+    Parameters
+    ----------
+    x : Tensor
+        ``(B, N, D)`` token stream.
+    shift, scale : Tensor
+        ``(B, D)``, one per sample.
+
+    Returns
+    -------
+    Tensor
+        ``(B, N, D)``.
+
+    Examples
+    --------
+    >>> import lucid
+    >>> from lucid.models.generative._common._transformers import modulate
+    >>> modulate(lucid.ones((1, 2, 2)), lucid.zeros((1, 2)), lucid.ones((1, 2))).tolist()
+    [[[2.0, 2.0], [2.0, 2.0]]]
+    """
+    return x * (1.0 + scale.unsqueeze(1)) + shift.unsqueeze(1)
+
+
+def adaln_residual(
+    x: Tensor,
+    norm: nn.Module,
+    layer: nn.Module,
+    shift: Tensor,
+    scale: Tensor,
+    gate: Tensor,
+    *args: Tensor | None,
+) -> Tensor:
+    """One adaLN-Zero sub-layer — ``x + gate * layer(modulate(norm(x)), *args)``.
+
+    Parameters
+    ----------
+    x : Tensor
+        ``(B, N, D)`` token stream.
+    norm : nn.Module
+        Normalisation applied before the modulation.
+    layer : nn.Module
+        The attention or feed-forward sub-layer.
+    shift, scale, gate : Tensor
+        ``(B, D)``, one per sample.
+    *args : Tensor or None
+        Passed to ``layer`` after the tokens, e.g. rotary tables.
+
+    Returns
+    -------
+    Tensor
+        ``(B, N, D)``.
+
+    Examples
+    --------
+    >>> import lucid
+    >>> import lucid.nn as nn
+    >>> from lucid.models.generative._common._transformers import adaln_residual
+    >>> x, zero = lucid.ones((1, 2, 2)), lucid.zeros((1, 2))
+    >>> adaln_residual(x, nn.Identity(), nn.Identity(), zero, zero, zero).tolist()
+    [[[1.0, 1.0], [1.0, 1.0]]]
+    """
+    out: Tensor = layer(modulate(norm(x), shift, scale), *args)
+    return x + gate.unsqueeze(1) * out
+
+
 class DiTBlock(nn.Module):
     r"""A transformer block whose norms and residuals the conditioning drives.
 
@@ -459,3 +531,87 @@ class DiTFinalLayer(nn.Module):
         scale = params[:, width:].reshape(-1, 1, width)
         h = self.norm(x) * (1.0 + scale) + shift
         return self.proj(h)
+
+
+class RotaryAttention(nn.Module):
+    r"""Multi-head self-attention with QK normalisation and rotary positions.
+
+    The attention of the LightningDiT lineage: project, normalise ``q`` and
+    ``k`` over the head width, rotate them, then scale and softmax.  Drifting
+    Models and JiT both use it; they differ in how the rotary pairs are laid
+    out and in whether the output projection is followed by dropout.
+
+    Parameters
+    ----------
+    dim : int
+        Residual stream width.
+    num_heads : int
+        Attention heads; the head width is ``dim // num_heads``.
+    qk_norm : Callable[[int], nn.Module] or None
+        Builds the normalisation of ``q`` and of ``k`` from the head width;
+        ``None`` leaves them as projected.
+    attn_fp32 : bool
+        Whether the rotation, the logits and the softmax run in float32 at
+        least, whatever the input dtype.
+    interleaved : bool, default=False
+        Pairing of the rotary features, as
+        :func:`lucid.nn.functional.apply_rotary_emb` reads it.
+    proj_dropout : float, default=0.0
+        Dropout on the output projection, in training mode.
+
+    Examples
+    --------
+    >>> import lucid
+    >>> from lucid.models.generative._common._transformers import RotaryAttention
+    >>> attn = RotaryAttention(32, 4, None, True)
+    >>> attn(lucid.randn((2, 9, 32))).shape
+    (2, 9, 32)
+    """
+
+    def __init__(
+        self,
+        dim: int,
+        num_heads: int,
+        qk_norm: Callable[[int], nn.Module] | None,
+        attn_fp32: bool,
+        interleaved: bool = False,
+        proj_dropout: float = 0.0,
+    ) -> None:
+        """Initialise the attention. See the class docstring for parameters."""
+        super().__init__()
+        self.num_heads = num_heads
+        self.head_dim = dim // num_heads
+        self.attn_fp32 = attn_fp32
+        self.interleaved = interleaved
+        self.proj_dropout = proj_dropout
+        self.qkv = nn.Linear(dim, 3 * dim, bias=True)
+        self.q_norm: nn.Module | None = None
+        self.k_norm: nn.Module | None = None
+        if qk_norm is not None:
+            self.q_norm = qk_norm(self.head_dim)
+            self.k_norm = qk_norm(self.head_dim)
+        self.proj = nn.Linear(dim, dim, bias=True)
+
+    @override
+    def forward(self, x: Tensor, cos: Tensor | None = None, sin: Tensor | None = None) -> Tensor:
+        """Attend over ``(B, N, C)``; ``cos``/``sin`` are the rotary tables or ``None``."""
+        b, n, c = (int(s) for s in x.shape)
+        qkv = self.qkv(x).reshape(b, n, 3, self.num_heads, self.head_dim)
+        q, k, v = qkv[:, :, 0], qkv[:, :, 1], qkv[:, :, 2]
+        if self.q_norm is not None and self.k_norm is not None:
+            q = self.q_norm(q)
+            k = self.k_norm(k)
+        # ``(B, N, H, D)`` -> ``(B, H, N, D)``: the layout the rotation and SDPA expect.
+        q, k, v = (t.permute(0, 2, 1, 3) for t in (q, k, v))
+        work = _float32_or_wider(x.dtype) if self.attn_fp32 else x.dtype
+        q, k, v = q.to(work), k.to(work), v.to(work)
+        if cos is not None and sin is not None:
+            q, k = F.apply_rotary_emb(
+                q, k, cos.to(work), sin.to(work), interleaved=self.interleaved
+            )
+        out = F.scaled_dot_product_attention(q, k, v)
+        out = out.permute(0, 2, 1, 3).reshape(b, n, c).to(x.dtype)
+        out = self.proj(out)
+        if self.proj_dropout > 0.0:
+            out = F.dropout(out, self.proj_dropout, training=self.training)
+        return out

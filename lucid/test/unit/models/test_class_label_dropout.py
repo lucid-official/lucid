@@ -32,11 +32,23 @@ def _has_class_dropout(name: str) -> bool:
     )
 
 
+# A pixel family whose patch and class tokens the latent-sized ``_TINY`` cannot hold.
+_EXTRA: dict[str, dict[str, object]] = {
+    "jit": dict(
+        patch_size=2,
+        in_channels=4,
+        out_channels=4,
+        bottleneck_dim=8,
+        in_context_len=2,
+        in_context_start=0,
+    ),
+}
+
 _FACTORIES = sorted(name for name in _REGISTRY if _has_class_dropout(name))
 
 
 def test_the_sweep_finds_the_label_conditioned_generators() -> None:
-    assert {_REGISTRY[name].family for name in _FACTORIES} >= {"dit", "mean_flow", "tvm"}
+    assert {_REGISTRY[name].family for name in _FACTORIES} >= {"dit", "jit", "mean_flow", "tvm"}
 
 
 def _labels_seen(factory: str, training: bool) -> list[int]:
@@ -45,7 +57,8 @@ def _labels_seen(factory: str, training: bool) -> list[int]:
     Earlier calls may be unconditional by design (guidance targets).
     """
     lucid.manual_seed(0)
-    model = create_model(factory, class_dropout=1.0, **_TINY).train(training)
+    extra = _EXTRA.get(_REGISTRY[factory].family, {})
+    model = create_model(factory, class_dropout=1.0, **_TINY, **extra).train(training)
     seen: list[list[int]] = []
 
     def record(_module: object, args: tuple[Tensor, ...]) -> None:

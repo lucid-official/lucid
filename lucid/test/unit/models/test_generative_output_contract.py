@@ -41,8 +41,22 @@ _SD = dict(
 )
 
 
+# A pixel family, held to the latent families' shapes so one step serves both.
+_JIT = dict(
+    _TRANSFORMER,
+    patch_size=2,
+    in_channels=4,
+    out_channels=4,
+    bottleneck_dim=8,
+    in_context_len=2,
+    in_context_start=0,
+)
+
+
 def _build(name: str, device: str) -> lucid.nn.Module:
     overrides = _SD if name.startswith("stable_diffusion") else _TRANSFORMER
+    if name.startswith("jit"):
+        overrides = _JIT
     return M.create_model(name, **overrides).to(device)
 
 
@@ -92,6 +106,18 @@ def test_tvm_network_returns_a_diffusion_output(device: str) -> None:
     assert out.sample.shape == (2, 4, 8, 8) and out.loss is None
 
 
+@pytest.mark.parametrize("device", DEVICES)
+def test_jit_network_returns_a_diffusion_output(device: str) -> None:
+    model = _build("jit_base_16", device).eval()
+    out = model(
+        lucid.randn((2, 4, 8, 8), device=device),
+        lucid.tensor([0.2, 0.7]).to(device),
+        _labels(device),
+    )
+    assert isinstance(out, M.DiffusionModelOutput)
+    assert out.sample.shape == (2, 4, 8, 8) and out.loss is None
+
+
 # ── one training step from the public factory ──────────────────────────────
 
 
@@ -105,6 +131,7 @@ def _sd_step(model: lucid.nn.Module, device: str) -> M.ModelOutput:
 
 _TRAIN: dict[str, Callable[[lucid.nn.Module, str], M.ModelOutput]] = {
     "dit_small_2_gen": _dit_step,
+    "jit_base_16_gen": _dit_step,
     "mean_flow_base_2_gen": _dit_step,
     "stable_diffusion_gen": _sd_step,
     "tvm_imagenet256_gen": _dit_step,
@@ -343,6 +370,7 @@ def _generate(name: str, model: lucid.nn.Module, device: str) -> M.GenerationOut
 
 _SAMPLE_SHAPES = {
     "dit_small_2_gen": (2, 4, 8, 8),
+    "jit_base_16_gen": (2, 4, 8, 8),
     "mean_flow_base_2_gen": (2, 4, 8, 8),
     "stable_diffusion_gen": (2, 3, 32, 32),
     "tvm_imagenet256_gen": (2, 4, 8, 8),
@@ -404,13 +432,14 @@ def _labelled_loop(name: str) -> Callable[[int], Callable[[], M.GenerationOutput
     return make
 
 
-# dit, mean_flow and tvm embed their class labels once per denoising step;
+# dit, jit, mean_flow and tvm embed their class labels once per denoising step;
 # nn.Embedding's index check no longer reads the indices back (LCD-283).
 _LOOPS = [
     pytest.param(_mixin_loop, id="diffusion_mixin"),
     pytest.param(_sd_loop, id="stable_diffusion"),
     pytest.param(_labelled_loop("dit_small_2_gen"), id="dit"),
     pytest.param(_labelled_loop("mean_flow_base_2_gen"), id="mean_flow"),
+    pytest.param(_labelled_loop("jit_base_16_gen"), id="jit"),
     pytest.param(_labelled_loop("tvm_imagenet256_gen"), id="tvm"),
 ]
 

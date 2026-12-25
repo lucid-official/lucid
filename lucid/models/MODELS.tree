@@ -51,6 +51,25 @@ lucid/models/
 │   │   │   ├── flow_matching_imagenet64_gen
 │   │   │   ├── flow_matching_imagenet128
 │   │   │   └── flow_matching_imagenet128_gen
+│   │   ├── jit/
+│   │   │   ├── jit_base_16
+│   │   │   ├── jit_base_16_gen
+│   │   │   ├── jit_base_32
+│   │   │   ├── jit_base_32_gen
+│   │   │   ├── jit_base_64
+│   │   │   ├── jit_base_64_gen
+│   │   │   ├── jit_giant_16
+│   │   │   ├── jit_giant_16_gen
+│   │   │   ├── jit_giant_32
+│   │   │   ├── jit_giant_32_gen
+│   │   │   ├── jit_huge_16
+│   │   │   ├── jit_huge_16_gen
+│   │   │   ├── jit_huge_32
+│   │   │   ├── jit_huge_32_gen
+│   │   │   ├── jit_large_16
+│   │   │   ├── jit_large_16_gen
+│   │   │   ├── jit_large_32
+│   │   │   └── jit_large_32_gen
 │   │   ├── mean_flow/
 │   │   │   ├── mean_flow_base_2
 │   │   │   ├── mean_flow_base_2_gen
@@ -598,4 +617,4 @@ lucid/models/
             ├── unet
             └── unet_3d
 
-4 domains, 8 tasks, 75 families, 502 models
+4 domains, 8 tasks, 76 families, 520 models

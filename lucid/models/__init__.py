@@ -196,6 +196,16 @@ from lucid.models.generative.drifting import (
     drifting_base_2, drifting_large_2, drifting_base_16, drifting_large_16,
     drifting_base_2_gen, drifting_large_2_gen, drifting_base_16_gen, drifting_large_16_gen,
 )
+# 2025 — JiT, Just image Transformers (Li & He)
+from lucid.models.generative.jit import (
+    JiTConfig, JiTModel, JiTForImageGeneration,
+    jit_base_16, jit_base_32, jit_base_64, jit_large_16,
+    jit_large_32, jit_huge_16, jit_huge_32, jit_giant_16,
+    jit_giant_32,
+    jit_base_16_gen, jit_base_32_gen, jit_base_64_gen,
+    jit_large_16_gen, jit_large_32_gen, jit_huge_16_gen,
+    jit_huge_32_gen, jit_giant_16_gen, jit_giant_32_gen,
+)
 # 2019 — NCSN (Song & Ermon)
 from lucid.models.generative.ncsn import (
     NCSNConfig, NCSNModel, NCSNForImageGeneration,
@@ -977,6 +987,14 @@ __all__ = [    # ── Infrastructure ─────────────�
     "drifting_base_2", "drifting_large_2", "drifting_base_16", "drifting_large_16",
     "drifting_base_2_gen", "drifting_large_2_gen", "drifting_base_16_gen",
     "drifting_large_16_gen",
+    # ── Generative (2025) JiT ─────────────────────────────────────────────────
+    "JiTConfig", "JiTModel", "JiTForImageGeneration",
+    "jit_base_16", "jit_base_32", "jit_base_64", "jit_large_16",
+    "jit_large_32", "jit_huge_16", "jit_huge_32", "jit_giant_16",
+    "jit_giant_32",
+    "jit_base_16_gen", "jit_base_32_gen", "jit_base_64_gen",
+    "jit_large_16_gen", "jit_large_32_gen", "jit_huge_16_gen",
+    "jit_huge_32_gen", "jit_giant_16_gen", "jit_giant_32_gen",
     # ── Generative (2019) NCSN ────────────────────────────────────────────────
     "NCSNConfig", "NCSNModel", "NCSNForImageGeneration",
     "ncsn_cifar", "ncsn_celeba",

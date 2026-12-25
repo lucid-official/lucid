@@ -326,6 +326,9 @@ SPECS: dict[str, Spec] = {
         },
         inputs=_class_conditional,
     ),
+    # The shrink rules cut the stack to one block, so the class tokens enter at
+    # block 0.
+    "jit": Spec({"in_context_start": 0, "bottleneck_dim": 8}),
     "stable_diffusion": Spec(skip=_ROLLOUT + " — 50 denoising steps from a text context"),
     "diamond": Spec(skip=_ROLLOUT + " — imagines a horizon from real frames"),
     "genie": Spec(skip=_ROLLOUT + " — generates frames from a prompt"),

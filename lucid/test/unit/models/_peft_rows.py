@@ -268,6 +268,21 @@ _GENERATIVE: Final[list[ZooRow]] = [
     _row("mean_flow_base_2_gen", _LATENT, _call(_randn(2, 4, 8, 8), _labels(0, 1))),
     _row("dit_small_2_gen", _LATENT, _call(_randn(2, 4, 8, 8), _labels(0, 1))),
     _row(
+        "jit_base_16_gen",
+        dict(
+            sample_size=8,
+            patch_size=4,
+            hidden_size=32,
+            depth=1,
+            num_heads=4,
+            bottleneck_dim=8,
+            num_classes=4,
+            in_context_len=2,
+            in_context_start=0,
+        ),
+        _call(_randn(2, 3, 8, 8), _labels(0, 1)),
+    ),
+    _row(
         "vqvae_gen",
         dict(
             sample_size=8,

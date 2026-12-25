@@ -264,6 +264,23 @@ CASES: list[Any] = [
         },
         _images(8, channels=4),
     ),
+    # Class tokens from the second block, so both halves of the stack train.
+    (
+        "jit",
+        "jit_base_16_gen",
+        {
+            "sample_size": 8,
+            "patch_size": 4,
+            "hidden_size": 32,
+            "depth": 2,
+            "num_heads": 4,
+            "bottleneck_dim": 8,
+            "num_classes": _CLASSES,
+            "in_context_len": 2,
+            "in_context_start": 1,
+        },
+        _images(8),
+    ),
 ]
 
 
