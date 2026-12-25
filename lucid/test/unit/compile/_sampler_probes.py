@@ -54,11 +54,21 @@ FUNCTION_ENTRY: dict[str, str] = {
     "_Pinv": "fn:pinv",
     "_Eigh": "fn:eigh",
     "_SlogdetFromLU": "fn:slogdet",
+    "_SlopeFromOne": "fn:gamma_density",
+    "_ValueAndSlopes": "fn:beta_density",
 }
 
 
 def _spd() -> Tensor:
     return lucid.tensor([[2.0, 0.5, 0.0], [0.5, 2.0, 0.3], [0.0, 0.3, 2.0]], device=DEVICE)
+
+
+def _concentration() -> Tensor:
+    return lucid.tensor([2.0, 5.0, 40.0], device=DEVICE)
+
+
+def _density(law: D.Distribution, at: float) -> Tensor:
+    return law.log_prob(lucid.full((3,), at, device=DEVICE))
 
 
 FUNCTIONS: dict[str, Draw] = {
@@ -73,6 +83,9 @@ FUNCTIONS: dict[str, Draw] = {
     "eigh": lambda w: LA.eigh(_spd() * w)[0],
     # 2x2: the size whose slogdet backward compiles (LCD-946)
     "slogdet": lambda w: LA.slogdet(_spd()[:2, :2] * w)[1],
+    # Concentrations past 1, where the density takes its slope from the polynomial.
+    "gamma_density": lambda w: _density(D.Gamma(_concentration() * w, 1.0), 2.0),
+    "beta_density": lambda w: _density(D.Beta(_concentration() * w, _concentration()), 0.5),
 }
 
 # ── top-level random ops ─────────────────────────────────────────────────────
