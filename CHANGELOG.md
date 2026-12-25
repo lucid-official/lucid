@@ -778,50 +778,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Per-class suppression of detections keeps classes apart when a box has negative coordinates; before, such a box could remove one of another class. (LCD-1219)
 
-- Mask R-CNN masks read their own image's features (LCD-1220)
-
-- sampler ends stay inside their tables (LCD-1223)
-
-- judge detections by the box the image holds (LCD-1222)
-
-- DiT and Score SDE samplers take the published steps (LCD-1223)
-
-- define Score SDE's last mean before the loop (LCD-1223)
-
-- counts below support and kumaraswamy cdf top (LCD-1214)
-
-- inf gradient through norm, householder error class (LCD-1214)
-
-- refuse the prelu weight shapes the reference refuses (LCD-1214)
-
-- polygamma of a large argument to a few eps (LCD-1214)
-
-- order-0 norm runs backward and leaves grad None (LCD-1215)
-
-- bce reconstruction loss from logits in VAE and VQ-VAE (LCD-1225)
-
-- normalise the mask and YOLOv3 losses over the batch (LCD-1224)
-
-- EfficientDet and YOLOv2 normalise over the batch's objects (LCD-1224)
-
-- Dreamer backward adds to existing gradients (LCD-1226)
-
-- build the panoptic result through the shared result owner (LCD-1227)
-
-- EfficientDet box term per coordinate, YOLOv4 loss per image (LCD-1224)
-
-- DIAMOND imagines a frame from the action just chosen (LCD-1230)
-
-- MeanFlow trains the paper's guidance (LCD-1231)
-
-- freeze the V-JEPA 2-AC encoder (LCD-1232)
-
-- bound the diffusion flow target near t = 1 (LCD-1233)
-
-- finite p<1 normalize grads, order-0 cdist graph (LCD-1229)
-
-- keep the gamma KL kernels accurate and in range (LCD-1050)
-
 ### Added
 
 - `postprocess` for MaskFormer and Mask2Former, with semantic, instance and panoptic modes. `MaskClassificationOutput` is the shared output type, and Mask2Former's `forward` now returns the per-query logits in `Mask2FormerOutput` (LCD-1227).
@@ -983,11 +939,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `nextafter` works on float16 and bfloat16, on CPU and Metal, bit for bit with the reference (LCD-1104).
 
-- repeat_interleave of the counts alone (LCD-1215)
-
-- semantic, instance and panoptic postprocess for mask segmenters (LCD-1227)
-
 ### Performance
+
+- `kl_divergence` of `Beta`, `Dirichlet` and `Gamma` on the CPU (eager, float32 and float64) runs in engine kernels that compute only each element's own branch. It had become 1.7x to 4.7x slower when the KL was made accurate (LCD-1051); forward plus backward is now 0.1x to 0.5x of the time it took before that change (1e5 elements, M-series laptop). Values and gradients are those of the plain-op form, which `lucid.compile`, Metal, `create_graph` backward and parameters outside 1e-12..1e12 (Dirichlet, Beta) or 1e-18..1e18 (Gamma), including zero, infinite, NaN and negative ones, still use (LCD-1050).
 
 - `lucid.where` over tensors of one dtype costs about 2 us a call instead of 9 on small CPU inputs (LCD-1228).
 
@@ -1064,10 +1018,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Pickling or saving a Metal tensor makes one host copy instead of two. (LCD-1016)
 
 - `lucid.erfc` runs as one native kernel per device, for the value and the first gradient, where it ran about 35 engine operations. It is within 5.5 units in the last place in float32 and 3.6 in float64, a little tighter than before, so the last bits of a result can change. Compiled traces and second derivatives use the plain form as before. (LCD-1209)
-
-- where over one dtype goes straight to the engine (LCD-1228)
-
-- CPU kernels for the Beta, Dirichlet and Gamma KL (LCD-1050)
 
 ### Tooling
 
