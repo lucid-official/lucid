@@ -78,8 +78,8 @@ def test_bincount_of_nothing_is_minlength_zeros(device: str) -> None:
     [
         ([-1, 1], {}, ValueError),
         ([[1, 1]], {}, ValueError),
-        ([1.0, 1.0], {}, TypeError),
-        ([True, False], {}, TypeError),
+        ([1.0, 1.0], {}, NotImplementedError),
+        ([True, False], {}, NotImplementedError),
         ([1], {"minlength": -1}, ValueError),
     ],
     ids=["negative", "2-d", "float", "bool", "negative-minlength"],

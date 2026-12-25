@@ -17,6 +17,7 @@ import math
 from collections.abc import Callable, Iterator
 
 import lucid
+from lucid._C import engine as _C_engine
 from lucid._ops.composite._opmath import _real, _real_pair
 from lucid._tensor.tensor import Tensor
 from lucid._types import TensorOrScalar
@@ -127,6 +128,8 @@ def _ortho_poly(
         )
     elif isinstance(n, bool | int | float):
         x, top = _real(x), _top_degree(op, n)
+    elif isinstance(n, complex):
+        raise _C_engine.NotImplementedError(f"{op}: no kernel for a complex degree n")
     else:
         raise TypeError(
             f"{op}: expected the degree n to be a Tensor or a real number, "

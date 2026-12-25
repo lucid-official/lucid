@@ -17,7 +17,7 @@ from lucid._ops._bool_refusal import (
     refuse_integral as _refuse_integral,
 )
 from lucid._ops._reduce import _require_floating
-from lucid._scalar_cast import number_arguments, refuse_complex_argument
+from lucid._scalar_cast import cast_scalar, number_arguments, refuse_complex_argument
 from lucid._scalar_args import _as_int
 from lucid.nn.functional._inplace import _keep_in_graph
 from lucid.nn.functional._grid_sampling import (
@@ -886,8 +886,9 @@ def pad(
     for d, (lo, hi) in enumerate(pad_pairs):
         x = _crop(x, d, lo, hi)
     widths = [(max(lo, 0), max(hi, 0)) for lo, hi in pad_pairs]
-    fill = 0.0 if value is None else float(value)
-    return _wrap(_C_engine.pad(_unwrap(x), widths, fill))
+    impl = _unwrap(x)
+    fill = 0.0 if value is None else float(cast_scalar(impl.dtype, value).real)
+    return _wrap(_C_engine.pad(impl, widths, fill))
 
 
 def _require_pixel_rank(name: str, input: Tensor) -> None:

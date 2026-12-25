@@ -88,12 +88,12 @@ def box_iou(boxes1: Tensor, boxes2: Tensor) -> Tensor:
     inter_x2: Tensor = lucid.minimum(b1[..., 2], b2[..., 2])
     inter_y2: Tensor = lucid.minimum(b1[..., 3], b2[..., 3])
 
-    inter_w = (inter_x2 - inter_x1).clamp(0.0, 1e9)
-    inter_h = (inter_y2 - inter_y1).clamp(0.0, 1e9)
+    inter_w = (inter_x2 - inter_x1).clamp(min=0.0)
+    inter_h = (inter_y2 - inter_y1).clamp(min=0.0)
     inter_area = inter_w * inter_h  # (N, M)
 
     union = area1[:, None] + area2[None, :] - inter_area
-    return inter_area / union.clamp(1e-6, 1e9)
+    return inter_area / union.clamp(min=1e-6)
 
 
 def generalized_box_iou(boxes1: Tensor, boxes2: Tensor) -> Tensor:
@@ -149,8 +149,8 @@ def generalized_box_iou(boxes1: Tensor, boxes2: Tensor) -> Tensor:
     inter_x2: Tensor = lucid.minimum(b1[..., 2], b2[..., 2])
     inter_y2: Tensor = lucid.minimum(b1[..., 3], b2[..., 3])
 
-    inter_w = (inter_x2 - inter_x1).clamp(0.0, 1e9)
-    inter_h = (inter_y2 - inter_y1).clamp(0.0, 1e9)
+    inter_w = (inter_x2 - inter_x1).clamp(min=0.0)
+    inter_h = (inter_y2 - inter_y1).clamp(min=0.0)
     inter_area = inter_w * inter_h  # (N, M)
 
     union = area1[:, None] + area2[None, :] - inter_area
@@ -161,10 +161,10 @@ def generalized_box_iou(boxes1: Tensor, boxes2: Tensor) -> Tensor:
     enc_x2: Tensor = lucid.maximum(b1[..., 2], b2[..., 2])
     enc_y2: Tensor = lucid.maximum(b1[..., 3], b2[..., 3])
 
-    enc_area = (enc_x2 - enc_x1).clamp(0.0, 1e9) * (enc_y2 - enc_y1).clamp(0.0, 1e9)
+    enc_area = (enc_x2 - enc_x1).clamp(min=0.0) * (enc_y2 - enc_y1).clamp(min=0.0)
 
-    iou = inter_area / union.clamp(1e-6, 1e9)
-    return iou - (enc_area - union) / enc_area.clamp(1e-6, 1e9)
+    iou = inter_area / union.clamp(min=1e-6)
+    return iou - (enc_area - union) / enc_area.clamp(min=1e-6)
 
 
 def box_xyxy_to_cxcywh(boxes: Tensor) -> Tensor:
@@ -342,10 +342,10 @@ def encode_boxes(
     ref = box_xyxy_to_cxcywh(reference_boxes)
     pro = box_xyxy_to_cxcywh(proposals)
 
-    dx = wx * (ref[:, 0] - pro[:, 0]) / pro[:, 2].clamp(1e-6, 1e9)
-    dy = wy * (ref[:, 1] - pro[:, 1]) / pro[:, 3].clamp(1e-6, 1e9)
-    dw = ww * lucid.log(ref[:, 2] / pro[:, 2].clamp(1e-6, 1e9))
-    dh = wh * lucid.log(ref[:, 3] / pro[:, 3].clamp(1e-6, 1e9))
+    dx = wx * (ref[:, 0] - pro[:, 0]) / pro[:, 2].clamp(min=1e-6)
+    dy = wy * (ref[:, 1] - pro[:, 1]) / pro[:, 3].clamp(min=1e-6)
+    dw = ww * lucid.log(ref[:, 2] / pro[:, 2].clamp(min=1e-6))
+    dh = wh * lucid.log(ref[:, 3] / pro[:, 3].clamp(min=1e-6))
 
     return lucid.stack([dx, dy, dw, dh], dim=1)
 
@@ -405,8 +405,8 @@ def decode_boxes(
 
     dx = deltas[:, 0] / wx
     dy = deltas[:, 1] / wy
-    dw = (deltas[:, 2] / ww).clamp(-1e9, bbox_xform_clip)
-    dh = (deltas[:, 3] / wh).clamp(-1e9, bbox_xform_clip)
+    dw = (deltas[:, 2] / ww).clamp(max=bbox_xform_clip)
+    dh = (deltas[:, 3] / wh).clamp(max=bbox_xform_clip)
 
     pred_cx = dx * aw + acx
     pred_cy = dy * ah + acy
@@ -2476,7 +2476,7 @@ def _fpn_level_for_boxes(
     # instead shifts every box's scale slightly, which changes the boundary
     # itself.  The lower clamp keeps a degenerate (zero-area) box out of
     # log2(0) now that eps no longer covers for it.
-    s = area.clamp(0.0, 1e18).sqrt().clamp(min=1e-12)
+    s = area.clamp(min=0.0).sqrt().clamp(min=1e-12)
     lvl = lucid.floor(float(canonical_level) + lucid.log2(s / float(canonical_scale)) + eps)
     lvl = lvl.clamp(float(k_min), float(k_max))
     return (lvl - float(k_min)).long()

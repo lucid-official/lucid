@@ -35,7 +35,7 @@ from typing import final, override
 
 from lucid._C import engine as _C_engine
 from lucid._dispatch import _unwrap, _wrap
-from lucid._factories._build import _fill_scalar
+from lucid._factories._build import _fill
 from lucid._factories.creation import zeros_like
 from lucid._tensor.tensor import Tensor
 from lucid.autograd.function import Function, FunctionCtx
@@ -219,4 +219,4 @@ def fill_into(dst: Tensor, value: Tensor | float) -> None:
         copy_into(dst, scalar_value(value, "fill_"), "fill_")
         return
     impl = dst._impl
-    land(dst, _fill_scalar(list(impl.shape), value, impl.dtype, impl.device), "fill_")
+    land(dst, _fill(list(impl.shape), value, impl.dtype, impl.device), "fill_")

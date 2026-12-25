@@ -14,6 +14,7 @@ from lucid._scalar_args import _as_int
 from lucid._scalar_cast import (
     ScalarRead,
     cast_scalar,
+    refuse_conversion,
     number_arguments,
     refuse_tracked_number,
 )
@@ -571,9 +572,7 @@ def _exact_int64_arange(
     if count > 0:
         low, high = sorted((start, start + (count - 1) * step))
         if low < _INT64_MIN or high > _INT64_MAX:
-            raise OverflowError(
-                f"arange: values from {start} to {start + (count - 1) * step} do not fit in int64"
-            )
+            refuse_conversion("int64_t")
     if _C_engine.phantom_mode() or count > _MAX_HOST_ARANGE:
         return _C_engine.arange(0.0, float(count), 1.0, _C_engine.I64, device)
     values = range(start, end, step)
@@ -697,11 +696,7 @@ def arange(
 
 
 def _refuse_sequence_ends(
-    dtype: _C_engine.Dtype,
-    start: complex,
-    end: complex,
-    count: int,
-    base: float | None = None,
+    dtype: _C_engine.Dtype, start: complex, end: complex, count: int, base: float | None = None
 ) -> None:
     r"""Refuse the ends of a ``count``-point sequence that ``dtype`` cannot hold.
 

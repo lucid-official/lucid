@@ -273,6 +273,15 @@ def _apply_repetition_penalty(logits: Tensor, prefix: Tensor, penalty: float) ->
     return lucid.where(seen > 0, penalized, logits)
 
 
+def _filtered_like(logits: Tensor) -> Tensor:
+    """What a logit filter writes over a dropped token.
+
+    ``-1e9``, or ``-inf`` for a dtype that cannot hold it (float16).
+    """
+    value = -1e9 if lucid.finfo(logits.dtype).max >= 1e9 else float("-inf")
+    return lucid.full_like(logits, value)
+
+
 def _top_k_filter(logits: Tensor, k: int) -> Tensor:
     r"""Set every logit outside the per-row top-K to ``-inf``.
 
@@ -299,7 +308,7 @@ def _top_k_filter(logits: Tensor, k: int) -> Tensor:
     # strictly below it.  Vectorised — one ``topk`` + one ``where``.
     values, _ = lucid.topk(logits, k, dim=-1)
     threshold = values[:, k - 1 : k].broadcast_to((B, vocab))
-    return lucid.where(logits >= threshold, logits, lucid.full_like(logits, -1e9))
+    return lucid.where(logits >= threshold, logits, _filtered_like(logits))
 
 
 def _top_p_filter(logits: Tensor, p: float) -> Tensor:
@@ -334,7 +343,7 @@ def _top_p_filter(logits: Tensor, p: float) -> Tensor:
     sorted_probs = F.softmax(sorted_vals, dim=-1)
     exclusive_cdf = lucid.cumsum(sorted_probs, dim=-1) - sorted_probs
     keep = (exclusive_cdf < p) | (exclusive_cdf <= 0.0)
-    masked = lucid.where(keep, sorted_vals, lucid.full_like(sorted_vals, -1e9))
+    masked = lucid.where(keep, sorted_vals, _filtered_like(sorted_vals))
     # Undo the sort: gather by the inverse permutation back to token order.
     inverse = lucid.argsort(sorted_idx, dim=-1)
     return lucid.gather(masked, -1, inverse)

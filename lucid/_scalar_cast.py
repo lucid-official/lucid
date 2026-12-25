@@ -68,6 +68,31 @@ _BF16_MAX = float.fromhex("0x1.fep+127")
 _F32_MAX = float.fromhex("0x1.fffffep+127")
 
 
+class _ValueConversionError(RuntimeError, OverflowError, ValueError):
+    """A number that the element type it is written as cannot hold.
+
+    The reference raises ``RuntimeError``.  Creation and item assignment raised
+    ``OverflowError`` (past an integer's width) or ``ValueError`` (NaN, infinity,
+    past int64) before this class, so it stays both of those as well.
+    """
+
+
+def refuse_conversion(type_name: str) -> NoReturn:
+    """Raise the reference's refusal of a value that ``type_name`` cannot hold.
+
+    Parameters
+    ----------
+    type_name : str
+        The C++ type, as the reference's message names it.
+
+    Raises
+    ------
+    RuntimeError
+        Always; also an ``OverflowError`` and a ``ValueError``.
+    """
+    raise _ValueConversionError(f"value cannot be converted to type {type_name} without overflow")
+
+
 class ScalarRead(enum.Enum):
     """The type the reference's kernel reads a scale factor as for a half tensor.
 
@@ -108,7 +133,7 @@ class _Element(abc.ABC):
         del exponent  # the types that refuse one override this
 
     def refuse(self) -> NoReturn:
-        raise RuntimeError(f"value cannot be converted to type {self.name} without overflow")
+        refuse_conversion(self.name)
 
     def real_part(self, value: Scalar | complex) -> Scalar:
         """``value``, or its real part when it has no imaginary part (refused otherwise)."""

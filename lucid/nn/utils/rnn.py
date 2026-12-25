@@ -12,7 +12,7 @@ import lucid
 from lucid._tensor.tensor import Tensor as _Tensor
 from lucid._tensor.tensor import Tensor  # public alias for NamedTuple field annotations
 from lucid._types import DeviceLike, DTypeLike
-from lucid._factories._build import _fill_scalar
+from lucid._factories._build import _fill
 from lucid._scalar_cast import number_arguments, refuse_complex_argument
 from lucid._C import engine as _C_engine
 
@@ -561,7 +561,7 @@ def pad_packed_sequence(
     T = longest if total_length is None else total_length
     B = batch_sizes_list[0]
 
-    out_impl = _fill_scalar(
+    out_impl = _fill(
         [T, B] + list(data.shape[1:]), padding_value, data._impl.dtype, data._impl.device
     )
     out_t = _Tensor.__new_from_impl__(out_impl)

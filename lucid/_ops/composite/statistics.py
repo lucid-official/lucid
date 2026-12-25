@@ -754,7 +754,7 @@ def bincount(input: Tensor, weights: Tensor | None = None, minlength: int = 0) -
 
     Raises
     ------
-    TypeError
+    NotImplementedError
         ``input`` is not an integer tensor.
     ValueError
         ``input`` is not 1-D or holds a negative value, ``minlength`` is
@@ -770,7 +770,9 @@ def bincount(input: Tensor, weights: Tensor | None = None, minlength: int = 0) -
     """
     minlength = _as_int("bincount", "minlength", minlength, sized=True)
     if input.is_floating_point() or input.is_complex() or input.dtype == lucid.bool_:
-        raise TypeError(f"bincount: input must be an integer tensor, got {input.dtype}")
+        raise _C_engine.NotImplementedError(
+            f"bincount: input must be an integer tensor, got {input.dtype}"
+        )
     if input.ndim != 1:
         raise ValueError(f"bincount: input must be 1-D, got shape {tuple(input.shape)}")
     if minlength < 0:

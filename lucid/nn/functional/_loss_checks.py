@@ -514,7 +514,7 @@ _OPERAND_DTYPES: dict[str, tuple[str, str]] = {
     "gaussian_nll_loss": ("number", "number"),
     "poisson_nll_loss": ("any", "any"),
     "margin_ranking_loss": ("real", "real"),
-    "cosine_embedding_loss": ("numeric", "numeric"),
+    "cosine_embedding_loss": ("numeric", "any"),
     "triplet_margin_loss": ("number", ""),
     "triplet_margin_with_distance_loss": ("number", ""),
 }
@@ -818,7 +818,8 @@ def _pair_operands(
     _check_device(op, input1=x1, input2=x2, target=y)
     _check_dtypes(op, y, input1=x1, input2=x2)
     d = _loss_dtype(x1, x2, y) if promote else _loss_dtype(x1, x2)
-    return _cast(x1, d), _cast(x2, d), _cast(y, d)
+    # A complex label is compared as it is: a cast would drop its imaginary part.
+    return _cast(x1, d), _cast(x2, d), y if y.is_complex() else _cast(y, d)
 
 
 def _check_cross_entropy_target(

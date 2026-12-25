@@ -413,7 +413,8 @@ def _positive(n: int, x: Tensor) -> Tensor:
 
 
 def _horner(coeffs: tuple[int, ...], c: Tensor) -> Tensor:
-    acc = lucid.full_like(c, float(coeffs[-1]))
+    # Added rather than filled: a leading coefficient past the dtype is its inf.
+    acc = lucid.zeros_like(c) + float(coeffs[-1])
     for a in reversed(coeffs[:-1]):
         acc = acc * c + float(a)
     return acc

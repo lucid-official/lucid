@@ -27,7 +27,7 @@ from lucid._dispatch import (
     _unwrap_or_scalar,
 )
 from lucid._dtype import _ENGINE_TO_DTYPE
-from lucid._factories._build import _fill_scalar
+from lucid._factories._build import _fill
 from lucid._ops._bool_refusal import BOOL_CODE, bool_refusal, is_bool
 from lucid._ops._bool_refusal import refuse, refuse_unlike
 from lucid._ops._dims import (
@@ -41,6 +41,7 @@ from lucid._ops._dims import (
 from lucid._ops._reduce import _ValuesIndices, _logical_not_adapter
 from lucid._scalar_cast import (
     ScalarRead,
+    cast_scalar,
     check_alpha,
     check_pow_scalar,
     clamp_bounds,
@@ -348,7 +349,7 @@ def _scatter_adapter(
     if isinstance(src, _promotion.NUMBER):
         # An empty index writes nothing, and the reference then never reads the number.
         written = 0 if 0 in idx_impl.shape else src
-        src_impl = _fill_scalar(list(idx_impl.shape), written, x_impl.dtype, x_impl.device)
+        src_impl = _fill(list(idx_impl.shape), written, x_impl.dtype, x_impl.device)
     else:
         src_impl = _unwrap(src)
         if src_impl.dtype != x_impl.dtype:
@@ -1078,6 +1079,9 @@ def _clip_dtype(
     dtype = _promotion.result_type(x_impl, *bounds)
     if dtype == _C_engine.Bool and (len(bounds) == 2 or isinstance(bounds[0], _promotion.NUMBER)):
         raise bool_refusal("clamp", "bound on a bool tensor")
+    for bound in bounds:
+        if isinstance(bound, _promotion.NUMBER):
+            cast_scalar(dtype, bound)
     return dtype
 
 
@@ -1176,6 +1180,13 @@ def _where_adapter(
         if not isinstance(branch, _promotion.NUMBER):
             ref_impl = _unwrap(branch)
             break
+    branches = (input, other)
+    dtype = _promotion.result_type(
+        *(b if isinstance(b, _promotion.NUMBER) else _unwrap(b) for b in branches)
+    )
+    for branch in branches:
+        if isinstance(branch, _promotion.NUMBER):
+            cast_scalar(dtype, branch, read=ScalarRead.OP_MATH)
     x_impl, y_impl = _promote_impls(
         [_unwrap_or_scalar(input, ref_impl), _unwrap_or_scalar(other, ref_impl)]
     )

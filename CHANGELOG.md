@@ -708,6 +708,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - A small Beta / Dirichlet divergence between laws of small total keeps its digits (worst float64 case on a grid of totals 0.1 to 100: 3.2e5 eps before, 619 after). (LCD-1194)
 
+- refuse numbers a dtype cannot hold; match error classes
+
 ### Added
 
 - `multi_margin_loss` and `multilabel_margin_loss` take a 0-d input, one sample of one class. `poisson_nll_loss(full=True)` takes a complex input beside a real target (LCD-1184).

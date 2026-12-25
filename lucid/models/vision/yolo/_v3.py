@@ -253,7 +253,7 @@ def _require_scales(model: str, n_heads: int, strides: tuple[int, ...]) -> None:
 
 # Pad fill for the stride-1 max-pool.  Must lose every max against a real
 # activation; leaky-ReLU outputs go negative, so 0 will not do.
-_NEG_FILL: float = -1e30
+_NEG_FILL: float = float("-inf")
 
 # YOLOv3-Tiny is clustered separately from the full model — six priors, not
 # nine, and not a subset of them (yolov3-tiny.cfg:

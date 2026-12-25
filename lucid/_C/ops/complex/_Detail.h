@@ -59,9 +59,9 @@ using ::lucid::helpers::fresh;
 
 // Assert that ``dt`` is a complex dtype, raising otherwise.
 //
-// Used as a precondition guard by ``real_op`` and ``imag_op`` which require a
-// complex-valued input.  Calling on a real dtype raises ``NotImplemented``
-// from the named op via ``ErrorBuilder``.
+// Used as a precondition guard by ``real_op``, ``imag_op`` and
+// ``view_as_real_op``, which require a complex-valued input.  A real dtype is
+// the reference's dtype guard (``RuntimeError``).
 //
 // Parameters
 // ----------
@@ -72,12 +72,11 @@ using ::lucid::helpers::fresh;
 //
 // Raises
 // ------
-// NotImplemented
+// DtypeMismatch
 //     If ``dt`` is not a complex dtype.
 inline void require_complex(Dtype dt, const char* op) {
     if (!is_complex(dt))
-        ErrorBuilder(op).not_implemented("expected a complex input, got " +
-                                         std::string(dtype_name(dt)));
+        throw DtypeMismatch("a complex dtype", std::string(dtype_name(dt)), op);
 }
 
 // Assert that ``dt`` is a real-floating dtype, raising otherwise.

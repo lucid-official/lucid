@@ -148,11 +148,17 @@ def test_two_python_numbers_are_refused(name: str) -> None:
 
 
 @pytest.mark.parametrize("name", _POLYNOMIALS)
-@pytest.mark.parametrize("n", ["2", None, 1j], ids=["str", "none", "complex"])
+@pytest.mark.parametrize("n", ["2", None], ids=["str", "none"])
 def test_a_degree_that_is_not_a_real_number_is_refused(name: str, n: object) -> None:
     # ``int(n)`` read ``"2"`` as degree 2.
     with pytest.raises(TypeError, match=name):
         getattr(lucid.special, name)(lucid.tensor([0.5]), n)
+
+
+@pytest.mark.parametrize("name", _POLYNOMIALS)
+def test_a_complex_degree_has_no_kernel(name: str) -> None:
+    with pytest.raises(NotImplementedError, match=name):
+        getattr(lucid.special, name)(lucid.tensor([0.5]), 1j)
 
 
 @pytest.mark.parametrize("name", _POLYNOMIALS)

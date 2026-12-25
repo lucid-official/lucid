@@ -26,8 +26,7 @@ from lucid import _promotion
 from lucid._C import engine as _C_engine
 from lucid._dispatch import _default_dtype_enum_cached, _impl_with_grad, _scalar_impl
 from lucid._dtype import _ENGINE_TO_DTYPE
-from lucid._scalar_cast import cast_scalar
-from lucid._types import Scalar
+from lucid._scalar_cast import ScalarRead, cast_scalar
 
 _D = _C_engine.Dtype
 
@@ -167,11 +166,12 @@ def _coerce(value: object, dtype: _C_engine.Dtype) -> PyScalar:
     r"""``value`` converted exactly into ``dtype``'s Python type.
 
     Raises at the boundary instead of letting the engine wrap or clamp:
-    a complex value into a real dtype is a ``TypeError``, a non-finite
-    float into an integer dtype a ``ValueError``, and an integer outside
-    the dtype's range an ``OverflowError`` -- a ``ValueError`` when no
-    int64 holds it either.  A bool or floating dtype takes any int.  A
-    finite float truncates toward zero, as a cast does.
+    a complex value into a real dtype is a ``TypeError``, and a number an
+    integer dtype cannot hold (NaN, infinity, past its width) is refused by
+    :func:`~lucid._scalar_cast.cast_scalar` as a ``RuntimeError``.  A Python
+    int past int64 is the ``ValueError`` of the reference's ingest.  A bool or
+    floating dtype takes any int.  A finite float truncates toward zero, as a
+    cast does.
     """
     # A plain int is data here, not a scalar operand: it has no 64-bit limit of its own.
     v = value if type(value) is int else _python_scalar(value)
@@ -183,18 +183,9 @@ def _coerce(value: object, dtype: _C_engine.Dtype) -> PyScalar:
         return bool(v)
     if not _promotion.is_integer(dtype):
         return float(v)
-    bits = _promotion.bit_width(dtype)
-    if isinstance(v, float):
-        if not math.isfinite(v):
-            raise ValueError(f"cannot store {v!r} in an integer ({_name(dtype)}) tensor")
-        v = int(v)
-    low, high = -(1 << (bits - 1)), (1 << (bits - 1)) - 1
-    iv = int(v)
-    if not low <= iv <= high:
-        if type(value) is int:
-            _promotion.check_int64(iv)
-        raise OverflowError(f"{iv} does not fit in {_name(dtype)}, which holds [{low}, {high}]")
-    return iv
+    if type(value) is int:
+        _promotion.check_int64(value)
+    return int(cast_scalar(dtype, v).real)
 
 
 def _to_inf_on_overflow(x: float, code: str) -> float:
@@ -275,20 +266,29 @@ _EXACT_IN_DOUBLE = 2**53
 
 
 def _fill(
-    shape: list[int], value: object, dtype: _C_engine.Dtype, device: _C_engine.Device
+    shape: list[int],
+    value: object,
+    dtype: _C_engine.Dtype,
+    device: _C_engine.Device,
+    *,
+    read: ScalarRead = ScalarRead.STORAGE,
 ) -> _C_engine.TensorImpl:
     r"""``shape`` filled with ``value``, exact in ``dtype``.
+
+    The one way a Python number is written into a new or existing tensor:
+    ``value`` is first read as ``dtype`` reads it
+    (:func:`~lucid._scalar_cast.cast_scalar`), so a number the dtype cannot
+    hold is refused rather than wrapped, saturated or turned into infinity.
+    ``read`` says what a half tensor reads it as.
 
     The engine fill takes a ``double``; a value it cannot carry — a
     complex, or an integer past :math:`2^{53}` — is built as a 0-d
     tensor of the target dtype via :func:`lucid._dispatch._scalar_impl`
     and broadcast instead.
     """
-    value = _promotion.as_number(value)
+    value = cast_scalar(dtype, _python_scalar(value), read=read)
     if dtype in _FLOATING and isinstance(value, (bool, int, float)):
         return _C_engine.full(shape, float(value), dtype, device)
-    if isinstance(value, complex):
-        value = cast_scalar(dtype, value)
     v = _coerce(value, dtype)
     if (
         not shape
@@ -298,18 +298,3 @@ def _fill(
         scalar = _scalar_impl(v, dtype, device)
         return scalar if not shape else _C_engine.contiguous(_C_engine.broadcast_to(scalar, shape))
     return _C_engine.full(shape, float(v), dtype, device)
-
-
-def _fill_scalar(
-    shape: list[int], value: Scalar, dtype: _C_engine.Dtype, device: _C_engine.Device
-) -> _C_engine.TensorImpl:
-    r"""The fill of an op that takes a number for every element it writes.
-
-    A real number goes to the engine's ``full`` as it is; a complex one, which that does
-    not take, is read by value (:func:`_fill`).
-    """
-    if not isinstance(value, (int, float)):
-        value = _promotion.as_number(value)
-    if isinstance(value, complex):
-        return _fill(shape, value, dtype, device)
-    return _C_engine.full(shape, value, dtype, device)
