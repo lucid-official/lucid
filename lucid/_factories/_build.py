@@ -153,7 +153,7 @@ def _infer_dtype(flat: Sequence[object]) -> _C_engine.Dtype:
 
 
 def _real(value: object) -> float:
-    v = _python_scalar(value)
+    v = value if type(value) is int else _python_scalar(value)
     if isinstance(v, complex):
         raise TypeError(f"expected a real number, got the complex value {v!r}")
     return float(v)
@@ -169,10 +169,12 @@ def _coerce(value: object, dtype: _C_engine.Dtype) -> PyScalar:
     Raises at the boundary instead of letting the engine wrap or clamp:
     a complex value into a real dtype is a ``TypeError``, a non-finite
     float into an integer dtype a ``ValueError``, and an integer outside
-    the dtype's range an ``OverflowError``.  A finite float truncates
-    toward zero, as a cast does.
+    the dtype's range an ``OverflowError`` -- a ``ValueError`` when no
+    int64 holds it either.  A bool or floating dtype takes any int.  A
+    finite float truncates toward zero, as a cast does.
     """
-    v = _python_scalar(value)
+    # A plain int is data here, not a scalar operand: it has no 64-bit limit of its own.
+    v = value if type(value) is int else _python_scalar(value)
     if dtype in _COMPLEX:
         return complex(v)
     if isinstance(v, complex):
@@ -189,6 +191,8 @@ def _coerce(value: object, dtype: _C_engine.Dtype) -> PyScalar:
     low, high = -(1 << (bits - 1)), (1 << (bits - 1)) - 1
     iv = int(v)
     if not low <= iv <= high:
+        if type(value) is int:
+            _promotion.check_int64(iv)
         raise OverflowError(f"{iv} does not fit in {_name(dtype)}, which holds [{low}, {high}]")
     return iv
 
@@ -231,8 +235,9 @@ def _pack(flat: Sequence[object], dtype: _C_engine.Dtype) -> bytes:
     parts = _struct_parts(flat, dtype, types)
     try:
         return struct.pack(f"={len(parts)}{code}", *parts)
-    except OverflowError:
-        if code not in ("e", "f"):
+    except (OverflowError, struct.error):
+        # ``struct`` reports an int too wide for a half as ``struct.error``.
+        if dtype not in _FLOATING:
             raise
         narrowed = [_to_inf_on_overflow(_real(x), code) for x in parts]
         return struct.pack(f"={len(narrowed)}{code}", *narrowed)

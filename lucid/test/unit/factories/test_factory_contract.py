@@ -226,7 +226,7 @@ def test_a_complex_value_has_no_place_in_a_real_tensor(dtype: lucid.dtype) -> No
     ("value", "dtype", "error"),
     [
         (300, lucid.int8, OverflowError),
-        (2**63, lucid.int64, OverflowError),
+        (2**63, lucid.int64, ValueError),  # past int64: the class of ``tensor``
         (float("nan"), lucid.int32, ValueError),
         (float("inf"), lucid.int64, ValueError),
     ],

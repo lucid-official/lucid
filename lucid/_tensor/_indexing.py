@@ -947,8 +947,10 @@ def _normalize_value(
     """
     impl = _promotion.try_unwrap(value)
     if impl is None:
-        value = _promotion.as_number(value)
+        value = _promotion.as_builtin(value)
         if isinstance(value, _promotion.NUMBER):
+            if type(value) is int:
+                _promotion.check_int64(value)
             if isinstance(value, complex):
                 value = cast_scalar(dst.dtype, value, read=ScalarRead.ASSIGN)
             return _fill(shape, value, dst.dtype, dst.device)

@@ -678,6 +678,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - linspace takes complex ends; no stray indent in stub docstrings
 
+- refuse ints past int64 with ValueError (LCD-1184)
+
 ### Added
 
 - `lucid.linspace` takes complex ends and answers a complex tensor (LCD-1177).

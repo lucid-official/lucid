@@ -103,6 +103,7 @@ _HALF_C = frozenset(d.value for d in HALF)
 _NUMBER_KIND: dict[type, int] = {bool: BOOL, int: INTEGER, float: FLOATING, complex: COMPLEX}
 #: The Python ints the reference's argument parser can hold: int64 and uint64 together.
 _INT_LOWEST, _INT_END = -(2**63), 2**64
+_INT64_END = 2**63
 _CPU = _C_engine.Device.CPU
 
 
@@ -200,6 +201,21 @@ def as_number(x: object) -> object:
     if type(number) is int and not _INT_LOWEST <= number < _INT_END:
         raise OverflowError("int too big to convert: a scalar must lie in [-2**63, 2**64)")
     return number
+
+
+def check_int64(x: int) -> None:
+    """Refuse a Python int that a value written into a tensor cannot be read from.
+
+    Assignment and ``lucid.tensor``'s integer data read it as an int64, as the
+    reference does; a scalar *operand* has the wider range of :func:`as_number`.
+
+    Raises
+    ------
+    ValueError
+        If ``x`` is outside ``[-2**63, 2**63)``.
+    """
+    if not _INT_LOWEST <= x < _INT64_END:
+        raise _C_engine.InvalidArgument("Overflow when unpacking long long")
 
 
 _IMPL = _C_engine.TensorImpl
