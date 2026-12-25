@@ -211,6 +211,15 @@ class _MaskRoIHeads(nn.Module):
 # ---------------------------------------------------------------------------
 
 
+def _image_levels(features: tuple[Tensor, ...] | list[Tensor], index: int) -> list[Tensor]:
+    """Cut a batch's feature levels down to one image.
+
+    RoI pooling reads batch row ``i`` for the ``i``-th box list, so a list
+    holding one image's boxes must be given that image's rows.
+    """
+    return [level[index : index + 1] for level in features]
+
+
 class MaskRCNNForObjectDetection(ObjectDetectionModel):
     r"""Mask R-CNN with a ResNet-50-FPN backbone (He et al., ICCV 2017).
 
@@ -792,7 +801,7 @@ class MaskRCNNForObjectDetection(ObjectDetectionModel):
                 # times the P2 height (the stem halves the input twice,
                 # rounding up), which is the input height whenever that is a
                 # multiple of four.
-                levels = list(feats)
+                levels = _image_levels(feats, idx)
                 if output.input_size is not None:
                     canvas_h = output.input_size[0]
                 else:

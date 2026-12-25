@@ -762,6 +762,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Per-class suppression of detections keeps classes apart when a box has negative coordinates; before, such a box could remove one of another class. (LCD-1219)
 
+- Mask R-CNN masks read their own image's features (LCD-1220)
+
 ### Added
 
 - `engine.compile.live_executable_count()` answers how many compiled graph executables the process holds. (LCD-1114)
