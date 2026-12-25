@@ -310,7 +310,7 @@ class FastRCNNForObjectDetection(ObjectDetectionModel):
             # An image with no objects: every proposal is background, and no
             # regression target is defined.  ``Matcher`` refuses this case on
             # purpose, so it is handled here where "no objects" is meaningful.
-            return lucid.zeros((N,), device=dev), proposals.clone()
+            return lucid.zeros((N,), device=dev).long(), proposals.clone()
 
         cfg = cast(FastRCNNConfig, self.config)
         # (M, N) — Matcher takes ground truths as rows.

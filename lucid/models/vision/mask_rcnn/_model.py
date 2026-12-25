@@ -403,7 +403,8 @@ class MaskRCNNForObjectDetection(ObjectDetectionModel):
         index_parts: list[int] = []
         for props, _lab, mt, tgt in zip(proposals, labels, matched, targets, strict=False):
             n = int(props.shape[0])
-            if "masks" in tgt and n > 0:
+            # No mask to crop from in an image without objects.
+            if "masks" in tgt and n > 0 and int(tgt["masks"].shape[0]) > 0:
                 target_parts.append(project_masks_on_boxes(tgt["masks"], props, mt, m))
                 index_parts.extend(range(offset, offset + n))
             offset += n
