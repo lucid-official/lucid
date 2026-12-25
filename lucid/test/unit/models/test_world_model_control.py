@@ -565,7 +565,8 @@ class TestPendulumEnvironment:
 
     def test_it_satisfies_the_rollout_protocol(self) -> None:
         episode, total = rollout(Pendulum(horizon=10), RandomPolicy(1))
-        assert episode.observations.shape == (10, 3, 64, 64)
+        # Ten steps, and the observation ``reset`` returned.
+        assert episode.observations.shape == (11, 3, 64, 64)
         assert isinstance(total, float)
 
     @pytest.mark.parametrize("torque", [0.0, 1.0, 1.5])
