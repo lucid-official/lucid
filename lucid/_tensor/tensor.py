@@ -105,7 +105,7 @@ class Tensor:
 
     def __init__(
         self,
-        data: np.ndarray | list[object] | int | float | bool | Tensor,
+        data: np.ndarray | list[object] | int | float | bool | complex | Tensor,
         *,
         # Spelled through the aliases, not the bare names: the class body
         # defines ``dtype`` and ``device`` properties, and PEP 649
@@ -2211,7 +2211,7 @@ class Tensor:
     def new_full(
         self,
         size: tuple[int, ...],
-        fill_value: float,
+        fill_value: float | complex,
         *,
         dtype: _dtype_cls | None = None,
         device: _device_cls | str | None = None,
@@ -2226,7 +2226,7 @@ class Tensor:
         ----------
         size : tuple[int, ...]
             Shape of the output tensor.
-        fill_value : float
+        fill_value : float or complex
             Scalar value to fill the tensor with.
         dtype : lucid.dtype, optional
             Element type.  Defaults to ``self.dtype``.
@@ -2261,7 +2261,7 @@ class Tensor:
 
     def new_tensor(
         self,
-        data: np.ndarray | list[object] | int | float | bool | Tensor,
+        data: np.ndarray | list[object] | int | float | bool | complex | Tensor,
         *,
         dtype: _dtype_cls | None = None,
         device: _device_cls | str | None = None,
@@ -2874,7 +2874,7 @@ class Tensor:
 
     # ── Phase N convenience methods ───────────────────────────────────────────
 
-    def fill_(self, value: Tensor | float) -> Self:
+    def fill_(self, value: Tensor | float | complex) -> Self:
         r"""Fill the tensor with a value in-place.
 
         Mutates the tensor's storage so every element becomes ``value``; the
@@ -2882,7 +2882,7 @@ class Tensor:
 
         Parameters
         ----------
-        value : Tensor or float
+        value : Tensor, float or complex
             Value to broadcast into every position. Promoted to the tensor's
             dtype on copy.  A tensor must be 0-d; one that requires grad
             receives the gradient of the filled tensor, summed over its
@@ -2975,7 +2975,7 @@ class Tensor:
     # share, with the result's place in the autograd graph, refused on a leaf
     # that requires grad while autograd records — as ``fill_`` and ``copy_``.
 
-    def index_add(self, dim: int, index: Tensor, source: Tensor, *, alpha: float = 1.0) -> Tensor:
+    def index_add(self, dim: int, index: Tensor, source: Tensor, *, alpha: complex = 1.0) -> Tensor:
         r"""Return a copy of ``self`` with ``alpha * source`` added at ``index`` along ``dim``.
 
         Slice ``i`` of ``source`` along ``dim`` is added to slice
@@ -2993,7 +2993,7 @@ class Tensor:
             Same shape as ``self`` except ``source.shape[dim] == m``, and
             ``self``'s dtype: another dtype is refused
             (``lucid._C.engine.DtypeMismatch``), not cast.
-        alpha : float, optional
+        alpha : float or complex, optional
             Scale applied to ``source`` before it is added.  Default ``1.0``.
 
         Returns
@@ -3024,7 +3024,7 @@ class Tensor:
         return _index_add(self, dim, index, source, alpha=alpha)
 
     @scale_factors("alpha")
-    def index_add_(self, dim: int, index: Tensor, source: Tensor, *, alpha: float = 1.0) -> Self:
+    def index_add_(self, dim: int, index: Tensor, source: Tensor, *, alpha: complex = 1.0) -> Self:
         r"""Add ``alpha * source`` into ``self`` at ``index`` along ``dim``, in place.
 
         In-place form of :meth:`index_add`: the sums are written into
@@ -3042,7 +3042,7 @@ class Tensor:
             Same shape as ``self`` except ``source.shape[dim] == m``, and
             ``self``'s dtype: another dtype is refused
             (``lucid._C.engine.DtypeMismatch``), not cast.
-        alpha : float, optional
+        alpha : float or complex, optional
             Scale applied to ``source`` before it is added.  Default ``1.0``.
 
         Returns
@@ -3190,7 +3190,7 @@ class Tensor:
             self, "index_copy_", lambda base: index_copy(base, dim, index, source), source
         )
 
-    def index_fill(self, dim: int, index: Tensor, value: Tensor | float) -> Tensor:
+    def index_fill(self, dim: int, index: Tensor, value: Tensor | float | complex) -> Tensor:
         r"""Return a copy of ``self`` with the slices at ``index`` along ``dim`` set to ``value``.
 
         Parameters
@@ -3201,7 +3201,7 @@ class Tensor:
         index : Tensor
             0-D or 1-D ``int32`` / ``int64`` tensor naming the slices to
             fill; a 0-D one names a single slice.
-        value : Tensor or float
+        value : Tensor, float or complex
             The scalar every element of those slices becomes, in ``self``'s
             dtype.  A tensor must be 0-d; one that requires grad receives
             the gradient of the filled slices, summed.
@@ -3239,7 +3239,7 @@ class Tensor:
 
         return _index_fill(self, dim, index, value)
 
-    def index_fill_(self, dim: int, index: Tensor, value: Tensor | float) -> Self:
+    def index_fill_(self, dim: int, index: Tensor, value: Tensor | float | complex) -> Self:
         r"""Set the slices of ``self`` at ``index`` along ``dim`` to ``value``, in place.
 
         In-place form of :meth:`index_fill`: the value is written into
@@ -3253,7 +3253,7 @@ class Tensor:
         index : Tensor
             0-D or 1-D ``int32`` / ``int64`` tensor naming the slices to
             fill; a 0-D one names a single slice.
-        value : Tensor or float
+        value : Tensor, float or complex
             The scalar every element of those slices becomes, in ``self``'s
             dtype.  A tensor must be 0-d; one that requires grad receives
             the gradient of the filled slices, summed.
@@ -3561,7 +3561,7 @@ class Tensor:
 
         return _lerp(self, end, weight)
 
-    def where(self, condition: Tensor, other: Tensor | float) -> Tensor:
+    def where(self, condition: Tensor, other: Tensor | float | complex) -> Tensor:
         r"""Element-wise piecewise selection between ``self`` and ``other``.
 
         For each position, returns the value from ``self`` if the
@@ -3671,7 +3671,7 @@ class Tensor:
 
         return _diff(self, n=n, dim=dim, prepend=prepend, append=append)
 
-    def addmm(self, mat1: Tensor, mat2: Tensor, *, beta: float = 1, alpha: float = 1) -> Tensor:
+    def addmm(self, mat1: Tensor, mat2: Tensor, *, beta: complex = 1, alpha: complex = 1) -> Tensor:
         r"""Fused matrix multiply-add.
 
         Computes
@@ -3691,10 +3691,10 @@ class Tensor:
             Left matrix of shape :math:`(n, k)`.
         mat2 : Tensor
             Right matrix of shape :math:`(k, p)`.
-        beta : float, optional
+        beta : float or complex, optional
             Scaling factor applied to ``self``. Default ``1.0``.
             ``beta = 0`` zeroes the additive term.
-        alpha : float, optional
+        alpha : float or complex, optional
             Scaling factor applied to the matrix product. Default ``1.0``.
 
         Returns

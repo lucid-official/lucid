@@ -4098,7 +4098,7 @@ def contiguous(input: Tensor) -> Tensor:
     True
     """
     ...
-def add(input: Tensor, other: Tensor | Scalar, *, alpha: Scalar = 1) -> Tensor:
+def add(input: Tensor, other: Tensor | Scalar | _complex, *, alpha: Scalar | _complex = 1) -> Tensor:
     r"""Element-wise addition with broadcasting and dtype promotion.
 
     Computes ``input + other`` element-wise. Scalars are promoted to a tensor of matching dtype; tensors with different shapes are broadcast following the standard rules. Mixed-dtype operands are promoted to their common type prior to the operation.
@@ -4137,7 +4137,7 @@ def add(input: Tensor, other: Tensor | Scalar, *, alpha: Scalar = 1) -> Tensor:
     tensor([5., 7., 9.])
     """
     ...
-def sub(input: Tensor, other: Tensor | Scalar, *, alpha: Scalar = 1) -> Tensor:
+def sub(input: Tensor, other: Tensor | Scalar | _complex, *, alpha: Scalar | _complex = 1) -> Tensor:
     r"""Element-wise subtraction with broadcasting and dtype promotion.
 
     Computes ``input - other`` element-wise. Broadcasting and dtype promotion follow the standard rules.
@@ -4176,7 +4176,7 @@ def sub(input: Tensor, other: Tensor | Scalar, *, alpha: Scalar = 1) -> Tensor:
     tensor([-3., -3., -3.])
     """
     ...
-def mul(input: Tensor, other: Tensor | Scalar) -> Tensor:
+def mul(input: Tensor, other: Tensor | Scalar | _complex) -> Tensor:
     r"""Element-wise multiplication (Hadamard product) with broadcasting.
 
     Computes ``input * other`` element-wise. For matrix multiplication see :func:`matmul` / :func:`mm`.
@@ -4215,7 +4215,7 @@ def mul(input: Tensor, other: Tensor | Scalar) -> Tensor:
     tensor([4., 10., 18.])
     """
     ...
-def div(input: Tensor, other: Tensor | Scalar, *, rounding_mode: str | None = None) -> Tensor:
+def div(input: Tensor, other: Tensor | Scalar | _complex, *, rounding_mode: str | None = None) -> Tensor:
     r"""Element-wise division with broadcasting and dtype promotion, rounded as asked.
 
     Computes ``input / other`` element-wise.  With ``rounding_mode=None`` (true division) integer operands are promoted to a floating-point dtype, and division by zero produces ``+/-inf`` or ``NaN`` according to IEEE 754.  ``rounding_mode="trunc"`` rounds the quotient toward zero and ``"floor"`` toward negative infinity (:func:`lucid.floor_divide`); both keep an integer dtype for integer operands.
@@ -4274,7 +4274,7 @@ def div(input: Tensor, other: Tensor | Scalar, *, rounding_mode: str | None = No
     tensor([3, -4], dtype=lucid.int64)
     """
     ...
-def pow(input: Tensor, exponent: Tensor | Scalar) -> Tensor:
+def pow(input: Tensor, exponent: Tensor | Scalar | _complex) -> Tensor:
     r"""Raise ``input`` to the power ``exponent``, element-wise.
 
     Parameters
@@ -5464,7 +5464,7 @@ def diagonal(input: Tensor, offset: _int = 0, dim1: _int = -2, dim2: _int = -1) 
     tensor([1, 5], dtype=lucid.int64)
     """
     ...
-def not_equal(input: Tensor, other: Tensor | Scalar) -> Tensor:
+def not_equal(input: Tensor, other: Tensor | Scalar | _complex) -> Tensor:
     r"""Alias of :func:`lucid.ne`.
 
     Element-wise inequality predicate.
@@ -5679,7 +5679,7 @@ def less_equal(input: Tensor, other: Tensor | Scalar) -> Tensor:
     tensor([True, True, False], dtype=lucid.bool)
     """
     ...
-def where(condition: Tensor, input: TensorOrScalar | None = None, other: TensorOrScalar | None = None) -> Tensor:
+def where(condition: Tensor, input: TensorOrScalar | _complex | None = None, other: TensorOrScalar | _complex | None = None) -> Tensor:
     r"""Elementwise selection between ``input`` and ``other`` based on ``condition``.
 
     For each element position the result is ``input`` where ``condition`` is
@@ -5724,7 +5724,7 @@ def where(condition: Tensor, input: TensorOrScalar | None = None, other: TensorO
     tensor([-1., 2., 3.])
     """
     ...
-def masked_fill(input: Tensor, mask: Tensor, value: _float | Tensor) -> Tensor:
+def masked_fill(input: Tensor, mask: Tensor, value: _float | _complex | Tensor) -> Tensor:
     r"""Return ``input`` with positions where ``mask`` is True set to ``value``.
 
     The mask must be broadcast-compatible with ``input``.  Out-of-place:
@@ -6844,7 +6844,7 @@ def hypot(input: Tensor, other: Tensor | Scalar) -> Tensor:
     tensor([4.123, 5.385, 6.708])
     """
     ...
-def logaddexp(input: Tensor, other: Tensor | Scalar) -> Tensor:
+def logaddexp(input: Tensor, other: Tensor | Scalar | _complex) -> Tensor:
     r"""Element-wise log-sum-exp of two operands.
 
     Computes :math:`\log(e^{x} + e^{y})` using the log-sum-exp trick to avoid overflow when ``x`` or ``y`` is large.
@@ -7085,7 +7085,7 @@ def kron(input: Tensor, other: Tensor | Scalar) -> Tensor:
     tensor([4., 5., 6., 8., 10., 12., 12., 15., 18.])
     """
     ...
-def logical_and(input: Tensor, other: Tensor | Scalar) -> Tensor:
+def logical_and(input: Tensor, other: Tensor | Scalar | _complex) -> Tensor:
     r"""Element-wise logical AND.
 
     Element-wise boolean operation. Non-boolean inputs are first reduced to their
@@ -7123,7 +7123,7 @@ def logical_and(input: Tensor, other: Tensor | Scalar) -> Tensor:
     tensor([True, False, False], dtype=lucid.bool)
     """
     ...
-def logical_or(input: Tensor, other: Tensor | Scalar) -> Tensor:
+def logical_or(input: Tensor, other: Tensor | Scalar | _complex) -> Tensor:
     r"""Element-wise logical OR.
 
     Element-wise boolean operation. Non-boolean inputs are first reduced to their
@@ -7161,7 +7161,7 @@ def logical_or(input: Tensor, other: Tensor | Scalar) -> Tensor:
     tensor([True, True, True], dtype=lucid.bool)
     """
     ...
-def logical_xor(input: Tensor, other: Tensor | Scalar) -> Tensor:
+def logical_xor(input: Tensor, other: Tensor | Scalar | _complex) -> Tensor:
     r"""Element-wise logical exclusive-OR.
 
     Element-wise boolean operation. Non-boolean inputs are first reduced to their
@@ -7342,7 +7342,7 @@ def narrow(input: Tensor, dim: _int, start: _int, length: _int) -> Tensor:
     tensor([3, 4, 5, 6], dtype=lucid.int64)
     """
     ...
-def scatter(input: Tensor, dim: _int, index: Tensor, src: Tensor | Scalar, reduce: str | None = None) -> Tensor:
+def scatter(input: Tensor, dim: _int, index: Tensor, src: Tensor | Scalar | _complex, reduce: str | None = None) -> Tensor:
     r"""Write ``src`` into ``input`` along ``dim`` at positions ``index``.
 
     Inverse of :func:`gather`.  For each entry of ``src`` the destination
@@ -7648,7 +7648,7 @@ def bucketize(input: Tensor | Scalar, boundaries: Tensor, *, out_int32: _bool = 
     tensor([0, 1, 2, 3], dtype=lucid.int64)
     """
     ...
-def eq(input: Tensor, other: Tensor | Scalar) -> Tensor:
+def eq(input: Tensor, other: Tensor | Scalar | _complex) -> Tensor:
     r"""Element-wise equality predicate.
 
     Element-wise comparison with broadcasting; the result is a boolean tensor that
@@ -7689,7 +7689,7 @@ def eq(input: Tensor, other: Tensor | Scalar) -> Tensor:
     tensor([True, False, False], dtype=lucid.bool)
     """
     ...
-def ne(input: Tensor, other: Tensor | Scalar) -> Tensor:
+def ne(input: Tensor, other: Tensor | Scalar | _complex) -> Tensor:
     r"""Element-wise inequality predicate.
 
     Element-wise comparison with broadcasting; the result is a boolean tensor that
@@ -8261,7 +8261,7 @@ def masked_select(input: Tensor, mask: Tensor) -> Tensor:
     tensor([3, 4], dtype=lucid.int64)
     """
     ...
-def isclose(input: Tensor | Scalar, other: Tensor | Scalar, rtol: _float = 1e-05, atol: _float = 1e-08, equal_nan: _bool = False) -> Tensor:
+def isclose(input: Tensor | Scalar | _complex, other: Tensor | Scalar | _complex, rtol: _float = 1e-05, atol: _float = 1e-08, equal_nan: _bool = False) -> Tensor:
     r"""Element-wise approximate equality with absolute and relative tolerance.
 
     Returns a boolean tensor that is ``True`` where the two operands are equal up
@@ -8485,7 +8485,7 @@ def conj(input: Tensor) -> Tensor:
     tensor([1., 2., 3.])
     """
     ...
-def multiply(input: Tensor, other: Tensor | Scalar) -> Tensor:
+def multiply(input: Tensor, other: Tensor | Scalar | _complex) -> Tensor:
     r"""Alias of :func:`lucid.mul`.
 
     Element-wise multiplication (Hadamard product) with broadcasting.
@@ -8526,7 +8526,7 @@ def multiply(input: Tensor, other: Tensor | Scalar) -> Tensor:
     tensor([4., 10., 18.])
     """
     ...
-def subtract(input: Tensor, other: Tensor | Scalar, *, alpha: Scalar = 1) -> Tensor:
+def subtract(input: Tensor, other: Tensor | Scalar | _complex, *, alpha: Scalar | _complex = 1) -> Tensor:
     r"""Alias of :func:`lucid.sub`.
 
     Element-wise subtraction with broadcasting and dtype promotion.
@@ -8567,7 +8567,7 @@ def subtract(input: Tensor, other: Tensor | Scalar, *, alpha: Scalar = 1) -> Ten
     tensor([-3., -3., -3.])
     """
     ...
-def divide(input: Tensor, other: Tensor | Scalar, *, rounding_mode: str | None = None) -> Tensor:
+def divide(input: Tensor, other: Tensor | Scalar | _complex, *, rounding_mode: str | None = None) -> Tensor:
     r"""Alias of :func:`lucid.div`.
 
     Element-wise division with broadcasting and dtype promotion, rounded as asked.
@@ -8628,7 +8628,7 @@ def divide(input: Tensor, other: Tensor | Scalar, *, rounding_mode: str | None =
     tensor([3, -4], dtype=lucid.int64)
     """
     ...
-def true_divide(input: Tensor, other: Tensor | Scalar) -> Tensor:
+def true_divide(input: Tensor, other: Tensor | Scalar | _complex) -> Tensor:
     r"""Element-wise true (floating-point) division.
 
     Equivalent to :func:`divide`; named ``true_divide`` for parity with
@@ -9772,7 +9772,7 @@ def acosh(input: Tensor) -> Tensor:
     tensor([0., 1.317, 2.993])
     """
     ...
-def addbmm(input: Tensor, batch1: Tensor, batch2: Tensor, *, beta: _float = 1, alpha: _float = 1) -> Tensor:
+def addbmm(input: Tensor, batch1: Tensor, batch2: Tensor, *, beta: _float | _complex = 1, alpha: _float | _complex = 1) -> Tensor:
     r"""Batched matmul with reduction over the batch axis.
 
     Computes
@@ -9824,7 +9824,7 @@ def addbmm(input: Tensor, batch1: Tensor, batch2: Tensor, *, beta: _float = 1, a
     tensor([[12., 12.], [12., 12.]])
     """
     ...
-def addcdiv(input: Tensor, tensor1: Tensor, tensor2: Tensor, *, value: _float = 1) -> Tensor:
+def addcdiv(input: Tensor, tensor1: Tensor, tensor2: Tensor, *, value: _float | _complex = 1) -> Tensor:
     r"""Element-wise fused divide-add.
 
     Computes :math:`\text{input} + \text{value} \cdot (t_1 / t_2)` in
@@ -9839,7 +9839,7 @@ def addcdiv(input: Tensor, tensor1: Tensor, tensor2: Tensor, *, value: _float = 
         Numerator. Must broadcast with ``input`` and ``tensor2``.
     tensor2 : Tensor
         Denominator. Must broadcast with ``input`` and ``tensor1``.
-    value : float, optional
+    value : float or complex, optional
         Scalar multiplier on the quotient. Defaults to ``1``.
 
     Returns
@@ -9870,7 +9870,7 @@ def addcdiv(input: Tensor, tensor1: Tensor, tensor2: Tensor, *, value: _float = 
     tensor([2., 3.5])
     """
     ...
-def addcmul(input: Tensor, tensor1: Tensor, tensor2: Tensor, *, value: _float = 1) -> Tensor:
+def addcmul(input: Tensor, tensor1: Tensor, tensor2: Tensor, *, value: _float | _complex = 1) -> Tensor:
     r"""Element-wise fused multiply-add with a scalar weight.
 
     Computes :math:`\text{input} + \text{value} \cdot (t_1 \odot t_2)`
@@ -9889,7 +9889,7 @@ def addcmul(input: Tensor, tensor1: Tensor, tensor2: Tensor, *, value: _float = 
     tensor2 : Tensor
         Right operand of the element-wise product.  Must broadcast with
         ``input`` and ``tensor1``.
-    value : float, optional
+    value : float or complex, optional
         Scalar multiplier applied to the product ``t1 * t2`` before
         addition.  Defaults to ``1`` (plain multiply-and-add).
 
@@ -9925,7 +9925,7 @@ def addcmul(input: Tensor, tensor1: Tensor, tensor2: Tensor, *, value: _float = 
     tensor([5., 7., 9.])
     """
     ...
-def addmm(input: Tensor, mat1: Tensor, mat2: Tensor, *, beta: _float = 1, alpha: _float = 1) -> Tensor:
+def addmm(input: Tensor, mat1: Tensor, mat2: Tensor, *, beta: _float | _complex = 1, alpha: _float | _complex = 1) -> Tensor:
     r"""General matrix multiply with a scaled accumulator (GEMM).
 
     Computes :math:`\beta \cdot \text{input} + \alpha \cdot (\text{mat1} \times \text{mat2})`,
@@ -9990,7 +9990,7 @@ def addmm(input: Tensor, mat1: Tensor, mat2: Tensor, *, beta: _float = 1, alpha:
     tensor([[19., 22.], [43., 50.]])
     """
     ...
-def addmv(input: Tensor, mat: Tensor, vec: Tensor, *, beta: _float = 1, alpha: _float = 1) -> Tensor:
+def addmv(input: Tensor, mat: Tensor, vec: Tensor, *, beta: _float | _complex = 1, alpha: _float | _complex = 1) -> Tensor:
     r"""Matrix-vector multiply with a scaled accumulator (BLAS-2 gemv).
 
     Computes
@@ -10037,7 +10037,7 @@ def addmv(input: Tensor, mat: Tensor, vec: Tensor, *, beta: _float = 1, alpha: _
     tensor([17., 39.])
     """
     ...
-def addr(input: Tensor, vec1: Tensor, vec2: Tensor, *, beta: _float = 1, alpha: _float = 1) -> Tensor:
+def addr(input: Tensor, vec1: Tensor, vec2: Tensor, *, beta: _float | _complex = 1, alpha: _float | _complex = 1) -> Tensor:
     r"""Rank-1 update of a matrix by an outer product (BLAS-2 ger).
 
     Computes
@@ -10676,7 +10676,7 @@ def atleast_3d(*tensors: Tensor) -> Tensor | tuple[Tensor, ...]:
     (1, 2, 1)
     """
     ...
-def baddbmm(input: Tensor, batch1: Tensor, batch2: Tensor, *, beta: _float = 1, alpha: _float = 1) -> Tensor:
+def baddbmm(input: Tensor, batch1: Tensor, batch2: Tensor, *, beta: _float | _complex = 1, alpha: _float | _complex = 1) -> Tensor:
     r"""Batched GEMM with a batched accumulator.
 
     Computes
@@ -12209,7 +12209,7 @@ def i0(input: Tensor) -> Tensor:
         :math:`I_0(x)` element-wise; always positive.
     """
     ...
-def index_add(input: Tensor, dim: _int, index: Tensor, source: Tensor, *, alpha: _float = 1.0) -> Tensor:
+def index_add(input: Tensor, dim: _int, index: Tensor, source: Tensor, *, alpha: _float | _complex = 1.0) -> Tensor:
     r"""Return ``input`` with ``alpha * source`` accumulated at ``index`` positions along ``dim``.
 
     Differentiable through both ``input`` and ``source``.  ``alpha`` is
@@ -12229,7 +12229,7 @@ def index_add(input: Tensor, dim: _int, index: Tensor, source: Tensor, *, alpha:
         Per-slice update tensor; same shape as ``input`` except
         ``source.shape[dim] == m`` (matching ``index`` length), and
         ``input``'s dtype.  A 0-d ``source`` goes with a 0-d ``input``.
-    alpha : float, optional
+    alpha : float or complex, optional
         Scalar multiplier applied to ``source`` before accumulation.
         Default ``1.0``.  A 0-d tensor is the number it holds; one with a
         dimension, or that requires grad, is a ``TypeError``.
@@ -12321,7 +12321,7 @@ def index_copy(input: Tensor, dim: _int, index: Tensor, source: Tensor) -> Tenso
     tensor([2., 0., 0., 1.])
     """
     ...
-def index_fill(input: Tensor, dim: _int, index: Tensor, value: Tensor | _float) -> Tensor:
+def index_fill(input: Tensor, dim: _int, index: Tensor, value: Tensor | _float | _complex) -> Tensor:
     r"""Return a copy of ``input`` with positions ``index`` along ``dim`` set to ``value``.
 
     Autograd flows through the *unmasked* positions; filled positions
@@ -13976,7 +13976,7 @@ def resolve_neg(input: Tensor) -> Tensor:
     True
     """
     ...
-def result_type(tensor: Tensor | Scalar, other: Tensor | Scalar) -> dtype:
+def result_type(tensor: Tensor | Scalar | _complex, other: Tensor | Scalar | _complex) -> dtype:
     r"""Compute the dtype that a binary operation on the inputs would produce.
 
     The dtype ``a + b`` (and every other binary op) computes in: the same
@@ -13984,9 +13984,9 @@ def result_type(tensor: Tensor | Scalar, other: Tensor | Scalar) -> dtype:
 
     Parameters
     ----------
-    tensor : Tensor | Scalar
+    tensor : Tensor | Scalar | complex
         First operand — a tensor or a Python number.
-    other : Tensor | Scalar
+    other : Tensor | Scalar | complex
         Second operand. Same convention as ``tensor``.
 
     Returns

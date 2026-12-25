@@ -143,7 +143,7 @@ def _fixed_arity_method(e: OpEntry, tensor_cls: type) -> object:
     return method
 
 
-def _masked_fill_(self: Tensor, mask: Tensor, value: float | Tensor) -> Tensor:
+def _masked_fill_(self: Tensor, mask: Tensor, value: float | complex | Tensor) -> Tensor:
     """Fill elements of ``self`` where ``mask`` is ``True`` with ``value``, in place."""
     from lucid._ops._masked import _in_place_fill_value
     from lucid._ops.composite._shared import _is_tensor
@@ -373,14 +373,18 @@ def _logcumsumexp(self: Tensor, dim: int) -> Tensor:
     return _lce(self, dim=dim)
 
 
-def _addcmul(self: Tensor, tensor1: Tensor, tensor2: Tensor, *, value: float = 1) -> Tensor:
+def _addcmul(
+    self: Tensor, tensor1: Tensor, tensor2: Tensor, *, value: float | complex = 1
+) -> Tensor:
     """Element-wise ``self + value * tensor1 * tensor2``."""
     from lucid._ops.composite.blas import addcmul as _acm
 
     return _acm(self, tensor1, tensor2, value=value)
 
 
-def _addcdiv(self: Tensor, tensor1: Tensor, tensor2: Tensor, *, value: float = 1) -> Tensor:
+def _addcdiv(
+    self: Tensor, tensor1: Tensor, tensor2: Tensor, *, value: float | complex = 1
+) -> Tensor:
     """Element-wise ``self + value * tensor1 / tensor2``."""
     from lucid._ops.composite.blas import addcdiv as _acd
 
@@ -677,7 +681,9 @@ def _lerp_(self: Tensor, end: Tensor, weight: float | complex | Tensor) -> Tenso
 
 
 @scale_factors("value")
-def _addcmul_(self: Tensor, tensor1: Tensor, tensor2: Tensor, *, value: float = 1) -> Tensor:
+def _addcmul_(
+    self: Tensor, tensor1: Tensor, tensor2: Tensor, *, value: float | complex = 1
+) -> Tensor:
     """In-place :func:`lucid.addcmul`: ``self`` gains ``value * tensor1 * tensor2``.
 
     A float product into an integer ``self`` raises ``RuntimeError`` before
@@ -697,7 +703,9 @@ def _addcmul_(self: Tensor, tensor1: Tensor, tensor2: Tensor, *, value: float = 
 
 
 @scale_factors("value")
-def _addcdiv_(self: Tensor, tensor1: Tensor, tensor2: Tensor, *, value: float = 1) -> Tensor:
+def _addcdiv_(
+    self: Tensor, tensor1: Tensor, tensor2: Tensor, *, value: float | complex = 1
+) -> Tensor:
     """In-place :func:`lucid.addcdiv`: ``self`` gains ``value * tensor1 / tensor2``.
 
     The quotient is floating point, so an integer ``self`` is refused, as
@@ -909,7 +917,12 @@ def _make_bmm_inplace(name: str) -> Callable[..., Tensor]:
     op_name = name[:-1]
 
     def method(
-        self: Tensor, batch1: Tensor, batch2: Tensor, *, beta: float = 1, alpha: float = 1
+        self: Tensor,
+        batch1: Tensor,
+        batch2: Tensor,
+        *,
+        beta: float | complex = 1,
+        alpha: float | complex = 1,
     ) -> Tensor:
         """Write the batched matrix-multiply accumulate into ``self`` in place."""
         import lucid
@@ -946,14 +959,16 @@ def _heaviside_(self: Tensor, values: TensorOrScalar) -> Tensor:
     return _write(self, "heaviside_", lambda base: lucid.heaviside(base, values), values)
 
 
-def _divide(self: Tensor, other: TensorOrScalar, *, rounding_mode: str | None = None) -> Tensor:
+def _divide(
+    self: Tensor, other: TensorOrScalar | complex, *, rounding_mode: str | None = None
+) -> Tensor:
     """Element-wise division — :meth:`Tensor.div` under its longer name."""
     import lucid
 
     return lucid.divide(self, other, rounding_mode=rounding_mode)
 
 
-def _true_divide(self: Tensor, other: TensorOrScalar) -> Tensor:
+def _true_divide(self: Tensor, other: TensorOrScalar | complex) -> Tensor:
     """Element-wise true (floating-point) division."""
     import lucid
 
@@ -970,7 +985,7 @@ def _divide_(self: Tensor, other: TensorOrScalar, *, rounding_mode: str | None =
 
 
 @scale_factors("alpha")
-def _subtract_(self: Tensor, other: TensorOrScalar, *, alpha: Scalar = 1) -> Tensor:
+def _subtract_(self: Tensor, other: TensorOrScalar, *, alpha: Scalar | complex = 1) -> Tensor:
     """Write ``lucid.subtract(self, other, alpha=alpha)`` into ``self`` in place."""
     import lucid
 
@@ -1006,7 +1021,12 @@ def _renorm_(self: Tensor, p: float, dim: int, maxnorm: float) -> Tensor:
 
 @scale_factors("beta", "alpha")
 def _addmm_(
-    self: Tensor, mat1: Tensor, mat2: Tensor, *, beta: float = 1, alpha: float = 1
+    self: Tensor,
+    mat1: Tensor,
+    mat2: Tensor,
+    *,
+    beta: float | complex = 1,
+    alpha: float | complex = 1,
 ) -> Tensor:
     """Write ``lucid.addmm(self, mat1, mat2, beta=beta, alpha=alpha)`` in place."""
     import lucid
@@ -1021,7 +1041,9 @@ def _addmm_(
 
 
 @scale_factors("beta", "alpha")
-def _addmv_(self: Tensor, mat: Tensor, vec: Tensor, *, beta: float = 1, alpha: float = 1) -> Tensor:
+def _addmv_(
+    self: Tensor, mat: Tensor, vec: Tensor, *, beta: float | complex = 1, alpha: float | complex = 1
+) -> Tensor:
     """Write ``lucid.addmv(self, mat, vec, beta=beta, alpha=alpha)`` in place."""
     import lucid
 
@@ -1032,7 +1054,12 @@ def _addmv_(self: Tensor, mat: Tensor, vec: Tensor, *, beta: float = 1, alpha: f
 
 @scale_factors("beta", "alpha")
 def _addr_(
-    self: Tensor, vec1: Tensor, vec2: Tensor, *, beta: float = 1, alpha: float = 1
+    self: Tensor,
+    vec1: Tensor,
+    vec2: Tensor,
+    *,
+    beta: float | complex = 1,
+    alpha: float | complex = 1,
 ) -> Tensor:
     """Write ``lucid.addr(self, vec1, vec2, beta=beta, alpha=alpha)`` in place."""
     import lucid

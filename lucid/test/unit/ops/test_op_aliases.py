@@ -146,11 +146,15 @@ def _stub_signature(fn: ast.FunctionDef, drop: frozenset[str]) -> list[tuple[str
         )
         for arg, default in zip(a.kwonlyargs, a.kw_defaults, strict=True)
     ]
-    return [
-        (n, k, d, "Tensor | Scalar" if t in _TENSOR_OR_NUMBER else t)
-        for n, k, d, t in rows
-        if n not in drop
-    ]
+    return [(n, k, d, _spelled(t)) for n, k, d, t in rows if n not in drop]
+
+
+def _spelled(annotation: str) -> str:
+    """One spelling for "a tensor or a number"; a complex one stays distinct."""
+    real = annotation.removesuffix(" | complex")
+    if real not in _TENSOR_OR_NUMBER:
+        return annotation
+    return "Tensor | Scalar" + annotation.removeprefix(real)
 
 
 def _stub_functions(path: Path, in_class: str | None) -> dict[str, ast.FunctionDef]:

@@ -36,7 +36,7 @@ class Tensor:
 
     def __init__(
         self,
-        data: np.ndarray | list[object] | int | float | bool | Tensor,
+        data: np.ndarray | list[object] | int | float | bool | complex | Tensor,
         *,
         dtype: _dtype_cls | _C_engine.Dtype | str | None = None,
         device: _device_cls | str | None = None,
@@ -1540,7 +1540,7 @@ class Tensor:
     def new_full(
         self,
         size: tuple[int, ...],
-        fill_value: float,
+        fill_value: float | complex,
         *,
         dtype: _dtype_cls | None = None,
         device: _device_cls | str | None = None,
@@ -1555,7 +1555,7 @@ class Tensor:
         ----------
         size : tuple[int, ...]
             Shape of the output tensor.
-        fill_value : float
+        fill_value : float or complex
             Scalar value to fill the tensor with.
         dtype : lucid.dtype, optional
             Element type.  Defaults to ``self.dtype``.
@@ -1587,7 +1587,7 @@ class Tensor:
         ...
     def new_tensor(
         self,
-        data: np.ndarray | list[object] | int | float | bool | Tensor,
+        data: np.ndarray | list[object] | int | float | bool | complex | Tensor,
         *,
         dtype: _dtype_cls | None = None,
         device: _device_cls | str | None = None,
@@ -1784,7 +1784,7 @@ class Tensor:
         True
         """
         ...
-    def fill_(self, value: Tensor | float) -> Self:
+    def fill_(self, value: Tensor | float | complex) -> Self:
         r"""Fill the tensor with a value in-place.
 
         Mutates the tensor's storage so every element becomes ``value``; the
@@ -1792,7 +1792,7 @@ class Tensor:
 
         Parameters
         ----------
-        value : Tensor or float
+        value : Tensor, float or complex
             Value to broadcast into every position. Promoted to the tensor's
             dtype on copy.  A tensor must be 0-d; one that requires grad
             receives the gradient of the filled tensor, summed over its
@@ -1994,7 +1994,7 @@ class Tensor:
         tensor([[1, 2], [5, 6]], dtype=lucid.int64)
         """
         ...
-    def index_add(self, dim: _int, index: Tensor, source: Tensor, *, alpha: _float = 1.0) -> Tensor:
+    def index_add(self, dim: _int, index: Tensor, source: Tensor, *, alpha: _float | complex = 1.0) -> Tensor:
         r"""Return a copy of ``self`` with ``alpha * source`` added at ``index`` along ``dim``.
 
         Slice ``i`` of ``source`` along ``dim`` is added to slice
@@ -2012,7 +2012,7 @@ class Tensor:
             Same shape as ``self`` except ``source.shape[dim] == m``, and
             ``self``'s dtype: another dtype is refused
             (``lucid._C.engine.DtypeMismatch``), not cast.
-        alpha : float, optional
+        alpha : float or complex, optional
             Scale applied to ``source`` before it is added.  Default ``1.0``.
 
         Returns
@@ -2039,7 +2039,7 @@ class Tensor:
         tensor([4., 1., 1., 1., 4.])
         """
         ...
-    def index_add_(self, dim: _int, index: Tensor, source: Tensor, *, alpha: _float = 1.0) -> Self:
+    def index_add_(self, dim: _int, index: Tensor, source: Tensor, *, alpha: _float | complex = 1.0) -> Self:
         r"""Add ``alpha * source`` into ``self`` at ``index`` along ``dim``, in place.
 
         In-place form of :meth:`index_add`: the sums are written into
@@ -2057,7 +2057,7 @@ class Tensor:
             Same shape as ``self`` except ``source.shape[dim] == m``, and
             ``self``'s dtype: another dtype is refused
             (``lucid._C.engine.DtypeMismatch``), not cast.
-        alpha : float, optional
+        alpha : float or complex, optional
             Scale applied to ``source`` before it is added.  Default ``1.0``.
 
         Returns
@@ -2189,7 +2189,7 @@ class Tensor:
         tensor([[2., 0., 1.], [4., 0., 3.]])
         """
         ...
-    def index_fill(self, dim: _int, index: Tensor, value: Tensor | _float) -> Tensor:
+    def index_fill(self, dim: _int, index: Tensor, value: Tensor | _float | complex) -> Tensor:
         r"""Return a copy of ``self`` with the slices at ``index`` along ``dim`` set to ``value``.
 
         Parameters
@@ -2200,7 +2200,7 @@ class Tensor:
         index : Tensor
             0-D or 1-D ``int32`` / ``int64`` tensor naming the slices to
             fill; a 0-D one names a single slice.
-        value : Tensor or float
+        value : Tensor, float or complex
             The scalar every element of those slices becomes, in ``self``'s
             dtype.  A tensor must be 0-d; one that requires grad receives
             the gradient of the filled slices, summed.
@@ -2235,7 +2235,7 @@ class Tensor:
         tensor([[-1., 1., -1.], [-1., 4., -1.]])
         """
         ...
-    def index_fill_(self, dim: _int, index: Tensor, value: Tensor | _float) -> Self:
+    def index_fill_(self, dim: _int, index: Tensor, value: Tensor | _float | complex) -> Self:
         r"""Set the slices of ``self`` at ``index`` along ``dim`` to ``value``, in place.
 
         In-place form of :meth:`index_fill`: the value is written into
@@ -2249,7 +2249,7 @@ class Tensor:
         index : Tensor
             0-D or 1-D ``int32`` / ``int64`` tensor naming the slices to
             fill; a 0-D one names a single slice.
-        value : Tensor or float
+        value : Tensor, float or complex
             The scalar every element of those slices becomes, in ``self``'s
             dtype.  A tensor must be 0-d; one that requires grad receives
             the gradient of the filled slices, summed.
@@ -2572,7 +2572,7 @@ class Tensor:
         [5.0, 10.0, 15.0]
         """
         ...
-    def where(self, condition: Tensor, other: Tensor | float) -> Tensor:
+    def where(self, condition: Tensor, other: Tensor | float | complex) -> Tensor:
         r"""Element-wise piecewise selection between ``self`` and ``other``.
 
         For each position, returns the value from ``self`` if the
@@ -2671,7 +2671,7 @@ class Tensor:
         """
         ...
     def addmm(
-        self, mat1: Tensor, mat2: Tensor, *, beta: float = 1.0, alpha: float = 1.0
+        self, mat1: Tensor, mat2: Tensor, *, beta: float | complex = 1.0, alpha: float | complex = 1.0
     ) -> Tensor:
         r"""Fused matrix multiply-add.
 
@@ -2692,10 +2692,10 @@ class Tensor:
             Left matrix of shape :math:`(n, k)`.
         mat2 : Tensor
             Right matrix of shape :math:`(k, p)`.
-        beta : float, optional
+        beta : float or complex, optional
             Scaling factor applied to ``self``. Default ``1.0``.
             ``beta = 0`` zeroes the additive term.
-        alpha : float, optional
+        alpha : float or complex, optional
             Scaling factor applied to the matrix product. Default ``1.0``.
 
         Returns
@@ -3247,10 +3247,10 @@ class Tensor:
     def eval(self) -> Tensor:
         r"""Force immediate evaluation of this tensor."""
         ...
-    def masked_fill_(self, mask: Tensor, value: _float | Tensor) -> Self:
+    def masked_fill_(self, mask: Tensor, value: _float | complex | Tensor) -> Self:
         r"""Fill elements of ``self`` where ``mask`` is ``True`` with ``value``, in place."""
         ...
-    def scatter_(self, dim: _int, index: Tensor, src: Tensor | _float, reduce: str | None = None) -> Self:
+    def scatter_(self, dim: _int, index: Tensor, src: Tensor | _float | complex, reduce: str | None = None) -> Self:
         r"""Write ``src`` into ``self`` along ``dim`` at ``index``, in place."""
         ...
     def scatter_add_(self, dim: _int, index: Tensor, src: Tensor) -> Self:
@@ -3319,10 +3319,10 @@ class Tensor:
     def logcumsumexp(self, dim: _int) -> Tensor:
         r"""Logarithm of the cumulative sum of exponentials of ``self`` along ``dim``."""
         ...
-    def addcmul(self, tensor1: Tensor, tensor2: Tensor, *, value: _float = 1) -> Tensor:
+    def addcmul(self, tensor1: Tensor, tensor2: Tensor, *, value: _float | complex = 1) -> Tensor:
         r"""Element-wise ``self + value * tensor1 * tensor2``."""
         ...
-    def addcdiv(self, tensor1: Tensor, tensor2: Tensor, *, value: _float = 1) -> Tensor:
+    def addcdiv(self, tensor1: Tensor, tensor2: Tensor, *, value: _float | complex = 1) -> Tensor:
         r"""Element-wise ``self + value * tensor1 / tensor2``."""
         ...
     def is_set_to(self, tensor: Tensor) -> _bool:
@@ -3496,7 +3496,7 @@ class Tensor:
         tensor([3., -4.])
         """
         ...
-    def logical_and_(self, other: TensorOrScalar) -> Self:
+    def logical_and_(self, other: TensorOrScalar | complex) -> Self:
         r"""In-place :meth:`logical_and`: ``1`` where both are nonzero, ``0`` elsewhere.
 
         The answer is written at ``self``'s own dtype, which can hold any bool.
@@ -3507,7 +3507,7 @@ class Tensor:
         tensor([0., 1., 0.])
         """
         ...
-    def logical_or_(self, other: TensorOrScalar) -> Self:
+    def logical_or_(self, other: TensorOrScalar | complex) -> Self:
         r"""In-place :meth:`logical_or`: ``1`` where either is nonzero, ``0`` elsewhere.
 
         >>> import lucid
@@ -3516,7 +3516,7 @@ class Tensor:
         tensor([0, 1, 1], dtype=lucid.int64)
         """
         ...
-    def logical_xor_(self, other: TensorOrScalar) -> Self:
+    def logical_xor_(self, other: TensorOrScalar | complex) -> Self:
         r"""In-place :meth:`logical_xor`: ``1`` where exactly one is nonzero.
 
         >>> import lucid
@@ -3547,7 +3547,7 @@ class Tensor:
         tensor([5., 15.])
         """
         ...
-    def addcmul_(self, tensor1: Tensor, tensor2: Tensor, *, value: _float = 1) -> Self:
+    def addcmul_(self, tensor1: Tensor, tensor2: Tensor, *, value: _float | complex = 1) -> Self:
         r"""In-place :func:`lucid.addcmul`: ``self`` gains ``value * tensor1 * tensor2``.
 
         A float product into an integer ``self`` raises ``RuntimeError`` before
@@ -3559,7 +3559,7 @@ class Tensor:
         tensor([3., 5.])
         """
         ...
-    def addcdiv_(self, tensor1: Tensor, tensor2: Tensor, *, value: _float = 1) -> Self:
+    def addcdiv_(self, tensor1: Tensor, tensor2: Tensor, *, value: _float | complex = 1) -> Self:
         r"""In-place :func:`lucid.addcdiv`: ``self`` gains ``value * tensor1 / tensor2``.
 
         The quotient is floating point, so an integer ``self`` is refused, as
@@ -3582,23 +3582,23 @@ class Tensor:
         ...
 
     # ── injected dunders (_dunders.py) ──────────────────────────────────
-    def __add__(self, other: TensorOrScalar) -> Tensor: ...
-    def __radd__(self, other: TensorOrScalar) -> Tensor: ...
-    def __iadd__(self, other: TensorOrScalar) -> Tensor: ...
-    def __sub__(self, other: TensorOrScalar) -> Tensor: ...
-    def __rsub__(self, other: TensorOrScalar) -> Tensor: ...
-    def __isub__(self, other: TensorOrScalar) -> Tensor: ...
-    def __mul__(self, other: TensorOrScalar) -> Tensor: ...
-    def __rmul__(self, other: TensorOrScalar) -> Tensor: ...
-    def __imul__(self, other: TensorOrScalar) -> Tensor: ...
-    def __truediv__(self, other: TensorOrScalar) -> Tensor: ...
-    def __rtruediv__(self, other: TensorOrScalar) -> Tensor: ...
-    def __itruediv__(self, other: TensorOrScalar) -> Tensor: ...
+    def __add__(self, other: TensorOrScalar | complex) -> Tensor: ...
+    def __radd__(self, other: TensorOrScalar | complex) -> Tensor: ...
+    def __iadd__(self, other: TensorOrScalar | complex) -> Tensor: ...
+    def __sub__(self, other: TensorOrScalar | complex) -> Tensor: ...
+    def __rsub__(self, other: TensorOrScalar | complex) -> Tensor: ...
+    def __isub__(self, other: TensorOrScalar | complex) -> Tensor: ...
+    def __mul__(self, other: TensorOrScalar | complex) -> Tensor: ...
+    def __rmul__(self, other: TensorOrScalar | complex) -> Tensor: ...
+    def __imul__(self, other: TensorOrScalar | complex) -> Tensor: ...
+    def __truediv__(self, other: TensorOrScalar | complex) -> Tensor: ...
+    def __rtruediv__(self, other: TensorOrScalar | complex) -> Tensor: ...
+    def __itruediv__(self, other: TensorOrScalar | complex) -> Tensor: ...
     def __floordiv__(self, other: TensorOrScalar) -> Tensor: ...
     def __rfloordiv__(self, other: TensorOrScalar) -> Tensor: ...
-    def __pow__(self, other: TensorOrScalar) -> Tensor: ...
-    def __rpow__(self, other: TensorOrScalar) -> Tensor: ...
-    def __ipow__(self, other: TensorOrScalar) -> Tensor: ...
+    def __pow__(self, other: TensorOrScalar | complex) -> Tensor: ...
+    def __rpow__(self, other: TensorOrScalar | complex) -> Tensor: ...
+    def __ipow__(self, other: TensorOrScalar | complex) -> Tensor: ...
     def __matmul__(self, other: Tensor) -> Tensor: ...
     def __rmatmul__(self, other: Tensor) -> Tensor: ...
     def __pos__(self) -> Tensor: ...
@@ -3639,7 +3639,7 @@ class Tensor:
     def __gt__(self, other: TensorOrScalar) -> Tensor: ...
     def __ge__(self, other: TensorOrScalar) -> Tensor: ...
     def __getitem__(self, idx: _IndexType) -> Tensor: ...
-    def __setitem__(self, idx: _IndexType, value: TensorOrScalar) -> None: ...
+    def __setitem__(self, idx: _IndexType, value: TensorOrScalar | complex) -> None: ...
 
     # ── injected .to() and device/dtype casts (_to.py) ─────────────────
     def to(self, device: DeviceLike | DTypeLike | Tensor | None = None, dtype: DTypeLike | None = None, non_blocking: _bool = False, copy: _bool = False) -> Tensor:
@@ -4996,7 +4996,7 @@ class Tensor:
         The arguments are those of ``x.round(...)``.
         """
         ...
-    def add(self, other: Tensor | _float, *, alpha: Scalar = 1) -> Tensor:
+    def add(self, other: Tensor | _float | complex, *, alpha: Scalar | complex = 1) -> Tensor:
         r"""Element-wise addition with broadcasting and dtype promotion.
 
         Method form: ``x.add(...)`` is ``lucid.add(x, ...)``, so ``self`` is its ``input``.
@@ -5035,7 +5035,7 @@ class Tensor:
         tensor([5., 7., 9.])
         """
         ...
-    def sub(self, other: Tensor | _float, *, alpha: Scalar = 1) -> Tensor:
+    def sub(self, other: Tensor | _float | complex, *, alpha: Scalar | complex = 1) -> Tensor:
         r"""Element-wise subtraction with broadcasting and dtype promotion.
 
         Method form: ``x.sub(...)`` is ``lucid.sub(x, ...)``, so ``self`` is its ``input``.
@@ -5074,7 +5074,7 @@ class Tensor:
         tensor([-3., -3., -3.])
         """
         ...
-    def mul(self, other: Tensor | _float) -> Tensor:
+    def mul(self, other: Tensor | _float | complex) -> Tensor:
         r"""Element-wise multiplication (Hadamard product) with broadcasting.
 
         Method form: ``x.mul(...)`` is ``lucid.mul(x, ...)``, so ``self`` is its ``input``.
@@ -5113,7 +5113,7 @@ class Tensor:
         tensor([4., 10., 18.])
         """
         ...
-    def div(self, other: Tensor | _float, *, rounding_mode: str | None = None) -> Tensor:
+    def div(self, other: Tensor | _float | complex, *, rounding_mode: str | None = None) -> Tensor:
         r"""Element-wise division with broadcasting and dtype promotion, rounded as asked.
 
         Method form: ``x.div(...)`` is ``lucid.div(x, ...)``, so ``self`` is its ``input``.
@@ -5172,7 +5172,7 @@ class Tensor:
         tensor([3, -4], dtype=lucid.int64)
         """
         ...
-    def pow(self, exponent: Tensor | _float) -> Tensor:
+    def pow(self, exponent: Tensor | _float | complex) -> Tensor:
         r"""Raise ``input`` to the power ``exponent``, element-wise.
 
         Method form: ``x.pow(...)`` is ``lucid.pow(x, ...)``, so ``self`` is its ``input``.
@@ -5426,7 +5426,7 @@ class Tensor:
                 [6., 8.]])
         """
         ...
-    def add_(self, other: Tensor | _float, *, alpha: Scalar = 1) -> Tensor:
+    def add_(self, other: Tensor | _float | complex, *, alpha: Scalar | complex = 1) -> Tensor:
         r"""In-place form of :meth:`Tensor.add`: ``self`` takes the result and is returned.
 
         Element-wise addition with broadcasting and dtype promotion.
@@ -5434,7 +5434,7 @@ class Tensor:
         The arguments are those of ``x.add(...)``.
         """
         ...
-    def sub_(self, other: Tensor | _float, *, alpha: Scalar = 1) -> Tensor:
+    def sub_(self, other: Tensor | _float | complex, *, alpha: Scalar | complex = 1) -> Tensor:
         r"""In-place form of :meth:`Tensor.sub`: ``self`` takes the result and is returned.
 
         Element-wise subtraction with broadcasting and dtype promotion.
@@ -5442,7 +5442,7 @@ class Tensor:
         The arguments are those of ``x.sub(...)``.
         """
         ...
-    def mul_(self, other: Tensor | _float) -> Tensor:
+    def mul_(self, other: Tensor | _float | complex) -> Tensor:
         r"""In-place form of :meth:`Tensor.mul`: ``self`` takes the result and is returned.
 
         Element-wise multiplication (Hadamard product) with broadcasting.
@@ -5450,7 +5450,7 @@ class Tensor:
         The arguments are those of ``x.mul(...)``.
         """
         ...
-    def div_(self, other: Tensor | _float, *, rounding_mode: str | None = None) -> Tensor:
+    def div_(self, other: Tensor | _float | complex, *, rounding_mode: str | None = None) -> Tensor:
         r"""In-place form of :meth:`Tensor.div`: ``self`` takes the result and is returned.
 
         Element-wise division with broadcasting and dtype promotion, rounded as asked.
@@ -5458,7 +5458,7 @@ class Tensor:
         The arguments are those of ``x.div(...)``.
         """
         ...
-    def pow_(self, exponent: Tensor | _float) -> Tensor:
+    def pow_(self, exponent: Tensor | _float | complex) -> Tensor:
         r"""In-place form of :meth:`Tensor.pow`: ``self`` takes the result and is returned.
 
         Raise ``input`` to the power ``exponent``, element-wise.
@@ -5652,7 +5652,7 @@ class Tensor:
         tensor([2, 2, 1], dtype=lucid.int64)
         """
         ...
-    def not_equal(self, other: Tensor | _float) -> Tensor:
+    def not_equal(self, other: Tensor | _float | complex) -> Tensor:
         r"""Alias of :func:`lucid.ne`.
 
         Method form: ``x.not_equal(...)`` is ``lucid.not_equal(x, ...)``, so ``self`` is its ``input``.
@@ -5867,7 +5867,7 @@ class Tensor:
         tensor([True, True, False], dtype=lucid.bool)
         """
         ...
-    def masked_fill(self, mask: Tensor, value: _float | Tensor) -> Tensor:
+    def masked_fill(self, mask: Tensor, value: _float | complex | Tensor) -> Tensor:
         r"""Return ``input`` with positions where ``mask`` is True set to ``value``.
 
         Method form: ``x.masked_fill(...)`` is ``lucid.masked_fill(x, ...)``, so ``self`` is its ``input``.
@@ -6356,7 +6356,7 @@ class Tensor:
         tensor([4.123, 5.385, 6.708])
         """
         ...
-    def logaddexp(self, other: Tensor | _float) -> Tensor:
+    def logaddexp(self, other: Tensor | _float | complex) -> Tensor:
         r"""Element-wise log-sum-exp of two operands.
 
         Method form: ``x.logaddexp(...)`` is ``lucid.logaddexp(x, ...)``, so ``self`` is its ``input``.
@@ -6557,7 +6557,7 @@ class Tensor:
         tensor([4., 5., 6., 8., 10., 12., 12., 15., 18.])
         """
         ...
-    def logical_and(self, other: Tensor | _float) -> Tensor:
+    def logical_and(self, other: Tensor | _float | complex) -> Tensor:
         r"""Element-wise logical AND.
 
         Method form: ``x.logical_and(...)`` is ``lucid.logical_and(x, ...)``, so ``self`` is its ``input``.
@@ -6595,7 +6595,7 @@ class Tensor:
         tensor([True, False, False], dtype=lucid.bool)
         """
         ...
-    def logical_or(self, other: Tensor | _float) -> Tensor:
+    def logical_or(self, other: Tensor | _float | complex) -> Tensor:
         r"""Element-wise logical OR.
 
         Method form: ``x.logical_or(...)`` is ``lucid.logical_or(x, ...)``, so ``self`` is its ``input``.
@@ -6633,7 +6633,7 @@ class Tensor:
         tensor([True, True, True], dtype=lucid.bool)
         """
         ...
-    def logical_xor(self, other: Tensor | _float) -> Tensor:
+    def logical_xor(self, other: Tensor | _float | complex) -> Tensor:
         r"""Element-wise logical exclusive-OR.
 
         Method form: ``x.logical_xor(...)`` is ``lucid.logical_xor(x, ...)``, so ``self`` is its ``input``.
@@ -8196,7 +8196,7 @@ class Tensor:
         tensor([3, 4, 5, 6], dtype=lucid.int64)
         """
         ...
-    def scatter(self, dim: _int, index: Tensor, src: Tensor | _float, reduce: str | None = None) -> Tensor:
+    def scatter(self, dim: _int, index: Tensor, src: Tensor | _float | complex, reduce: str | None = None) -> Tensor:
         r"""Write ``src`` into ``input`` along ``dim`` at positions ``index``.
 
         Method form: ``x.scatter(...)`` is ``lucid.scatter(x, ...)``, so ``self`` is its ``input``.
@@ -8640,7 +8640,7 @@ class Tensor:
         tensor([[0, 1], [1, 0]], dtype=lucid.int64)
         """
         ...
-    def eq(self, other: Tensor | _float) -> Tensor:
+    def eq(self, other: Tensor | _float | complex) -> Tensor:
         r"""Element-wise equality predicate.
 
         Method form: ``x.eq(...)`` is ``lucid.eq(x, ...)``, so ``self`` is its ``input``.
@@ -8681,7 +8681,7 @@ class Tensor:
         tensor([True, False, False], dtype=lucid.bool)
         """
         ...
-    def ne(self, other: Tensor | _float) -> Tensor:
+    def ne(self, other: Tensor | _float | complex) -> Tensor:
         r"""Element-wise inequality predicate.
 
         Method form: ``x.ne(...)`` is ``lucid.ne(x, ...)``, so ``self`` is its ``input``.
@@ -9080,7 +9080,7 @@ class Tensor:
         tensor([2, 4, 8], dtype=lucid.int32)
         """
         ...
-    def isclose(self, other: Tensor | _float, rtol: _float = 1e-5, atol: _float = 1e-8, equal_nan: _bool = False) -> Tensor:
+    def isclose(self, other: Tensor | _float | complex, rtol: _float = 1e-5, atol: _float = 1e-8, equal_nan: _bool = False) -> Tensor:
         r"""Element-wise approximate equality with absolute and relative tolerance.
 
         Method form: ``x.isclose(...)`` is ``lucid.isclose(x, ...)``, so ``self`` is its ``input``.
@@ -9555,10 +9555,10 @@ class Tensor:
         tensor([1., 0.7071, 0.5774])
         """
         ...
-    def divide(self, other: Tensor | _float, *, rounding_mode: str | None = None) -> Tensor:
+    def divide(self, other: Tensor | _float | complex, *, rounding_mode: str | None = None) -> Tensor:
         r"""Element-wise division — :meth:`Tensor.div` under its longer name."""
         ...
-    def true_divide(self, other: Tensor | _float) -> Tensor:
+    def true_divide(self, other: Tensor | _float | complex) -> Tensor:
         r"""Element-wise true (floating-point) division."""
         ...
     def absolute_(self) -> Self:
@@ -9825,7 +9825,7 @@ class Tensor:
         The arguments are those of ``x.copysign(...)``.
         """
         ...
-    def eq_(self, other: TensorOrScalar) -> Self:
+    def eq_(self, other: TensorOrScalar | complex) -> Self:
         r"""In-place form of :meth:`Tensor.eq`: ``self`` takes the result and is returned.
 
         Element-wise equality predicate.
@@ -9929,7 +9929,7 @@ class Tensor:
         The arguments are those of ``x.lt(...)``.
         """
         ...
-    def multiply_(self, other: TensorOrScalar) -> Self:
+    def multiply_(self, other: TensorOrScalar | complex) -> Self:
         r"""In-place form of :meth:`Tensor.multiply`: ``self`` takes the result and is returned.
 
         Alias of :func:`lucid.mul`.
@@ -9937,7 +9937,7 @@ class Tensor:
         The arguments are those of ``x.multiply(...)``.
         """
         ...
-    def ne_(self, other: TensorOrScalar) -> Self:
+    def ne_(self, other: TensorOrScalar | complex) -> Self:
         r"""In-place form of :meth:`Tensor.ne`: ``self`` takes the result and is returned.
 
         Element-wise inequality predicate.
@@ -9953,7 +9953,7 @@ class Tensor:
         The arguments are those of ``x.nextafter(...)``.
         """
         ...
-    def not_equal_(self, other: TensorOrScalar) -> Self:
+    def not_equal_(self, other: TensorOrScalar | complex) -> Self:
         r"""In-place form of :meth:`Tensor.not_equal`: ``self`` takes the result and is returned.
 
         Alias of :func:`lucid.ne`.
@@ -9961,7 +9961,7 @@ class Tensor:
         The arguments are those of ``x.not_equal(...)``.
         """
         ...
-    def true_divide_(self, other: TensorOrScalar) -> Self:
+    def true_divide_(self, other: TensorOrScalar | complex) -> Self:
         r"""In-place form of :meth:`Tensor.true_divide`: ``self`` takes the result and is returned.
 
         Element-wise true (floating-point) division.
@@ -9999,22 +9999,22 @@ class Tensor:
         The arguments are those of ``x.triu(...)``.
         """
         ...
-    def addbmm_(self, batch1: Tensor, batch2: Tensor, *, beta: _float = 1.0, alpha: _float = 1.0) -> Self:
+    def addbmm_(self, batch1: Tensor, batch2: Tensor, *, beta: _float | complex = 1.0, alpha: _float | complex = 1.0) -> Self:
         r"""Write the batched matrix-multiply accumulate into ``self`` in place."""
         ...
-    def baddbmm_(self, batch1: Tensor, batch2: Tensor, *, beta: _float = 1.0, alpha: _float = 1.0) -> Self:
+    def baddbmm_(self, batch1: Tensor, batch2: Tensor, *, beta: _float | complex = 1.0, alpha: _float | complex = 1.0) -> Self:
         r"""Write the batched matrix-multiply accumulate into ``self`` in place."""
         ...
-    def float_power_(self, exponent: TensorOrScalar) -> Self:
+    def float_power_(self, exponent: TensorOrScalar | complex) -> Self:
         r"""Write ``lucid.float_power(self, exponent)`` into ``self`` in place."""
         ...
     def heaviside_(self, values: TensorOrScalar) -> Self:
         r"""Write ``lucid.heaviside(self, values)`` into ``self`` in place."""
         ...
-    def divide_(self, other: TensorOrScalar, *, rounding_mode: str | None = None) -> Self:
+    def divide_(self, other: TensorOrScalar | complex, *, rounding_mode: str | None = None) -> Self:
         r"""Write ``lucid.divide(self, other, rounding_mode=rounding_mode)`` in place."""
         ...
-    def subtract_(self, other: TensorOrScalar, *, alpha: Scalar = 1) -> Self:
+    def subtract_(self, other: TensorOrScalar | complex, *, alpha: Scalar | complex = 1) -> Self:
         r"""Write ``lucid.subtract(self, other, alpha=alpha)`` into ``self`` in place."""
         ...
     def logit_(self, eps: _float | None = None) -> Self:
@@ -10026,13 +10026,13 @@ class Tensor:
     def renorm_(self, p: _float, dim: _int, maxnorm: _float) -> Self:
         r"""Write ``lucid.renorm(self, p, dim, maxnorm)`` into ``self`` in place."""
         ...
-    def addmm_(self, mat1: Tensor, mat2: Tensor, *, beta: _float = 1.0, alpha: _float = 1.0) -> Self:
+    def addmm_(self, mat1: Tensor, mat2: Tensor, *, beta: _float | complex = 1.0, alpha: _float | complex = 1.0) -> Self:
         r"""Write ``lucid.addmm(self, mat1, mat2, beta=beta, alpha=alpha)`` in place."""
         ...
-    def addmv_(self, mat: Tensor, vec: Tensor, *, beta: _float = 1.0, alpha: _float = 1.0) -> Self:
+    def addmv_(self, mat: Tensor, vec: Tensor, *, beta: _float | complex = 1.0, alpha: _float | complex = 1.0) -> Self:
         r"""Write ``lucid.addmv(self, mat, vec, beta=beta, alpha=alpha)`` in place."""
         ...
-    def addr_(self, vec1: Tensor, vec2: Tensor, *, beta: _float = 1.0, alpha: _float = 1.0) -> Self:
+    def addr_(self, vec1: Tensor, vec2: Tensor, *, beta: _float | complex = 1.0, alpha: _float | complex = 1.0) -> Self:
         r"""Write ``lucid.addr(self, vec1, vec2, beta=beta, alpha=alpha)`` in place."""
         ...
     def ndimension(self) -> _int:
@@ -10154,7 +10154,7 @@ class Tensor:
         tensor([0., 1.317, 2.993])
         """
         ...
-    def addbmm(self, batch1: Tensor, batch2: Tensor, *, beta: _float = 1, alpha: _float = 1) -> Tensor:
+    def addbmm(self, batch1: Tensor, batch2: Tensor, *, beta: _float | complex = 1, alpha: _float | complex = 1) -> Tensor:
         r"""Batched matmul with reduction over the batch axis.
 
         Method form: ``x.addbmm(...)`` is ``lucid.addbmm(x, ...)``, so ``self`` is its ``input``.
@@ -10206,7 +10206,7 @@ class Tensor:
         tensor([[12., 12.], [12., 12.]])
         """
         ...
-    def addmv(self, mat: Tensor, vec: Tensor, *, beta: _float = 1, alpha: _float = 1) -> Tensor:
+    def addmv(self, mat: Tensor, vec: Tensor, *, beta: _float | complex = 1, alpha: _float | complex = 1) -> Tensor:
         r"""Matrix-vector multiply with a scaled accumulator (BLAS-2 gemv).
 
         Method form: ``x.addmv(...)`` is ``lucid.addmv(x, ...)``, so ``self`` is its ``input``.
@@ -10253,7 +10253,7 @@ class Tensor:
         tensor([17., 39.])
         """
         ...
-    def addr(self, vec1: Tensor, vec2: Tensor, *, beta: _float = 1, alpha: _float = 1) -> Tensor:
+    def addr(self, vec1: Tensor, vec2: Tensor, *, beta: _float | complex = 1, alpha: _float | complex = 1) -> Tensor:
         r"""Rank-1 update of a matrix by an outer product (BLAS-2 ger).
 
         Method form: ``x.addr(...)`` is ``lucid.addr(x, ...)``, so ``self`` is its ``input``.
@@ -10754,7 +10754,7 @@ class Tensor:
         tensor([-0.5493, 0., 0.5493])
         """
         ...
-    def baddbmm(self, batch1: Tensor, batch2: Tensor, *, beta: _float = 1, alpha: _float = 1) -> Tensor:
+    def baddbmm(self, batch1: Tensor, batch2: Tensor, *, beta: _float | complex = 1, alpha: _float | complex = 1) -> Tensor:
         r"""Batched GEMM with a batched accumulator.
 
         Method form: ``x.baddbmm(...)`` is ``lucid.baddbmm(x, ...)``, so ``self`` is its ``input``.
@@ -12103,7 +12103,7 @@ class Tensor:
             ``num_samples`` is not an integer.
         """
         ...
-    def multiply(self, other: Tensor | Scalar) -> Tensor:
+    def multiply(self, other: Tensor | Scalar | complex) -> Tensor:
         r"""Alias of :func:`lucid.mul`.
 
         Method form: ``x.multiply(...)`` is ``lucid.multiply(x, ...)``, so ``self`` is its ``input``.
@@ -12696,7 +12696,7 @@ class Tensor:
         (2, 129, 16)
         """
         ...
-    def subtract(self, other: Tensor | Scalar, *, alpha: Scalar = 1) -> Tensor:
+    def subtract(self, other: Tensor | Scalar | complex, *, alpha: Scalar | complex = 1) -> Tensor:
         r"""Alias of :func:`lucid.sub`.
 
         Method form: ``x.subtract(...)`` is ``lucid.subtract(x, ...)``, so ``self`` is its ``input``.

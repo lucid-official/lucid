@@ -11,7 +11,7 @@ if TYPE_CHECKING:
     from lucid._tensor.tensor import Tensor
 
 
-def result_type(tensor: Tensor | Scalar, other: Tensor | Scalar) -> _DType:
+def result_type(tensor: Tensor | Scalar | complex, other: Tensor | Scalar | complex) -> _DType:
     r"""Compute the dtype that a binary operation on the inputs would produce.
 
     The dtype ``a + b`` (and every other binary op) computes in: the same
@@ -19,9 +19,9 @@ def result_type(tensor: Tensor | Scalar, other: Tensor | Scalar) -> _DType:
 
     Parameters
     ----------
-    tensor : Tensor | Scalar
+    tensor : Tensor | Scalar | complex
         First operand — a tensor or a Python number.
-    other : Tensor | Scalar
+    other : Tensor | Scalar | complex
         Second operand. Same convention as ``tensor``.
 
     Returns

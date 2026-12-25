@@ -1329,6 +1329,8 @@ def _build_real() -> tuple[Pair, ...]:
     add("lucid.arange:start", lambda s, v: s.lib.arange(v, 4.0, 0.5, **s.kw), 0.5)
     add("lucid.arange:end", lambda s, v: s.lib.arange(0.5, v, 0.5, **s.kw), 4.0)
     add("lucid.arange:step", lambda s, v: s.lib.arange(0.0, 4.0, v, **s.kw), 0.5)
+    add("lucid.full:fill_value", lambda s, v: s.lib.full((3,), v, **s.kw), 0.5)
+    add("lucid.full_like:fill_value", lambda s, v: s.lib.full_like(s.grid(2), v), 0.5)
     add("lucid.linspace:start", lambda s, v: s.lib.linspace(v, 4.0, 5, **s.kw), 0.5)
     add("lucid.linspace:end", lambda s, v: s.lib.linspace(0.5, v, 5, **s.kw), 4.0)
     add("lucid.logspace:start", lambda s, v: s.lib.logspace(v, 2.0, 5, **s.kw), 0.5)

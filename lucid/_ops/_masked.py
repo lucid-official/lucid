@@ -115,7 +115,7 @@ def _fill_from_tensor(x_impl: _Impl, mask: _Impl, value: Tensor) -> _Impl:
     return _unwrap(lucid.where(_wrap(mask), fill, x))
 
 
-def _masked_fill_adapter(x_impl: _Impl, mask: Tensor, value: float | Tensor) -> _Impl:
+def _masked_fill_adapter(x_impl: _Impl, mask: Tensor, value: float | complex | Tensor) -> _Impl:
     """masked_fill(x, mask, value) — auto-cast mask to bool.
 
     ``x`` and the mask broadcast to their common shape, as the reference's

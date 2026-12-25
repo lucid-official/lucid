@@ -88,7 +88,12 @@ def _contract(op: str, operand: Tensor) -> None:
 @scale_factors("beta", "alpha")
 @_amp_op("addmm")
 def addmm(
-    input: Tensor, mat1: Tensor, mat2: Tensor, *, beta: float = 1, alpha: float = 1
+    input: Tensor,
+    mat1: Tensor,
+    mat2: Tensor,
+    *,
+    beta: float | complex = 1,
+    alpha: float | complex = 1,
 ) -> Tensor:
     r"""General matrix multiply with a scaled accumulator (GEMM).
 
@@ -164,7 +169,12 @@ def addmm(
 @scale_factors("beta", "alpha")
 @_amp_op("addbmm")
 def addbmm(
-    input: Tensor, batch1: Tensor, batch2: Tensor, *, beta: float = 1, alpha: float = 1
+    input: Tensor,
+    batch1: Tensor,
+    batch2: Tensor,
+    *,
+    beta: float | complex = 1,
+    alpha: float | complex = 1,
 ) -> Tensor:
     r"""Batched matmul with reduction over the batch axis.
 
@@ -227,7 +237,12 @@ def addbmm(
 @scale_factors("beta", "alpha")
 @_amp_op("baddbmm")
 def baddbmm(
-    input: Tensor, batch1: Tensor, batch2: Tensor, *, beta: float = 1, alpha: float = 1
+    input: Tensor,
+    batch1: Tensor,
+    batch2: Tensor,
+    *,
+    beta: float | complex = 1,
+    alpha: float | complex = 1,
 ) -> Tensor:
     r"""Batched GEMM with a batched accumulator.
 
@@ -286,7 +301,14 @@ def baddbmm(
 
 @scale_factors("beta", "alpha")
 @_amp_op("addmv")
-def addmv(input: Tensor, mat: Tensor, vec: Tensor, *, beta: float = 1, alpha: float = 1) -> Tensor:
+def addmv(
+    input: Tensor,
+    mat: Tensor,
+    vec: Tensor,
+    *,
+    beta: float | complex = 1,
+    alpha: float | complex = 1,
+) -> Tensor:
     r"""Matrix-vector multiply with a scaled accumulator (BLAS-2 gemv).
 
     Computes
@@ -339,7 +361,14 @@ def addmv(input: Tensor, mat: Tensor, vec: Tensor, *, beta: float = 1, alpha: fl
 
 @scale_factors("beta", "alpha")
 @_amp_op("addr")
-def addr(input: Tensor, vec1: Tensor, vec2: Tensor, *, beta: float = 1, alpha: float = 1) -> Tensor:
+def addr(
+    input: Tensor,
+    vec1: Tensor,
+    vec2: Tensor,
+    *,
+    beta: float | complex = 1,
+    alpha: float | complex = 1,
+) -> Tensor:
     r"""Rank-1 update of a matrix by an outer product (BLAS-2 ger).
 
     Computes
@@ -524,7 +553,9 @@ def _at_common_dtype(common: _C_engine.Dtype, *operands: Tensor) -> list[Tensor]
 
 
 @scale_factors("value")
-def addcmul(input: Tensor, tensor1: Tensor, tensor2: Tensor, *, value: float = 1) -> Tensor:
+def addcmul(
+    input: Tensor, tensor1: Tensor, tensor2: Tensor, *, value: float | complex = 1
+) -> Tensor:
     r"""Element-wise fused multiply-add with a scalar weight.
 
     Computes :math:`\text{input} + \text{value} \cdot (t_1 \odot t_2)`
@@ -543,7 +574,7 @@ def addcmul(input: Tensor, tensor1: Tensor, tensor2: Tensor, *, value: float = 1
     tensor2 : Tensor
         Right operand of the element-wise product.  Must broadcast with
         ``input`` and ``tensor1``.
-    value : float, optional
+    value : float or complex, optional
         Scalar multiplier applied to the product ``t1 * t2`` before
         addition.  Defaults to ``1`` (plain multiply-and-add).
 
@@ -597,7 +628,9 @@ def addcmul(input: Tensor, tensor1: Tensor, tensor2: Tensor, *, value: float = 1
 
 
 @scale_factors("value")
-def addcdiv(input: Tensor, tensor1: Tensor, tensor2: Tensor, *, value: float = 1) -> Tensor:
+def addcdiv(
+    input: Tensor, tensor1: Tensor, tensor2: Tensor, *, value: float | complex = 1
+) -> Tensor:
     r"""Element-wise fused divide-add.
 
     Computes :math:`\text{input} + \text{value} \cdot (t_1 / t_2)` in
@@ -612,7 +645,7 @@ def addcdiv(input: Tensor, tensor1: Tensor, tensor2: Tensor, *, value: float = 1
         Numerator. Must broadcast with ``input`` and ``tensor2``.
     tensor2 : Tensor
         Denominator. Must broadcast with ``input`` and ``tensor1``.
-    value : float, optional
+    value : float or complex, optional
         Scalar multiplier on the quotient. Defaults to ``1``.
 
     Returns

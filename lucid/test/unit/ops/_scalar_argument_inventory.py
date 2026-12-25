@@ -56,7 +56,7 @@ _UNIONS = (typing.Union, types.UnionType)
 
 #: How many live parameters the enumeration finds.  A new public op with an integer or real
 #: parameter raises it; update it together with the table or ``OTHER_ANSWERS``.
-LIVE_COUNT = 695
+LIVE_COUNT = 697
 
 
 def _is_int_sequence(annotation: object) -> bool:
@@ -72,17 +72,21 @@ def _is_int_sequence(annotation: object) -> bool:
 
 
 def classify(annotation: object) -> str | None:
-    """``"int"``, ``"float"``, ``"int|seq"`` for a scalar-bearing annotation, else ``None``."""
+    """``"int"``, ``"float"``, ``"int|seq"`` for a scalar-bearing annotation, else ``None``.
+
+    A parameter that also takes a complex number is ``"float"``: widening an
+    annotation must not drop it from the enumeration.
+    """
     if annotation is int:
         return "int"
-    if annotation is float:
+    if annotation is float or annotation is complex:
         return "float"
     if typing.get_origin(annotation) not in _UNIONS:
         return None
     args = {a for a in typing.get_args(annotation) if a is not type(None)}
     if args == {int}:
         return "int"
-    if float in args and args <= {int, float}:
+    if args & {float, complex} and args <= {int, float, complex}:
         return "float"
     if int in args and any(_is_int_sequence(a) for a in args):
         return "int|seq"

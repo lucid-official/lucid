@@ -452,7 +452,7 @@ def _holds_every(dtype: _C_engine.Dtype, source: _C_engine.Dtype) -> bool:
     return _promotion.promote_types(source, dtype) == dtype
 
 
-def _fill_values(input: Tensor, value: Tensor | float, name: str) -> Tensor:
+def _fill_values(input: Tensor, value: Tensor | float | complex, name: str) -> Tensor:
     """What ``index_fill`` and ``masked_fill`` write: ``value`` as a tensor of ``input``'s.
 
     A 0-d tensor stays in the graph (it is cast and moved, not read out), so
@@ -473,7 +473,7 @@ def _fill_values(input: Tensor, value: Tensor | float, name: str) -> Tensor:
     return value.to(device=input.device, dtype=input.dtype)
 
 
-def index_fill(input: Tensor, dim: int, index: Tensor, value: Tensor | float) -> Tensor:
+def index_fill(input: Tensor, dim: int, index: Tensor, value: Tensor | float | complex) -> Tensor:
     """Return a copy of ``input`` with positions ``index`` along ``dim`` set to ``value``.
 
     Autograd flows through the *unmasked* positions; filled positions
@@ -544,7 +544,7 @@ def index_fill(input: Tensor, dim: int, index: Tensor, value: Tensor | float) ->
 
 
 def _index_fill_in_place[T: Tensor](
-    input: T, dim: int, index: Tensor, value: Tensor | float
+    input: T, dim: int, index: Tensor, value: Tensor | float | complex
 ) -> T:
     """``Tensor.index_fill_``: :func:`index_fill` written back into ``input``."""
     return _write_inplace(
@@ -556,7 +556,7 @@ def _index_fill_in_place[T: Tensor](
 
 @scale_factors("alpha")
 def index_add(
-    input: Tensor, dim: int, index: Tensor, source: Tensor, *, alpha: float = 1.0
+    input: Tensor, dim: int, index: Tensor, source: Tensor, *, alpha: float | complex = 1.0
 ) -> Tensor:
     """Return ``input`` with ``alpha * source`` accumulated at ``index`` positions along ``dim``.
 
@@ -577,7 +577,7 @@ def index_add(
         Per-slice update tensor; same shape as ``input`` except
         ``source.shape[dim] == m`` (matching ``index`` length), and
         ``input``'s dtype.  A 0-d ``source`` goes with a 0-d ``input``.
-    alpha : float, optional
+    alpha : float or complex, optional
         Scalar multiplier applied to ``source`` before accumulation.
         Default ``1.0``.  A 0-d tensor is the number it holds; one with a
         dimension, or that requires grad, is a ``TypeError``.
