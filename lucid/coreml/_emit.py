@@ -1265,11 +1265,11 @@ def _clip(b: Builder, op: TracedOp, ins: list[str]) -> EmitResult:
     if b.dtype_of(ins[0]) == _MIL_INT32:
         low, high = (math.trunc(_as_float(_attr(op, k))) for k in ("min", "max"))
         return _integer_clip(b, ins[0], low, high)
-    return "clip", [
-        ("x", ins[0]),
-        ("alpha", b.const_float(_as_float(_attr(op, "min")))),
-        ("beta", b.const_float(_as_float(_attr(op, "max")))),
-    ]
+    alpha, beta = (_as_float(_attr(op, k)) for k in ("min", "max"))
+    if math.isnan(alpha) or math.isnan(beta):  # all NaN, which MIL's ``clip`` does not say
+        return "add", [("x", ins[0]), ("y", b.const_float(math.nan))]
+    floor, cap = b.const_float(alpha), b.const_float(beta)
+    return "clip", [("x", ins[0]), ("alpha", floor), ("beta", cap)]
 
 
 @_emitter("ones")
