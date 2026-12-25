@@ -922,9 +922,8 @@ def test_boundary_regressions_uncovered_by_registry_properties(device: str) -> N
     assert lucid.hstack((k0, k0)).shape == (2,)
     assert lucid.vstack((k0, k0)).shape == (2, 1)
 
-    # 7. var and sign on complex64 raise NotImplementedError on both devices.
-    with pytest.raises(NotImplementedError):
-        lucid.var(c_a)
+    # 7. var on complex64 is real; sign, argmax and argmin raise NotImplementedError.
+    assert lucid.var(c_a).dtype == lucid.float32
     with pytest.raises(NotImplementedError):
         lucid.sign(c_a)
     with pytest.raises(NotImplementedError):
