@@ -45,6 +45,7 @@ from lucid.models._utils._generative import resolve_generation_device, start_noi
 from lucid.models.generative._common._config import patch_grid_side
 from lucid.models.generative._common._transformers import (
     check_latent_size,
+    drop_class_labels,
     sincos_position_embedding,
     timestep_embedding,
     unpatchify,
@@ -851,8 +852,8 @@ class TVMForImageGeneration(ImageGenerationModel):
         images : Tensor
             ``(B, C, H, W)`` — the data, here the VAE latent of it.
         labels : Tensor or None, optional
-            ``(B,)`` class indices.  Each is replaced by the null label
-            with probability :attr:`TVMConfig.class_dropout`, and that
+            ``(B,)`` class indices.  In training mode each is replaced by
+            the null label with probability :attr:`TVMConfig.class_dropout`, and that
             sample trains at :math:`w = 1`.  ``None`` trains the
             unconditional field throughout.
 
@@ -889,10 +890,16 @@ class TVMForImageGeneration(ImageGenerationModel):
         if labels is None:
             labels = null
             guidance = lucid.ones_like(guidance)
-        elif config.class_dropout > 0.0:
-            drop = lucid.rand((batch,), device=device) < config.class_dropout
-            labels = lucid.where(drop, null.to(labels.dtype), labels)
-            guidance = lucid.where(drop, lucid.ones_like(guidance), guidance)
+        else:
+            labels, drop = drop_class_labels(
+                labels,
+                images,
+                probability=config.class_dropout,
+                null_class=config.num_classes,
+                training=self.training,
+            )
+            if drop is not None:
+                guidance = lucid.where(drop, lucid.ones_like(guidance), guidance)
 
         noise = lucid.randn(images.shape, dtype=images.dtype, device=device)
         t_b = t.reshape(-1, 1, 1, 1)

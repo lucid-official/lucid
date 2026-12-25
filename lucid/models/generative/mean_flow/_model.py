@@ -38,6 +38,7 @@ from lucid.models.generative._common._transformers import (
     DiTBlock,
     DiTFinalLayer,
     check_latent_size,
+    drop_class_labels,
     sincos_position_embedding,
     timestep_embedding,
     unpatchify,
@@ -389,8 +390,8 @@ class MeanFlowForImageGeneration(ImageGenerationModel):
         images : Tensor
             ``(B, C, H, W)`` — data, or the VAE latent of it.
         labels : Tensor or None, optional
-            ``(B,)`` class indices.  Dropped to the unconditional token
-            with probability :attr:`MeanFlowConfig.class_dropout`, which
+            ``(B,)`` class indices.  In training mode each is replaced by
+            the unconditional token with probability :attr:`MeanFlowConfig.class_dropout`, which
             is what leaves the model able to produce both fields.
 
         Returns
@@ -417,12 +418,13 @@ class MeanFlowForImageGeneration(ImageGenerationModel):
         t_b = t.reshape(-1, 1, 1, 1)
         z = (1.0 - t_b) * images + t_b * noise
 
-        if labels is not None and config.class_dropout > 0.0:
-            drop = lucid.rand((batch,), device=device) < config.class_dropout
-            labels = lucid.where(
-                drop,
-                lucid.full((batch,), float(config.num_classes), dtype=labels.dtype, device=device),
+        if labels is not None:
+            labels, _ = drop_class_labels(
                 labels,
+                images,
+                probability=config.class_dropout,
+                null_class=config.num_classes,
+                training=self.training,
             )
 
         v = self._velocity_target(z, t, noise, images, labels)

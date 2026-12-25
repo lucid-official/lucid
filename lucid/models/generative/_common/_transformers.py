@@ -33,6 +33,7 @@ __all__ = [
     "timestep_embedding",
     "sincos_position_embedding",
     "check_latent_size",
+    "drop_class_labels",
     "unpatchify",
     "DiTBlock",
     "DiTFinalLayer",
@@ -209,6 +210,54 @@ def check_latent_size(height: int, width: int, grid: int, patch: int, family: st
         noun="latent",
         size_field="sample_size",
     )
+
+
+def drop_class_labels(
+    labels: Tensor, images: Tensor, *, probability: float, null_class: int, training: bool
+) -> tuple[Tensor, Tensor | None]:
+    r"""Classifier-free-guidance label dropout.
+
+    Parameters
+    ----------
+    labels : Tensor
+        ``(B,)`` class indices.
+    images : Tensor
+        The batch being trained, which sets ``B`` and the device of the draw.
+    probability : float
+        Chance of replacing each label with ``null_class``.
+    null_class : int
+        Index of the unconditional token.
+    training : bool
+        The calling module's mode.  Outside training nothing is dropped and
+        no random number is drawn, as for every other dropout.
+
+    Returns
+    -------
+    tuple of Tensor and (Tensor or None)
+        The labels, and the boolean mask of the dropped samples, which is
+        ``None`` when nothing was drawn.
+
+    Examples
+    --------
+    >>> import lucid
+    >>> from lucid.models.generative._common._transformers import drop_class_labels
+    >>> labels, mask = drop_class_labels(
+    ...     lucid.tensor([1, 2]).long(),
+    ...     lucid.zeros(2, 1),
+    ...     probability=1.0,
+    ...     null_class=10,
+    ...     training=False,
+    ... )
+    >>> labels.tolist(), mask is None
+    ([1, 2], True)
+    """
+    if not training or probability <= 0.0:
+        return labels, None
+    batch = int(images.shape[0])
+    device = images.device.type
+    drop = lucid.rand((batch,), device=device) < probability
+    null = lucid.full((batch,), float(null_class), dtype=labels.dtype, device=device)
+    return lucid.where(drop, null, labels), drop
 
 
 def unpatchify(x: Tensor, grid: int, patch: int, channels: int) -> Tensor:

@@ -33,6 +33,7 @@ from lucid.models.generative._common._transformers import (
     DiTBlock,
     DiTFinalLayer,
     check_latent_size,
+    drop_class_labels,
     sincos_position_embedding,
     timestep_embedding,
     unpatchify,
@@ -483,8 +484,8 @@ class DiTForImageGeneration(ImageGenerationModel):
         images : Tensor
             ``(B, in_channels, H, W)`` — the VAE latent of a batch.
         labels : Tensor or None, optional
-            ``(B,)`` class indices, dropped to the null token with
-            probability :attr:`DiTConfig.class_dropout`.
+            ``(B,)`` class indices.  In training mode each is replaced by
+            the null token with probability :attr:`DiTConfig.class_dropout`.
 
         Returns
         -------
@@ -505,12 +506,13 @@ class DiTForImageGeneration(ImageGenerationModel):
         signal, noise_scale = alpha_bar.sqrt().to(dt), (1.0 - alpha_bar).sqrt().to(dt)
         noised = signal * images + noise_scale * noise
 
-        if labels is not None and config.class_dropout > 0.0:
-            drop = lucid.rand((batch,), device=device) < config.class_dropout
-            labels = lucid.where(
-                drop,
-                lucid.full((batch,), float(config.num_classes), dtype=labels.dtype, device=device),
+        if labels is not None:
+            labels, _ = drop_class_labels(
                 labels,
+                images,
+                probability=config.class_dropout,
+                null_class=config.num_classes,
+                training=self.training,
             )
 
         prediction = self.dit(noised, steps.float(), labels).sample
