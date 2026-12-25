@@ -495,6 +495,16 @@ def test_a_fused_update_is_no_block_to_the_autodiff_fallback(
     assert _run(_plain, "fused_step").stayed_compiled()
 
 
+@pytest.mark.parametrize("entry", ["make_step", "fused_step"])
+def test_mpsgraph_autodiff_is_not_asked_for_mish(
+    entry: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Its lowering selects on a comparison, and autodiff aborts the process on that (LCD-1031)."""
+    monkeypatch.setenv("LUCID_MANUAL_VJP", "0")
+    ran = _run(lambda: nn.Sequential(nn.Linear(WIDTH, WIDTH), nn.Mish()), entry)
+    assert ran.stayed_compiled() is False
+
+
 def _branches_on_grad_mode(a: Tensor) -> Tensor:
     return a * 3.0 if lucid.is_grad_enabled() else a * 1.0
 
