@@ -8,6 +8,8 @@ import pytest
 
 import lucid
 from lucid._C import engine as _C_engine
+from lucid._dispatch import _unwrap, _wrap
+from lucid._dtype import to_engine_dtype
 from lucid.test._fixtures.devices import device_supports
 
 
@@ -49,10 +51,15 @@ _NEXTAFTER_BITS = {
 }
 
 
+def _as_bits(t: lucid.Tensor, dtype: lucid.dtype) -> lucid.Tensor:
+    """The elements' bits read as ``dtype``, a type of the same width."""
+    return _wrap(_C_engine._bitcast(_unwrap(t), to_engine_dtype(dtype)))
+
+
 def _from_bits(bits: list[int], dtype: str, device: str) -> lucid.Tensor:
     signed = [b - 0x10000 if b >= 0x8000 else b for b in bits]
     words = lucid.tensor(signed, dtype=lucid.int16, device=device)
-    return lucid.bitcast(words, getattr(lucid, dtype))
+    return _as_bits(words, getattr(lucid, dtype))
 
 
 @pytest.mark.parametrize("dtype", _NEXTAFTER_BITS)
@@ -62,7 +69,7 @@ def test_nextafter_steps_the_bits_of_a_half(device: str, dtype: str) -> None:
     xs, ys, wants = (list(col) for col in zip(*_NEXTAFTER_BITS[dtype]))
     out = lucid.nextafter(_from_bits(xs, dtype, device), _from_bits(ys, dtype, device))
     assert out.dtype == getattr(lucid, dtype)
-    got = [v & 0xFFFF for v in lucid.bitcast(out, lucid.int16).to("cpu").tolist()]
+    got = [v & 0xFFFF for v in _as_bits(out, lucid.int16).to("cpu").tolist()]
     assert got == wants
 
 

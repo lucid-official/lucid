@@ -5,6 +5,9 @@ from types import ModuleType
 import pytest
 
 import lucid
+from lucid._C import engine as _C_engine
+from lucid._dispatch import _unwrap, _wrap
+from lucid._dtype import to_engine_dtype
 from lucid.test._fixtures.devices import device_supports
 
 pytestmark = pytest.mark.parity
@@ -36,6 +39,11 @@ _EDGES = [
 ]
 
 
+def _as_bits(t: lucid.Tensor, dtype: lucid.dtype) -> lucid.Tensor:
+    """The elements' bits read as ``dtype``, a type of the same width."""
+    return _wrap(_C_engine._bitcast(_unwrap(t), to_engine_dtype(dtype)))
+
+
 def _signed(bits: list[int]) -> list[int]:
     return [b - 0x10000 if b >= 0x8000 else b for b in bits]
 
@@ -47,15 +55,13 @@ def test_every_first_operand_steps_as_the_reference_does(
     if not device_supports(device, getattr(lucid, dtype)):
         pytest.skip(f"{device} cannot hold {dtype}")
     xs = list(range(0x10000))
-    x = lucid.bitcast(
-        lucid.tensor(_signed(xs), dtype=lucid.int16, device=device), getattr(lucid, dtype)
-    )
+    x = _as_bits(lucid.tensor(_signed(xs), dtype=lucid.int16, device=device), getattr(lucid, dtype))
     rx = ref.tensor(_signed(xs), dtype=ref.int16).view(getattr(ref, dtype))
     for edge in _EDGES:
         ys = [edge] * len(xs)
-        y = lucid.bitcast(
+        y = _as_bits(
             lucid.tensor(_signed(ys), dtype=lucid.int16, device=device), getattr(lucid, dtype)
         )
         ry = ref.tensor(_signed(ys), dtype=ref.int16).view(getattr(ref, dtype))
-        got = lucid.bitcast(lucid.nextafter(x, y), lucid.int16).to("cpu").tolist()
+        got = _as_bits(lucid.nextafter(x, y), lucid.int16).to("cpu").tolist()
         assert got == ref.nextafter(rx, ry).view(ref.int16).tolist(), hex(edge)
