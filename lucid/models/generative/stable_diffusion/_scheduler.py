@@ -160,7 +160,10 @@ class DDIMScheduler:
         Raises
         ------
         ValueError
-            If more steps are requested than the schedule has.
+            If ``num_inference_steps`` is below 1, or so large that the first
+            index would fall past the end of the schedule.  With the default
+            ``steps_offset=1`` and 1000 training steps the range is
+            ``[1, 999]``.
 
         Examples
         --------
@@ -171,18 +174,25 @@ class DDIMScheduler:
         [751, 501, 251, 1]
 
         Evenly strided by ``1000 // 4`` and shifted by ``steps_offset``, so
-        the last step is 1 rather than 0.  Asking for more steps than the
-        schedule was trained with is an error, not a clamp.
+        the last step is 1 rather than 0.  The shift is also why 1000 steps
+        do not fit: the first one would be index 1000.
 
-        >>> scheduler.timesteps(1001)
+        >>> scheduler.timesteps(1000)
         Traceback (most recent call last):
             ...
-        ValueError: num_inference_steps must be in [1, 1000], got 1001
+        ValueError: num_inference_steps must be in [1, 999] ... got 1000
         """
         total = self.config.num_train_timesteps
-        if not 1 <= num_inference_steps <= total:
+        offset = self.config.steps_offset
+
+        def fits(count: int) -> bool:
+            return (count - 1) * (total // count) + offset < total
+
+        if not (1 <= num_inference_steps <= total and fits(num_inference_steps)):
+            largest = next((n for n in range(total, 0, -1) if fits(n)), 0)
             raise ValueError(
-                f"num_inference_steps must be in [1, {total}], got " f"{num_inference_steps}"
+                f"num_inference_steps must be in [1, {largest}] for {total} training "
+                f"steps and steps_offset={offset}, got {num_inference_steps}"
             )
         stride = total // num_inference_steps
         # The released schedule is ``arange(n) * stride`` reversed, plus
@@ -190,7 +200,7 @@ class DDIMScheduler:
         # per-step arithmetic is identical either way, so a trajectory
         # built on the wrong times takes correct steps to a different
         # image and nothing reports it.
-        ascending = [i * stride + self.config.steps_offset for i in range(num_inference_steps)]
+        ascending = [i * stride + offset for i in range(num_inference_steps)]
         return ascending[::-1]
 
     def add_noise(self, latent: Tensor, noise: Tensor, timestep: int | Tensor) -> Tensor:
@@ -494,8 +504,9 @@ class PNDMScheduler:
         # this class is most exposed to: the derivatives of the previous
         # sequence are the right shape and the wrong numbers.
         self.reset()
-        self._stride = self.config.num_train_timesteps // num_inference_steps
+        # DDIM's grid first: it refuses a count the division below cannot take.
         ascending = self._ddim.timesteps(num_inference_steps)[::-1]
+        self._stride = self.config.num_train_timesteps // num_inference_steps
         extended = ascending[:-1] + ascending[-2:-1] + ascending[-1:]
         self._trajectory = extended[::-1]
         return list(self._trajectory)

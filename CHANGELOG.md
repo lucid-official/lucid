@@ -764,6 +764,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Mask R-CNN masks read their own image's features (LCD-1220)
 
+- sampler ends stay inside their tables (LCD-1223)
+
 ### Added
 
 - `engine.compile.live_executable_count()` answers how many compiled graph executables the process holds. (LCD-1114)

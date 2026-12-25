@@ -367,16 +367,20 @@ def _multinomial_one(probs: Tensor, *, device: str) -> Tensor:
 
     Notes
     -----
-    Vectorised inverse-CDF on a single uniform draw per row: the sampled index
-    is the count of CDF entries below the draw — ``(cumsum(probs) < u).sum()`` —
-    computed entirely on device.  Same one-draw-per-row distribution as the
-    scalar loop (bit-identical given the same RNG state), without the
-    per-element CPU round-trip.
+    Vectorised inverse-CDF on a single uniform draw per row, computed entirely
+    on device: the sampled index is the first token of positive probability
+    whose cumulative sum exceeds the draw.  A token of probability zero is
+    never returned -- not at a draw of exactly 0, and not when the draw lands
+    above a last cumulative value rounded below 1, which takes the last token
+    of positive probability.
     """
     B = int(probs.shape[0])
     vocab = int(probs.shape[1])
     u = lucid.rand((B,), device=device).reshape(B, 1).broadcast_to((B, vocab))
-    cdf = lucid.cumsum(probs, dim=-1)
-    idx = (cdf < u).long().sum(dim=-1)
-    # Guard the float edge case where u just exceeds cdf[-1] (≈1) → idx == vocab.
-    return lucid.minimum(idx, lucid.full_like(idx, vocab - 1))
+    possible = probs > 0
+    position = lucid.arange(vocab, device=device).long().reshape(1, vocab).broadcast_to((B, vocab))
+    absent = lucid.full_like(position, vocab)
+    hit = possible & (lucid.cumsum(probs, dim=-1) > u)
+    first = lucid.where(hit, position, absent).amin(dim=-1)
+    last = lucid.where(possible, position, lucid.zeros_like(position)).amax(dim=-1)
+    return lucid.where(first < vocab, first, last)
