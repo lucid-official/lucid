@@ -31,10 +31,7 @@ TRACE_FORM: frozenset[str] = frozenset(
         "_TruncQuotient",
         "_RoundDecimals",
         # Special edge-value backwards (LCD-772)
-        "_LogGamma",
-        "_Polygamma",
         # Exact slopes of the gamma-family densities' primitives (LCD-1050)
-        "_Bd0",
         "_StirlingSeries",
         # The reference's one-sided ``lerp`` gradient under its two-sided value (LCD-1101)
         "_Lerp",
@@ -78,6 +75,9 @@ TRACED_BACKWARD: frozenset[str] = frozenset(
         "_HalfLineEdge",
         "_I0",
         "_Ndtri",
+        "_LogGamma",
+        "_Polygamma",
+        "_Bd0",
     }
 )
 

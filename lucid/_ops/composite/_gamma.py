@@ -286,7 +286,8 @@ class _LogGamma(Function):
     both skip the left half.
     """
 
-    _trace_form = staticmethod(_lgamma)
+    # The trace form's own derivative is the NaN described above, so a compiled step takes this one.
+    _traced_backward = True
 
     @override
     @staticmethod
@@ -476,7 +477,8 @@ class _Polygamma(Function):
     ``x > 0``; the slope is then the next order of that entry.
     """
 
-    _trace_form = staticmethod(_polygamma_value)
+    # A compiled step takes this slope too: the trace form's is 0 or NaN at the poles.
+    _traced_backward = True
 
     @override
     @staticmethod
@@ -504,8 +506,9 @@ def _digamma_cotangent(grad: Tensor, x: Tensor, slope: Tensor) -> Tensor:
     such terms of a gradient into ``-inf + inf``.  There the product is ``grad / x / x``, the
     rest of ``psi'`` being of order 1.
     """
-    # ``|x| < 1``: the pole at 0 is the only place the square overflows.
-    over = lucid.isinf(slope) & (x != 0.0) & (lucid.abs(x) < 1.0)
+    # ``|x| < 0.5``: next to the pole at 0 only.  float16 overflows beside -1 too (``psi'`` is
+    # ``2^20`` at ``-1 + 2^-10``), and ``g / x / x`` answered -1.002 for ``-inf`` there.
+    over = lucid.isinf(slope) & (x != 0.0) & (lucid.abs(x) < 0.5)
     held = lucid.where(over, x, 1.0)
     return lucid.where(over, grad / held / held, grad * slope)
 

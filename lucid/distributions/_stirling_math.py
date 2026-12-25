@@ -469,7 +469,8 @@ class _Bd0(Function):
     the two lanes tapes some sixty.
     """
 
-    _trace_form = staticmethod(_bd0_value)
+    # The trace form's derivative takes ``log(x / m)``, NaN where ``x / m`` underflows.
+    _traced_backward = True
 
     @override
     @staticmethod

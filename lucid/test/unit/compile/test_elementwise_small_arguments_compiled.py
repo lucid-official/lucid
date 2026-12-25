@@ -380,6 +380,7 @@ _EDGE_CASES: dict[str, _Edge] = {
     "digamma": _Edge(lucid.digamma),
     "polygamma": _Edge(lambda t: lucid.special.polygamma(1, t)),
     "lgamma": _Edge(lucid.lgamma),
+    "polygamma2": _Edge(lambda t: lucid.special.polygamma(2, t)),
     "i0": _Edge(lucid.i0),
     "entr": _Edge(lucid.special.entr),
     "erfc": _Edge(lucid.erfc),
@@ -393,6 +394,10 @@ _EDGE_CASES: dict[str, _Edge] = {
     "scaled_modified_bessel_k1": _Edge(lucid.special.scaled_modified_bessel_k1),
     "bd0_x": _Edge(lambda t: _stirling._bd0(t, lucid.ones_like(t))),
     "bd0_m": _Edge(lambda t: _stirling._bd0(lucid.ones_like(t), t)),
+    # ``x / m`` below the dtype's range: ``log`` of it is ``-inf`` under a dead lane's zero.
+    "bd0_underflow": _Edge(
+        lambda t: _stirling._bd0(t, t.detach() * 0.0 + 1e30), points=(1e-30, 1e-20, 2.0)
+    ),
     "stirling_series": _Edge(_stirling._stirling_series),
     "slope_from_one": _Edge(lambda t: _stirling._slope_from_one(t, t * t, t >= 1.0)),
     "value_and_slopes": _Edge(
@@ -442,8 +447,8 @@ _FUNCTION_CASES: dict[str, tuple[str, ...] | str] = {
         "scaled_modified_bessel_k1",
     ),
     "_LogGamma": ("lgamma",),
-    "_Polygamma": ("digamma", "polygamma"),
-    "_Bd0": ("bd0_x", "bd0_m"),
+    "_Polygamma": ("digamma", "polygamma", "polygamma2"),
+    "_Bd0": ("bd0_x", "bd0_m", "bd0_underflow"),
     "_StirlingSeries": ("stirling_series",),
     "_SlopeFromOne": ("slope_from_one",),
     "_ValueAndSlopes": ("value_and_slopes",),
@@ -513,16 +518,6 @@ def test_every_compile_marked_function_has_an_edge_case() -> None:
 
 # Still different, each a strict xfail so that a fix shows.
 _EDGE_OPEN: dict[tuple[str, str], str] = {
-    **{
-        (name, d): f"LCD-1211: _gamma.py's trace forms ({name}) differ at the poles"
-        for name in ("lgamma", "digamma", "polygamma")
-        for d in ("float32", "float16")
-    },
-    **{
-        (name, d): "LCD-1211: _Bd0's trace form is NaN at the ends of its domain"
-        for name in ("bd0_x", "bd0_m")
-        for d in ("float32", "float16")
-    },
     ("erfinv", "float16"): "LCD-1197 found: compiled half-precision slope next to +-1 is 0.6% low",
 }
 

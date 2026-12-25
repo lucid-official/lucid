@@ -19,22 +19,24 @@ The engine-event counts are the structural guard on cost: they do not depend on 
 """
 
 import math
+import warnings
 from collections.abc import Callable
 
 import pytest
 
 import lucid
+import lucid.nn as nn
 from lucid._ops.composite._gamma import (
     _LANCZOS_F64,
     _LANCZOS_F64_G,
     _LANCZOS_F64_P,
     _digamma_positive,
     _Lanczos,
-    _lgamma,
     _lgamma_positive,
     _polygamma_positive,
-    _polygamma_value,
 )
+from lucid.compile import make_step
+from lucid.compile._core.fallback import CompileFallbackWarning
 from lucid.test._fixtures.devices import device_dtype_params
 
 _FLOATS = device_dtype_params([lucid.float32, lucid.float64])
@@ -42,6 +44,18 @@ _EPS = {lucid.float32: 2.0**-23, lucid.float64: 2.0**-52}
 _HALVES = device_dtype_params([lucid.float16, lucid.bfloat16])
 
 Unary = Callable[[lucid.Tensor], lucid.Tensor]
+
+class _Scaled(nn.Module):
+    """``fn(a * x)`` of one parameter ``a``, so a step's gradient in ``a`` is ``fn``'s slope."""
+
+    def __init__(self, a: lucid.Tensor, fn: Unary) -> None:
+        super().__init__()
+        self.a = nn.Parameter(a)
+        self.fn = fn
+
+    def forward(self, x: lucid.Tensor) -> lucid.Tensor:
+        return self.fn(self.a * x)
+
 
 # (x, true value) ---------------------------------------------------------------------------------
 # lgamma near its zeros
@@ -367,31 +381,29 @@ def test_forward_plus_backward_of_the_positive_entry_is_cheaper_than_the_public_
 
 
 @pytest.mark.parametrize("positive", [False, True], ids=["public", "positive"])
-@pytest.mark.parametrize(("device", "dtype"), _FLOATS)
-def test_the_trace_forms_differentiate_to_the_slopes(
-    positive: bool, device: str, dtype: lucid.dtype
-) -> None:
-    """A compile records the composite ``_trace_form`` and differentiates *it*, not ``backward``.
-
-    So the plain ops of ``lgamma`` / ``digamma`` (the difference form, the ``where`` that picks
-    the argument, the logs of 1 on the lanes that do not own them) must carry the slope: finite
-    on every lane, and the digamma / trigamma to within the series' own error (float64's digamma
-    plan is 25 epsilons, so a slope that is a derivative of it is no closer).
-    """
+def test_a_compiled_step_takes_the_slopes_of_backward(positive: bool, device_gpu_only: str) -> None:
+    """``lgamma`` / ``digamma`` are compiled with their ``backward``, on both entries."""
     xs = [0.01, 0.25, 0.4999, 0.5, 0.75, 1.0, 1.25, 1.4999, 1.5, 1.75, 2.0, 2.5, 7.3, 33.0, 1e3]
     if not positive:
         xs += [-0.25, -0.5, -0.75, -1.5, -2.25, -7.25, -33.5]
-    for value, slope in (
-        (lambda v: _lgamma(v, positive), lucid.digamma(_t(xs, device, dtype))),
+    dtype = lucid.float32
+    for fn, slope in (
+        (lambda v: _lgamma_positive(v) if positive else lucid.lgamma(v), lucid.digamma),
         (
-            lambda v: _polygamma_value(0, v, positive),
-            lucid.special.polygamma(1, _t(xs, device, dtype)),
+            lambda v: _digamma_positive(v) if positive else lucid.digamma(v),
+            lambda v: lucid.special.polygamma(1, v),
         ),
     ):
-        x = _t(xs, device, dtype, grad=True)
-        (g,) = lucid.autograd.grad(value(x).sum(), [x])
-        for got, want in zip(g.tolist(), slope.tolist(), strict=True):
-            assert _units(got, want, dtype, relative=False) <= 32.0, (got, want)
+        x = _t(xs, device_gpu_only, dtype)
+        ones = _t([1.0] * len(xs), device_gpu_only, dtype)
+        model = _Scaled(x, fn)
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", CompileFallbackWarning)
+            step = make_step(model, lambda out, _: out.sum())
+            step(ones, ones).backward()
+        assert not step.eager_only and model.a.grad is not None
+        for got, want in zip(model.a.grad.tolist(), slope(x).tolist(), strict=True):
+            assert _units(got, want, dtype, relative=False) <= 8.0, (got, want)
 
 
 # ── the Lanczos sets ────────────────────────────────────────────────────────
@@ -422,3 +434,18 @@ def test_the_difference_form_is_the_lanczos_form_minus_its_value_at_one() -> Non
     for z, g in zip(zs, got, strict=True):
         want = forward(z) - forward(0.0)
         assert abs(g - want) <= 1e-13 * max(1.0, abs(want)), (z, g, want)
+
+
+@pytest.mark.parametrize(("device", "dtype"), _HALVES)
+def test_digamma_slope_beside_a_negative_pole_overflows_a_half(
+    device: str, dtype: lucid.dtype
+) -> None:
+    """``psi'(-1 + 2^-10)`` is ``2^20``: the reciprocal form for the pole at 0 answered -1.002."""
+    x = lucid.tensor([-1.0 + 2.0**-8, -1.0 + 2.0**-10], dtype=dtype, device=device)
+    if x[0].item() == x[1].item():
+        pytest.skip("the dtype does not tell these points apart")
+    x.requires_grad_(True)
+    lucid.digamma(x).sum().backward()
+    assert x.grad is not None
+    wide = lucid.special.polygamma(1, x.detach().to(lucid.float32)).to(dtype)
+    assert x.grad.tolist() == wide.tolist()

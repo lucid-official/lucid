@@ -65,6 +65,9 @@ FUNCTION_ENTRY: dict[str, str] = {
     "_HalfLineEdge": "special:bessel_y0",
     "_I0": "special:modified_bessel_i0",
     "_Ndtri": "special:ndtri",
+    "_LogGamma": "fn:lgamma",
+    "_Polygamma": "special:polygamma",
+    "_Bd0": "fn:gamma_density",
 }
 
 
@@ -99,6 +102,7 @@ FUNCTIONS: dict[str, Draw] = {
     "asinh": lambda w: lucid.asinh(_concentration() * w),
     "acosh": lambda w: lucid.acosh(_concentration() * w),
     "atanh": lambda w: lucid.atanh(w / _concentration()),
+    "lgamma": lambda w: lucid.lgamma(_concentration() * w),
 }
 
 # ── top-level random ops ─────────────────────────────────────────────────────

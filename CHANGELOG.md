@@ -756,6 +756,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - take the reference's side of a kink in prelu and hinges (LCD-1213)
 
+- compiled gamma-family slopes match eager (LCD-1211)
+
 ### Added
 
 - `multi_margin_loss` and `multilabel_margin_loss` take a 0-d input, one sample of one class. `poisson_nll_loss(full=True)` takes a complex input beside a real target (LCD-1184).
