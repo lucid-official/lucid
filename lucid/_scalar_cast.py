@@ -68,15 +68,6 @@ _BF16_MAX = float.fromhex("0x1.fep+127")
 _F32_MAX = float.fromhex("0x1.fffffep+127")
 
 
-class _ValueConversionError(RuntimeError, OverflowError, ValueError):
-    """A number that the element type it is written as cannot hold.
-
-    The reference raises ``RuntimeError``.  Creation and item assignment raised
-    ``OverflowError`` (past an integer's width) or ``ValueError`` (NaN, infinity,
-    past int64) before this class, so it stays both of those as well.
-    """
-
-
 def refuse_conversion(type_name: str) -> NoReturn:
     """Raise the reference's refusal of a value that ``type_name`` cannot hold.
 
@@ -88,9 +79,9 @@ def refuse_conversion(type_name: str) -> NoReturn:
     Raises
     ------
     RuntimeError
-        Always; also an ``OverflowError`` and a ``ValueError``.
+        Always, as the reference raises.
     """
-    raise _ValueConversionError(f"value cannot be converted to type {type_name} without overflow")
+    raise RuntimeError(f"value cannot be converted to type {type_name} without overflow")
 
 
 class ScalarRead(enum.Enum):
@@ -420,6 +411,35 @@ def number_arguments[**P, R](
         return at_entry
 
     return decorate
+
+
+def pad_fill(dtype: _C_engine.Dtype, value: Scalar | complex | None) -> float:
+    """The constant ``pad`` writes into ``dtype``, ``0.0`` for ``None``.
+
+    The reference reads the fill as a float, so ``int64`` takes ``2**63``
+    as the float and saturates.
+
+    Parameters
+    ----------
+    dtype : Dtype
+        The dtype of the tensor being padded.
+    value : Scalar, complex or None
+        The fill as the caller passed it.
+
+    Returns
+    -------
+    float
+        The fill the engine's ``pad`` takes.
+
+    Raises
+    ------
+    RuntimeError
+        ``dtype`` cannot hold the value.
+    """
+    if value is None:
+        return 0.0
+    number = value if isinstance(value, complex) else float(value)
+    return float(cast_scalar(dtype, number).real)
 
 
 def refuse_tracked_number(value: object, op: str, name: str) -> None:

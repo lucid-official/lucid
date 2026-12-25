@@ -1184,9 +1184,11 @@ def _where_adapter(
     dtype = _promotion.result_type(
         *(b if isinstance(b, _promotion.NUMBER) else _unwrap(b) for b in branches)
     )
-    for branch in branches:
-        if isinstance(branch, _promotion.NUMBER):
-            cast_scalar(dtype, branch, read=ScalarRead.OP_MATH)
+    # A half result takes any float, past its range as an infinity, as the reference's does.
+    if not _promotion.is_half(dtype):
+        for branch in branches:
+            if isinstance(branch, _promotion.NUMBER):
+                cast_scalar(dtype, branch, read=ScalarRead.OP_MATH)
     x_impl, y_impl = _promote_impls(
         [_unwrap_or_scalar(input, ref_impl), _unwrap_or_scalar(other, ref_impl)]
     )

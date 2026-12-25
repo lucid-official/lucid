@@ -220,10 +220,10 @@ def test_python_scalars_keep_their_kind(device: str) -> None:
     assert i[2].item() == -2
     with pytest.raises(RuntimeError, match="type float without overflow"):
         lucid.zeros(3, device=device)[0] = 1j
-    with pytest.raises(OverflowError):
+    with pytest.raises(RuntimeError, match="without overflow"):
         lucid.zeros(3, dtype=lucid.int32, device=device)[0] = 2**40
     for non_finite in (float("nan"), float("inf"), float("-inf")):
-        with pytest.raises(ValueError):
+        with pytest.raises(RuntimeError, match="without overflow"):
             lucid.zeros(3, dtype=lucid.int64, device=device)[0] = non_finite
 
 

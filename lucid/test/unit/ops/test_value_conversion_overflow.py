@@ -68,7 +68,11 @@ _WIDTHS: dict[str, int] = {"int8": 8, "int16": 16, "int32": 32, "int64": 64}
 @pytest.mark.parametrize("dtype", _WIDTHS)
 def test_number_outside_the_width_is_refused(device: str, write: str, dtype: str) -> None:
     top = 2 ** (_WIDTHS[dtype] - 1)
-    for value in (top, -top - 1):
+    outside = (top, -top - 1)
+    if write == "pad" and dtype == "int64":
+        # ``pad`` reads its fill as a float, and int64 takes the float 2**63.
+        outside = (2 * top, -2 * top)
+    for value in outside:
         # Past int64 the number has no scalar form at all: an OverflowError on most
         # routes, a ValueError through ``tensor`` and assignment, as the reference's.
         with pytest.raises((RuntimeError, OverflowError, ValueError)):
@@ -83,8 +87,13 @@ def test_the_ends_of_the_width_are_accepted(device: str, write: str, dtype: str)
         _WRITES[write](getattr(lucid, dtype), value, device)
 
 
-@pytest.mark.parametrize("write", ["fill_", "full", "setitem-int", "tensor"])
-def test_the_refusal_keeps_both_historical_classes(write: str) -> None:
+@pytest.mark.parametrize("write", _WRITES)
+def test_the_refusal_is_the_reference_class(write: str) -> None:
     with pytest.raises(RuntimeError) as caught:
-        _WRITES[write](lucid.int32, 2**31, "cpu")
-    assert isinstance(caught.value, OverflowError)
+        _WRITES[write](lucid.int8, 128, "cpu")
+    assert type(caught.value) is RuntimeError
+
+
+def test_pad_saturates_the_float_two_to_the_63_as_the_reference_does() -> None:
+    out = F.pad(lucid.zeros(1, dtype=lucid.int64), (0, 1), value=2**63)
+    assert out.tolist() == [0, 2**63 - 1]

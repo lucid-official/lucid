@@ -171,7 +171,7 @@ class TestArangeDtype:
         assert down.tolist() == [-start, -start - 2, -start - 4]
 
     def test_a_range_past_int64_is_refused(self) -> None:
-        with pytest.raises(OverflowError):
+        with pytest.raises(RuntimeError, match="int64_t without overflow"):
             lucid.arange(2**63 - 1, 2**63 + 1)
 
 

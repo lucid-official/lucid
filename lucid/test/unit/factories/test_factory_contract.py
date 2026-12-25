@@ -223,21 +223,21 @@ def test_a_complex_value_has_no_place_in_a_real_tensor(dtype: lucid.dtype) -> No
 
 
 @pytest.mark.parametrize(
-    ("value", "dtype", "error"),
+    ("value", "dtype", "tensor_error"),
     [
-        (300, lucid.int8, OverflowError),
-        (2**63, lucid.int64, ValueError),  # past int64: the class of ``tensor``
-        (float("nan"), lucid.int32, ValueError),
-        (float("inf"), lucid.int64, ValueError),
+        (300, lucid.int8, RuntimeError),
+        (2**63, lucid.int64, ValueError),  # past int64: the ingest of ``tensor``
+        (float("nan"), lucid.int32, RuntimeError),
+        (float("inf"), lucid.int64, RuntimeError),
     ],
     ids=["300-i8", "2^63-i64", "nan-i32", "inf-i64"],
 )
 def test_fill_refuses_a_value_the_dtype_cannot_hold(
-    value: complex, dtype: lucid.dtype, error: type[Exception]
+    value: complex, dtype: lucid.dtype, tensor_error: type[Exception]
 ) -> None:
-    with pytest.raises(error):
+    with pytest.raises(RuntimeError, match="without overflow"):
         lucid.full((2,), value, dtype=dtype)
-    with pytest.raises(error):
+    with pytest.raises(tensor_error):
         lucid.tensor([value], dtype=dtype)
 
 
