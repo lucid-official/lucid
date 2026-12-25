@@ -37,10 +37,6 @@ def _gelu_clipped(x: Tensor) -> Tensor:
     return lucid.clamp(F.gelu(x), min=-10.0, max=10.0)
 
 
-def _gelu_fast(x: Tensor) -> Tensor:
-    return 0.5 * x * (1.0 + lucid.tanh(x * 0.7978845608 * (1.0 + 0.044715 * x * x)))
-
-
 def _quick_gelu(x: Tensor) -> Tensor:
     return x * lucid.sigmoid(1.702 * x)
 
@@ -106,7 +102,7 @@ _ACTIVATIONS: Final[dict[str, _Function]] = {
     _TANH_NAME: _gelu_tanh,
     "gelu_python_tanh": _gelu_tanh,
     "gelu_10": _gelu_clipped,
-    "gelu_fast": _gelu_fast,
+    "gelu_fast": _gelu_tanh,
     "quick_gelu": _quick_gelu,
     "laplace": _laplace,
     "leaky_relu": _leaky_relu,
