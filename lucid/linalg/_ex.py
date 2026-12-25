@@ -18,7 +18,7 @@ from lucid._C import engine as _C_engine
 from lucid._dispatch import _unwrap, _wrap
 from lucid._dtype import finfo as _finfo
 from lucid._engine_scope import untraced
-from lucid._ops._autocast import _autocast_entry
+from lucid._ops._autocast import _autocast_entry, _autocast_suspended
 from lucid._ops._bool_refusal import refuse, refuse_unlike
 from lucid._ops._dims import _wrap_dim
 from lucid._tensor._indexing import broadcast_shapes as _broadcast_batch
@@ -27,7 +27,6 @@ from lucid.autograd.function import Function, FunctionCtx
 from lucid.linalg import (
     LinAlgError,
     _build_permutation_matrix,
-    _check_pivots,
     _la,
     _Pinv,
     cholesky,
@@ -38,7 +37,9 @@ from lucid.linalg import (
     svd,
 )
 from lucid.linalg._lu import _lu_factor_packed
+from lucid.linalg._dtype_guard import _check_solve_operands
 from lucid.linalg._operand_guard import _check_lu_solve_operands, _require_lu_input, _require_square
+from lucid.linalg._pivots import _check_pivots
 
 
 class _EighResult(NamedTuple):
@@ -349,6 +350,7 @@ def cholesky_ex(
     >>> int(info)
     2
     """
+    _require_square("linalg.cholesky", input)
     with _autocast_entry("cholesky_ex", _unwrap(input)) as (a_impl,):
         A = _wrap(a_impl)
         try:
@@ -480,6 +482,8 @@ def solve_ex(
     >>> int(info)
     0
     """
+    # ``solve`` casts a mixed pair under autocast; the reference's ``solve_ex`` refuses it.
+    _check_solve_operands(A, B)
     try:
         return _SolveExResult(solve(A, B, left=left), _info_zero(A))
     except LinAlgError:
@@ -977,8 +981,8 @@ def _pinv_with_tol(
     """Compute ``pinv(A)`` under custom ``atol``/``rtol`` or ``hermitian=True``."""
     refuse_tracked_number(atol, "pinv", "atol")
     refuse_tracked_number(rtol, "pinv", "rtol")
-    if A.ndim < 2 or (hermitian and A.shape[-1] != A.shape[-2]):
-        raise ValueError(f"pinv: invalid input shape {tuple(A.shape)}")
+    if hermitian:
+        _require_square("linalg.eigh", A)
     if A.requires_grad and _C_engine.grad_enabled():
         out = _Pinv.apply(
             A, lambda x: _pinv_compute_tol(x, atol=atol, rtol=rtol, hermitian=hermitian)
@@ -989,7 +993,7 @@ def _pinv_with_tol(
         return _pinv_compute_tol(A, atol=atol, rtol=rtol, hermitian=hermitian)
 
 
-def _cond_compute(A: Tensor, p: int | float | str | None, square: bool) -> Tensor:
+def _cond_compute(A: Tensor, p: int | float | str | None) -> Tensor:
     """Compute ``cond(A, p)`` after validation and autocast entry."""
     if A.numel() == 0:
         return lucid.zeros(tuple(A.shape[:-2]), dtype=A.dtype, device=A.device)
@@ -1003,11 +1007,6 @@ def _cond_compute(A: Tensor, p: int | float | str | None, square: bool) -> Tenso
     if p == "nuc":
         _, S, _ = svd(A, full_matrices=False)
         return S.sum(dim=-1) * (1.0 / S).sum(dim=-1)
-    if not square:
-        raise ValueError(
-            f"cond(p={p!r}): input must be a square matrix or a batch of them, got "
-            f"shape {tuple(A.shape)}"
-        )
     Ainv, info = inv_ex(A)
     failed = (info != 0).reshape(*tuple(info.shape), 1, 1)
     Ainv = lucid.where(failed, float("inf"), Ainv)
@@ -1155,13 +1154,16 @@ def _lu_solve_checked(LU: Tensor, piv: Tensor, B: Tensor, *, left: bool, adjoint
     batch = _broadcast_batch(tuple(LU.shape[:-2]), tuple(B.shape[:-2]))
     if n == 0 or k == 0 or 0 in batch:
         return lucid.zeros(*batch, n, k, dtype=LU.dtype, device=LU.device)
-    P = _build_permutation_matrix(piv, n, LU.dtype, LU.device)
-    eye = lucid.eye(n, dtype=LU.dtype, device=LU.device)
-    L = lucid.tril(LU, -1) + eye
-    U = lucid.triu(LU)
-    y = solve_triangular(U.mH, B, upper=False)
-    z = solve_triangular(L.mH, y, upper=True, unitriangular=True)
-    return lucid.matmul(P, z)
+    # Composed from ops with their own autocast rows (``matmul`` would lower the answer to the
+    # autocast dtype); the reference's ``lu_solve`` answers in the operands' dtype.
+    with _autocast_suspended(_unwrap(LU).device):
+        P = _build_permutation_matrix(piv, n, LU.dtype, LU.device)
+        eye = lucid.eye(n, dtype=LU.dtype, device=LU.device)
+        L = lucid.tril(LU, -1) + eye
+        U = lucid.triu(LU)
+        y = solve_triangular(U.mH, B, upper=False)
+        z = solve_triangular(L.mH, y, upper=True, unitriangular=True)
+        return lucid.matmul(P, z)
 
 
 def _householder_product_ops(H: Tensor, tau: Tensor) -> Tensor:

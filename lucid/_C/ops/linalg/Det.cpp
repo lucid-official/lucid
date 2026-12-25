@@ -58,7 +58,7 @@
 namespace lucid {
 
 const OpSchema DetBackward::schema_v1 =
-    OpSchema{"det", 1, AmpPolicy::KeepInput}.refusing(kSignedIntegers, DtypeRefusal::Guard);
+    OpSchema{"det", 1, AmpPolicy::KeepInput}.refusing(kBoolAndSignedIntegers, DtypeRefusal::Guard);
 const OpSchema CofactorBackward::schema_v1{"det_cofactor", 1, AmpPolicy::KeepInput};
 
 namespace {

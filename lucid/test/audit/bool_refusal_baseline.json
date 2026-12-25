@@ -33,11 +33,6 @@
       "owner": "call-dependent",
       "reason": "the reference (2.13.0) raises a plain RuntimeError here; Lucid raises NotImplementedError"
     },
-    "Tensor.logdet": {
-      "kind": "class",
-      "owner": "out-of-batch",
-      "reason": "the factorisation raises NotImplementedError('only F32/F64'); the reference raises a plain RuntimeError for a bool"
-    },
     "Tensor.topk": {
       "kind": "class",
       "owner": "call-dependent",
@@ -57,76 +52,6 @@
       "kind": "class",
       "owner": "out-of-batch",
       "reason": "NotImplementedError('expected real floating'); the reference raises a RuntimeError"
-    },
-    "lucid.linalg.cholesky": {
-      "kind": "class",
-      "owner": "out-of-batch",
-      "reason": "the factorisation raises NotImplementedError('only F32/F64'); the reference raises a plain RuntimeError for a bool"
-    },
-    "lucid.linalg.cholesky_ex": {
-      "kind": "class",
-      "owner": "out-of-batch",
-      "reason": "the factorisation raises NotImplementedError('only F32/F64'); the reference raises a plain RuntimeError for a bool"
-    },
-    "lucid.linalg.cond": {
-      "kind": "class",
-      "owner": "out-of-batch",
-      "reason": "the factorisation raises NotImplementedError('only F32/F64'); the reference raises a plain RuntimeError for a bool"
-    },
-    "lucid.linalg.det": {
-      "kind": "class",
-      "owner": "out-of-batch",
-      "reason": "the factorisation raises NotImplementedError('only F32/F64'); the reference raises a plain RuntimeError for a bool"
-    },
-    "lucid.linalg.eig": {
-      "kind": "class",
-      "owner": "out-of-batch",
-      "reason": "the factorisation raises NotImplementedError('only F32/F64'); the reference raises a plain RuntimeError for a bool"
-    },
-    "lucid.linalg.eigvals": {
-      "kind": "class",
-      "owner": "out-of-batch",
-      "reason": "the factorisation raises NotImplementedError('only F32/F64'); the reference raises a plain RuntimeError for a bool"
-    },
-    "lucid.linalg.ldl_factor": {
-      "kind": "class",
-      "owner": "out-of-batch",
-      "reason": "the factorisation raises NotImplementedError('only F32/F64'); the reference raises a plain RuntimeError for a bool"
-    },
-    "lucid.linalg.ldl_factor_ex": {
-      "kind": "class",
-      "owner": "out-of-batch",
-      "reason": "the factorisation raises NotImplementedError('only F32/F64'); the reference raises a plain RuntimeError for a bool"
-    },
-    "lucid.linalg.lu_solve": {
-      "kind": "class",
-      "owner": "out-of-batch",
-      "reason": "the factorisation raises NotImplementedError('only F32/F64'); the reference raises a plain RuntimeError for a bool"
-    },
-    "lucid.linalg.qr": {
-      "kind": "class",
-      "owner": "out-of-batch",
-      "reason": "the factorisation raises NotImplementedError('only F32/F64'); the reference raises a plain RuntimeError for a bool"
-    },
-    "lucid.linalg.slogdet": {
-      "kind": "class",
-      "owner": "out-of-batch",
-      "reason": "the factorisation raises NotImplementedError('only F32/F64'); the reference raises a plain RuntimeError for a bool"
-    },
-    "lucid.linalg.svd": {
-      "kind": "class",
-      "owner": "out-of-batch",
-      "reason": "the factorisation raises NotImplementedError('only F32/F64'); the reference raises a plain RuntimeError for a bool"
-    },
-    "lucid.linalg.svdvals": {
-      "kind": "class",
-      "owner": "out-of-batch",
-      "reason": "the factorisation raises NotImplementedError('only F32/F64'); the reference raises a plain RuntimeError for a bool"
-    },
-    "lucid.logdet": {
-      "kind": "class",
-      "owner": "out-of-batch",
-      "reason": "the factorisation raises NotImplementedError('only F32/F64'); the reference raises a plain RuntimeError for a bool"
     },
     "lucid.topk": {
       "kind": "class",

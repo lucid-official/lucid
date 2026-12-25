@@ -3,7 +3,7 @@
 from typing import TYPE_CHECKING
 
 import lucid
-from lucid._ops._bool_refusal import is_bool, refuse_bool
+from lucid._ops._bool_refusal import is_bool, refuse_bool, refuse_complex
 from lucid._ops.composite._shared import _operands_together
 from lucid._types import TensorLike
 from lucid._scalar_cast import number_arguments
@@ -351,6 +351,8 @@ def isin(
     del assume_unique
     elements, test_elements = _operands_together(elements, test_elements)
     refuse_bool("isin", elements, test_elements)
+    refuse_complex("isin", elements)
+    refuse_complex("isin", test_elements)
     e_flat = elements.reshape(-1)
     t_flat = test_elements.reshape(-1)
     n, m = e_flat.shape[0], t_flat.shape[0]

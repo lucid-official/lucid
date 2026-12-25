@@ -680,6 +680,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `lucid.tensor` of a very large Python int with a floating or bool dtype answers, or raises `OverflowError`, where it leaked `struct.error` (LCD-1184).
 
+- refuse what the reference refuses (LCD-1116, LCD-1180)
+
 ### Added
 
 - `multi_margin_loss` and `multilabel_margin_loss` take a 0-d input, one sample of one class. `poisson_nll_loss(full=True)` takes a complex input beside a real target (LCD-1184).

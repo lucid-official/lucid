@@ -206,13 +206,12 @@ inline void require_float(Dtype dt, const char* op) {
 }
 
 // The dtype gate of the solvers that have no schema (cholesky, eig, ldl_factor,
-// pinv, qr, svd).  An integer input is the reference's dtype guard
+// pinv, qr, svd).  A bool or integer input is the reference's dtype guard
 // (``RuntimeError``), so it is refused as a ``DtypeMismatch`` that names the cast;
-// what else the kernels do not take (bool, half, complex) keeps
-// :func:`require_float`'s not-implemented error.  One helper, so no solver
-// carries the branch itself.
+// what else the kernels do not take (half, complex) keeps :func:`require_float`'s
+// not-implemented error.  One helper, so no solver carries the branch itself.
 inline void require_solver_dtype(Dtype dt, const char* op) {
-    if (is_integral(dt))
+    if (dt == Dtype::Bool || is_integral(dt))
         throw_dtype_refusal(op, dt, DtypeRefusal::Guard, CastHint::Floating);
     require_float(dt, op);
 }

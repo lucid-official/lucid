@@ -122,9 +122,8 @@ PINS: dict[str, Pin] = {
     ),
     # An integer pair of 3-vectors is answered; a bool pair is not.
     "cross": pin("cross", lambda fw, x, m: fw.linalg.cross(m[0], m[1])),
-    # The integers of ``solve`` are the engine's schema (``refuse_declared``), the bool this table's:
-    # every dtype is refused, and the reference judges ``A``'s dtype before ``B``'s and before
-    # any shape.
+    # ``solve`` is the engine schema's (``refuse_declared``): every dtype is refused, and the
+    # reference judges ``A``'s dtype before ``B``'s and before any shape.
     "solve": pin(
         "solve", lambda fw, x, m: fw.linalg.solve(m[:, :2], m[:, :2]), kind="guard", refused=ALL
     ),

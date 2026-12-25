@@ -20,7 +20,7 @@ message; ``ldl_solve``'s vector right-hand side and a 0-d pivot vector are an
 import lucid
 from lucid._C import engine as _C_engine
 from lucid._dispatch import _unwrap, _wrap
-from lucid._dtype import bool_, int8, int16, int32, int64
+from lucid._dtype import int8, int16, int32, int64
 from lucid._ops._bool_refusal import refuse, refuse_declared, refuse_unlike
 from lucid._tensor._indexing import broadcast_shapes
 from lucid._tensor.tensor import Tensor
@@ -132,9 +132,7 @@ def _check_lu_solve_operands(lu: Tensor, pivots: Tensor, b: Tensor, *, left: boo
     are not read here.
     """
     op = "linalg.lu_solve"
-    # A bool factor is left to the engine, which words it as a missing kernel.
-    if lu.dtype != bool_:
-        refuse_declared("lu_solve", lu)
+    refuse_declared("lu_solve", lu)
     refuse_unlike(op, lu, b)
     if pivots.dtype not in _PIVOT_DTYPES:
         raise _C_engine.DtypeMismatch(

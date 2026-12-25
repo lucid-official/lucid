@@ -39,12 +39,13 @@ otherwise compute them, a complex one through a cast that drops its imaginary pa
 entry asks for them with :func:`refuse_complex` and :func:`refuse_half`.
 
 The owner is one per ``(op, dtype)``: the engine's for the dtypes its schema declares and
-Python's for the rest (``rms_norm``, ``embedding_bag``, ``solve`` and ``inv`` are the engine's
-for integers and the entry's for bool).  An entry that reaches the engine op only on some of its
+Python's for the rest (``rms_norm`` and ``embedding_bag`` are the engine's for integers and
+the entry's for bool).  An entry that reaches the engine op only on some of its
 paths asks the engine's declaration back with :func:`refuse_declared` instead of declaring it
 again (``grid_sample``, ``embedding_bag``, ``rms_norm``); one that must judge both dtypes before
-the engine does -- ``solve`` reads ``A``'s dtype before any shape, ``inv`` answers an empty matrix
-without calling the engine -- asks both layers through :func:`refuse_integral`.  An op that has
+the engine does asks the declaration with :func:`refuse_declared` (``solve`` reads ``A``'s dtype
+before any shape, ``inv`` answers an empty matrix without calling the engine), or both layers
+through :func:`refuse_integral` where each holds some of the dtypes (``rms_norm``).  An op that has
 more than one route to its answer judges the dtype before it picks one, so that no route
 answers what another refuses (``householder_product``: the engine's ``orgqr`` for one matrix, ops
 composed in Python for a batch or fewer reflectors).  An op's *role* may be Python's where its
@@ -280,7 +281,8 @@ _DECLARED: tuple[Row, ...] = (
     ),
     _row("searchsorted", bool=KERNEL_INTEGER),
     _row("bucketize", bool=KERNEL_INTEGER),
-    _row("isin", bool=GUARD_INTEGER),
+    # ... and refuses a complex element or test element.
+    _row("isin", bool=GUARD_INTEGER, complexes=GUARD_FLOATING),
     # Moments.  ``mean``, ``var`` and ``std`` are the engine's.
     _row("std_mean", bool=GUARD_FLOATING, ints=GUARD_FLOATING),
     _row("var_mean", bool=GUARD_FLOATING, ints=GUARD_FLOATING),
@@ -335,12 +337,6 @@ _DECLARED: tuple[Row, ...] = (
     # is given; either is judged after the shapes.
     _row("lstsq", bool=GUARD_FLOATING, ints=GUARD_FLOATING),
     _row("lstsq", "rcond", bool=KERNEL_FLOATING, ints=KERNEL_FLOATING),
-    # ``solve`` and ``inv`` are engine ops whose schema declares the integers but not bool, and
-    # whose entry reads the operand before the engine does (``solve`` judges ``A``'s dtype before
-    # any shape, ``inv`` hands an empty matrix back without calling the engine): the bool is the
-    # entry's, the integers the schema's, and :func:`refuse_integral` asks both.
-    _row("solve", bool=GUARD_FLOATING),
-    _row("inv", bool=GUARD_FLOATING),
     # Activations, dropout and normalisation composed from other ops.  ``rms_norm``'s
     # integers are the engine's (the schema declares them); only its bool is here.
     _row("celu", bool=KERNEL_FLOATING, ints=KERNEL_FLOATING),
@@ -843,7 +839,7 @@ def refuse_integral(op: str, operand: object) -> None:
 
     For an entry that must judge an operand's dtype itself -- before a shape check of its own,
     or on a path that never reaches the engine op -- where the engine's schema declares the
-    integers and not bool (``solve``, ``inv``).  The integers are asked of the schema
+    integers and not bool (``rms_norm``).  The integers are asked of the schema
     (:func:`refuse_declared`) so the rule stays the engine's, and the bool of the op's own row
     (:func:`refuse`); the entry does not need to know which layer holds which dtype.  A float or
     complex tensor, a non-tensor and an op with no schema pass at once.

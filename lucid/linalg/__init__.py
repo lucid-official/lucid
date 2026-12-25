@@ -28,6 +28,7 @@ from lucid.linalg._operand_guard import (
     _require_square,
     _require_triangular_system,
 )
+from lucid.linalg._pivots import _bunch_kaufman_steps, _check_pivots
 
 _la = _C_engine.linalg
 
@@ -216,12 +217,16 @@ def solve(A: Tensor, B: Tensor, *, left: bool = True) -> Tensor:
     >>> solve(A, b)
     tensor([2., 3.])
     """
-    _check_solve_operands(A, B)
-    _check_solve_shapes(A, B, left=left)
-    if not left:
-        rhs = B.unsqueeze(0).mT if tuple(B.mT.shape) == tuple(A.shape[:-1]) else B.mT
-        return _wrap(_la.solve(_unwrap(A.mT), _unwrap(rhs))).mT
-    return _wrap(_la.solve(_unwrap(A), _unwrap(B)))
+    # Under autocast the row casts both operands to float32 before the pair is compared, as
+    # the reference does; a bool or integer operand is not floating and keeps its dtype.
+    with _autocast_entry("solve", _unwrap(A), _unwrap(B)) as (a_impl, b_impl):
+        A, B = _wrap(a_impl), _wrap(b_impl)
+        _check_solve_operands(A, B)
+        _check_solve_shapes(A, B, left=left)
+        if not left:
+            rhs = B.unsqueeze(0).mT if tuple(B.mT.shape) == tuple(A.shape[:-1]) else B.mT
+            return _wrap(_la.solve(_unwrap(A.mT), _unwrap(rhs))).mT
+        return _wrap(_la.solve(a_impl, b_impl))
 
 
 def cholesky(input: Tensor, *, upper: bool = False) -> Tensor:
@@ -279,6 +284,7 @@ def cholesky(input: Tensor, *, upper: bool = False) -> Tensor:
     >>> L @ L.T
     tensor([[4., 2.], [2., 3.]])
     """
+    _require_square("linalg.cholesky", input)
     with _autocast_entry("cholesky", _unwrap(input)) as (x_impl,):
         return cast(Tensor, _CholeskyAutograd.apply(_wrap(x_impl), upper))
 
@@ -617,6 +623,7 @@ def svd(
     tensor([2., 1.])
     """
     unsupported_if(driver is not None, "svd", "driver", driver)
+    _require_matrix("linalg.svd", "A", A)
     with _autocast_entry("svd", _unwrap(A)) as (a_impl,):
         A_cast = _wrap(a_impl)
         if not _C_engine.grad_enabled() or not A_cast.requires_grad:
@@ -667,6 +674,7 @@ def svdvals(A: Tensor, *, driver: str | None = None) -> Tensor:
     tensor([4., 3.])
     """
     unsupported_if(driver is not None, "svdvals", "driver", driver)
+    _require_matrix("linalg.svd", "A", A)
     with _autocast_entry("svdvals", _unwrap(A)) as (a_impl,):
         A_cast = _wrap(a_impl)
         if _C_engine.grad_enabled() and A_cast.requires_grad:
@@ -859,6 +867,7 @@ def qr(A: Tensor, mode: str = "reduced") -> tuple[Tensor, Tensor]:
     >>> lucid.allclose(Q.T @ Q, lucid.eye(2), atol=1e-5)   # Q is orthonormal
     True
     """
+    _require_matrix("linalg.qr", "A", A)
     with _autocast_entry("qr", _unwrap(A)) as (a_impl,):
         A_cast = _wrap(a_impl)
         if not _C_engine.grad_enabled() or not A_cast.requires_grad:
@@ -1319,6 +1328,16 @@ def _uplo(UPLO: str) -> str:
     return str.upper(UPLO)
 
 
+def _is_empty_integral(input: Tensor, UPLO: str) -> bool:
+    """Whether ``eigh`` / ``eigvalsh`` answer ``input`` without reading it.
+
+    The reference answers an empty bool or integer batch of square matrices with empty results
+    of the input's dtype; there is no kernel to call.  A bad ``UPLO`` is left to the engine.
+    """
+    real_or_complex = input.is_floating_point() or input.is_complex()
+    return not real_or_complex and input.numel() == 0 and UPLO in ("L", "U")
+
+
 def eigh(input: Tensor, UPLO: str = "L") -> tuple[Tensor, Tensor]:
     r"""Eigendecomposition of a Hermitian / symmetric matrix.
 
@@ -1382,6 +1401,14 @@ def eigh(input: Tensor, UPLO: str = "L") -> tuple[Tensor, Tensor]:
     tensor([1.382, 3.618])
     """
     UPLO = _uplo(UPLO)
+    _require_square("linalg.eigh", input)
+    if _is_empty_integral(input, UPLO):
+        n = input.shape[-1]
+        batch = tuple(input.shape[:-2])
+        return _EighResult(
+            lucid.zeros(*batch, n, dtype=input.dtype, device=input.device),
+            lucid.zeros(*batch, n, n, dtype=input.dtype, device=input.device),
+        )
     with _autocast_entry("eigh", _unwrap(input)) as (a_impl,):
         A_cast = _wrap(a_impl)
         if not _C_engine.grad_enabled() or not A_cast.requires_grad:
@@ -1428,6 +1455,9 @@ def eigvalsh(input: Tensor, UPLO: str = "L") -> Tensor:
     tensor([1.382, 3.618])
     """
     UPLO = _uplo(UPLO)
+    _require_square("linalg.eigh", input)
+    if _is_empty_integral(input, UPLO):
+        return lucid.zeros(*input.shape[:-1], dtype=input.dtype, device=input.device)
     with _autocast_entry("eigvalsh", _unwrap(input)) as (a_impl,):
         A_cast = _wrap(a_impl)
         if _C_engine.grad_enabled() and A_cast.requires_grad:
@@ -1555,10 +1585,7 @@ def matrix_rank(
     >>> matrix_rank(lucid.tensor([[1.0, 2.0], [2.0, 4.0]]))
     tensor(1, dtype=lucid.int64)
     """
-    if input.ndim < 2:
-        raise ValueError(
-            f"matrix_rank: input must have at least 2 dimensions, got shape {tuple(input.shape)}"
-        )
+    _require_matrix("linalg.matrix_rank", "input", input)
     if tol is not None:
         if atol is not None or rtol is not None:
             raise ValueError("matrix_rank: tol cannot be specified together with atol or rtol")
@@ -1624,9 +1651,11 @@ def cond(input: Tensor, p: int | float | str | None = None) -> Tensor:
 
     Raises
     ------
-    ValueError
-        For an unknown ``p``, an input with fewer than two dimensions, or a
-        non-square input under any order but :math:`\pm 2`.
+    InvalidArgument
+        For an unknown ``p`` (a ``ValueError`` and a ``RuntimeError``).
+    ShapeMismatch
+        For an input with fewer than two dimensions, or a non-square one under any order but
+        ``None`` and :math:`\pm 2` (a ``ValueError`` and a ``RuntimeError``).
     NotImplementedError
         For a complex ``input``: every order needs its singular values or its
         inverse, and neither has a complex kernel yet.
@@ -1654,26 +1683,22 @@ def cond(input: Tensor, p: int | float | str | None = None) -> Tensor:
     tensor(inf)
     """
     if (p := _read_ord("cond", p)) not in _COND_ORDERS:
-        raise ValueError(
-            f"cond: unsupported order p={p!r}; expected None, ±1, ±2, ±inf, " f"'fro' or 'nuc'"
+        raise _C_engine.InvalidArgument(
+            f"cond: unsupported order p={p!r}; expected None, ±1, ±2, ±inf, 'fro' or 'nuc'"
         )
     if input.ndim < 2:
-        raise ValueError(
-            f"cond: input must have at least 2 dimensions, got shape {tuple(input.shape)}"
+        raise _C_engine.ShapeMismatch(
+            "linalg.cond: The input tensor must have at least 2 dimensions."
         )
-    square = input.shape[-1] == input.shape[-2]
-    if isinstance(p, str) and not square:
-        raise ValueError(
-            f"cond(p={p!r}): input must be a square matrix or a batch of them, got "
-            f"shape {tuple(input.shape)}"
-        )
+    if p not in (None, 2, -2):
+        _require_square(f"linalg.cond(ord={p})", input)
     if input.is_complex():
         needs = "SVD" if p is None or p in (2, -2, "nuc") else "inverse"
         raise NotImplementedError(
             f"cond(p={p!r}): a complex A needs a complex {needs}, which linalg " "does not have yet"
         )
     with _autocast_entry("cond", _unwrap(input)) as (a_impl,):
-        return _cond_compute(_wrap(a_impl), p, square)
+        return _cond_compute(_wrap(a_impl), p)
 
 
 def multi_dot(tensors: list[Tensor]) -> Tensor:
@@ -2284,80 +2309,6 @@ def lu_solve(
     return _lu_solve_general(LU, pivots, B, left=left, adjoint=adjoint)
 
 
-def _check_pivots(pivots: Tensor, factor: Tensor, op: str) -> Tensor:
-    """Validate a LAPACK pivot vector and return it at the width LAPACK reads.
-
-    LAPACK's ``ipiv`` argument is ``const int*``, so the engine reads the
-    pivot buffer 32 bits at a time no matter what dtype it arrived as.
-    Nothing checked that, and all three ways of getting it wrong were
-    silent or fatal rather than an error:
-
-    * **int8 / bool** — the buffer is shorter than the read, so the last
-      entries come from past its own allocation.  ``lu_solve`` took the
-      process down with SIGBUS, which is how the audit's own sweep died.
-    * **float32 / float64** — the mantissa bits are read as indices,
-      landing far outside the matrix.  Also SIGBUS.
-    * **int16 / int64** — the buffer is long enough to survive the
-      over-read, so this one *returns*.  On a matrix that genuinely
-      pivots, int16 answered ``5.9e+133`` and int64 answered a plausible
-      vector that was simply not the solution.  A wrong number that looks
-      like a right one is the worst of the three.
-
-    Integer pivots are converted rather than rejected — ``lu_factor``
-    hands back int32, but an int64 pivot vector is a reasonable thing for
-    a caller to have built, and converting it is what makes it correct.
-
-    Parameters
-    ----------
-    pivots : Tensor
-        1-based pivot indices, as returned by :func:`lu_factor`.
-    factor : Tensor
-        The factorization the pivots belong to; supplies ``n`` for the
-        range check.
-    op : str
-        Calling op name, used as the prefix of the raised message.
-
-    Returns
-    -------
-    Tensor
-        ``pivots`` as int32.
-
-    Raises
-    ------
-    TypeError
-        If ``pivots`` is not an integer tensor.
-    IndexError
-        If any pivot falls outside ``[1, n]``.
-    """
-    if pivots.dtype not in (lucid.int8, lucid.int16, lucid.int32, lucid.int64):
-        raise TypeError(
-            f"{op}: pivots must be an integer tensor, got {pivots.dtype}; "
-            f"pass the vector returned by lu_factor, or cast with "
-            f".to(lucid.int32)"
-        )
-    normalised = pivots if pivots.dtype == lucid.int32 else pivots.to(lucid.int32)
-    if normalised.numel() == 0:
-        return normalised
-
-    # LAPACK pivots are 1-based: entry i names the row swapped with row i.
-    # An out-of-range entry indexes outside the matrix, and the engine did
-    # not notice — a pivot of 99 on a 4x4 was accepted and answered.
-    n = int(factor.shape[-2]) if len(factor.shape) >= 2 else int(factor.shape[0])
-    # Reduced in int64, not int32.  The CPU reduce kernels do not cover
-    # every integer width and int32 min/max raises — the same detour
-    # ``check_embedding_indices`` takes for the same reason.
-    wide = normalised.to(lucid.int64)
-    lo = int(wide.min().item())
-    hi = int(wide.max().item())
-    if lo < 1 or hi > n:
-        bad = lo if lo < 1 else hi
-        raise IndexError(
-            f"{op}: pivot {bad} is out of range for an order-{n} "
-            f"factorization (LAPACK pivots are 1-based, valid range [1, {n}])"
-        )
-    return normalised
-
-
 def _build_permutation_matrix(
     pivots: Tensor,
     n: int,
@@ -2392,43 +2343,6 @@ def _build_permutation_matrix(
 
 
 # ── ldl_solve — back-substitution using the LDL factorization ──────────────
-
-
-def _bunch_kaufman_steps(piv: list[int], n: int) -> list[tuple[int, int, int]]:
-    """Read one ``sytrf`` pivot vector as its sequence of elimination steps.
-
-    Each step is ``(k, size, partner)``: a diagonal block of ``size`` 1 or 2
-    starting at row ``k`` (0-based), and the row its interchange swapped
-    with row ``k`` (a 1×1 block) or row ``k + 1`` (a 2×2 block).
-
-    Raises
-    ------
-    ValueError
-        If the vector is not one ``sytrf`` could have written: a zero, an
-        index outside ``[1, n]``, or a negative entry not paired with an
-        equal one in the next position.
-    """
-    steps: list[tuple[int, int, int]] = []
-    k = 0
-    while k < n:
-        p = int(piv[k])
-        if p == 0 or abs(p) > n:
-            raise ValueError(
-                f"ldl_solve: pivot {p} at position {k} is out of range for an "
-                f"order-{n} factorization (valid: ±1 … ±{n}, LAPACK is 1-based)"
-            )
-        if p > 0:
-            steps.append((k, 1, p - 1))
-            k += 1
-            continue
-        if k + 1 >= n or int(piv[k + 1]) != p:
-            raise ValueError(
-                f"ldl_solve: pivot {p} at position {k} opens a 2x2 block, so "
-                f"position {k + 1} must hold the same value"
-            )
-        steps.append((k, 2, -p - 1))
-        k += 2
-    return steps
 
 
 def ldl_solve(LD: Tensor, pivots: Tensor, B: Tensor, *, hermitian: bool = False) -> Tensor:
@@ -2483,7 +2397,7 @@ def ldl_solve(LD: Tensor, pivots: Tensor, B: Tensor, *, hermitian: bool = False)
     ------
     ValueError
         If ``LD`` is not square, ``pivots`` does not match it, or a pivot
-        is not one ``sytrf`` could have written.
+        is not one ``sytrf`` could have written (also a ``RuntimeError``).
     TypeError
         If ``pivots`` is not an integer tensor.
     IndexError

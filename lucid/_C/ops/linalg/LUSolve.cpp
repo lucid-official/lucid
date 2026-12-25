@@ -27,8 +27,8 @@
 #include "_Detail.h"
 namespace lucid {
 
-const OpSchema LUSolveBackward::schema_v1 =
-    OpSchema{"lu_solve", 1, AmpPolicy::KeepInput}.refusing(kSignedIntegers, DtypeRefusal::Guard);
+const OpSchema LUSolveBackward::schema_v1 = OpSchema{"lu_solve", 1, AmpPolicy::KeepInput}.refusing(
+    kBoolAndSignedIntegers, DtypeRefusal::Guard);
 
 namespace {
 

@@ -11,11 +11,7 @@ road (2-D, batched, empty, a mode or a driver that routes elsewhere) once per dt
   Lucid answers what the reference refuses, or refuses what it answers, fails.
 * ``kind`` is how the reference turns the refused cells away: a ``"guard"`` (a ``RuntimeError``
   that is not a ``NotImplementedError``) or a ``"kernel"`` (a ``NotImplementedError``, a kernel
-  with no instantiation for the dtype).  Every refused cell is held to it exactly, with one
-  exception: the engine's factorisations raise ``NotImplementedError('only F32/F64')`` for a bool
-  where the reference's guard is a plain ``RuntimeError``.  That class gap is recorded per op in
-  ``lucid/test/audit/bool_refusal_baseline.json``, and a bool cell of an op the baseline lists is
-  held to ``RuntimeError`` only -- so the day the baseline loses the op, its cells become exact.
+  with no instantiation for the dtype).  Every refused cell is held to it exactly.
 * ``-m parity`` replays every route on the reference, so the table cannot drift from it, and checks
   that an answered cell has the reference's result dtype.
 
@@ -23,7 +19,6 @@ Every operand is a matrix of ones: a refusal is raised before the values are rea
 roads (``matrix_power``, ``multi_dot``, ``cross``, ``vander``, ``diagonal``) do not need them.
 """
 
-import json
 from collections.abc import Callable
 from dataclasses import dataclass
 from types import ModuleType
@@ -32,7 +27,6 @@ from typing import Literal
 import pytest
 
 import lucid
-from lucid.test.unit.ops._dtype_sweep import AUDIT_DIR
 
 pytestmark = pytest.mark.filterwarnings("ignore")
 
@@ -256,30 +250,11 @@ def _is_kernel(error: BaseException) -> bool:
     return isinstance(error, NotImplementedError)
 
 
-_RECORDED: dict[str, dict[str, str | list[str]]] = json.loads(
-    (AUDIT_DIR / "bool_refusal_baseline.json").read_text()
-)["deviations"]
-#: The ``linalg`` ops whose bool is refused as a kernel where the reference's is a guard.
-_BOOL_CLASS_GAPS = frozenset(
-    name.removeprefix("lucid.linalg.")
-    for name, entry in _RECORDED.items()
-    if name.startswith("lucid.linalg.") and entry["kind"] == "class"
-)
-
-
-def _holds_class(route: Route, dtype: str, error: BaseException, *, on_lucid: bool) -> bool:
-    """Whether ``error`` is the class ``route`` turns ``dtype`` away with.
-
-    Exactly, except Lucid's bool of an op the baseline records (``_BOOL_CLASS_GAPS``): a
-    ``RuntimeError`` is enough there.  The reference is always held to the exact class.
-    """
+def _holds_class(route: Route, error: BaseException) -> bool:
+    """Whether ``error`` is the class ``route`` turns an integral dtype away with."""
     if not isinstance(error, RuntimeError):
         return False
-    if route.kind == "kernel":
-        return _is_kernel(error)
-    if on_lucid and dtype == "bool" and route.name.partition("-")[0] in _BOOL_CLASS_GAPS:
-        return True
-    return not _is_kernel(error)
+    return _is_kernel(error) if route.kind == "kernel" else not _is_kernel(error)
 
 
 def test_every_route_name_is_unique() -> None:
@@ -298,7 +273,7 @@ def test_lucid_answers_and_refuses_where_the_reference_does(
         return
     with pytest.raises(RuntimeError) as caught:
         route.call(lucid.linalg, operand)
-    assert _holds_class(route, dtype, caught.value, on_lucid=True), (
+    assert _holds_class(route, caught.value), (
         type(caught.value),
         str(caught.value),
     )
@@ -322,7 +297,7 @@ def test_the_reference_does_what_the_table_says(ref: ModuleType, route: Route, d
         return
     with pytest.raises(RuntimeError) as caught:
         route.call(ref.linalg, operand)
-    assert _holds_class(route, dtype, caught.value, on_lucid=False), (
+    assert _holds_class(route, caught.value), (
         type(caught.value),
         str(caught.value),
     )

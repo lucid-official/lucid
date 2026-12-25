@@ -43,7 +43,7 @@ namespace lucid {
 // serialisation and the OpRegistry, and sets AmpPolicy::KeepInput so that
 // mixed-precision training does not silently downcast the saved inverse.
 const OpSchema InvBackward::schema_v1 =
-    OpSchema{"inv", 1, AmpPolicy::KeepInput}.refusing(kSignedIntegers, DtypeRefusal::Guard);
+    OpSchema{"inv", 1, AmpPolicy::KeepInput}.refusing(kBoolAndSignedIntegers, DtypeRefusal::Guard);
 
 // Backward pass for inv_op.
 //

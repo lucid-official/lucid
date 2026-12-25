@@ -50,8 +50,8 @@ namespace lucid {
 // parameter 2 on FuncOp means two gradient outputs (one per operand), but the
 // schema input count of 1 refers to the number of saved inputs in the registry
 // sense.  AmpPolicy::KeepInput prevents lossy dtype promotion before the solve.
-const OpSchema SolveBackward::schema_v1 =
-    OpSchema{"solve", 1, AmpPolicy::KeepInput}.refusing(kSignedIntegers, DtypeRefusal::Guard);
+const OpSchema SolveBackward::schema_v1 = OpSchema{"solve", 1, AmpPolicy::KeepInput}.refusing(
+    kBoolAndSignedIntegers, DtypeRefusal::Guard);
 
 namespace {
 

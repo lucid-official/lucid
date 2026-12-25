@@ -13,7 +13,8 @@ from lucid._C import engine as _C_engine
 from lucid._dispatch import _unwrap, _wrap
 from lucid._tensor.tensor import Tensor
 from lucid.autograd.function import Function, FunctionCtx
-from lucid.linalg import _build_permutation_matrix, _check_pivots, _la, solve_triangular
+from lucid.linalg import _build_permutation_matrix, _la, solve_triangular
+from lucid.linalg._pivots import _check_pivots
 from lucid.linalg._operand_guard import _require_lu_input
 
 
