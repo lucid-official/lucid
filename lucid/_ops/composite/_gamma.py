@@ -410,6 +410,35 @@ def _psi_series(x: Tensor, one: Tensor) -> Tensor:
     return (lucid.log1p(x * (1.0 / shift)) - total) - lucid.reciprocal(x)
 
 
+def _times_power(factor: int, r: Tensor, m: int) -> Tensor:
+    """``factor * r**m`` for ``r >= 0`` and a positive integer ``factor``, in range where it fits.
+
+    Read as ``K`` pieces ``r**(m / K) * factor**(1 / K)``: each is near the ``K``-th root of the
+    answer, so no intermediate leaves the range before the answer does (``r**m`` alone underflows
+    where ``factor`` would have brought it back), and ``K`` is just large enough for a ``factor``
+    past the dtype.  The pieces' scales are powers of two, exact in any dtype, and the last one
+    takes what is left, so the factorial is rounded once.
+    """
+    if factor == 1:
+        return r**m
+    log_max = math.log(lucid.finfo(r.dtype).max)
+    pieces = min(m, 2 + int(2.0 * math.log(factor) / log_max))
+    used = 0
+    out: Tensor | None = None
+    for i in range(pieces):
+        share = m * (i + 1) // pieces - m * i // pieces
+        if i < pieces - 1:
+            exponent = round(math.log2(factor) * share / m)
+            used += exponent
+            scale = 2.0**exponent
+        else:
+            scale = factor / (1 << used)
+        piece = r**share * scale
+        out = piece if out is None else out * piece
+    assert out is not None
+    return out
+
+
 def _positive(n: int, x: Tensor) -> Tensor:
     """:math:`\\psi^{(n)}(x)` for ``x > 0``: recurrence shift, then the series."""
     one = lucid.ones((), dtype=x.dtype, device=x.device)
@@ -427,19 +456,21 @@ def _positive(n: int, x: Tensor) -> Tensor:
     #                          + sum_k B_2k (2k+n-1)!/(2k)! / z^(2k+n) ].
     # The series is written with (n-1)!/z^n factored out: evaluated term by
     # term, B_2k (2k+n-1)!/(2k)! alone passes float32's range from about
-    # n = 31 although the terms are tiny.  The one quantity that genuinely
-    # grows like a factorial is evaluated once, in log space.
-    xk = x
-    powers = lucid.reciprocal(xk) ** (n + 1)
-    for _ in range(1, _SHIFT):
-        xk = xk + one
-        powers = powers + lucid.reciprocal(xk) ** (n + 1)
-    xr = xk + one
+    # n = 31 although the terms are tiny.  The factorials that genuinely
+    # grow are taken with their powers (:func:`_times_power`).
+    # The recurrence's sum is read as its k = 0 term times a sum of ratios ``x / (x + k)``,
+    # which are at most 1: the one power that can leave the range is that of 1 / x.
+    ratios = lucid.ones_like(x)
+    for k in range(1, _SHIFT):
+        # ``1 - k / (x + k)``, not ``x / (x + k)``, which is ``inf * 0`` at x = +inf.
+        ratios = ratios + (1.0 - float(k) * lucid.reciprocal(x + float(k))) ** (n + 1)
+    # Added at once: stepping by 1 loses every step past the dtype's integers.
+    xr = x + float(_SHIFT)
     r = lucid.reciprocal(xr)
     r2 = r * r
     sign = 1.0 if n % 2 == 1 else -1.0
-    shift = (sign * float(math.factorial(n))) * powers
-    lead = lucid.exp(math.lgamma(n) - n * lucid.log(xr))
+    inverse = lucid.reciprocal(x)
+    lead = _times_power(math.factorial(n - 1), r, n)
     bernoulli = _BERNOULLI_2K
     if x.dtype == lucid.float64:
         bernoulli = _TRIGAMMA_FIT if n == 1 else _BERNOULLI_2K_F64
@@ -451,7 +482,16 @@ def _positive(n: int, x: Tensor) -> Tensor:
     for c in reversed(coeffs[:-2]):
         poly = poly * r2 + c
     bracket = 1.0 + (n / 2.0) * r + r2 * poly
-    return sign * lead * bracket + shift
+    # The recurrence's sum is ``n * (1 + 8 / x)^n * ratios / x`` times the lead.  Past
+    # x = 8 n it is added inside the bracket, where the term itself would be subnormal (and
+    # flushed on a GPU) while the answer is not; below, that ratio overflows and the term is
+    # the answer's bulk.
+    small = sign * _times_power(math.factorial(n), inverse, n + 1) * ratios
+    inside = bracket + float(n) * inverse * (1.0 + float(_SHIFT) * inverse) ** n * ratios
+    # An overflowed sum is the answer: past order ~50 the bracket is not even positive there,
+    # and ``inf - inf`` answered NaN.
+    near = lucid.where(lucid.isinf(small), small, sign * lead * bracket + small)
+    return lucid.where(x > float(_SHIFT * n), sign * lead * inside, near)
 
 
 def _horner(coeffs: tuple[int, ...], c: Tensor) -> Tensor:

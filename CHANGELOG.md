@@ -778,6 +778,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - refuse the prelu weight shapes the reference refuses (LCD-1214)
 
+- polygamma of a large argument to a few eps (LCD-1214)
+
 ### Added
 
 - `engine.compile.live_executable_count()` answers how many compiled graph executables the process holds. (LCD-1114)
