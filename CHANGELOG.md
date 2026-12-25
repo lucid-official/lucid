@@ -738,17 +738,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - A compiled training step gives eager's gradient for `i0`, `special.entr`, `special.erfcx`, `special.ndtri`, `special.bessel_y0` / `bessel_y1` and the `modified_bessel_k0` / `k1` family at NaN, infinities, poles and outside the domain, where it gave 0 or NaN. A compiled `i0` step takes about 1.8 times as long (LCD-1211).
 
-- drop the gradient where a function is flat (LCD-1212)
+- An infinite or NaN gradient arriving where a function is flat gives 0, as in the reference, instead of NaN: `relu6`, `hardsigmoid`, `hardswish`, `hardtanh`, `clamp`, `maximum`, `minimum`, `max()` / `min()` over every element, `trace`, `diagonal`, `diag_embed`, max pooling, `embedding_bag(mode="max")`, `grid_sample` with zero padding, `huber_loss` and `smooth_l1_loss`, in eager, `create_graph` and compiled steps, and the ignored rows of an unreduced `cross_entropy` / `nll_loss`. A zero gradient there is `+0`. `maximum`, `minimum` and `clamp` cost 1.13-1.18x backward (LCD-1212).
 
-- clamp selects its gradient, and composites keep nan (LCD-1212)
+- `huber_loss` and `smooth_l1_loss` pass a NaN input on as a NaN gradient, where they gave a finite one (LCD-1212).
 
-- keep a NaN's slope through the Bessel clamps (LCD-1212)
-
-- keep the nan slope of a count below support (LCD-1212)
-
-- a complex mask and a bool diag_embed survive the select (LCD-1212)
-
-- a typed zero for diag_embed's off-diagonal (LCD-1212)
+- The `cdf` of `Gamma`, `InverseGamma`, `Kumaraswamy`, `LogNormal` and `Pareto` has slope 0 below the support when validation is off, where several gave NaN (LCD-1212).
 
 ### Added
 
@@ -976,8 +970,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `roi_align` (Fast / Faster / Mask R-CNN) no longer keeps a graph per box: it is one autograd node. Forward and backward of 200 boxes on 256 channels peak at 0.22 GB instead of 3.25 GB on the CPU (0.31 GB instead of 3.26 GB on Metal); on an idle M4 Max forward plus backward is 1.45x as fast on Metal and 1.05x on the CPU. Values are unchanged; feature gradients differ only by summation order (LCD-1203).
 
 - Mask R-CNN training runs the mask head on the positive RoIs only. Loss and gradients are unchanged; with `targets`, the rows of `pred_masks` for background RoIs are now zero. One 64x64 training step peaks at 0.24 GB instead of about 6 GB (LCD-1203).
-
-- pay the ignored-row select only for an unreduced loss (LCD-1212)
 
 ### Tooling
 
