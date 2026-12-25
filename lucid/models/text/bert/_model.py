@@ -49,6 +49,7 @@ from lucid.models._utils._text import (
     text_activation,
 )
 from lucid.models.text.bert._config import BERTConfig
+from lucid.models._utils._classification import classification_loss
 from lucid.utils.cache import Cache
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -852,13 +853,7 @@ class BERTForSequenceClassification(SequenceClassificationModel):
 
         loss: Tensor | None = None
         if labels is not None:
-            if self.num_labels == 1:
-                # Single output unit means regression (GLUE's STS-B).  Softmax
-                # cross-entropy over one class is identically zero, so the
-                # gradient would vanish and the head would never train.
-                loss = F.mse_loss(logits.reshape(-1), labels.float().reshape(-1))
-            else:
-                loss = F.cross_entropy(logits, labels)
+            loss = classification_loss(logits, labels)
 
         return SequenceClassificationOutput(logits=logits, loss=loss)
 

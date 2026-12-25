@@ -46,6 +46,7 @@ from lucid.models.text._common._seq2seq import seq2seq_generate
 from lucid.models.text.transformer._config import _LAYER_ACTIVATIONS, TransformerConfig
 from lucid.models._sampling import _SamplingParams
 from lucid.models._utils._text import resolve_generation_length
+from lucid.models._utils._classification import classification_loss
 from lucid.utils.cache import EncoderDecoderCache, StaticCache
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -780,7 +781,7 @@ class TransformerForSequenceClassification(SequenceClassificationModel):
 
         loss: Tensor | None = None
         if labels is not None:
-            loss = F.cross_entropy(logits, labels.long())
+            loss = classification_loss(logits, labels, cast_indices=True)
 
         return SequenceClassificationOutput(logits=logits, loss=loss)
 

@@ -48,6 +48,7 @@ from lucid.models._utils._text import (
 from lucid.nn.functional import apply_rotary_emb
 from lucid.nn.module import Module
 from lucid.models.text.roformer._config import RoFormerConfig
+from lucid.models._utils._classification import classification_loss
 from lucid.utils.cache import Cache
 
 
@@ -859,7 +860,7 @@ class RoFormerForSequenceClassification(_RoFormerInitMixin, SequenceClassificati
 
         loss: Tensor | None = None
         if labels is not None:
-            loss = F.cross_entropy(logits, labels.long())
+            loss = classification_loss(logits, labels, cast_indices=True)
 
         return SequenceClassificationOutput(logits=logits, loss=loss)
 

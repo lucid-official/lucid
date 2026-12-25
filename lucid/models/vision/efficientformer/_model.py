@@ -43,7 +43,7 @@ from lucid.models._base import PretrainedModel
 from lucid.models._tasks import ImageClassificationModel
 from lucid.models._mixins import BackboneMixin, ClassificationHeadMixin, FeatureInfo
 from lucid.models._output import BaseModelOutput, ImageClassificationOutput
-from lucid.models._utils._classification import DropPath, LayerScale
+from lucid.models._utils._classification import DropPath, LayerScale, classification_loss
 from lucid.models.vision.efficientformer._config import EfficientFormerConfig
 
 # ---------------------------------------------------------------------------
@@ -717,7 +717,8 @@ class EfficientFormerForImageClassification(ImageClassificationModel, Classifica
             # distillation reads ``head_dist_logits`` and applies its own
             # objective.
             loss = (
-                F.cross_entropy(head_logits, labels) + F.cross_entropy(head_dist_logits, labels)
+                classification_loss(head_logits, labels)
+                + classification_loss(head_dist_logits, labels)
             ) / 2.0
 
         return EfficientFormerOutput(

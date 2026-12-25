@@ -51,7 +51,7 @@ import lucid.nn as nn
 import lucid.nn.functional as F
 from lucid._tensor.tensor import Tensor
 from lucid.models._utils._common import init_transformer_trunc_normal
-from lucid.models._utils._classification import DropPath
+from lucid.models._utils._classification import DropPath, classification_loss
 from lucid.models._base import PretrainedModel
 from lucid.models._tasks import ImageClassificationModel
 from lucid.models._mixins import BackboneMixin, ClassificationHeadMixin, FeatureInfo
@@ -951,6 +951,6 @@ class MaxViTForImageClassification(ImageClassificationModel, ClassificationHeadM
 
         loss: Tensor | None = None
         if labels is not None:
-            loss = F.cross_entropy(logits, labels)
+            loss = classification_loss(logits, labels)
 
         return ImageClassificationOutput(logits=logits, loss=loss)

@@ -21,6 +21,7 @@ from lucid._tensor.tensor import Tensor
 from lucid.utils.cache import Cache, DynamicCache, StaticCache
 from lucid.models._base import PretrainedModel
 from lucid.models._sampling import _SamplingParams, _select_next_ondevice
+from lucid.models._utils._classification import classification_loss
 from lucid.models._utils._text import resolve_generation_length
 
 if TYPE_CHECKING:
@@ -401,17 +402,13 @@ class ClassificationHeadMixin:
     def _classify(
         self, features: Tensor, labels: Tensor | None = None, *, label_smoothing: float = 0.0
     ) -> ImageClassificationOutput:
-        r"""Project ``features`` through ``self.classifier`` and compute optional cross-entropy loss."""
+        r"""Project ``features`` through ``self.classifier`` and compute the optional loss."""
         from lucid.models._output import ImageClassificationOutput
 
         logits: Tensor = self.classifier(features)
         loss: Tensor | None = None
         if labels is not None:
-            loss = (
-                F.cross_entropy(logits, labels, label_smoothing=label_smoothing)
-                if label_smoothing != 0.0
-                else F.cross_entropy(logits, labels)
-            )
+            loss = classification_loss(logits, labels, label_smoothing=label_smoothing)
         return ImageClassificationOutput(logits=logits, loss=loss)
 
 

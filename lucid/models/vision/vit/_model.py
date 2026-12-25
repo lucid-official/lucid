@@ -28,6 +28,7 @@ from lucid.models._tasks import ImageClassificationModel
 from lucid.models._mixins import BackboneMixin, ClassificationHeadMixin, FeatureInfo
 from lucid.models._output import BaseModelOutput, ImageClassificationOutput
 from lucid.models.vision.vit._config import ViTConfig
+from lucid.models._utils._classification import classification_loss
 
 # ---------------------------------------------------------------------------
 # Patch embedding
@@ -651,6 +652,6 @@ class ViTForImageClassification(ImageClassificationModel, ClassificationHeadMixi
 
         loss: Tensor | None = None
         if labels is not None:
-            loss = F.cross_entropy(logits, labels)
+            loss = classification_loss(logits, labels)
 
         return ImageClassificationOutput(logits=logits, loss=loss)

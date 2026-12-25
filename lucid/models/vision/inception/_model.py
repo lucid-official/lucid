@@ -24,7 +24,10 @@ from lucid._tensor.tensor import Tensor
 from lucid.models._utils._common import transform_input_imagenet_to_tf, check_input_sides
 from lucid.models._base import PretrainedModel
 from lucid.models._tasks import ImageClassificationModel
-from lucid.models._utils._classification import BasicConvBnReLU2d as _ConvBnReLU
+from lucid.models._utils._classification import (
+    BasicConvBnReLU2d as _ConvBnReLU,
+    classification_loss,
+)
 from lucid.models._mixins import BackboneMixin, ClassificationHeadMixin, FeatureInfo
 from lucid.models._output import BaseModelOutput, ImageClassificationOutput
 from lucid.models.vision.inception._config import InceptionConfig
@@ -709,8 +712,8 @@ class InceptionV3ForImageClassification(ImageClassificationModel, Classification
 
         loss: Tensor | None = None
         if labels is not None:
-            loss = F.cross_entropy(logits, labels)
+            loss = classification_loss(logits, labels)
             if aux_out is not None:
-                loss = loss + 0.4 * F.cross_entropy(aux_out, labels)
+                loss = loss + 0.4 * classification_loss(aux_out, labels)
 
         return InceptionV3Output(logits=logits, aux_logits=aux_out, loss=loss)

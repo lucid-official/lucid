@@ -47,6 +47,7 @@ from lucid.models._utils._text import (
     update_causal_kv_and_bias,
 )
 from lucid.models.text.gpt._config import GPTConfig
+from lucid.models._utils._classification import classification_loss
 from lucid.utils.cache import Cache, DynamicCache
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -509,7 +510,7 @@ class GPTForSequenceClassification(SequenceClassificationModel):
 
         loss: Tensor | None = None
         if labels is not None:
-            loss = F.cross_entropy(logits, labels.long())
+            loss = classification_loss(logits, labels, cast_indices=True)
 
         return SequenceClassificationOutput(logits=logits, loss=loss)
 

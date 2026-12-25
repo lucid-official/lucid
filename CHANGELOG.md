@@ -758,6 +758,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `special.polygamma` of order 2 and above is accurate to about 3 float64 eps on [0.05, 12], where it was 22 to 29 eps off (LCD-1210).
 
+- train one-unit classifiers with squared error (LCD-1216)
+
 ### Added
 
 - `multi_margin_loss` and `multilabel_margin_loss` take a 0-d input, one sample of one class. `poisson_nll_loss(full=True)` takes a complex input beside a real target (LCD-1184).

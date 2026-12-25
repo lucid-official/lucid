@@ -98,6 +98,11 @@ class ImageClassificationModel(TaskModel):
     images against text prompts and returns its own output type.  That is
     the specialisation this base is deliberately coarse enough to hold.
 
+    With ``labels``, a head of more than one class is trained with
+    cross-entropy against class indices.  A head built with ``num_classes=1``
+    is a regression head, trained with mean squared error against one value
+    per sample.
+
     Examples
     --------
     >>> from lucid.models import create_model
@@ -193,6 +198,10 @@ class SequenceClassificationModel(TaskModel):
     :class:`~lucid.models.QuestionAnsweringOutput` rather than the
     sequence-classification one; the shape of the answer differs, the task
     it serves does not.
+
+    A sequence classifier takes class indices as ``labels`` and uses
+    cross-entropy.  Built with ``num_labels=1`` it is a regression head,
+    trained with mean squared error against one float per sample.
 
     Examples
     --------

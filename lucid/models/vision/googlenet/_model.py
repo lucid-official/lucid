@@ -41,7 +41,10 @@ from lucid._tensor.tensor import Tensor
 from lucid.models._utils._common import transform_input_imagenet_to_tf, check_input_sides
 from lucid.models._base import PretrainedModel
 from lucid.models._tasks import ImageClassificationModel
-from lucid.models._utils._classification import BasicConvBnReLU2d as _BasicConv2d
+from lucid.models._utils._classification import (
+    BasicConvBnReLU2d as _BasicConv2d,
+    classification_loss,
+)
 from lucid.models._mixins import BackboneMixin, ClassificationHeadMixin, FeatureInfo
 from lucid.models._output import BaseModelOutput, ImageClassificationOutput
 from lucid.models.vision.googlenet._config import GoogLeNetConfig
@@ -567,10 +570,10 @@ class GoogLeNetForImageClassification(ImageClassificationModel, ClassificationHe
 
         loss: Tensor | None = None
         if labels is not None:
-            loss = F.cross_entropy(logits, labels)
+            loss = classification_loss(logits, labels)
             if aux1 is not None:
-                loss = loss + 0.3 * F.cross_entropy(aux1, labels)
+                loss = loss + 0.3 * classification_loss(aux1, labels)
             if aux2 is not None:
-                loss = loss + 0.3 * F.cross_entropy(aux2, labels)
+                loss = loss + 0.3 * classification_loss(aux2, labels)
 
         return GoogLeNetOutput(logits=logits, aux_logits1=aux1, aux_logits2=aux2, loss=loss)

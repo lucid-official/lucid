@@ -1,7 +1,9 @@
-"""Image-classification–specific utility modules.
+"""Classification utilities.
 
 Shared building blocks for classification architectures that do not
-belong in any single model family's private namespace.
+belong in any single model family's private namespace, and
+:func:`classification_loss`, the one owner of the objective of every image
+and text sequence classifier in the zoo.
 """
 
 from typing import override
@@ -10,6 +12,67 @@ import lucid
 import lucid.nn as nn
 import lucid.nn.functional as F
 from lucid._tensor.tensor import Tensor
+
+
+def classification_loss(
+    logits: Tensor,
+    labels: Tensor,
+    *,
+    label_smoothing: float = 0.0,
+    cast_indices: bool = False,
+) -> Tensor:
+    r"""Loss of a classification head, chosen by its number of output units.
+
+    Parameters
+    ----------
+    logits : Tensor
+        ``(B, num_classes)`` head output.
+    labels : Tensor
+        With more than one output unit, the targets
+        :func:`~lucid.nn.functional.cross_entropy` takes.  With one output
+        unit, one value per sample, of any numeric dtype.
+    label_smoothing : float, optional, keyword-only, default=0.0
+        Passed to cross-entropy.  It has no meaning for one output unit.
+    cast_indices : bool, optional, keyword-only, default=False
+        Cast ``labels`` to ``int64`` before cross-entropy, for the text
+        classifiers, which have always accepted class indices of any dtype.
+
+    Returns
+    -------
+    Tensor
+        Scalar mean loss.
+
+    Raises
+    ------
+    ValueError
+        If there is one output unit and ``labels`` does not hold one value
+        per sample.
+
+    Notes
+    -----
+    A single output unit is a regression head (GLUE's STS-B, say), trained
+    with mean squared error: softmax cross-entropy over one class is
+    identically zero, so it would give no gradient.
+
+    Examples
+    --------
+    >>> import lucid
+    >>> from lucid.models._utils._classification import classification_loss
+    >>> classification_loss(lucid.tensor([[1.0]]), lucid.tensor([3.0])).item()
+    4.0
+    """
+    if int(logits.shape[-1]) == 1:
+        if labels.numel() != logits.numel():
+            raise ValueError(
+                f"a head with one output unit takes one label per sample: "
+                f"{logits.numel()} samples, {labels.numel()} labels"
+            )
+        return F.mse_loss(logits.reshape(-1), labels.to(logits.dtype).reshape(-1))
+    if cast_indices:
+        labels = labels.long()
+    if label_smoothing != 0.0:
+        return F.cross_entropy(logits, labels, label_smoothing=label_smoothing)
+    return F.cross_entropy(logits, labels)
 
 
 class LayerScale(nn.Module):

@@ -38,6 +38,7 @@ from lucid.models._tasks import ImageClassificationModel
 from lucid.models._mixins import BackboneMixin, ClassificationHeadMixin, FeatureInfo
 from lucid.models._output import BaseModelOutput, ImageClassificationOutput
 from lucid.models.vision.xception._config import XceptionConfig
+from lucid.models._utils._classification import classification_loss
 
 # ---------------------------------------------------------------------------
 # Low-level SepConv primitive matching timm attribute names
@@ -588,5 +589,5 @@ class XceptionForImageClassification(
         check_input_sides(self, x, minimum=7)
         pooled = self.avgpool(_xception_forward_features(self, x)).flatten(1)
         logits = self.classifier(pooled)
-        loss = F.cross_entropy(logits, labels) if labels is not None else None
+        loss = classification_loss(logits, labels) if labels is not None else None
         return XceptionOutput(logits=logits, loss=loss)

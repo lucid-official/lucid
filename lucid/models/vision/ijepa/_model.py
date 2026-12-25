@@ -42,6 +42,7 @@ from lucid.models.vision._common._transformers import (
     sincos_embedding as _sincos_embedding,
 )
 from lucid.models.vision.ijepa._config import IJEPAConfig
+from lucid.models._utils._classification import classification_loss
 
 __all__ = ["IJEPAModel", "IJEPAForImageClassification", "IJEPAOutput"]
 
@@ -658,5 +659,5 @@ class IJEPAForImageClassification(ImageClassificationModel, ClassificationHeadMi
             If the images are not ``config.image_size`` pixels on each side.
         """
         logits = self.head(self.ijepa.encode(x))
-        loss = None if labels is None else F.cross_entropy(logits, labels)
+        loss = None if labels is None else classification_loss(logits, labels)
         return ImageClassificationOutput(logits=logits, loss=loss)

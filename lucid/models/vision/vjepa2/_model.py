@@ -21,7 +21,7 @@ from lucid.models._base import PretrainedModel
 from lucid.models._mixins import BackboneMixin, ClassificationHeadMixin, FeatureInfo
 from lucid.models._output import ImageClassificationOutput, ModelOutput
 from lucid.models._tasks import ImageClassificationModel
-from lucid.models._utils._classification import DropPath
+from lucid.models._utils._classification import DropPath, classification_loss
 from lucid.models._utils._common import update_averages
 from lucid.models.vision.vjepa2._config import VJEPA2Config
 
@@ -1189,5 +1189,5 @@ class VJEPA2ForVideoClassification(ImageClassificationModel, ClassificationHeadM
         """
         pooled = self.pooler(self.vjepa2.tokens(x))
         logits = self.head(pooled)
-        loss = None if labels is None else F.cross_entropy(logits, labels)
+        loss = None if labels is None else classification_loss(logits, labels)
         return ImageClassificationOutput(logits=logits, loss=loss)
