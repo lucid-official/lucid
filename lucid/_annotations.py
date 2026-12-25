@@ -436,6 +436,10 @@ NAMES: dict[str, tuple[tuple[str, str, str | None], ...]] = {
         ("DataclassInstance", "_typeshed", "DataclassInstance"),
         ("Tensor", "lucid._tensor.tensor", "Tensor"),
     ),
+    "lucid.models.generative.diamond._imagination": (
+        ("DIAMONDConfig", "lucid.models.generative.diamond._config", "DIAMONDConfig"),
+        ("DIAMONDModel", "lucid.models.generative.diamond._model", "DIAMONDModel"),
+    ),
     "lucid.nn._module_backward_state": (("Module", "lucid.nn.module", "Module"),),
     "lucid.nn.functional._grid_sampling": (("Tensor", "lucid._tensor.tensor", "Tensor"),),
     "lucid.nn.functional._index_checks": (("Tensor", "lucid._tensor.tensor", "Tensor"),),

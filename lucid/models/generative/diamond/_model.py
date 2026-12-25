@@ -37,8 +37,8 @@ from lucid.models._output import ModelOutput
 from lucid.models._tasks import WorldModelingModel
 from lucid.models._utils._generative import model_dtype
 from lucid.models.generative._common._pixel_nets import recurrent_inputs
-from lucid.models.generative._common._returns import lambda_return
 from lucid.models.generative.diamond._config import DIAMONDConfig, _attention_heads, _norm_groups
+from lucid.models.generative.diamond._imagination import _behaviour_objective, _burn_in
 
 __all__ = ["DIAMONDModel", "DIAMONDForWorldModeling", "DIAMONDOutput", "DIAMONDBehaviorOutput"]
 
@@ -992,7 +992,9 @@ class DIAMONDBehaviorOutput(ModelOutput):
         reaches :math:`L` this is entirely imagined, which is the
         clearest statement of what "training in imagination" means.
     history_actions : Tensor
-        The actions beside it, ``(B, L)``.
+        ``(B, L)``: entry ``i`` is the action taken at ``history[:, i]``.  The
+        last is a stand-in, not yet chosen: pass both back to the world model
+        to continue, or write it before :meth:`DIAMONDModel.imagine_frame`.
 
     Examples
     --------
@@ -1568,7 +1570,9 @@ class DIAMONDModel(PretrainedModel):
         frames : Tensor
             ``(B, L, C, H, W)`` clean history.
         actions : Tensor
-            ``(B, L)`` indices, or ``(B, L, num_actions)`` multi-hot.
+            ``(B, L)`` indices, or ``(B, L, num_actions)`` multi-hot;
+            ``actions[:, i]`` is the action taken at ``frames[:, i]``, so the
+            last one is what leads to the frame being sampled.
         steps : int or None, optional
             Denoising steps; defaults to the configured 3.
         cond_sigma : float or None, optional, keyword-only
@@ -1872,7 +1876,8 @@ class DIAMONDForWorldModeling(WorldModelingModel):
         frames : Tensor
             ``(B, L, C, H, W)`` real frames the rollout starts from.
         actions : Tensor
-            ``(B, L)`` the actions that produced them.
+            ``(B, L)``; ``actions[:, i]`` is the action taken *at* ``frames[:, i]``.
+            The last column is replaced by the policy's draw, never read.
         horizon : int or None, optional, keyword-only
             Steps to imagine; defaults to the configured 15.
 
@@ -1896,16 +1901,7 @@ class DIAMONDForWorldModeling(WorldModelingModel):
         history = frames
         history_actions = actions
 
-        reward_state: tuple[Tensor, Tensor] | None = None
-        actor_state: tuple[Tensor, Tensor] | None = None
-        # The reward model reads a transition, so the burn-in can only
-        # feed it pairs — one fewer step than the actor-critic gets.
-        for step in range(int(frames.shape[1])):
-            if step + 1 < int(frames.shape[1]):
-                _r, _d, reward_state = self.diamond.step_reward_end(
-                    frames[:, step], frames[:, step + 1], actions[:, step], reward_state
-                )
-            _l, _v, actor_state = self.diamond.step_actor_critic(frames[:, step], actor_state)
+        reward_state, actor_state = _burn_in(self.diamond, frames, actions)
 
         imagined: list[Tensor] = []
         log_probs: list[Tensor] = []
@@ -1926,6 +1922,8 @@ class DIAMONDForWorldModeling(WorldModelingModel):
             chosen = (log_prob * onehot).sum(dim=-1)
             entropy = -(probs * log_prob).sum(dim=-1)
 
+            # Written first: the frame it leads to is imagined from it.
+            history_actions = lucid.cat([history_actions[:, :-1], action.reshape(-1, 1)], dim=1)
             frame = self.diamond.imagine_frame(history, history_actions)
             reward_logits, end_logits, reward_state = self.diamond.step_reward_end(
                 history[:, -1], frame, action, reward_state
@@ -1945,26 +1943,18 @@ class DIAMONDForWorldModeling(WorldModelingModel):
             history = lucid.cat(
                 [history[:, 1:], frame.reshape(int(frame.shape[0]), 1, *frame.shape[1:])], dim=1
             )
-            history_actions = lucid.cat([history_actions[:, 1:], action.reshape(-1, 1)], dim=1)
+            # The new frame's slot is a stand-in until its action is chosen.
+            history_actions = lucid.cat([history_actions[:, 1:], history_actions[:, -1:]], dim=1)
 
         _logits, bootstrap, _state = self.diamond.step_actor_critic(history[:, -1], actor_state)
-        value_seq = lucid.stack([*values, bootstrap], dim=1)
-        reward_seq = lucid.stack([*rewards, lucid.zeros_like(rewards[0])], dim=1)
-        discount = lucid.stack(continues, dim=1) * config.gamma
-        discount = lucid.cat([discount, lucid.zeros_like(discount[:, :1])], dim=1)
-
-        returns = lambda_return(reward_seq, value_seq, discount, config.lambda_)
-        advantage = (returns - value_seq[:, :horizon]).detach()
-
-        log_prob_seq = lucid.stack(log_probs, dim=1)
-        entropy_seq = lucid.stack(entropies, dim=1)
-        policy_loss = -(log_prob_seq * advantage + config.entropy_weight * entropy_seq).mean()
-        value_loss = ((value_seq[:, :horizon] - returns.detach()) ** 2).mean()
+        policy_loss, value_loss, mean_entropy, returns = _behaviour_objective(
+            [*values, bootstrap], rewards, continues, log_probs, entropies, config
+        )
 
         return DIAMONDBehaviorOutput(
             policy_loss=policy_loss,
             value_loss=value_loss,
-            entropy=entropy_seq.mean(),
+            entropy=mean_entropy,
             returns=returns,
             frames=lucid.stack(imagined, dim=1),
             history=history,

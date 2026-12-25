@@ -1227,3 +1227,86 @@ def test_a_valid_non_default_head_dimension_trains_and_imagines_through_the_fact
         )
     assert frame.shape == (2, 3, 16, 16)
     assert bool(frame.isfinite().all().item())
+
+
+class TestImaginedActionAlignment:
+    """The action at index ``i`` is the one taken at frame ``i`` (LCD-1230)."""
+
+    @staticmethod
+    def _spy(
+        monkeypatch: pytest.MonkeyPatch, model: DIAMONDForWorldModeling, device: str
+    ) -> dict[str, list[tuple[lucid.Tensor, ...]]]:
+        """Record what each network is fed, and script the policy's draws."""
+        seen: dict[str, list[tuple[lucid.Tensor, ...]]] = {"image": [], "reward": [], "actor": []}
+        inner = model.diamond
+        imagine, reward, actor = (
+            inner.imagine_frame,
+            inner.step_reward_end,
+            inner.step_actor_critic,
+        )
+
+        def imagine_spy(frames: lucid.Tensor, actions: lucid.Tensor) -> lucid.Tensor:
+            seen["image"].append((frames, actions))
+            return imagine(frames, actions)
+
+        def reward_spy(*args: object) -> object:
+            seen["reward"].append(args[:3])  # type: ignore[arg-type]
+            return reward(*args)  # type: ignore[arg-type]
+
+        def actor_spy(*args: object) -> object:
+            seen["actor"].append(args[:1])  # type: ignore[arg-type]
+            return actor(*args)  # type: ignore[arg-type]
+
+        draws = itertools.cycle([3, 0, 1])
+
+        def scripted(probs: lucid.Tensor, num_samples: int = 1) -> lucid.Tensor:
+            value = next(draws)
+            return lucid.full(
+                (int(probs.shape[0]), num_samples), value, dtype=lucid.int64, device=device
+            )
+
+        monkeypatch.setattr(inner, "imagine_frame", imagine_spy)
+        monkeypatch.setattr(inner, "step_reward_end", reward_spy)
+        monkeypatch.setattr(inner, "step_actor_critic", actor_spy)
+        monkeypatch.setattr(lucid, "multinomial", scripted)
+        return seen
+
+    @pytest.mark.parametrize("length", [1, 4])
+    def test_each_frame_is_imagined_from_the_action_just_chosen(
+        self, monkeypatch: pytest.MonkeyPatch, device: str, length: int
+    ) -> None:
+        config = _tiny(conditioning_frames=length, horizon=3)
+        model = DIAMONDForWorldModeling(config).eval().to(device)
+        frames = _history(config=config).to(device)
+        start = [[0, 1, 2, 3][-length:]] * 2
+        actions = lucid.tensor(start, dtype=lucid.int64, device=device)
+        seen = self._spy(monkeypatch, model, device)
+        with lucid.no_grad():
+            out = model(frames, actions)
+
+        history = start[0][:-1]
+        chosen = [3, 0, 1]
+        for step, (_, given) in enumerate(seen["image"]):
+            assert given[0].tolist() == (history + chosen[: step + 1])[-length:]
+        # The reward model: one burn-in pair per earlier frame, then the draws.
+        assert [a[0].item() for _, _, a in seen["reward"]] == history + chosen
+
+        # The policy reads every frame once: context, imagined, bootstrap.
+        read = [call[0] for call in seen["actor"]]
+        assert len(read) == length + config.horizon
+        expected = [frames[:, t] for t in range(length)]
+        expected += [out.frames[:, t] for t in range(config.horizon)]
+        for got, want in zip(read, expected, strict=True):
+            assert bool((got == want).all().item())
+
+        # What comes back is the next call's input, its last slot still open.
+        assert out.history_actions[0].tolist()[:-1] == (history + chosen)[1 - length :][
+            : length - 1
+        ]
+        del seen["reward"][:], seen["actor"][:]
+        with lucid.no_grad():
+            model(out.history, out.history_actions)
+        assert len(seen["actor"]) == length + config.horizon
+        assert [a[0].item() for _, _, a in seen["reward"][: length - 1]] == (
+            out.history_actions[0].tolist()[:-1]
+        )

@@ -806,6 +806,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - EfficientDet box term per coordinate, YOLOv4 loss per image (LCD-1224)
 
+- DIAMOND imagines a frame from the action just chosen (LCD-1230)
+
 ### Added
 
 - `postprocess` for MaskFormer and Mask2Former, with semantic, instance and panoptic modes. `MaskClassificationOutput` is the shared output type, and Mask2Former's `forward` now returns the per-query logits in `Mask2FormerOutput` (LCD-1227).
