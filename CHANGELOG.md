@@ -746,6 +746,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - keep the nan slope of a count below support (LCD-1212)
 
+- a complex mask and a bool diag_embed survive the select (LCD-1212)
+
 ### Added
 
 - `multi_margin_loss` and `multilabel_margin_loss` take a 0-d input, one sample of one class. `poisson_nll_loss(full=True)` takes a complex input beside a real target (LCD-1184).

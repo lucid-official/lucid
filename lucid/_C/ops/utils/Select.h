@@ -54,8 +54,8 @@ LUCID_API TensorImplPtr where_op(const TensorImplPtr& cond,
                                  const TensorImplPtr& y);
 
 // ``grad`` where ``keep`` holds, else 0: the graph-mode form of
-// :func:`select_grad_storage`.  ``keep`` is a bool tensor, or a non-negative
-// mask that holds where it is above 0, at ``grad``'s shape.
+// :func:`select_grad_storage`.  ``keep`` is a bool tensor, or a mask that holds
+// where it is not 0, at ``grad``'s shape.
 TensorImplPtr select_grad_op(const TensorImplPtr& keep, const TensorImplPtr& grad);
 
 // Replace masked positions with a scalar value.

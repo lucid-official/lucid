@@ -46,3 +46,12 @@ def test_dims_out_of_range_or_equal_are_refused() -> None:
         lucid.diag_embed(x, 0, -1, 2)
     with pytest.raises(IndexError):
         lucid.diag_embed(x, 0, 0, 5)
+
+
+@pytest.mark.parametrize("offset", [0, 1])
+@pytest.mark.parametrize("dtype", ["bool", "int8", "int64", "float16", "complex64"])
+def test_the_result_keeps_the_dtype(device: str, dtype: str, offset: int) -> None:
+    x = lucid.tensor([1, 0, 1], dtype=getattr(lucid, dtype), device=device)
+    got = lucid.diag_embed(x, offset)
+    assert got.dtype == x.dtype
+    assert lucid.diagonal(got, offset).tolist() == x.tolist()

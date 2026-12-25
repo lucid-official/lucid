@@ -858,8 +858,10 @@ TensorImplPtr masked_select_op(const TensorImplPtr& a, const TensorImplPtr& mask
 LUCID_REGISTER_OP(FlipBackward)
 
 TensorImplPtr select_grad_op(const TensorImplPtr& keep, const TensorImplPtr& grad) {
+    // Unequal to 0, not above it: a complex identity matrix is a mask too, and
+    // complex numbers have no order.
     const TensorImplPtr cond =
-        keep->dtype() == Dtype::Bool ? keep : greater_op(keep, zeros_like_op(keep));
+        keep->dtype() == Dtype::Bool ? keep : not_equal_op(keep, zeros_like_op(keep));
     return where_op(cond, grad, zeros_like_op(grad));
 }
 

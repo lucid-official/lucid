@@ -53,14 +53,8 @@ def _float32(x: float) -> float:
 
 _ELEMENTWISE = {
     "clamp": (lambda x: lucid.clamp(x, 0.0, 1.0), lambda x: _within(0.0, 1.0, x)),
-    "clamp_min": (
-        lambda x: lucid.clamp(x, min=0.0),
-        lambda x: _within(0.0, _INF, x),
-    ),
-    "clamp_max": (
-        lambda x: lucid.clamp(x, max=1.0),
-        lambda x: _within(-_INF, 1.0, x),
-    ),
+    "clamp_min": (lambda x: lucid.clamp(x, min=0.0), lambda x: _within(0.0, _INF, x)),
+    "clamp_max": (lambda x: lucid.clamp(x, max=1.0), lambda x: _within(-_INF, 1.0, x)),
     "hardtanh": (F.hardtanh, lambda x: 1.0 if -1.0 < x < 1.0 else None),
     "relu6": (F.relu6, lambda x: 1.0 if 0.0 < x < 6.0 else None),
     "hardsigmoid": (F.hardsigmoid, lambda x: 1.0 / 6.0 if -3.0 < x < 3.0 else None),
@@ -73,10 +67,7 @@ _ELEMENTWISE = {
         lambda x: lucid.minimum(x, lucid.full_like(x, 0.2)),
         lambda x: None if x > _float32(0.2) else 0.5 if x == _float32(0.2) else 1.0,
     ),
-    "huber": (
-        lambda x: F.huber_loss(x, lucid.full_like(x, 0.2), reduction="none"),
-        _huber,
-    ),
+    "huber": (lambda x: F.huber_loss(x, lucid.full_like(x, 0.2), reduction="none"), _huber),
     # A product in the reference too: a replaced element keeps ``0 * g``.
     "nan_to_num": (lucid.nan_to_num, lambda x: 1.0 if math.isfinite(x) else 0.0),
 }
@@ -148,6 +139,19 @@ def test_elementwise(name, incoming, create_graph, device):
 def test_structured(name, incoming, create_graph, device):
     call, points, slopes = _STRUCTURED[name]
     _check(call, points, slopes, incoming, create_graph, device)
+
+
+@pytest.mark.parametrize("create_graph", [False, True], ids=["eager", "create_graph"])
+@pytest.mark.parametrize("name", ["diagonal", "diag", "diag_embed"])
+def test_complex_mask(name, create_graph, device):
+    """The identity that picks the diagonal is complex here, and has no order."""
+    x = lucid.tensor([[1 + 1j, 2j], [3 + 0j, 4 - 1j]], device=device, requires_grad=True)
+    y = getattr(lucid, name)(x)
+    (got,) = lucid.autograd.grad((y * y.conj()).real.sum(), [x], create_graph=create_graph)
+    want = 2.0 * x.detach()
+    if name != "diag_embed":
+        want = want * lucid.eye(2, dtype=x.dtype, device=device)
+    assert got.tolist() == want.tolist()
 
 
 @pytest.mark.parametrize("create_graph", [False, True], ids=["eager", "create_graph"])
