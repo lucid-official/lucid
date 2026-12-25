@@ -852,6 +852,10 @@ class DreamerV2ForWorldModeling(WorldModelingModel):
     def backward(self, output: DreamerV2Output) -> None:
         """Give every parameter group the gradient of its own loss.
 
+        The gradients add to any the parameters already hold, as
+        ``Tensor.backward``'s do: call ``zero_grad`` between optimiser steps,
+        or leave them to accumulate over micro-batches.
+
         Parameters
         ----------
         output : DreamerV2Output

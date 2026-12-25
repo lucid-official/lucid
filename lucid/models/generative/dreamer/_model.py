@@ -857,6 +857,10 @@ class DreamerForWorldModeling(WorldModelingModel):
         discarded.  Afterwards every group holds exactly its own gradient
         and the three optimisers may ``step`` in any order.
 
+        The gradients add to any the parameters already hold, as
+        ``Tensor.backward``'s do: call ``zero_grad`` between optimiser steps,
+        or leave them to accumulate over micro-batches.
+
         Parameters
         ----------
         output : DreamerOutput

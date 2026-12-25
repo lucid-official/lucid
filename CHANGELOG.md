@@ -794,6 +794,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - EfficientDet and YOLOv2 normalise over the batch's objects (LCD-1224)
 
+- Dreamer backward adds to existing gradients (LCD-1226)
+
 ### Added
 
 - `lucid.repeat_interleave(repeats)` with one 1-D `int32` or `int64` tensor repeats each index `i` `repeats[i]` times (`[1, 2, 3]` gives `[0, 1, 1, 2, 2, 2]`), with `output_size`, as the reference framework does (LCD-1215).

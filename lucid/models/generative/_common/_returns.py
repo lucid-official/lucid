@@ -252,28 +252,52 @@ def isolated_world_actor_value_backward(
     model_name: str,
     wrapper_name: str,
 ) -> None:
-    """Backpropagate actor, critic, and world losses in isolation onto their parameter groups."""
+    """Backpropagate actor, critic, and world losses in isolation onto their parameter groups.
+
+    Each loss's gradient is added to whatever the group's parameters already
+    hold, as ``Tensor.backward`` would, so micro-batches accumulate.
+
+    Parameters
+    ----------
+    module : nn.Module
+        The wrapper whose parameters receive gradients.
+    world_loss, actor_loss, value_loss : Tensor or None
+        The three losses; ``None`` means the output holds none.
+    actor_params, value_params : list[nn.Parameter]
+        The groups the actor and critic losses belong to; the world loss
+        takes every other parameter.
+    model_name, wrapper_name : str
+        Class names for the error message.
+    """
     if world_loss is None or actor_loss is None or value_loss is None:
         raise ValueError(
             "backward() needs the losses; this output came from "
             f"{model_name} rather than {wrapper_name}."
         )
 
-    def take(params: list[nn.Parameter]) -> list[Tensor | None]:
-        return [None if p.grad is None else p.grad.clone() for p in params]
+    params = list(module.parameters())
+    held = [p.grad for p in params]
+    grouped = {id(p) for p in (*actor_params, *value_params)}
+    others = [p for p in params if id(p) not in grouped]
+    fresh: dict[int, Tensor] = {}
 
-    module.zero_grad()
-    actor_loss.backward(retain_graph=True)
-    actor_grads = take(actor_params)
+    def isolate(loss: Tensor, group: list[nn.Parameter], *, retain_graph: bool) -> None:
+        for param in params:
+            param.grad = None
+        loss.backward(retain_graph=retain_graph)
+        for param in group:
+            if param.grad is not None:
+                fresh[id(param)] = param.grad
 
-    module.zero_grad()
-    value_loss.backward(retain_graph=True)
-    value_grads = take(value_params)
+    try:
+        isolate(actor_loss, actor_params, retain_graph=True)
+        isolate(value_loss, value_params, retain_graph=True)
+        isolate(world_loss, others, retain_graph=False)
+    finally:
+        for param, grad in zip(params, held, strict=True):
+            param.grad = grad
 
-    module.zero_grad()
-    world_loss.backward()
-
-    for param, grad in zip(actor_params, actor_grads, strict=True):
-        param.grad = grad
-    for param, grad in zip(value_params, value_grads, strict=True):
-        param.grad = grad
+    for param, grad in zip(params, held, strict=True):
+        new = fresh.get(id(param))
+        if new is not None:
+            param.grad = new if grad is None else grad + new
