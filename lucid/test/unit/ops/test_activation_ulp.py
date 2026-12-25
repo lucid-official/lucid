@@ -1,19 +1,22 @@
-"""softplus and its family keep float64's digits on Metal, not only on the CPU.
+"""The activations built as run-time Metal kernels keep float64's digits.
 
 MLX's Metal ``log1p`` loses every relative digit near 0 once ``mx::compile``
 has fused it, so the fused softplus, logsigmoid and mish kernels answered 6e-6
-to 2e-5 off where the CPU was within 1e-7 (LCD-1196).
+to 2e-5 off where the CPU was within 1e-7 (LCD-1196).  MLX's Metal ``erf`` was
+13 ulp off near -0.956, and ``1 - tanh^2`` 11 ulp in mish's CPU derivative
+(LCD-1198).
 """
 
 import math
 import struct
 from collections.abc import Callable
-from pathlib import Path
 
 import pytest
 
 import lucid
+import lucid.nn as nn
 import lucid.nn.functional as F
+from lucid.compile import make_step
 from lucid.test._fixtures.devices import metal_available
 
 pytestmark = pytest.mark.skipif(not metal_available(), reason="Metal")
@@ -48,6 +51,37 @@ def _mish_slope(x: float) -> float:
     return math.tanh(sp) + x * _sigmoid(x) / math.cosh(sp) ** 2
 
 
+_SELU_SCALE, _SELU_ALPHA = 1.0507009873554805, 1.6732632423543772
+
+
+def _selu(x: float) -> float:
+    return _SELU_SCALE * (x if x >= 0 else _SELU_ALPHA * math.expm1(x))
+
+
+def _selu_slope(x: float) -> float:
+    return _SELU_SCALE * (1.0 if x > 0 else _SELU_ALPHA * math.exp(x))
+
+
+def _gelu_tanh(x: float) -> float:
+    c, a = math.sqrt(2.0 / math.pi), 0.044715
+    return x * _sigmoid(2.0 * c * (x + a * x**3))
+
+
+def _gelu_tanh_slope(x: float) -> float:
+    c, a = math.sqrt(2.0 / math.pi), 0.044715
+    u = c * (x + a * x**3)
+    s, rest = _sigmoid(2.0 * u), _sigmoid(-2.0 * u)
+    return s + 2.0 * x * c * (1.0 + 3.0 * a * x * x) * s * rest
+
+
+def _phi(x: float) -> float:
+    return 0.5 * math.erfc(-x / math.sqrt(2.0))
+
+
+def _gelu_exact_slope(x: float) -> float:
+    return _phi(x) + x * math.exp(-x * x / 2.0) / math.sqrt(2.0 * math.pi)
+
+
 def _bce(y: float) -> _Op:
     return lambda x: F.binary_cross_entropy_with_logits(x, lucid.full_like(x, y), reduction="none")
 
@@ -68,6 +102,41 @@ _CASES: dict[str, tuple[_Op, _Ref, _Ref, tuple[float, ...]]] = {
         _ARGS,
     ),
     "mish": (F.mish, lambda v: v * math.tanh(_softplus(v)), _mish_slope, _ARGS),
+    "silu": (
+        F.silu,
+        lambda v: v * _sigmoid(v),
+        lambda v: _sigmoid(v) * (1.0 + v * _sigmoid(-v)),
+        _ARGS,
+    ),
+    "selu": (F.selu, _selu, _selu_slope, _ARGS),
+    # Past -1.5 the float32 rounding of u is what the answer carries, not the
+    # kernel; the tail has its own test below.
+    "gelu_tanh": (
+        lambda x: F.gelu(x, approximate="tanh"),
+        _gelu_tanh,
+        _gelu_tanh_slope,
+        (-0.3, -1e-3, -1e-7, 0.0, 1e-7, 1e-3, 0.35, 1.0, 4.9, 5.0, 8.3, 20.0),
+    ),
+    "rsqrt": (
+        lucid.rsqrt,
+        lambda v: 1.0 / math.sqrt(v),
+        lambda v: -0.5 / (v * math.sqrt(v)),
+        (1e-7, 1e-3, 0.35, 1.0, 4.9, 12.0, 1e5),
+    ),
+    # erf's slope amplifies the rounding of x^2, so |x| stays small here.
+    "erf": (
+        lucid.erf,
+        math.erf,
+        lambda v: 2.0 / math.sqrt(math.pi) * math.exp(-v * v),
+        (-1.5, -1.0, -0.956, -0.93, -0.3, -1e-7, 0.0, 1e-7, 0.35, 0.956, 1.0, 1.5),
+    ),
+    # 1 + erf cancels further out, on both streams (not this file's subject).
+    "gelu_exact": (
+        F.gelu,
+        lambda v: v * _phi(v),
+        _gelu_exact_slope,
+        (-0.3, -1e-7, 0.0, 1e-7, 0.35, 0.956, 1.0, 1.5),
+    ),
     "log1p": (lucid.log1p, math.log1p, lambda v: 1.0 / (1.0 + v), _LOG1P_ARGS),
     "logaddexp": (
         lambda x: lucid.logaddexp(lucid.zeros_like(x), x),
@@ -205,21 +274,78 @@ def test_gelu_tanh_second_derivative_matches_a_difference(device: str) -> None:
     assert second.tolist() == pytest.approx(want, abs=1e-3)
 
 
-def test_no_fused_metal_graph_calls_mlx_log1p() -> None:
-    # The run-time kernels ``mx::compile`` builds get fast-math, which is what
-    # breaks MLX's log1p: a fused lambda takes ``log1p_fused`` (Log1p.h).
-    offenders = []
-    methods = Path(lucid.__file__).parent / "_C" / "backend" / "gpu" / "methods"
-    for source in sorted(methods.glob("*.cpp")):
-        text = source.read_text()
-        start = text.find("_fused(")
-        while start != -1:
-            depth, end = 1, start + len("_fused(")
-            while depth and end < len(text):
-                depth += {"(": 1, ")": -1}.get(text[end], 0)
-                end += 1
-            body = text[start:end]
-            if "core::log1p" in body or "core::logaddexp" in body:
-                offenders.append(f"{source.name}:{text.count(chr(10), 0, start) + 1}")
-            start = text.find("_fused(", end)
-    assert offenders == []
+# MLX's erf was 13 ulp off for 0.93 < |x| < 1.5, which a handful of points can
+# straddle; the fused sigmoid of another MLX release is off in its far tail only.
+@pytest.mark.parametrize(
+    ("name", "low", "high", "value_bound", "slope_bound"),
+    [
+        ("erf", -3.0, 3.0, 2.0, None),
+        ("silu", -87.0, 0.0, 5.0, 5.0),
+        ("softplus", -87.0, 30.0, 4.0, 4.0),
+    ],
+)
+def test_metal_dense_sweep_matches_float64(
+    name: str, low: float, high: float, value_bound: float, slope_bound: float | None
+) -> None:
+    op, value, slope, _ = _CASES[name]
+    # 7919 is prime to the count, so the points are not evenly rounded ones.
+    args = [_float32(low + (high - low) * ((i * 7919) % 20011) / 20011) for i in range(20011)]
+    x = lucid.tensor(args, dtype=lucid.float32, device="metal", requires_grad=True)
+    out = op(x)
+    _assert_within(out.tolist(), args, value, value_bound)
+    out.sum().backward()
+    assert x.grad is not None
+    if slope_bound is None:
+        return
+    # silu's slope has a root at -1.278, where ulps of the answer say nothing.
+    kept = [(a, g) for a, g in zip(args, x.grad.tolist(), strict=True) if abs(a + 1.278) > 0.5]
+    _assert_within([g for _, g in kept], [a for a, _ in kept], slope, slope_bound)
+
+
+@pytest.mark.parametrize("create_graph", [False, True], ids=["kernel", "graph"])
+@pytest.mark.parametrize("device", ["cpu", "metal"])
+def test_mish_slope_does_not_cancel(device: str, create_graph: bool) -> None:
+    args = [_float32(v) for v in (0.35, 4.9, 5.0, 6.7, 7.9, 8.3, 8.8, 9.4, 12.0)]
+    x = lucid.tensor(args, dtype=lucid.float32, device=device, requires_grad=True)
+    (got,) = lucid.autograd.grad(F.mish(x).sum(), [x], create_graph=create_graph)
+    _assert_within(got.tolist(), args, _mish_slope, 3.0)
+
+
+def _compiled_value_and_slope(op: _Op, args: list[float]) -> tuple[list[float], list[float]]:
+    x = lucid.tensor(args, dtype=lucid.float32, device="metal")
+    forward = lucid.compile(op)
+    with lucid.no_grad():
+        forward(x)
+        value = forward(x).tolist()
+    model = _Holds(x.clone(), op)
+    one = lucid.ones_like(x)
+    step = make_step(model, lambda out, weight: (out * weight).sum())
+    step(one, one).backward()
+    assert not forward.cache_info()["eager_only"] and not step.eager_only
+    assert model.a.grad is not None
+    return value, model.a.grad.tolist()
+
+
+class _Holds(nn.Module):
+    def __init__(self, x: lucid.Tensor, op: _Op) -> None:
+        super().__init__()
+        self.a = nn.Parameter(x)
+        self._op = op
+
+    def forward(self, _: lucid.Tensor) -> lucid.Tensor:
+        return self._op(self.a)
+
+
+def test_compiled_gelu_tanh_keeps_the_negative_tail() -> None:
+    # 1 + tanh u was 3e4 ulp off at x = -3.  What is left is u's own rounding,
+    # amplified by 2 |u|.
+    args = [_float32(v) for v in (-3.9, -3.3, -2.8, -2.1, -0.3, 1.0, 5.0)]
+    value, slope = _compiled_value_and_slope(lambda t: F.gelu(t, approximate="tanh"), args)
+    _assert_within(value, args, _gelu_tanh, 40.0)
+    _assert_within(slope, args, _gelu_tanh_slope, 40.0)
+
+
+def test_compiled_mish_slope_does_not_cancel() -> None:
+    args = [_float32(v) for v in (4.9, 5.0, 6.7, 7.9, 8.3, 8.8, 9.4)]
+    _, slope = _compiled_value_and_slope(F.mish, args)
+    _assert_within(slope, args, _mish_slope, 4.0)
