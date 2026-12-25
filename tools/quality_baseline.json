@@ -30,7 +30,7 @@
   "vulture_ignore_decorators": "@_emitter,@register_kl,@register_model,@register_weights,@_register_preset,@_register",
   "vulture_ignore_names": "__*__",
   "vulture_min_confidence": 60,
-  "vulture_whitelist_ast_sha256": "32dbf8b2b3f071bd"
+  "vulture_whitelist_ast_sha256": "ec05f0e7b89a8393"
  },
  "rebaselines": [
   {
@@ -191,6 +191,11 @@
   {
    "date": "2026-12-26",
    "reason": "the mask output fields are read by postprocess (LCD-1227), so their whitelist entries go",
+   "by": "chanlee"
+  },
+  {
+   "date": "2026-12-26",
+   "reason": "JiT declares and names IMAGENET1K_512, so its whitelist line hides nothing (LCD-1234)",
    "by": "chanlee"
   }
  ],

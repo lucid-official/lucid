@@ -70,7 +70,6 @@ _.QBERT  # DIAMOND_Weights member in lucid/models/generative/diamond/_weights.py
 _.ROADRUNNER  # DIAMOND_Weights member in lucid/models/generative/diamond/_weights.py
 _.SEAQUEST  # DIAMOND_Weights member in lucid/models/generative/diamond/_weights.py
 _.UPNDOWN  # DIAMOND_Weights member in lucid/models/generative/diamond/_weights.py
-_.IMAGENET1K_512  # DiT_XL_2_Weights member in lucid/models/generative/dit/_weights.py
 
 # ── Public Tensor methods (probed via inspect in lucid/test/audit) ────────
 _.share_memory_  # Tensor.share_memory_ in lucid/_tensor/tensor.py
