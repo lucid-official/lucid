@@ -1941,8 +1941,8 @@ class DIAMONDForWorldModeling(WorldModelingModel):
             keep = lucid.softmax(end_logits, dim=-1)[:, 0]
 
             imagined.append(frame)
-            log_probs.append(chosen)
-            entropies.append(entropy)
+            log_probs.append(chosen.to(logits.dtype))
+            entropies.append(entropy.to(logits.dtype))
             values.append(value)
             rewards.append(reward)
             continues.append(keep)

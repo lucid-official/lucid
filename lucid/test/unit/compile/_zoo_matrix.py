@@ -400,6 +400,11 @@ def default_inputs(
             args.append(lucid.randint(0, steps, (BATCH,)).to(DEV))
         else:
             raise LookupError(f"no input rule for parameter {p.name!r}")
+    # A classifier that pools a row's last token has no pad id to find it by (GPT, GPT-2).
+    if type(model).__name__.endswith("ForSequenceClassification") and (
+        getattr(cfg, "pad_token_id", 0) is None
+    ):
+        args.append(lucid.ones(BATCH, SEQ).long().to(DEV))  # attention_mask
     return tuple(args), {}
 
 
