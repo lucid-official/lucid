@@ -963,6 +963,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--staged", action="store_true", help="check the staged blobs")
     args = parser.parse_args(argv)
     root = REPO_ROOT
+    sources: Iterable[tuple[str, str]]
     if args.staged:
         # The hook's checkout, which is not this script's when a worktree
         # borrows the main checkout's copy: its modules are the ones to find.
