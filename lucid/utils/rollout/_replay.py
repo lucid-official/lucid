@@ -23,8 +23,8 @@ class SequenceReplay:
     Parameters
     ----------
     capacity : int, default=1_000_000
-        Budget in stored *steps* (entries of an :class:`Episode`), not episodes.  Frames dominate the
-        memory of a pixel-based agent — at 64x64x3 in float32 a single
+        Budget in stored *steps* (entries of an :class:`Episode`), not
+        episodes.  Frames dominate the memory of a pixel-based agent — at 64x64x3 in float32 a single
         observation is 48 KiB, so a million of them is not a number to
         set carelessly — and counting episodes would let the true cost
         drift with their length.  Oldest episodes are dropped first.

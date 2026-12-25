@@ -774,8 +774,9 @@ class DreamerV3ForWorldModeling(WorldModelingModel):
         pcont = None if model.pcont_head is None else F.sigmoid(model.predict_pcont(states))
         discount: float | Tensor = self._discount if pcont is None else pcont
         # The released code's indexing: the target of s_t reads r_{t+1} and
-        # the continuation of s_{t+1}, and a state is weighted by whether the
-        # trajectory was still alive on arriving in it.
+        # the continuation of s_{t+1}, and s_t is weighted by the continuations of
+        # s_1 .. s_t.  The released weight also holds s_0's, a common factor that
+        # is left out so that an untrained head does not scale the whole objective.
         arriving = None if pcont is None else _returns.shift_to_next_state(pcont)
         target = _returns.lambda_return(
             _returns.shift_to_next_state(reward),
