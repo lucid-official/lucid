@@ -782,6 +782,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - keep the Metal KL slopes whose terms overflow float32 (LCD-1050)
 
+- G/16 guidance is 2.2, the scale of the paper's Figure 8
+
 ### Added
 
 - `postprocess` for MaskFormer and Mask2Former, with semantic, instance and panoptic modes. `MaskClassificationOutput` is the shared output type, and Mask2Former's `forward` now returns the per-query logits in `Mask2FormerOutput` (LCD-1227).

@@ -10,7 +10,7 @@ pixels, which Lucid does not host yet; the giant models and ``B/64`` appear
 in the paper only.  ``pretrained=True`` is refused in every case.
 
 The guidance scales are those behind the paper's reported numbers, over the
-interval ``(0.1, 1)``; none is published for ``G`` or ``B/64``, which are
+interval ``(0.1, 1)``; none is published for ``G/32`` or ``B/64``, which are
 left unguided.
 """
 
@@ -81,10 +81,15 @@ _CFG_GIANT_16 = replace(
     _CFG_HUGE_16,
     hidden_size=1664,
     depth=40,
+)
+_CFG_GIANT_32 = replace(
+    _CFG_GIANT_16,
+    sample_size=512,
+    patch_size=32,
+    noise_scale=2.0,
     guidance_scale=1.0,
     guidance_interval=(0.0, 1.0),
 )
-_CFG_GIANT_32 = replace(_CFG_GIANT_16, sample_size=512, patch_size=32, noise_scale=2.0)
 
 
 def _refuse_unhosted(name: str) -> NoReturn:
@@ -425,7 +430,7 @@ def jit_giant_16(pretrained: bool = False, **overrides: object) -> JiTModel:
     bottleneck 256, class tokens from block 10, noise scale 1; the paper
     reports 2B parameters.
 
-    ``G/16`` is in the paper only, not in the released code.  No guidance scale is published for ``G/16``, so it is left unguided.
+    ``G/16`` is in the paper only, not in the released code.  Guidance defaults to 2.2 over ``(0.1, 1)``, the scale the paper's Figure 8 gives.
 
     Examples
     --------
