@@ -45,7 +45,7 @@ export differentiate nothing and never ask.
 import itertools
 import weakref
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, final
+from typing import final
 
 import lucid
 from lucid._C import engine as _C_engine
@@ -54,13 +54,6 @@ from lucid._tensor.tensor import Tensor
 from lucid.autograd._python_node import _InputMeta, _per_input, _validate
 from lucid.autograd.function import Function, FunctionCtx, _is_exact_derivative
 from lucid.compile._core.fallback import _narrate
-
-if TYPE_CHECKING:
-    from lucid._C.engine.compile import (
-        TraceGraph as _C_TraceGraph,
-        Tracer as _C_Tracer,
-        VjpRegion as _C_VjpRegion,
-    )
 
 __all__ = [
     "GRADIENT_DTYPES",
@@ -135,10 +128,12 @@ class _Applied:
 
 
 #: Every call noted, per tracer — gone with the tracer.
-_APPLIED: weakref.WeakKeyDictionary[_C_Tracer, list[_Applied]] = weakref.WeakKeyDictionary()
+_APPLIED: weakref.WeakKeyDictionary[_C_engine.compile.Tracer, list[_Applied]] = (
+    weakref.WeakKeyDictionary()
+)
 
 #: The tracers a ``backward`` is being recorded on right now.
-_RECORDING_BACKWARD: weakref.WeakSet[_C_Tracer] = weakref.WeakSet()
+_RECORDING_BACKWARD: weakref.WeakSet[_C_engine.compile.Tracer] = weakref.WeakSet()
 
 
 def _impls(values: tuple[object, ...], *, floating: bool) -> tuple[_C_engine.TensorImpl, ...]:
@@ -150,7 +145,9 @@ def _impls(values: tuple[object, ...], *, floating: bool) -> tuple[_C_engine.Ten
     )
 
 
-def _ids(tracer: _C_Tracer, impls: tuple[_C_engine.TensorImpl, ...]) -> frozenset[int]:
+def _ids(
+    tracer: _C_engine.compile.Tracer, impls: tuple[_C_engine.TensorImpl, ...]
+) -> frozenset[int]:
     """The trace ids ``tracer`` has for ``impls`` now; one it has none for is left out."""
     return frozenset(int(tid) for tid in map(tracer.lookup_id, impls) if tid is not None)
 
@@ -160,7 +157,7 @@ def _ids(tracer: _C_Tracer, impls: tuple[_C_engine.TensorImpl, ...]) -> frozense
 class _VjpTraceSpec:
     """Validated inputs/outputs for tracing a custom ``Function.backward``."""
 
-    tracer: _C_Tracer
+    tracer: _C_engine.compile.Tracer
     function: type[Function]
     ctx: FunctionCtx
     raw_saved: tuple[Tensor, ...]
@@ -196,7 +193,7 @@ _MAX_DEMAND_OUTPUTS = 4
 
 
 def _ensure_ctx_tensors(
-    tracer: _C_Tracer, raw_saved: tuple[Tensor, ...], extra: dict[str, object]
+    tracer: _C_engine.compile.Tracer, raw_saved: tuple[Tensor, ...], extra: dict[str, object]
 ) -> bool:
     """Ensure every tensor saved on ``ctx`` resides on GPU and has a ``TensorId``."""
     items: list[object] = list(raw_saved)
@@ -214,7 +211,7 @@ def _ensure_ctx_tensors(
 
 
 def _build_cotangents(
-    tracer: _C_Tracer, tensor_outputs: list[Tensor], marked: list[bool]
+    tracer: _C_engine.compile.Tracer, tensor_outputs: list[Tensor], marked: list[bool]
 ) -> tuple[list[int], list[_C_engine.TensorImpl], list[int], list[Tensor | None]] | None:
     """Mint symbolic cotangent ids for each differentiable output tensor."""
     diff_ids: list[int] = []
@@ -237,7 +234,9 @@ def _build_cotangents(
     return (diff_ids, diff_impls, cot_ids, cotangents) if diff_ids else None
 
 
-def _resolve_input_ids(tracer: _C_Tracer, tensor_inputs: list[Tensor]) -> list[int] | None:
+def _resolve_input_ids(
+    tracer: _C_engine.compile.Tracer, tensor_inputs: list[Tensor]
+) -> list[int] | None:
     """Resolve traced input IDs once all inputs are on GPU with at least one grad dtype."""
     has_grad_dtype = False
     input_ids: list[int] = []
@@ -254,7 +253,7 @@ def _resolve_input_ids(tracer: _C_Tracer, tensor_inputs: list[Tensor]) -> list[i
 
 
 def _check_vjp_io(
-    tracer: _C_Tracer, args: tuple[object, ...], output: object, marked: list[bool]
+    tracer: _C_engine.compile.Tracer, args: tuple[object, ...], output: object, marked: list[bool]
 ) -> tuple[list[Tensor], list[Tensor], list[int]] | None:
     """Extract GPU tensor inputs/outputs and input trace IDs for custom VJP tracing."""
     settled_seq = output if isinstance(output, tuple) else (output,)
@@ -272,7 +271,7 @@ def _check_vjp_io(
 
 
 def _prepare_vjp_spec(
-    tracer: _C_Tracer,
+    tracer: _C_engine.compile.Tracer,
     function: type[Function],
     args: tuple[object, ...],
     output: object,
@@ -369,7 +368,7 @@ _HOST_CONSTANT_OPS: frozenset[str] = frozenset(
 )
 
 
-def _valid_vjp_ops(tracer: _C_Tracer, bwd_begin: int, writes_before: int) -> bool:
+def _valid_vjp_ops(tracer: _C_engine.compile.Tracer, bwd_begin: int, writes_before: int) -> bool:
     """Whether every op recorded in ``[bwd_begin, ...)`` can be emitted on GPU."""
     if tracer.graph.unsupported or int(tracer.outside_write_count()) != writes_before:
         return False
@@ -590,7 +589,7 @@ def _try_trace_custom_vjp(spec: _VjpTraceSpec) -> str | None:
 
 
 def note_applied(
-    tracer: _C_Tracer,
+    tracer: _C_engine.compile.Tracer,
     function: type,
     args: tuple[object, ...],
     output: object,
@@ -658,7 +657,9 @@ def note_applied(
     )
 
 
-def vjp_region_index(graph: _C_TraceGraph) -> tuple[set[int], dict[int, _C_VjpRegion]]:
+def vjp_region_index(
+    graph: _C_engine.compile.TraceGraph,
+) -> tuple[set[int], dict[int, _C_engine.compile.VjpRegion]]:
     """Return ``(in_region_op_indices, region_by_last_op_index)`` for traced VJP regions in ``graph``.
 
     Of the regions that end at the same op, the last committed wins: the
@@ -666,7 +667,7 @@ def vjp_region_index(graph: _C_TraceGraph) -> tuple[set[int], dict[int, _C_VjpRe
     one, whose input gradients cover the others' (:func:`_trace_demand_variants`).
     """
     in_region: set[int] = set()
-    region_at_end: dict[int, _C_VjpRegion] = {}
+    region_at_end: dict[int, _C_engine.compile.VjpRegion] = {}
     for r in graph.vjp_regions:
         b, e = int(r.fwd_begin), int(r.fwd_end)
         if e > b:
@@ -675,7 +676,7 @@ def vjp_region_index(graph: _C_TraceGraph) -> tuple[set[int], dict[int, _C_VjpRe
     return in_region, region_at_end
 
 
-def step_region_ancestors(r: _C_VjpRegion | None, needed: set[int]) -> None:
+def step_region_ancestors(r: _C_engine.compile.VjpRegion | None, needed: set[int]) -> None:
     """Propagate ``needed`` backwards across ``r`` from outputs to differentiable inputs."""
     if r is not None and any(int(om.id) in needed for om in r.output_metas):
         needed.update(
@@ -695,7 +696,7 @@ def step_region_ancestors(r: _C_VjpRegion | None, needed: set[int]) -> None:
 # walker (``VjpEmitter.mm``).
 
 
-def _ancestors(graph: _C_TraceGraph, sink_id: int) -> set[int]:
+def _ancestors(graph: _C_engine.compile.TraceGraph, sink_id: int) -> set[int]:
     """Every trace id ``sink_id`` was computed from, itself included."""
     _, region_at_end = vjp_region_index(graph)
     reached = {sink_id}
@@ -707,7 +708,7 @@ def _ancestors(graph: _C_TraceGraph, sink_id: int) -> set[int]:
     return reached
 
 
-def _descendants(graph: _C_TraceGraph, source_ids: list[int]) -> set[int]:
+def _descendants(graph: _C_engine.compile.TraceGraph, source_ids: list[int]) -> set[int]:
     """Every gradient-carrying trace id computed from ``source_ids``."""
     stops = _C_engine.compile.stops_gradient
     in_region, region_at_end = vjp_region_index(graph)
@@ -728,7 +729,9 @@ def _descendants(graph: _C_TraceGraph, source_ids: list[int]) -> set[int]:
     return reached
 
 
-def refuse_custom_backward(tracer: _C_Tracer, sink_id: int, source_ids: list[int]) -> None:
+def refuse_custom_backward(
+    tracer: _C_engine.compile.Tracer, sink_id: int, source_ids: list[int]
+) -> None:
     """Refuse a lowering whose gradient would disagree with a noted call's.
 
     When one of a call's outputs leads to ``sink_id`` and one of its inputs

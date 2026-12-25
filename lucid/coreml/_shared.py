@@ -11,12 +11,10 @@ import dataclasses
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
+from lucid._C import engine as _C_engine
+
 if TYPE_CHECKING:
-    from lucid._C.engine import (
-        BlobWriter as _C_BlobWriter,
-        PackagePaths as _C_PackagePaths,
-        TensorImpl as _C_TensorImpl,
-    )
+    from lucid._C.engine import TensorImpl as _C_TensorImpl
 
 __all__ = ["Float", "Int8", "Palettized", "Placement", "Shared", "Sparse"]
 
@@ -72,8 +70,8 @@ class Shared:
         The one ``weight.bin`` every function appends to.
     """
 
-    paths: _C_PackagePaths
-    blob: _C_BlobWriter
+    paths: _C_engine.coreml.PackagePaths
+    blob: _C_engine.coreml.BlobWriter
     # The key holds the traced tensor itself.  ``id()`` of a tensor is
     # reused as soon as it is freed — which function one's host constants
     # are, once it has been traced — so an ``id`` key hands a later

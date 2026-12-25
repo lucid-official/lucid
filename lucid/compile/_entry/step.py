@@ -37,7 +37,6 @@ from typing import (
     Callable,
     Literal,
     NamedTuple,
-    Protocol,
     SupportsIndex,
     cast,
     final,
@@ -49,18 +48,7 @@ from lucid.autograd.function import Function, FunctionCtx
 from lucid.compile._core.buffer_writes import CarriedWrites, TraceAnswer
 from lucid.compile._core.signature_cache import SignatureCache
 
-
-class _ExecutableLike(Protocol):
-    """Surface of pybind11 ``CompiledExecutable`` consumed by _step.py."""
-
-    input_ids: list[int]
-    output_ids: list[int]
-    grad_output_ids: list[int]
-    num_inputs: int
-
-
 if TYPE_CHECKING:
-    from lucid._C.engine.compile import Tracer as _C_Tracer
     from lucid.compile._core.fallback import EagerFallbackSet
     from lucid.compile._core.signature import CacheKey
     from lucid._tensor.tensor import Tensor
@@ -75,8 +63,8 @@ __all__ = ["make_step"]
 class _StepEntry:
     """One compiled fwd+bwd executable + the I/O plan to invoke it."""
 
-    exe: _ExecutableLike  # _C_engine.compile.PyCompiledExecutable
-    external_feeds: dict[int, object]
+    exe: _C_engine.compile.CompiledExecutable
+    external_feeds: dict[int, _C_engine.TensorImpl]
     # Per ``exe.input_ids[i]`` slot: ``None`` → pinned param/constant in
     # ``external_feeds``; integer → index into the ``step`` call's tensors
     # in ``leaf_tensors`` order (nested ones included).
@@ -129,7 +117,7 @@ class _StepEntry:
 
 
 def _match_param_ids(
-    params: list[Parameter], ext: dict[int, object]
+    params: list[Parameter], ext: dict[int, _C_engine.TensorImpl]
 ) -> tuple[list[int], list[bool]]:
     """Match each parameter's ``TensorImpl`` identity against ``ext``."""
     from lucid._dispatch import _unwrap
@@ -149,7 +137,7 @@ def _match_param_ids(
 
 
 def _input_grad_targets(
-    x_args: tuple[Tensor, ...], ext: dict[int, object], taken: list[int]
+    x_args: tuple[Tensor, ...], ext: dict[int, _C_engine.TensorImpl], taken: list[int]
 ) -> tuple[list[int], list[int]]:
     """The feeds of the call's tensors that require grad, and their positions.
 
@@ -176,7 +164,7 @@ def _input_grad_targets(
 
 
 def _loose_grad_targets(
-    tracer: _C_Tracer, ext: dict[int, object], taken: list[int]
+    tracer: _C_engine.compile.Tracer, ext: dict[int, _C_engine.TensorImpl], taken: list[int]
 ) -> tuple[list[int], tuple[_C_engine.TensorImpl, ...]]:
     """The feeds that require grad and belong to neither the model nor the call.
 
@@ -192,12 +180,7 @@ def _loose_grad_targets(
     ids: list[int] = []
     impls: list[_C_engine.TensorImpl] = []
     for tid, impl in ext.items():
-        if (
-            tid in seen
-            or not isinstance(impl, _C_engine.TensorImpl)
-            or not impl.requires_grad
-            or tracer.made_here(impl)
-        ):
+        if tid in seen or not impl.requires_grad or tracer.made_here(impl):
             continue
         seen.add(tid)
         ids.append(tid)
@@ -216,7 +199,7 @@ class _GradTargets(NamedTuple):
 
 
 def _grad_targets(
-    tracer: _C_Tracer, params: list[Parameter], x_args: tuple[Tensor, ...]
+    tracer: _C_engine.compile.Tracer, params: list[Parameter], x_args: tuple[Tensor, ...]
 ) -> _GradTargets:
     """The model's parameters, the call's tensors and the loss's own that need a gradient."""
     ext = tracer.external_feeds
@@ -229,7 +212,7 @@ def _grad_targets(
 
 
 def _watched_feeds(
-    tracer: _C_Tracer, params: list[Parameter], x_args: tuple[Tensor, ...]
+    tracer: _C_engine.compile.Tracer, params: list[Parameter], x_args: tuple[Tensor, ...]
 ) -> tuple[tuple[_C_engine.TensorImpl, bool], ...]:
     """Each outside feed that is neither a model parameter nor a call tensor, with its grad need.
 
@@ -256,7 +239,10 @@ class _GradSlots(NamedTuple):
 
 
 def _grad_slots(
-    exe: _ExecutableLike, n_params: int, input_positions: list[int], n_loose: int = 0
+    exe: _C_engine.compile.CompiledExecutable,
+    n_params: int,
+    input_positions: list[int],
+    n_loose: int = 0,
 ) -> _GradSlots:
     """Read the gradients ``exe`` returns, after the parameters', the inputs' and the loose ones'.
 
@@ -277,7 +263,9 @@ def _grad_slots(
 
 
 def _build_input_source(
-    exe: _ExecutableLike, ext: dict[int, object], x_args: tuple[Tensor, ...]
+    exe: _C_engine.compile.CompiledExecutable,
+    ext: dict[int, _C_engine.TensorImpl],
+    x_args: tuple[Tensor, ...],
 ) -> tuple[int | None, ...] | None:
     """Build the positional-feed plan for ``exe.input_ids``."""
     from lucid._dispatch import _unwrap
@@ -297,14 +285,14 @@ def _build_input_source(
 
 
 def _lower_step_executable(
-    tracer: _C_Tracer,
-    ext: dict[int, object],
+    tracer: _C_engine.compile.Tracer,
+    ext: dict[int, _C_engine.TensorImpl],
     loss_id: int,
     param_ids: list[int],
     extra_output_ids: list[int],
     *,
     use_dynamic: bool = False,
-) -> _ExecutableLike | None:
+) -> _C_engine.compile.CompiledExecutable | None:
     """Lower ``tracer``'s recording with backward into an executable, or ``None``."""
     from lucid.compile._core.custom_backward import CustomBackwardInTrace, refuse_custom_backward
     from lucid.compile._core.fallback import _fallback_notice
@@ -323,7 +311,7 @@ def _lower_step_executable(
     except RuntimeError as why:
         _fallback_notice("lowering", str(why))
         return None
-    return None if exe is None else cast(_ExecutableLike, exe)
+    return exe
 
 
 def _compile_step_entry(
@@ -430,7 +418,7 @@ def _execute_entry(entry: _StepEntry, x_args: tuple[Tensor, ...]) -> list[_C_eng
     """Feed ``entry``'s executable and run it: every output, in the executable's order."""
     from lucid._dispatch import _unwrap
 
-    feed_impls: list[object] = [
+    feed_impls: list[_C_engine.TensorImpl] = [
         entry.external_feeds[tid] if src is None else _unwrap(x_args[src])
         for tid, src in zip(entry.exe.input_ids, entry.input_source, strict=True)
     ]
@@ -758,7 +746,7 @@ def _answered_or_eager(
 
 def _trace_step(
     model: Module, loss_fn: Callable[..., Tensor], x_args: tuple[Tensor, ...]
-) -> tuple[_C_Tracer, Tensor] | None:
+) -> tuple[_C_engine.compile.Tracer, Tensor] | None:
     """Trace ``model`` + ``loss_fn`` in the caller's grad mode, declining on tensor hooks."""
     from lucid.compile._core.buffer_writes import completes_on_raise
     from lucid.compile._core.trace_context import notice_if_tensor_hook_error, recording

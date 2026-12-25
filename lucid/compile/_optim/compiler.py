@@ -389,7 +389,7 @@ class _TraceScalars:
 class _Plan:
     """One compiled update: which parameters, and how it is wired."""
 
-    exe: object
+    exe: _C_engine.compile.CompiledExecutable
     members: tuple[int, ...]
     masked: bool
     layout: _ScalarLayout

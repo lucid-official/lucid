@@ -27,28 +27,7 @@ Acceptance gate (Plan §1.4):
 
 import time
 from dataclasses import dataclass, field, replace
-from typing import TYPE_CHECKING, Callable, Iterator, Mapping, Protocol, Self, cast, final, override
-
-
-# Engine-side objects exposed via pybind11; the binding doesn't carry
-# stubs, so we name the surface we actually use here.
-class _TracerLike(Protocol):
-    graph: object
-    external_feeds: dict[int, _C_engine.TensorImpl]
-    retained_values: dict[int, _C_engine.TensorImpl]
-
-    def read_id(self, impl: object) -> int | None: ...
-
-    def made_here(self, impl: object) -> bool: ...
-
-    def keep_answer(self, answer: list[_C_engine.TensorImpl]) -> None: ...
-
-
-class _ExecutableLike(Protocol):
-    input_ids: list[int]
-    output_ids: list[int]
-    num_inputs: int
-
+from typing import TYPE_CHECKING, Callable, Iterator, Mapping, Self, cast, final, override
 
 from lucid._C import engine as _C_engine
 
@@ -76,7 +55,6 @@ from lucid.nn.module import Module, _ModuleWrapper
 from lucid.nn.parameter import Parameter
 
 if TYPE_CHECKING:
-    from lucid._C.engine.compile import TraceGraph as _C_TraceGraph, Tracer as _C_Tracer
     from lucid._tensor.tensor import Tensor
     from lucid.compile._core.trace_context import CompileAttempt
     from lucid.nn.module import Module
@@ -96,7 +74,9 @@ if TYPE_CHECKING:
 #                                                       ("logits", ("tensor", 1))])
 
 
-def _extract_return_impls(value: object, tracer: _TracerLike) -> tuple[object, list[int]]:
+def _extract_return_impls(
+    value: object, tracer: _C_engine.compile.Tracer
+) -> tuple[object, list[int]]:
     """Walk ``value`` and replace every Tensor with a slot descriptor.
 
     Returns ``(return_spec, explicit_outputs)`` where:
@@ -210,7 +190,7 @@ def _repack_outputs(spec: object, outs_wrapped: list[object]) -> object:
 
 
 def _feed_sources(
-    exe: _ExecutableLike,
+    exe: _C_engine.compile.CompiledExecutable,
     ext: dict[int, _C_engine.TensorImpl],
     args: tuple[object, ...],
     kwargs: dict[str, object],
@@ -271,7 +251,7 @@ class _CacheEntry:
         ``kwargs`` that supplies the feed at call time.
     """
 
-    exe: _ExecutableLike  # _C_engine.compile.PyCompiledExecutable
+    exe: _C_engine.compile.CompiledExecutable
     external_feeds: dict[int, _C_engine.TensorImpl]  # TensorId -> TensorImpl
     # For each ``exe.input_ids[i]`` slot: an index into the call's tensors
     # in :func:`leaf_tensors` order — positional, keyword and nested alike
@@ -1147,7 +1127,7 @@ class CompiledModule[**P, R](_ModuleWrapper):
         self,
         graph: object,
         args: tuple[object, ...],
-        tracer: _TracerLike | None = None,
+        tracer: _C_engine.compile.Tracer | None = None,
         kwargs: dict[str, object] | None = None,
     ) -> bool:
         """Whether to attempt a symbolic-batch lowering for this traced graph.
@@ -1183,7 +1163,10 @@ class CompiledModule[**P, R](_ModuleWrapper):
         return graph_symbolic_safe(graph, int(first.shape[0]), batch_ids, constants)
 
     def _built_in_call(
-        self, tracer: _TracerLike | None, args: tuple[object, ...], kwargs: dict[str, object]
+        self,
+        tracer: _C_engine.compile.Tracer | None,
+        args: tuple[object, ...],
+        kwargs: dict[str, object],
     ) -> list[tuple[int, ...]]:
         """Shapes of the feeds the call built itself — a folded constant, a
         literal — rather than took as an argument or the model's state.  One
@@ -1198,11 +1181,11 @@ class CompiledModule[**P, R](_ModuleWrapper):
 
     def _emit(
         self,
-        graph: _C_TraceGraph,
-        ext: dict[int, object],
+        graph: _C_engine.compile.TraceGraph,
+        ext: dict[int, _C_engine.TensorImpl],
         use_dynamic: bool,
         explicit_outputs: list[int],
-    ) -> _ExecutableLike | None:
+    ) -> _C_engine.compile.CompiledExecutable | None:
         """Lower ``graph`` to an executable (symbolic or static).
 
         For the symbolic path, the model's parameters are flagged so the builder
@@ -1249,11 +1232,13 @@ class CompiledModule[**P, R](_ModuleWrapper):
             if not use_dynamic:
                 _fallback_notice("lowering", "backend returned no executable")
             return None
-        return cast(_ExecutableLike, exe)
+        return exe
 
     def _trace_forward(
         self, args: tuple[object, ...], kwargs: dict[str, object]
-    ) -> tuple[_C_Tracer, object, list[int], HeldWrites] | TraceAnswer[object] | None:
+    ) -> (
+        tuple[_C_engine.compile.Tracer, object, list[int], HeldWrites] | TraceAnswer[object] | None
+    ):
         """Trace ``self._model(*args, **kwargs)`` in the caller's grad mode.
 
         Returns the tracer and what the call's result becomes, not the result:
@@ -1433,7 +1418,7 @@ class CompiledModule[**P, R](_ModuleWrapper):
         # Build the feed list in exe.input_ids order.  ``src`` is an index
         # into the call's tensors (``leaf_tensors`` order) or None (a pinned
         # parameter / constant).
-        feed_impls: list[object] = []
+        feed_impls: list[_C_engine.TensorImpl] = []
         exe = entry.exe
         leaves = leaf_tensors(args, kwargs)
         for tid, src in zip(exe.input_ids, entry.input_source, strict=True):

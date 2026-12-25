@@ -77,10 +77,6 @@ from lucid.compile._core.rng_replay import advance_since, replayed
 from lucid.compile._core.signature import CacheKey, outside_feeds, tree_tensors
 
 if TYPE_CHECKING:
-    from lucid._C.engine.compile import (
-        CompiledExecutable as _C_CompiledExecutable,
-        Tracer as _C_Tracer,
-    )
     from lucid._factories._generator import _StreamState
     from lucid.compile._core.rebound_slots import SlotWatch
     from lucid.compile._core.signature import ParamFingerprint
@@ -104,7 +100,7 @@ class _SegmentCompileError(Exception):
 #   ("P", idx)     -> live impl of ``segment.params[idx]`` (re-read each call,
 #                     so optimizer param rebinds are picked up)
 #   ("C", impl)    -> a frozen graph constant captured at compile time
-_FeedTag = tuple[str, object]
+_FeedTag = tuple[str, int | _C_engine.TensorImpl | None]
 
 
 @final
@@ -112,7 +108,7 @@ _FeedTag = tuple[str, object]
 class _SegExe:
     """One compiled executable + the per-input-slot feed plan to invoke it."""
 
-    exe: object  # _C_engine.compile.PyCompiledExecutable
+    exe: _C_engine.compile.CompiledExecutable
     feed_plan: tuple[_FeedTag, ...]
 
 
@@ -185,12 +181,14 @@ def _segment_key(x: Tensor, fingerprint: ParamFingerprint) -> CacheKey:
     return fingerprint.key_of((x,), {}, dynamic=False)
 
 
-def _feed_id(ext: dict[int, object], impl: object) -> int | None:
+def _feed_id(ext: dict[int, _C_engine.TensorImpl], impl: object) -> int | None:
     """The trace feed id of ``impl`` (by pointer identity), or ``None``."""
     return next((tid for tid, held in ext.items() if held is impl), None)
 
 
-def _match_param_ids(ext: dict[int, object], param_impls: Sequence[object]) -> list[int] | None:
+def _match_param_ids(
+    ext: dict[int, _C_engine.TensorImpl], param_impls: Sequence[object]
+) -> list[int] | None:
     """Map each parameter impl to its trace feed id (by pointer identity).
 
     Returns ``None`` if any parameter was not observed in the trace (segment
@@ -202,7 +200,7 @@ def _match_param_ids(ext: dict[int, object], param_impls: Sequence[object]) -> l
 
 def _build_feed_plan(
     input_ids: Sequence[int],
-    ext: dict[int, object],
+    ext: dict[int, _C_engine.TensorImpl],
     x_id: int,
     go_id: int | None,
     param_id_to_index: dict[int, int],
@@ -226,12 +224,12 @@ def _build_feed_plan(
 
 def _feed(
     plan: tuple[_FeedTag, ...],
-    x_impl: object,
-    go_impl: object | None,
-    param_impls: Sequence[object],
-) -> list[object]:
+    x_impl: _C_engine.TensorImpl,
+    go_impl: _C_engine.TensorImpl | None,
+    param_impls: Sequence[_C_engine.TensorImpl],
+) -> list[_C_engine.TensorImpl]:
     """Materialise the run_executable feed list from a feed plan."""
-    feeds: list[object] = []
+    feeds: list[_C_engine.TensorImpl] = []
     for tag, payload in plan:
         if tag == "X":
             feeds.append(x_impl)
@@ -241,6 +239,7 @@ def _feed(
         elif tag == "P":
             feeds.append(param_impls[cast(int, payload)])
         else:  # "C"
+            assert isinstance(payload, _C_engine.TensorImpl), "a C feed carries its constant"
             feeds.append(payload)
     return feeds
 
@@ -266,7 +265,7 @@ class _Segment:
 
 def _trace_segment_fn(
     watch: tuple[object, ...], fn: Callable[[], Tensor], owner: Module | None = None
-) -> tuple[_C_Tracer, Tensor] | None:
+) -> tuple[_C_engine.compile.Tracer, Tensor] | None:
     """Trace *fn* in the caller's grad mode, returning ``None`` on a tensor hook or empty graph.
 
     The caller decides what becomes of the writes the trace made
@@ -291,7 +290,7 @@ def _trace_segment_fn(
 
 def _trace_segment_forward(
     seg: _Segment, x: Tensor, owner: Module
-) -> tuple[_C_Tracer, Tensor] | TraceAnswer[Tensor] | None:
+) -> tuple[_C_engine.compile.Tracer, Tensor] | TraceAnswer[Tensor] | None:
     """Trace ``seg``'s forward at ``x``; the trace-time call stands as the
     segment's call when it wrote a tensor it made and Python keeps.
 
@@ -325,7 +324,7 @@ def _trace_segment_forward(
 
 def _trace_segment_backward(
     seg: _Segment, x: Tensor, go: Tensor, drew: dict[_C_engine.Generator, int]
-) -> _C_Tracer | None:
+) -> _C_engine.compile.Tracer | None:
     """Trace ``sum(seg.forward_fn(x) * go)``, the forward again: whatever it
     writes was the forward trace's to stand for, so a write here refuses it.
 
@@ -364,8 +363,8 @@ def _grad_targets(x: Tensor, x_id: int, param_ids: list[int]) -> list[int]:
 
 
 def _lower_segment_forward(
-    tracer: _C_Tracer, y_id: int, grad_target_ids: list[int], stats: Sequence[int]
-) -> _C_CompiledExecutable | None:
+    tracer: _C_engine.compile.Tracer, y_id: int, grad_target_ids: list[int], stats: Sequence[int]
+) -> _C_engine.compile.CompiledExecutable | None:
     """A segment's forward executable, returning its output and then the
     BatchNorm ``stats``; ``None`` when it cannot be compiled."""
     from lucid.compile._core.custom_backward import CustomBackwardInTrace, refuse_custom_backward
@@ -389,8 +388,8 @@ def _lower_segment_forward(
 
 
 def _lower_segment_backward(
-    tracer: _C_Tracer, loss_id: int, grad_target_ids: list[int]
-) -> _C_CompiledExecutable | None:
+    tracer: _C_engine.compile.Tracer, loss_id: int, grad_target_ids: list[int]
+) -> _C_engine.compile.CompiledExecutable | None:
     """A segment's backward executable, or ``None`` when it cannot be compiled."""
     from lucid.compile._core.custom_backward import CustomBackwardInTrace, refuse_custom_backward
     from lucid.compile._core.fallback import _fallback_notice
@@ -408,7 +407,9 @@ def _lower_segment_backward(
         return None
 
 
-def _read_another_segments_value(values: CallValues, seg: _Segment, tracer: _C_Tracer) -> bool:
+def _read_another_segments_value(
+    values: CallValues, seg: _Segment, tracer: _C_engine.compile.Tracer
+) -> bool:
     """Whether ``seg``'s trace read a value an earlier segment made in this call,
     outside its arguments; the step then runs eagerly (LCD-902).
 
@@ -810,7 +811,7 @@ class _SegmentFunction(Function):
         # Where the streams stand before the forward draws, for the backward's replay.
         ctx.rng = _stream_states() if compiled.draws else None
         outs = _C_engine.compile.run_executable(compiled.fwd.exe, feeds)
-        y_impl = cast(_C_engine.TensorImpl, outs[0])
+        y_impl = outs[0]
         compiled.bn.apply(outs[1:])
         compiled.warm = True
 
@@ -830,7 +831,7 @@ class _SegmentFunction(Function):
         call = cast(_SegCall, ctx.call)
         compiled = call.compiled
         x_impl = cast(_C_engine.TensorImpl, ctx.x_impl)
-        param_impls = cast(list[object], ctx.param_impls)
+        param_impls = cast(list[_C_engine.TensorImpl], ctx.param_impls)
         # The recompute draws the values the forward applied, and the streams
         # end where they stand: eager's backward draws nothing.
         forward_rng = ctx.rng
@@ -844,7 +845,7 @@ class _SegmentFunction(Function):
             # Output layout: [loss_seg, (grad_x?), *grad_params]; a gradient the
             # loss does not reach is a zero slot, which eager leaves None.
             grads: list[Tensor | None] = [
-                _wrap(cast(_C_engine.TensorImpl, out)) if reached else None
+                _wrap(out) if reached else None
                 for out, reached in zip(outs[1:], compiled.reached, strict=True)
             ]
             if not compiled.produce_input_grad:

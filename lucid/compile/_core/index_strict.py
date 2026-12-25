@@ -24,13 +24,9 @@ remembered per signature, so a program that was declined under strict mode must 
 poison the same signature once the switch is off nor be replayed after it is turned on.
 """
 
-from typing import TYPE_CHECKING
-
+from lucid._C import engine as _C_engine
 from lucid.compile._core.fallback import _fallback_notice
 from lucid.nn.functional._index_checks import _strict_index
-
-if TYPE_CHECKING:
-    from lucid._C.engine.compile import TraceGraph as _C_TraceGraph
 
 __all__ = ["INDEX_OPS", "StrictIndexInTrace", "declines_for_strict_index", "strict_index_detail"]
 
@@ -70,7 +66,7 @@ class StrictIndexInTrace(RuntimeError):
     """
 
 
-def strict_index_detail(graph: _C_TraceGraph) -> str | None:
+def strict_index_detail(graph: _C_engine.compile.TraceGraph) -> str | None:
     """Why ``graph`` is not compiled under strict mode, or ``None`` when it may be.
 
     Reads the switch now, so a program traced with it off is compiled and one traced with it
@@ -98,7 +94,7 @@ def strict_index_detail(graph: _C_TraceGraph) -> str | None:
     )
 
 
-def declines_for_strict_index(graph: _C_TraceGraph) -> bool:
+def declines_for_strict_index(graph: _C_engine.compile.TraceGraph) -> bool:
     """Whether the entry point must not compile ``graph``; says so once when it must not.
 
     Parameters

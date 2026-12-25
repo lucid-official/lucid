@@ -75,6 +75,11 @@ def _entries(path: Path) -> list[Entry]:
         if not (isinstance(node, ast.If) and _is_type_checking(node.test)):
             continue
         for stmt in node.body:
+            if isinstance(stmt, ast.TypeAlias):
+                raise ValueError(
+                    f"{path.relative_to(ROOT)}:{stmt.lineno}: the resolver binds imports "
+                    "only; a ``type`` statement is lazy, so move it to module level"
+                )
             if isinstance(stmt, ast.ImportFrom):
                 source = _absolute(module, is_package, stmt.level, stmt.module)
                 for alias in stmt.names:

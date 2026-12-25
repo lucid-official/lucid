@@ -51,7 +51,6 @@ from lucid.nn.module import _ModuleWrapper, _watch_tensors
 from lucid.nn.utils._reparam import _ReparamHook
 
 if TYPE_CHECKING:
-    from lucid._C.engine.compile import Tracer as _C_Tracer
     from lucid._tensor.tensor import Tensor
     from lucid.compile._core.rebound_slots import SlotWatch
     from lucid.nn.module import Module
@@ -838,7 +837,7 @@ def _tree_alias(
     )
 
 
-def outside_feeds(tracer: _C_Tracer) -> tuple[_C_engine.TensorImpl, ...]:
+def outside_feeds(tracer: _C_engine.compile.Tracer) -> tuple[_C_engine.TensorImpl, ...]:
     """Every tensor a finished trace was fed from outside — none it made itself.
 
     A constant the trace built and folded is a feed too, but no slot of the
@@ -878,7 +877,7 @@ class TraceReads:
 
     @classmethod
     def of(
-        cls, tracer: _C_Tracer, input_ids: Iterable[int], sources: Iterable[object]
+        cls, tracer: _C_engine.compile.Tracer, input_ids: Iterable[int], sources: Iterable[object]
     ) -> TraceReads:
         """Read them off a finished trace.
 

@@ -36,17 +36,18 @@ def test_gen_pyi_script_present() -> None:
     assert _GEN_PYI.exists(), f"{_GEN_PYI} missing"
 
 
-_NS_STUB = """
-class _demo_namespace:
+_SUBMODULE_STUB = """
+class demo:
+    '''Submodule ``lucid._C.engine.demo``.'''
+    LIMIT: int
+    class Kept:
+        def stale(self) -> None: ...
     @staticmethod
     def kept(a: int, b: int = ...) -> int: ...
     @staticmethod
     def renamed(x: int) -> int: ...
     @staticmethod
     def gone(a: int) -> int: ...
-    LIMIT: int
-
-demo: _demo_namespace
 """
 
 
@@ -59,23 +60,23 @@ def _bound(signature: str) -> object:
     return fn
 
 
-def test_namespace_check_reports_every_kind_of_drift() -> None:
-    """LCD-402: hand-written sub-namespace stubs are compared with the engine —
-    a stub-only name, an engine-only name, and a parameter list that differs
-    in names or arity each fail, while a matching member passes."""
+def test_submodule_check_reports_every_kind_of_drift() -> None:
+    """LCD-402 / LCD-1186: a submodule's stub class is compared with the engine
+    module — a stub-only name, an engine-only name, and a parameter list that
+    differs in names or arity each fail, while a matching member passes."""
     import types
 
-    from tools.stub_namespaces import namespace_drift
+    from tools.check_stubs import engine_drift
 
-    demo = types.SimpleNamespace(
-        kept=_bound("kept(a: int, b: int = 1) -> int"),
-        renamed=_bound("renamed(input: int, flag: bool = False) -> int"),
-        extra=_bound("extra(a: int) -> int"),
-        LIMIT=3,
-    )
-    engine = types.SimpleNamespace(demo=demo)
-    problems = namespace_drift(_NS_STUB, engine)
+    demo = types.ModuleType("demo")
+    demo.kept = _bound("kept(a: int, b: int = 1) -> int")  # type: ignore[attr-defined]
+    demo.renamed = _bound("renamed(input: int, flag: bool = False) -> int")  # type: ignore[attr-defined]
+    demo.extra = _bound("extra(a: int) -> int")  # type: ignore[attr-defined]
+    demo.LIMIT = 3  # type: ignore[attr-defined]
+    demo.Kept = type("Kept", (), {})  # type: ignore[attr-defined]
+    problems = engine_drift(_SUBMODULE_STUB, types.SimpleNamespace(demo=demo))
     assert problems == [
+        "demo.Kept.stale: in the stub, not in the engine",
         "demo.gone: in the stub, not in the engine",
         "demo.extra: in the engine, not in the stub",
         "demo.renamed: stub (x), engine (input, flag)",

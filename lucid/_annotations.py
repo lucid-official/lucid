@@ -292,7 +292,6 @@ NAMES: dict[str, tuple[tuple[str, str, str | None], ...]] = {
         ("DiagnosisReport", "lucid.compile._debug.diagnose", "DiagnosisReport"),
         ("Module", "lucid.nn.module", "Module"),
         ("OpInfo", "lucid.compile._debug.diagnose", "OpInfo"),
-        ("_C_Tracer", "lucid._C.engine.compile", "Tracer"),
         ("compile_optimizer", "lucid.compile._optim.compiler", "compile_optimizer"),
         ("compiled_decode_step", "lucid.compile._entry.decode_step", "compiled_decode_step"),
         ("compiled_step", "lucid.compile._entry.function", "compiled_step"),
@@ -300,34 +299,15 @@ NAMES: dict[str, tuple[tuple[str, str, str | None], ...]] = {
         ("fused_step", "lucid.compile._entry.fused_step", "fused_step"),
         ("make_step", "lucid.compile._entry.step", "make_step"),
     ),
-    "lucid.compile._core.attention_probe": (
-        ("_C_TraceGraph", "lucid._C.engine.compile", "TraceGraph"),
-    ),
     "lucid.compile._core.bn_runstats": (
         ("Module", "lucid.nn.module", "Module"),
         ("_C_TensorImpl", "lucid._C.engine", "TensorImpl"),
-        ("_C_TraceGraph", "lucid._C.engine.compile", "TraceGraph"),
-        ("_C_Tracer", "lucid._C.engine.compile", "Tracer"),
     ),
-    "lucid.compile._core.buffer_writes": (
-        ("Module", "lucid.nn.module", "Module"),
-        ("_C_Tracer", "lucid._C.engine.compile", "Tracer"),
-    ),
-    "lucid.compile._core.call_values": (
-        ("_C_Tracer", "lucid._C.engine.compile", "Tracer"),
-        ("_C_engine", "lucid._C", "engine"),
-    ),
-    "lucid.compile._core.custom_backward": (
-        ("_C_TraceGraph", "lucid._C.engine.compile", "TraceGraph"),
-        ("_C_Tracer", "lucid._C.engine.compile", "Tracer"),
-        ("_C_VjpRegion", "lucid._C.engine.compile", "VjpRegion"),
-    ),
+    "lucid.compile._core.buffer_writes": (("Module", "lucid.nn.module", "Module"),),
+    "lucid.compile._core.call_values": (("_C_engine", "lucid._C", "engine"),),
     "lucid.compile._core.fallback": (
         ("CacheKey", "lucid.compile._core.signature", "CacheKey"),
         ("Module", "lucid.nn.module", "Module"),
-    ),
-    "lucid.compile._core.index_strict": (
-        ("_C_TraceGraph", "lucid._C.engine.compile", "TraceGraph"),
     ),
     "lucid.compile._core.rng_replay": (
         ("_C_engine", "lucid._C", "engine"),
@@ -337,20 +317,13 @@ NAMES: dict[str, tuple[tuple[str, str, str | None], ...]] = {
         ("Module", "lucid.nn.module", "Module"),
         ("SlotWatch", "lucid.compile._core.rebound_slots", "SlotWatch"),
         ("Tensor", "lucid._tensor.tensor", "Tensor"),
-        ("_C_Tracer", "lucid._C.engine.compile", "Tracer"),
     ),
     "lucid.compile._core.trace_context": (
         ("Module", "lucid.nn.module", "Module"),
         ("SlotWatch", "lucid.compile._core.rebound_slots", "SlotWatch"),
-        ("_C_Tracer", "lucid._C.engine.compile", "Tracer"),
         ("_StreamState", "lucid._factories._generator", "_StreamState"),
     ),
     "lucid.compile._debug.diagnose": (("Tensor", "lucid._tensor.tensor", "Tensor"),),
-    "lucid.compile._debug.trace_dump": (
-        ("_C_OpNode", "lucid._C.engine.compile", "OpNode"),
-        ("_C_TensorMeta", "lucid._C.engine.compile", "TensorMeta"),
-        ("_C_TraceGraph", "lucid._C.engine.compile", "TraceGraph"),
-    ),
     "lucid.compile._entry.decode_step": (
         ("CacheKey", "lucid.compile._core.signature", "CacheKey"),
         ("DynamicCache", "lucid.utils.cache", "DynamicCache"),
@@ -358,13 +331,11 @@ NAMES: dict[str, tuple[tuple[str, str, str | None], ...]] = {
         ("Module", "lucid.nn.module", "Module"),
         ("StaticCache", "lucid.utils.cache", "StaticCache"),
         ("Tensor", "lucid._tensor.tensor", "Tensor"),
-        ("_C_Tracer", "lucid._C.engine.compile", "Tracer"),
     ),
     "lucid.compile._entry.function": (
         ("CarriedWrites", "lucid.compile._core.buffer_writes", "CarriedWrites"),
         ("Module", "lucid.nn.module", "Module"),
         ("Parameter", "lucid.nn.parameter", "Parameter"),
-        ("_C_Tracer", "lucid._C.engine.compile", "Tracer"),
     ),
     "lucid.compile._entry.fused_step": (
         ("CompileAttempt", "lucid.compile._core.trace_context", "CompileAttempt"),
@@ -372,9 +343,6 @@ NAMES: dict[str, tuple[tuple[str, str, str | None], ...]] = {
         ("Module", "lucid.nn.module", "Module"),
         ("Optimizer", "lucid.optim.optimizer", "Optimizer"),
         ("Tensor", "lucid._tensor.tensor", "Tensor"),
-        ("_C_CompiledExecutable", "lucid._C.engine.compile", "CompiledExecutable"),
-        ("_C_TraceGraph", "lucid._C.engine.compile", "TraceGraph"),
-        ("_C_Tracer", "lucid._C.engine.compile", "Tracer"),
         ("_CompiledStepBase", "lucid.compile._optim.compiler", "_CompiledStepBase"),
         ("_PlanFlags", "lucid.compile._optim.compiler", "_PlanFlags"),
         ("_ScalarLayout", "lucid.compile._optim.compiler", "_ScalarLayout"),
@@ -383,16 +351,12 @@ NAMES: dict[str, tuple[tuple[str, str, str | None], ...]] = {
         ("CompileAttempt", "lucid.compile._core.trace_context", "CompileAttempt"),
         ("Module", "lucid.nn.module", "Module"),
         ("Tensor", "lucid._tensor.tensor", "Tensor"),
-        ("_C_TraceGraph", "lucid._C.engine.compile", "TraceGraph"),
-        ("_C_Tracer", "lucid._C.engine.compile", "Tracer"),
     ),
     "lucid.compile._entry.segmented_step": (
         ("Module", "lucid.nn.module", "Module"),
         ("ParamFingerprint", "lucid.compile._core.signature", "ParamFingerprint"),
         ("Sequential", "lucid.nn.modules.container", "Sequential"),
         ("SlotWatch", "lucid.compile._core.rebound_slots", "SlotWatch"),
-        ("_C_CompiledExecutable", "lucid._C.engine.compile", "CompiledExecutable"),
-        ("_C_Tracer", "lucid._C.engine.compile", "Tracer"),
         ("_StreamState", "lucid._factories._generator", "_StreamState"),
     ),
     "lucid.compile._entry.step": (
@@ -401,7 +365,6 @@ NAMES: dict[str, tuple[tuple[str, str, str | None], ...]] = {
         ("Module", "lucid.nn.module", "Module"),
         ("Parameter", "lucid.nn.parameter", "Parameter"),
         ("Tensor", "lucid._tensor.tensor", "Tensor"),
-        ("_C_Tracer", "lucid._C.engine.compile", "Tracer"),
     ),
     "lucid.compile._optim.compiler": (("Optimizer", "lucid.optim.optimizer", "Optimizer"),),
     "lucid.coreml": (
@@ -411,7 +374,6 @@ NAMES: dict[str, tuple[tuple[str, str, str | None], ...]] = {
     "lucid.coreml._build": (
         ("Module", "lucid.nn.module", "Module"),
         ("Tensor", "lucid._tensor.tensor", "Tensor"),
-        ("_C_Tracer", "lucid._C.engine.compile", "Tracer"),
     ),
     "lucid.coreml._convert": (
         ("Bindings", "lucid.coreml._emit", "Bindings"),
@@ -431,11 +393,7 @@ NAMES: dict[str, tuple[tuple[str, str, str | None], ...]] = {
         ("Tensor", "lucid._tensor.tensor", "Tensor"),
         ("_C_TensorImpl", "lucid._C.engine", "TensorImpl"),
     ),
-    "lucid.coreml._shared": (
-        ("_C_BlobWriter", "lucid._C.engine", "BlobWriter"),
-        ("_C_PackagePaths", "lucid._C.engine", "PackagePaths"),
-        ("_C_TensorImpl", "lucid._C.engine", "TensorImpl"),
-    ),
+    "lucid.coreml._shared": (("_C_TensorImpl", "lucid._C.engine", "TensorImpl"),),
     "lucid.coreml._sized": (
         ("Bindings", "lucid.coreml._emit", "Bindings"),
         ("Builder", "lucid.coreml._build", "Builder"),

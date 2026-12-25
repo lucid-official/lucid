@@ -60,6 +60,8 @@ _PROP_TYPE_OVERRIDES: dict[tuple[str, str], str] = {
     ("FunctionCtx", "saved_tensors"): "tuple[TensorImpl, ...]",
     ("_PythonBackwardNode", "ctx"): "FunctionCtx",
     ("SpecialTokens", "extra"): "dict[str, str]",
+    ("Tracer", "external_feeds"): "dict[int, TensorImpl]",
+    ("Tracer", "retained_values"): "dict[int, TensorImpl]",
 }
 
 _RET_OVERRIDES: dict[str, str] = {
@@ -68,9 +70,25 @@ _RET_OVERRIDES: dict[str, str] = {
     "TensorImpl.item": "float | int | bool",
     "amp_active_dtype": "Optional[Dtype]",
     "op_lookup": "Optional[OpSchema]",
+    "Tracer.lookup_id": "int | None",
+    "Tracer.read_id": "int | None",
+    "Tracer.outside_writes": "list[tuple[int, TensorImpl]]",
     "engine_grad": "List[Optional[TensorImpl]]",
     "nn.lstm_forward": "tuple[TensorImpl, TensorImpl, TensorImpl]",
     "linalg.svd": "tuple[TensorImpl, TensorImpl, TensorImpl]",
+    "compile.current_tracer": "compile.Tracer | None",
+    **{
+        f"compile.{name}": "compile.CompiledExecutable | None"
+        for name in (
+            "compile_fused_training_step",
+            "compile_generic_fused_step",
+            "compile_generic_fused_step_with_vars",
+            "compile_or_cached",
+            "compile_trace",
+            "compile_trace_with_backward",
+            "load_executable",
+        )
+    },
 }
 
 _SIG_OVERRIDES: dict[str, str] = {
@@ -86,7 +104,8 @@ _SIG_OVERRIDES: dict[str, str] = {
     "_tensor_post_accumulate_grad_hook_runner": "[R: Callable[[TensorImpl], object]](tensor: TensorImpl, make: Callable[[], R]) -> R",
     "_node_prehook_runner": "[R: Callable[[TensorImpl], object]](node: Node, make: Callable[[], R]) -> R",
     "_node_hook_runner": "[R: Callable[[list[TensorImpl | None], TensorImpl | None], object]](node: Node, make: Callable[[], R]) -> R",
-    "coreml.finish_package": "(paths: PackagePaths, mlmodel_bytes: bytes) -> None",
+    "coreml.finish_package": "(paths: coreml.PackagePaths, mlmodel_bytes: bytes) -> None",
+    "compile.set_current_tracer": "(tracer: compile.Tracer | None) -> None",
     "coreml.serialize_functions": "(functions: Sequence[tuple[str, object]], default_name: str) -> bytes",
 }
 
@@ -116,9 +135,7 @@ _ALLOWED_CLASS_DUNDERS: frozenset[str] = frozenset(
 def _engine_strip(t: str, *, collapse_tensor_tuples: bool = False) -> str:
     """Normalise a pybind11 type string for use inside ``engine.pyi``."""
     for prefix in (
-        "lucid._C.engine.utils.tokenizer.",
-        "lucid._C.engine.coreml.",
-        "lucid._C.engine.compile.",
+        # A submodule's types keep the path under it (``compile.Tracer``).
         "lucid._C.engine.",
         "collections.abc.",
         "typing.",
@@ -289,7 +306,8 @@ def _class_base_str(cls: type) -> str:
 
 def _render_enum_body(cls: type, sub_indent: str) -> list[str]:
     cname = cls.__name__
-    body = [f"{sub_indent}{k}: {cname}" for k, v in cls.__dict__.items() if isinstance(v, cls)]
+    path = _engine_strip(f"{cls.__module__}.{cls.__qualname__}")
+    body = [f"{sub_indent}{k}: {path}" for k, v in cls.__dict__.items() if isinstance(v, cls)]
     if "name" in cls.__dict__:
         body.append(f"{sub_indent}@property")
         body.append(f"{sub_indent}def name(self) -> str: ...")
@@ -421,59 +439,46 @@ def _topo_sort_classes(classes: list[type]) -> list[type]:
     return ordered
 
 
-def _render_subnamespace_member(prefix: str, k: str, val: object) -> list[str]:
+def _render_submodule_member(prefix: str, k: str, val: object, indent: str) -> list[str]:
+    """A submodule's function or constant, as a member of its stub class."""
     if callable(val):
-        qual = f"{prefix}.{k}"
+        sigs = _callable_sigs(k, val, qualname=f"{prefix}.{k}", is_method=False)
         out: list[str] = []
-        for sig in _callable_sigs(k, val, qualname=qual, is_method=False):
-            out.append("    @staticmethod")
-            out.append(f"    def {k}{sig}: ...")
+        for sig in sigs:
+            if len(sigs) > 1:
+                out.append(f"{indent}@overload")
+            out.append(f"{indent}@staticmethod")
+            out.append(f"{indent}def {k}{sig}: ...")
         return out
     if isinstance(val, int):
-        return [f"    {k}: int"]
+        return [f"{indent}{k}: int"]
     if isinstance(val, dict):
-        return [f"    {k}: dict[str, int]"]
+        return [f"{indent}{k}: dict[str, int]"]
     if isinstance(val, str):
-        return [f"    {k}: str"]
+        return [f"{indent}{k}: str"]
     return []
 
 
-def _render_subnamespace(prefix: str, ns_class_name: str, mod: types.ModuleType) -> list[str]:
-    out: list[str] = []
-    mod_classes = _topo_sort_classes(
-        [
-            getattr(mod, k)
-            for k in sorted(dir(mod))
-            if not k.startswith("__") and isinstance(getattr(mod, k), type)
-        ]
-    )
-    for cls in mod_classes:
-        out.extend(_render_class(cls))
-        out.append("")
+def _render_submodule(path: str, mod: types.ModuleType, indent: str = "") -> list[str]:
+    """``engine.<path>`` as a class named like the module, so that every dotted
+    name in the stub is one the engine has and its types are types to mypy.
 
-    submods: list[tuple[str, types.ModuleType]] = []
-    for k in sorted(dir(mod)):
-        if not k.startswith("__") and isinstance(getattr(mod, k), types.ModuleType):
-            sub_mod = getattr(mod, k)
-            sub_prefix = f"{prefix}_{k}"
-            out.extend(_render_subnamespace(sub_prefix, f"_{sub_prefix}_namespace", sub_mod))
-            out.append("")
-            submods.append((k, sub_mod))
-
-    body = [f"    {sub_name}: _{prefix}_{sub_name}_namespace" for sub_name, _ in submods]
-    for k in sorted(dir(mod)):
-        if k.startswith("__"):
-            continue
-        val = getattr(mod, k)
-        if not isinstance(val, (type, types.ModuleType)):
-            body.extend(_render_subnamespace_member(prefix, k, val))
-    for cls in mod_classes:
-        body.append(f"    {cls.__name__} = {cls.__name__}")
-    if not body:
-        out.append(f"class {ns_class_name}: ...")
-    else:
-        out.append(f"class {ns_class_name}:")
-        out.extend(body)
+    The docstring's first word is what tells a submodule from a real class
+    (``tools/check_stubs.py``, the quality gate's ``engine`` collector).
+    """
+    inner = indent + "    "
+    members = {k: getattr(mod, k) for k in sorted(dir(mod)) if not k.startswith("__")}
+    out = [
+        f"{indent}class {path.rsplit('.', 1)[-1]}:",
+        f'{inner}"""Submodule ``lucid._C.engine.{path}``."""',
+    ]
+    for cls in _topo_sort_classes([v for v in members.values() if isinstance(v, type)]):
+        out.extend(_render_class(cls, indent=inner))
+    for k, val in members.items():
+        if isinstance(val, types.ModuleType):
+            out.extend(_render_submodule(f"{path}.{k}", val, inner))
+        elif not isinstance(val, type):
+            out.extend(_render_submodule_member(path, k, val, inner))
     return out
 
 
@@ -505,13 +510,11 @@ def gen_engine_pyi() -> tuple[str, int]:
         out.append("")
 
     for mod_name in sorted(dir(_C_engine)):
-        if mod_name.startswith("__") or mod_name == "compile":
+        if mod_name.startswith("__"):
             continue
         mod = getattr(_C_engine, mod_name)
         if isinstance(mod, types.ModuleType):
-            ns_cls = f"_{mod_name}_namespace"
-            out.extend(_render_subnamespace(mod_name, ns_cls, mod))
-            out.append(f"{mod_name}: {ns_cls}")
+            out.extend(_render_submodule(mod_name, mod))
             out.append("")
 
     for k in sorted(dir(_C_engine)):

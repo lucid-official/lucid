@@ -27,9 +27,10 @@ from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, final
 
+from lucid._C import engine as _C_engine
+
 if TYPE_CHECKING:
     from lucid._C.engine import TensorImpl as _C_TensorImpl
-    from lucid._C.engine.compile import TraceGraph as _C_TraceGraph, Tracer as _C_Tracer
     from lucid.nn.module import Module
 
 __all__ = ["BnWriteback", "bn_statistics_lost", "model_has_cumulative_bn", "bn_writeback_targets"]
@@ -123,7 +124,7 @@ def bn_writeback_targets(
     return list(targets.values())
 
 
-def bn_statistics_lost(graph: _C_TraceGraph, carried: Collection[int]) -> bool:
+def bn_statistics_lost(graph: _C_engine.compile.TraceGraph, carried: Collection[int]) -> bool:
     """Whether a batch norm handed out a statistic that nothing writes back.
 
     The statistics of a tensor with no feed of its own, a view taken in the call
@@ -155,7 +156,7 @@ def bn_statistics_lost(graph: _C_TraceGraph, carried: Collection[int]) -> bool:
     return False
 
 
-def bn_counter_targets(model: Module, tracer: _C_Tracer) -> list[tuple[Module, int]]:
+def bn_counter_targets(model: Module, tracer: _C_engine.compile.Tracer) -> list[tuple[Module, int]]:
     """Map observed training BN nodes to their live counters and call counts.
 
     A registered but uncalled layer must not advance. Counting trace nodes also
@@ -256,7 +257,7 @@ class BnWriteback:
     counters: tuple[tuple[Module, int], ...] = ()
 
     @classmethod
-    def of(cls, model: Module, tracer: _C_Tracer) -> BnWriteback:
+    def of(cls, model: Module, tracer: _C_engine.compile.Tracer) -> BnWriteback:
         """Read it off a finished trace of ``model``.
 
         Parameters

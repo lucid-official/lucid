@@ -28,14 +28,8 @@ import json
 import os
 import tempfile
 from pathlib import Path
-from typing import TYPE_CHECKING
 
-if TYPE_CHECKING:
-    from lucid._C.engine.compile import (
-        OpNode as _C_OpNode,
-        TensorMeta as _C_TensorMeta,
-        TraceGraph as _C_TraceGraph,
-    )
+from lucid._C import engine as _C_engine
 
 __all__ = ["trace_to_dict", "trace_to_json", "dump_to_path_if_debug_enabled"]
 
@@ -46,7 +40,7 @@ __all__ = ["trace_to_dict", "trace_to_json", "dump_to_path_if_debug_enabled"]
 _DUMP_SEQ: int = 0
 
 
-def _tensor_meta_to_dict(meta: _C_TensorMeta) -> dict[str, object]:
+def _tensor_meta_to_dict(meta: _C_engine.compile.TensorMeta) -> dict[str, object]:
     """Convert a single :class:`TensorMeta` record into a JSON-safe dict."""
     return {
         "id": int(meta.id),
@@ -56,7 +50,7 @@ def _tensor_meta_to_dict(meta: _C_TensorMeta) -> dict[str, object]:
     }
 
 
-def _op_node_to_dict(node: _C_OpNode) -> dict[str, object]:
+def _op_node_to_dict(node: _C_engine.compile.OpNode) -> dict[str, object]:
     """Convert one :class:`OpNode` (including its outputs + attrs) into a JSON dict."""
     # ``node.attrs`` is a pybind11-converted dict; values arrive as
     # Python primitives (int / list[int] / float / bool / str) thanks to
@@ -69,7 +63,7 @@ def _op_node_to_dict(node: _C_OpNode) -> dict[str, object]:
     }
 
 
-def trace_to_dict(graph: _C_TraceGraph) -> dict[str, object]:
+def trace_to_dict(graph: _C_engine.compile.TraceGraph) -> dict[str, object]:
     """Convert a :class:`TraceGraph` into a JSON-serialisable dict.
 
     Parameters
@@ -108,7 +102,7 @@ def trace_to_dict(graph: _C_TraceGraph) -> dict[str, object]:
     }
 
 
-def trace_to_json(graph: _C_TraceGraph, *, indent: int = 2) -> str:
+def trace_to_json(graph: _C_engine.compile.TraceGraph, *, indent: int = 2) -> str:
     """Serialise a :class:`TraceGraph` to a formatted JSON string.
 
     Parameters
@@ -168,7 +162,7 @@ def _next_dump_path() -> Path:
     return tmp / f"lucid_trace_{os.getpid()}_{_DUMP_SEQ:04d}.json"
 
 
-def dump_to_path_if_debug_enabled(graph: _C_TraceGraph) -> Path | None:
+def dump_to_path_if_debug_enabled(graph: _C_engine.compile.TraceGraph) -> Path | None:
     """Dump *graph* to a temp file when ``LUCID_COMPILE_DEBUG=1``.
 
     Called from the :func:`lucid.compile._tracing` context manager's

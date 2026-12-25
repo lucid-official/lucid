@@ -39,10 +39,9 @@ from typing import TYPE_CHECKING
 from lucid._C import engine as _C_engine
 from lucid._tensor.tensor import Tensor
 from lucid.compile._core.custom_backward import refuse_custom_backward
-from lucid.compile._entry.step import _ExecutableLike, _GradTargets, _grad_slots, _grad_targets
+from lucid.compile._entry.step import _GradTargets, _grad_slots, _grad_targets
 
 if TYPE_CHECKING:
-    from lucid._C.engine.compile import Tracer as _C_Tracer
     from lucid.compile._core.buffer_writes import CarriedWrites
     from lucid.nn.module import Module
     from lucid.nn.parameter import Parameter
@@ -51,7 +50,7 @@ __all__ = ["compiled_step"]
 
 
 def _accumulate_grads(
-    exe: _ExecutableLike,
+    exe: _C_engine.compile.CompiledExecutable,
     grads: list[_C_engine.TensorImpl],
     params: list[Parameter],
     leaves: list[Tensor],
@@ -134,7 +133,7 @@ def _eager_step(model: Module, x: Tensor, loss_fn: Callable[[Tensor], Tensor], w
 
 def _trace_loss(
     model: Module, x: Tensor, loss_fn: Callable[[Tensor], Tensor]
-) -> tuple[_C_Tracer, Tensor]:
+) -> tuple[_C_engine.compile.Tracer, Tensor]:
     """Trace the forward and loss in grad mode; a forward that raises completes the
     call first (:func:`~lucid.compile._core.buffer_writes.completes_on_raise`)."""
     from lucid.compile._core.buffer_writes import completes_on_raise
@@ -167,7 +166,7 @@ def _refuse_cumulative_norm(model: Module) -> None:
         )
 
 
-def _carried_writes(tracer: _C_Tracer, model: Module, x: Tensor) -> CarriedWrites:
+def _carried_writes(tracer: _C_engine.compile.Tracer, model: Module, x: Tensor) -> CarriedWrites:
     """What the executable writes back after a run: statistics, counters, in-place writes.
 
     The same plan the other entries carry (:func:`carried_writes`).  Nothing is held

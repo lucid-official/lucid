@@ -87,17 +87,12 @@ from lucid._types import _ModuleOutput
 from lucid.nn.module import Module as _Module
 
 if TYPE_CHECKING:
-    # The Tracer class lives in the `_C.engine.compile` sub-module.  Python
-    # 3.14 evaluates annotations lazily (PEP 649); the import is here for
-    # them and for the static type checker.
-    #
-    # The trailing imports below mirror the names served by the runtime
+    # The imports below mirror the names served by the runtime
     # ``__getattr__`` lazy loader: they exist purely so static tools
     # (type checkers, Griffe-based doc generation) see the full
     # ``__all__`` surface.  Runtime resolution still flows through
     # ``__getattr__`` to keep the heavy ``lucid.nn`` / ``lucid.autograd``
     # imports out of package init.
-    from lucid._C.engine.compile import Tracer as _C_Tracer
     from lucid.compile._entry.module import CompiledModule
     from lucid.compile._debug.diagnose import DiagnosisReport, OpInfo, diagnose
     from lucid.compile._entry.decode_step import compiled_decode_step
@@ -283,29 +278,19 @@ def load_compiled(path: str) -> object:
             f"{pkg_path!r} and {meta_path!r}."
         )
 
-    # Engine-level executable handle: its attributes are pybind11 objects, untyped at the Python
-    # boundary.  Narrowed by a small Protocol so the wrapper class stays type-checked.
-    class _ExecutableHandle(Protocol):
-        num_inputs: int
-        input_ids: list[int]
-        output_ids: list[int]
-        input_shapes: list[list[int]]
-        input_dtypes: list[str]
-
-    exe_raw = _C_engine.compile.load_executable(path)
-    if exe_raw is None:
+    exe = _C_engine.compile.load_executable(path)
+    if exe is None:
         raise RuntimeError(
             f"load_compiled: failed to deserialise {path!r} — likely an "
             "ABI / format-version mismatch.  Recompile the model from "
             "source."
         )
-    exe = cast(_ExecutableHandle, exe_raw)
 
     @final
     class _LoadedExecutable:
         """Thin wrapper that runs the deserialised executable."""
 
-        def __init__(self, exe: _ExecutableHandle) -> None:
+        def __init__(self, exe: _C_engine.compile.CompiledExecutable) -> None:
             self._exe = exe
             self.num_inputs = exe.num_inputs
             self.input_ids = list(exe.input_ids)
@@ -438,7 +423,7 @@ def _refuse_if_already_recording() -> None:
 @contextmanager
 def _tracing(
     watch: Iterable[object] = (), module: _Module | None = None, *, fold_constants: bool = False
-) -> Iterator[_C_Tracer]:
+) -> Iterator[_C_engine.compile.Tracer]:
     """Install a fresh :class:`Tracer` for the calling thread.
 
     Every op dispatched inside the ``with`` block enters its

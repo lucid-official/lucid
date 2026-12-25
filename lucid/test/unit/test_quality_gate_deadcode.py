@@ -146,27 +146,26 @@ def cube_root(x: TensorImpl) -> TensorImpl: ...
 def diag(x: TensorImpl) -> TensorImpl: ...
 def host_sync_count() -> int: ...
 
-class _nn_namespace:
+class nn:
+    '''Submodule ``lucid._C.engine.nn``.'''
     @staticmethod
     def bce_loss(x: TensorImpl) -> TensorImpl: ...
     @staticmethod
     def rotate(x: TensorImpl) -> TensorImpl: ...
-nn: _nn_namespace
 
-class _linalg_namespace:
+class linalg:
+    '''Submodule ``lucid._C.engine.linalg``.'''
     @staticmethod
     def solve(a: TensorImpl) -> TensorImpl: ...
     @staticmethod
     def lstsq(a: TensorImpl) -> TensorImpl: ...
-linalg: _linalg_namespace
 
-class _utils_tokenizer_namespace:
-    @staticmethod
-    def encode(s: str) -> list[int]: ...
-
-class _utils_namespace:
-    tokenizer: _utils_tokenizer_namespace
-utils: _utils_namespace
+class utils:
+    '''Submodule ``lucid._C.engine.utils``.'''
+    class tokenizer:
+        '''Submodule ``lucid._C.engine.utils.tokenizer``.'''
+        @staticmethod
+        def encode(s: str) -> list[int]: ...
 """
 
 # Each production file reaches the engine one way.  The look-alike only names

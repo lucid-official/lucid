@@ -45,7 +45,7 @@ import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, replace
-from typing import TYPE_CHECKING, Any, Protocol, cast, final
+from typing import TYPE_CHECKING, Any, final
 
 from lucid._C import engine as _C_engine
 from lucid.compile._core.bn_runstats import model_has_cumulative_bn
@@ -63,7 +63,6 @@ from lucid.compile._core.signature import TraceReads, tree_requires_grad
 from lucid.compile._core.signature_cache import SignatureCache
 
 if TYPE_CHECKING:
-    from lucid._C.engine.compile import Tracer as _C_Tracer
     from lucid._tensor.tensor import Tensor
     from lucid.compile._core.signature import CacheKey
     from lucid.nn.module import Module
@@ -89,14 +88,6 @@ def is_compiled_decode_tracing() -> bool:
     return bool(getattr(_tls, "tracing", False))
 
 
-class _ExecutableLike(Protocol):
-    """Surface of the pybind ``CompiledExecutable`` consumed here."""
-
-    input_ids: list[int]
-    output_ids: list[int]
-    num_inputs: int
-
-
 @final
 @dataclass(slots=True)
 class _DecodeEntry:
@@ -109,8 +100,8 @@ class _DecodeEntry:
     model).
     """
 
-    exe: object
-    external_feeds: dict[int, object]
+    exe: _C_engine.compile.CompiledExecutable
+    external_feeds: dict[int, _C_engine.TensorImpl]
     # Per ``exe.input_ids[i]``: 0 → input_ids arg, 1 → cache_position arg,
     # ("buf", slot) → the current cache buffer at flat slot (2*layer + {0:key,
     # 1:value}), None → a pinned param/constant in ``external_feeds``.
@@ -127,7 +118,7 @@ class _DecodeEntry:
     # Pre-built template of feed ``TensorImpl``s with static feeds already
     # populated, and index tables for dynamic argument / cache-buffer slots so
     # ``_run_decode_entry`` only patches dynamic slots per step.
-    feed_template: tuple[object, ...] = ()
+    feed_template: tuple[_C_engine.TensorImpl | None, ...] = ()
     ids_feed_indices: tuple[int, ...] = ()
     cp_feed_indices: tuple[int, ...] = ()
     key_buf_feeds: tuple[tuple[int, int], ...] = ()
@@ -186,7 +177,7 @@ def _trace_decode_step(
     adapter: Module,
     static_cache: StaticCache,
     snap: _CacheSnapshot,
-) -> tuple[_C_Tracer, Tensor] | None:
+) -> tuple[_C_engine.compile.Tracer, Tensor] | None:
     """Record ``forward_fn(*call)`` under ``recording`` and validate the output."""
     from lucid._tensor.tensor import Tensor
     from lucid.compile._core.buffer_writes import completes_on_raise
@@ -215,7 +206,7 @@ def _trace_decode_step(
 
 
 def _carry_writes(
-    tracer: _C_Tracer, adapter: Module, call: tuple[Tensor, Tensor]
+    tracer: _C_engine.compile.Tracer, adapter: Module, call: tuple[Tensor, Tensor]
 ) -> CarriedWrites | None:
     """What the executable must write back besides the cache buffers, or ``None``
     when the step has to run eagerly.
@@ -242,7 +233,7 @@ def _carry_writes(
 
 
 def _collect_cache_write_ids(
-    tracer: _C_Tracer,
+    tracer: _C_engine.compile.Tracer,
     out: Tensor,
     static_cache: StaticCache,
     orig_key: list[Tensor],
@@ -269,15 +260,15 @@ def _collect_cache_write_ids(
 
 
 def _build_decode_feed_plan(
-    exe: _ExecutableLike,
-    ext: dict[int, object],
+    exe: _C_engine.compile.CompiledExecutable,
+    ext: dict[int, _C_engine.TensorImpl],
     ids_impl: int,
     cp_impl: int,
     buf_slot: dict[int, int],
 ) -> (
     tuple[
         tuple[object, ...],
-        tuple[object, ...],
+        tuple[_C_engine.TensorImpl | None, ...],
         tuple[int, ...],
         tuple[int, ...],
         tuple[tuple[int, int], ...],
@@ -287,7 +278,7 @@ def _build_decode_feed_plan(
 ):
     """Build the static feed template and dynamic feed slot tables for ``exe``."""
     input_source: list[object] = []
-    feed_template: list[object] = []
+    feed_template: list[_C_engine.TensorImpl | None] = []
     ids_feed_indices: list[int] = []
     cp_feed_indices: list[int] = []
     key_buf_feeds: list[tuple[int, int]] = []
@@ -429,9 +420,12 @@ def _run_decode_entry(
         feed_impls[idx] = key_cache[layer]._impl
     for idx, layer in entry.val_buf_feeds:
         feed_impls[idx] = val_cache[layer]._impl
+    feeds = [impl for impl in feed_impls if impl is not None]
+    if len(feeds) != len(feed_impls):
+        raise RuntimeError("compiled_decode_step: a feed slot was left unfilled")
 
     t0 = time.perf_counter()
-    outs = cast(list[Any], _C_engine.compile.run_executable(entry.exe, feed_impls))
+    outs = _C_engine.compile.run_executable(entry.exe, feeds)
     entry.last_run_ms = (time.perf_counter() - t0) * 1000.0
     entry.n_hits += 1
 

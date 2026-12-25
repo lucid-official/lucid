@@ -169,12 +169,12 @@ class _VocabTokenizer(Tokenizer):
 class _FastVocabTokenizer(_VocabTokenizer):
     """Shared C++-backed lookup tokenizer state and persistence."""
 
-    _cpp: _C_engine.LookupTokenizer
+    _cpp: _C_engine.utils.tokenizer.LookupTokenizer
     _sync_cpp_specials: bool = False
 
     def _init_fast_vocab_tokenizer(
         self,
-        cpp_obj: _C_engine.LookupTokenizer,
+        cpp_obj: _C_engine.utils.tokenizer.LookupTokenizer,
         vocab: dict[str, int] | None = None,
         *,
         special_tokens: SpecialTokens | None = None,

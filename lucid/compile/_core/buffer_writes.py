@@ -44,7 +44,6 @@ from lucid.compile._core.bn_runstats import BnWriteback, bn_statistics_lost, bn_
 from lucid.compile._core.rebound_slots import REBOUND_MARK, Rebinding, SlotWatch
 
 if TYPE_CHECKING:
-    from lucid._C.engine.compile import Tracer as _C_Tracer
     from lucid.nn.module import Module
 
 _OUTSIDE = (
@@ -65,7 +64,7 @@ class UncarriedWrite(RuntimeError):
     """A traced call's write has nowhere to go in a compiled run (:func:`_why_uncarried`)."""
 
 
-def _written(tracer: _C_Tracer) -> list[tuple[int, _C_engine.TensorImpl]]:
+def _written(tracer: _C_engine.compile.Tracer) -> list[tuple[int, _C_engine.TensorImpl]]:
     """``(final id, impl)`` for each outside tensor the trace wrote in place."""
     return [(int(tid), impl) for tid, impl in tracer.outside_writes()]
 
@@ -79,7 +78,9 @@ def _lands_in_argument(
     return any(a is impl or (family != 0 and a.family_id() == family) for a in arguments)
 
 
-def _why_uncarried(tracer: _C_Tracer, arguments: Sequence[_C_engine.TensorImpl]) -> str | None:
+def _why_uncarried(
+    tracer: _C_engine.compile.Tracer, arguments: Sequence[_C_engine.TensorImpl]
+) -> str | None:
     """Why a compiled run cannot carry this trace's writes, or ``None`` if it can.
 
     A statistic counts as a write: a batch norm given its statistics as arguments
@@ -250,7 +251,9 @@ class TraceAnswer[T]:
     value: T
 
 
-def stood_as_the_call[T](tracer: _C_Tracer, model: Module, answer: T) -> TraceAnswer[T]:
+def stood_as_the_call[T](
+    tracer: _C_engine.compile.Tracer, model: Module, answer: T
+) -> TraceAnswer[T]:
     """The trace-time call's result as the call's, saying why it was not compiled.
 
     Parameters
@@ -275,7 +278,7 @@ def stood_as_the_call[T](tracer: _C_Tracer, model: Module, answer: T) -> TraceAn
     return TraceAnswer(answer)
 
 
-def complete_the_call(tracer: _C_Tracer, model: Module) -> None:
+def complete_the_call(tracer: _C_engine.compile.Tracer, model: Module) -> None:
     """Do what the trace-time call left undone, once it stands as the call.
 
     A traced batch norm leaves its running statistics alone and hands the new
@@ -297,7 +300,10 @@ def complete_the_call(tracer: _C_Tracer, model: Module) -> None:
 
 @contextmanager
 def completes_on_raise(
-    tracer: _C_Tracer, model: Module | None, *, reruns: tuple[type[BaseException], ...] = ()
+    tracer: _C_engine.compile.Tracer,
+    model: Module | None,
+    *,
+    reruns: tuple[type[BaseException], ...] = (),
 ) -> Iterator[None]:
     """Complete the traced call when the forward raises out of the entry point.
 
@@ -339,7 +345,7 @@ def completes_on_raise(
         raise
 
 
-def held_writes(tracer: _C_Tracer, *, stands: bool) -> HeldWrites:
+def held_writes(tracer: _C_engine.compile.Tracer, *, stands: bool) -> HeldWrites:
     """The tensors the call made, wrote from its inputs and Python still holds.
 
     Any of them marks the trace unsupported.  Their values are not changed, but
@@ -376,7 +382,7 @@ def held_writes(tracer: _C_Tracer, *, stands: bool) -> HeldWrites:
     return held
 
 
-def rebound_slots(tracer: _C_Tracer) -> Rebinding | None:
+def rebound_slots(tracer: _C_engine.compile.Tracer) -> Rebinding | None:
     """What the traced call rebound that a compiled run would get wrong, if anything.
 
     For an entry point that does not go through :func:`held_writes`.
@@ -395,7 +401,7 @@ def rebound_slots(tracer: _C_Tracer) -> Rebinding | None:
     return None if watch is None else watch.rebound(tracer)
 
 
-def _put_back(tracer: _C_Tracer, held: Sequence[_HeldWrite]) -> None:
+def _put_back(tracer: _C_engine.compile.Tracer, held: Sequence[_HeldWrite]) -> None:
     """Undo the trace-time call's writes that whatever runs next applies itself."""
     for impl, before, _after in held:
         impl.copy_from(before)
@@ -461,7 +467,10 @@ def eager_rerun() -> Iterator[None]:
 
 
 def require_outside_writes(
-    tracer: _C_Tracer, arguments: Sequence[_C_engine.TensorImpl], caller: str, held: HeldWrites
+    tracer: _C_engine.compile.Tracer,
+    arguments: Sequence[_C_engine.TensorImpl],
+    caller: str,
+    held: HeldWrites,
 ) -> tuple[list[int], list[_C_engine.TensorImpl]]:
     """Put the written tensors back; return their ids and impls or raise.
 
@@ -500,7 +509,10 @@ def require_outside_writes(
 
 
 def carried_writes(
-    tracer: _C_Tracer, model: Module, arguments: Sequence[_C_engine.TensorImpl], held: HeldWrites
+    tracer: _C_engine.compile.Tracer,
+    model: Module,
+    arguments: Sequence[_C_engine.TensorImpl],
+    held: HeldWrites,
 ) -> CarriedWrites | str:
     """Put the written tensors back; return everything the executable must carry.
 
@@ -558,7 +570,7 @@ def write_back(targets: list[object], values: list[object]) -> None:
         dst.copy_from(src)
 
 
-def refuse(tracer: _C_Tracer, held: Sequence[_HeldWrite] = ()) -> None:
+def refuse(tracer: _C_engine.compile.Tracer, held: Sequence[_HeldWrite] = ()) -> None:
     """Put the written tensors back and mark the trace unsupported if any were.
 
     For the entry points that do not write back: running eager is right, and

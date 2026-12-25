@@ -14,7 +14,9 @@ emitter either handles the open axis or is refused by name.
 
 import dataclasses
 from collections.abc import Iterator, Sequence
-from typing import NamedTuple, Protocol, overload, override
+from typing import NamedTuple, overload, override
+
+from lucid._C import engine as _C_engine
 
 __all__ = ["Dims", "Flexibility", "GuardedOp", "ShapeNotFlexible", "compare", "flex", "plan_probes"]
 
@@ -251,7 +253,7 @@ class Flexibility:
         ]
 
 
-def signature(graph: _Graph) -> list[tuple[str, tuple[int, ...]]]:
+def signature(graph: _C_engine.compile.TraceGraph) -> list[tuple[str, tuple[int, ...]]]:
     """A traced graph's operation names and result ids, in order.
 
     Two traces of the same model at the same shape that disagree here are
@@ -502,7 +504,7 @@ class GuardedOp:
 
     __slots__ = ("attrs", "name", "outputs")
 
-    def __init__(self, op: _Traced, varying: dict[int, set[int]]) -> None:
+    def __init__(self, op: _C_engine.compile.OpNode, varying: dict[int, set[int]]) -> None:
         self.name = str(op.name)
         self.attrs = op.attrs
         self.outputs = [
@@ -513,26 +515,7 @@ class GuardedOp:
         ]
 
 
-class _TracedValue(Protocol):
-    id: int
-    shape: Sequence[int]
-    dtype: object
-
-
-class _Traced(Protocol):
-    name: str
-    attrs: dict[str, object]
-
-    @property
-    def outputs(self) -> Sequence[_TracedValue]: ...
-
-
-class _Graph(Protocol):
-    @property
-    def ops(self) -> Sequence[_Traced]: ...
-
-
-def same_graph(found: Flexibility, graph: _Graph, input_id: int) -> bool:
+def same_graph(found: Flexibility, graph: _C_engine.compile.TraceGraph, input_id: int) -> bool:
     """Whether ``graph`` is the one the probes traced, value for value.
 
     Parameters

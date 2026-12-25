@@ -1,13 +1,14 @@
 """Regression tests for ``lucid._C.engine`` stub introspection and 1:1 parity (LCD-220).
 
 Verifies that ``tools/gen_pyi.py`` introspects bound classes, methods,
-properties (including setters), sub-namespaces, constants, and functions
+properties (including setters), submodules, constants, and functions
 directly from ``lucid._C.engine``, and that ``tools/check_stubs.py``'s
 :func:`engine_drift` catches both missing runtime bindings and phantom
 stub entries.
 """
 
 import ast
+import types
 from pathlib import Path
 
 from lucid._C import engine as _C_engine
@@ -42,18 +43,16 @@ def test_generator_next_uint32x4_and_counter_setter_stubbed() -> None:
 
 
 def test_all_runtime_classes_present_and_phantoms_absent() -> None:
-    """Every bound class in ``lucid._C.engine`` is stubbed and legacy phantoms are gone."""
-    from tools.check_stubs import _collect_runtime_classes
-
+    """The stub's top-level classes are the engine's classes and submodules."""
     stub_text = _ENGINE_STUB.read_text(encoding="utf-8")
     tree = ast.parse(stub_text)
-    stub_classes = {
-        n.name: n
-        for n in tree.body
-        if isinstance(n, ast.ClassDef) and not n.name.endswith("_namespace")
+    stub_classes = {n.name: n for n in tree.body if isinstance(n, ast.ClassDef)}
+    at_runtime = {
+        k
+        for k in dir(_C_engine)
+        if not k.startswith("__") and isinstance(getattr(_C_engine, k), (type, types.ModuleType))
     }
-    runtime_classes = _collect_runtime_classes(_C_engine)
-    assert set(stub_classes) == set(runtime_classes)
+    assert set(stub_classes) == at_runtime
 
     assert "_EngineOptimizer" not in stub_classes
     assert "Optimizer" in stub_classes

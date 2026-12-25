@@ -34,7 +34,6 @@ from lucid.autograd._grad_mode import enable_grad, no_grad
 from lucid.compile._core.fallback import _fallback_notice
 
 if TYPE_CHECKING:
-    from lucid._C.engine.compile import Tracer as _C_Tracer
     from lucid._factories._generator import _StreamState
     from lucid.compile._core.rebound_slots import SlotWatch
     from lucid.nn.module import Module
@@ -171,7 +170,7 @@ class CompileAttempt:
         _restore_stream_states(self._streams)
 
 
-def _scan_retained_values(tracer: _C_Tracer) -> None:
+def _scan_retained_values(tracer: _C_engine.compile.Tracer) -> None:
     """Mark ``tracer`` unsupported if any traced tensor has hooks or ``retains_grad``.
 
     Checked against ``tracer.retained_values`` (every op output recorded during
@@ -203,7 +202,7 @@ def recording(
     *,
     fold_constants: bool = False,
     grad_mode: bool | None = None,
-) -> Iterator[_C_Tracer]:
+) -> Iterator[_C_engine.compile.Tracer]:
     """Record a trace in the caller's grad mode (or ``grad_mode`` if specified).
 
     On normal exit of the ``with`` block, scans ``tracer.retained_values`` for

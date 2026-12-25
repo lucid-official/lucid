@@ -28,25 +28,19 @@ EnginePath = tuple[str, ...]  # attributes below the engine module; () is the mo
 
 def stub_functions(stub: str) -> set[str]:
     """The stub's functions as dotted names; ``gen_pyi`` renders a submodule
-    ``nn`` as ``class _nn_namespace`` plus ``nn: _nn_namespace``."""
-    tree = ast.parse(stub)
-    classes = {n.name: n for n in tree.body if isinstance(n, ast.ClassDef)}
+    ``nn`` as a ``class nn`` whose docstring starts with ``Submodule``."""
     found: set[str] = set()
 
     def walk(body: list[ast.stmt], prefix: str) -> None:
         for node in body:
             if isinstance(node, ast.FunctionDef):
                 found.add(prefix + node.name)
-            elif (
-                isinstance(node, ast.AnnAssign)
-                and isinstance(node.target, ast.Name)
-                and isinstance(node.annotation, ast.Name)
-                and node.annotation.id.endswith("_namespace")
-                and node.annotation.id in classes
+            elif isinstance(node, ast.ClassDef) and (ast.get_docstring(node) or "").startswith(
+                "Submodule "
             ):
-                walk(classes[node.annotation.id].body, f"{prefix}{node.target.id}.")
+                walk(node.body, f"{prefix}{node.name}.")
 
-    walk(tree.body, "")
+    walk(ast.parse(stub).body, "")
     return found
 
 
@@ -178,7 +172,7 @@ class EngineBindingsCollector(Collector):
 
     @override
     def version(self) -> str:
-        return "1"
+        return "2"
 
     @override
     def collect(self, scope: Scope) -> Counts:

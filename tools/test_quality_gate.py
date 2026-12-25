@@ -270,10 +270,10 @@ ENGINE_STUB = """\
 def cube(x: int) -> int: ...
 def cube_root(x: int) -> int: ...
 
-class _nn_namespace:
+class nn:
+    '''Submodule ``lucid._C.engine.nn``.'''
     @staticmethod
     def bce_loss(x: int) -> int: ...
-nn: _nn_namespace
 """
 
 ENGINE_USER = """\
@@ -855,7 +855,9 @@ def test_a_whole_docstring_beside_imports_is_logic_and_a_docstring_alone_is_kept
 
 def test_a_decorator_span_is_not_an_import_header(tmp_path: Path) -> None:
     text = (
-        "@register(\n" + "".join(f'    key_{i}="value_{i}",\n' for i in range(8)) + ")\nclass A: ...\n"
+        "@register(\n"
+        + "".join(f'    key_{i}="value_{i}",\n' for i in range(8))
+        + ")\nclass A: ...\n"
     )
     assert not _covers(tmp_path, _twins(text), ("a.py", 1, 10))
 
@@ -896,7 +898,9 @@ def test_jscpd_does_not_count_a_shared_import_header_but_counts_shared_logic(
     root = tmp_path / "repo"
     (root / "lucid").mkdir(parents=True)
     (root / "tools").mkdir()
-    imports = "".join(f"from lucid.models.family_{i} import check_{i}, helper_{i}\n" for i in range(12))
+    imports = "".join(
+        f"from lucid.models.family_{i} import check_{i}, helper_{i}\n" for i in range(12)
+    )
     (root / "lucid" / "a.py").write_text(imports + "\n\nDATA_A = 1\n")
     (root / "lucid" / "b.py").write_text(imports + "\n\nDATA_B = 2\n")
     git(root, "init", "-q", "-b", "main")

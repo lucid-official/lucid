@@ -31,20 +31,6 @@ def _run_gen_pyi_to_tempdir() -> dict[str, str]:
     }
 
 
-def _collect_runtime_classes(mod: object) -> dict[str, type]:
-    """Collect bound classes from *engine* and its non-``compile`` submodules."""
-    classes: dict[str, type] = {}
-    for k in sorted(dir(mod)):
-        if k.startswith("__") or k == "compile":
-            continue
-        val = getattr(mod, k)
-        if isinstance(val, type):
-            classes[k] = val
-        elif isinstance(val, types.ModuleType):
-            classes.update(_collect_runtime_classes(val))
-    return classes
-
-
 def _stub_class_member_names(cls_node: ast.ClassDef) -> set[str]:
     names: set[str] = set()
     for node in cls_node.body:
@@ -183,72 +169,77 @@ def _class_member_drift(qual: str, cls_node: ast.ClassDef, cls: type) -> list[st
     return problems
 
 
-def _top_level_binding_drift(tree: ast.Module, engine: object) -> list[str]:
+def _is_submodule(node: ast.ClassDef) -> bool:
+    """True for the class ``gen_pyi`` renders an engine submodule as."""
+    return (ast.get_docstring(node) or "").startswith("Submodule ")
+
+
+def _class_drift(prefix: str, body: list[ast.stmt], module: object) -> list[str]:
+    """The stub's classes against *module*'s: names, members, then submodules."""
+    stubbed = {n.name: n for n in body if isinstance(n, ast.ClassDef)}
+    have = {
+        k: v
+        for k in dir(module)
+        if not k.startswith("__") and isinstance(v := getattr(module, k), (type, types.ModuleType))
+    }
+    problems = [
+        f"{prefix}{c}: in the stub, not in the engine" for c in sorted(stubbed.keys() - have)
+    ]
+    problems += [
+        f"{prefix}{c}: in the engine, not in the stub" for c in sorted(have.keys() - stubbed)
+    ]
+    for name in sorted(stubbed.keys() & have.keys()):
+        node, value = stubbed[name], have[name]
+        if _is_submodule(node) != isinstance(value, types.ModuleType):
+            problems.append(f"{prefix}{name}: a module on one side, a class on the other")
+        elif isinstance(value, types.ModuleType):
+            problems += _module_drift(f"{prefix}{name}.", node.body, value)
+        else:
+            problems += _class_member_drift(f"{prefix}{name}", node, value)
+    return problems
+
+
+def _module_drift(prefix: str, body: list[ast.stmt], module: object) -> list[str]:
+    """Every disagreement between a stub body and the engine module it describes."""
     from tools.gen_pyi import SKIP_PRIVATE_ENGINE_FNS
 
-    have_fns = {
-        k
-        for k in dir(engine)
-        if not k.startswith("__")
-        and k not in SKIP_PRIVATE_ENGINE_FNS
-        and not isinstance(getattr(engine, k), (type, types.ModuleType))
-        and callable(getattr(engine, k))
+    values = {
+        k: getattr(module, k)
+        for k in dir(module)
+        if not k.startswith("__") and not isinstance(getattr(module, k), (type, types.ModuleType))
     }
+    have_fns = {k for k, v in values.items() if callable(v)}
+    have_consts = values.keys() - have_fns
+    have_fns -= SKIP_PRIVATE_ENGINE_FNS
+
     stub_fns: dict[str, list[ast.FunctionDef]] = {}
-    for node in tree.body:
+    for node in body:
         if isinstance(node, ast.FunctionDef):
             stub_fns.setdefault(node.name, []).append(node)
-
-    problems = [f"{fn}: in the stub, not in the engine" for fn in sorted(set(stub_fns) - have_fns)]
-    problems += [f"{fn}: in the engine, not in the stub" for fn in sorted(have_fns - set(stub_fns))]
-    for fn in sorted(set(stub_fns) & have_fns):
-        problems += _check_callable_params(
-            fn, fn, stub_fns[fn], getattr(engine, fn), is_method=False
-        )
-
-    have_consts = {
-        k
-        for k in dir(engine)
-        if not k.startswith("__")
-        and not isinstance(getattr(engine, k), (type, types.ModuleType))
-        and not callable(getattr(engine, k))
-    }
     stub_consts = {
         node.target.id
-        for node in tree.body
-        if isinstance(node, ast.AnnAssign)
-        and isinstance(node.target, ast.Name)
-        and not (
-            isinstance(node.annotation, ast.Name) and node.annotation.id.endswith("_namespace")
-        )
+        for node in body
+        if isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name)
     }
-    problems += [f"{c}: in the stub, not in the engine" for c in sorted(stub_consts - have_consts)]
-    problems += [f"{c}: in the engine, not in the stub" for c in sorted(have_consts - stub_consts)]
+
+    problems = _class_drift(prefix, body, module)
+    for kind_stub, kind_have in ((set(stub_fns), have_fns), (stub_consts, have_consts)):
+        problems += [
+            f"{prefix}{n}: in the stub, not in the engine" for n in sorted(kind_stub - kind_have)
+        ]
+        problems += [
+            f"{prefix}{n}: in the engine, not in the stub" for n in sorted(kind_have - kind_stub)
+        ]
+    for name in sorted(set(stub_fns) & have_fns):
+        problems += _check_callable_params(
+            prefix + name, name, stub_fns[name], values[name], is_method=False
+        )
     return problems
 
 
 def engine_drift(stub: str, engine: object) -> list[str]:
     """Verify 1:1 parity between ``lucid._C.engine`` and ``engine.pyi``."""
-    tree = ast.parse(stub)
-    stub_classes = {
-        n.name: n
-        for n in tree.body
-        if isinstance(n, ast.ClassDef) and not n.name.endswith("_namespace")
-    }
-    runtime_classes = _collect_runtime_classes(engine)
-
-    problems = [
-        f"{c}: in the stub, not in the engine"
-        for c in sorted(set(stub_classes) - set(runtime_classes))
-    ]
-    problems += [
-        f"{c}: in the engine, not in the stub"
-        for c in sorted(set(runtime_classes) - set(stub_classes))
-    ]
-    for cname in sorted(set(stub_classes) & set(runtime_classes)):
-        problems += _class_member_drift(cname, stub_classes[cname], runtime_classes[cname])
-    problems += _top_level_binding_drift(tree, engine)
-    return problems
+    return _module_drift("", ast.parse(stub).body, engine)
 
 
 def _report_drift(label: str, items: list[str], hint: str) -> bool:
@@ -320,14 +311,6 @@ def main() -> int:
         stub_ns.class_drift(generated["lucid/_tensor/tensor.pyi"], Tensor, tensor_method_params),
         "Tensor stub(s) disagree with the runtime class.\n"
         "  Fix _TENSOR_HEADER / python_only in tools/gen_pyi.py, then regenerate.",
-    ):
-        return 1
-
-    if _report_drift(
-        "NAMESPACE",
-        stub_ns.namespace_drift(generated["lucid/_C/engine.pyi"], _C_engine),
-        "engine sub-namespace stub(s) disagree with the loaded engine.\n"
-        "  Regenerate with `python tools/gen_pyi.py`.",
     ):
         return 1
 
