@@ -648,8 +648,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - A complex `masked_fill` value tensor, complex bounds of `hardtanh_` and `rrelu`, a complex number scattered through an empty index, and `softplus` on a bool tensor answer or refuse as the reference does (LCD-1174)
 
-- type the source list in check_source_rules (LCD-841-B1)
-
 ### Added
 
 - `sigmoid` and `silu` take complex64 and complex128 (Metal: complex64), with gradients. `sigmoid` stays finite for a large real part of either sign (LCD-1150).
@@ -793,8 +791,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `lucid.lerp`, `Tensor.lerp` and `lerp_` take complex tensors, on CPU and Metal, with a real or complex number as the weight or a complex weight tensor. The form is chosen by the weight's magnitude, and the gradient conjugates the coefficient (LCD-1079).
 
-- check H2, H8, H9, S7-S9, T-XFAIL and more (LCD-841-B1)
-
 ### Performance
 
 - `max_pool{1,2,3}d` with a dilation or `return_indices=True` runs in one engine kernel instead of a composite of windows. On an M4 Max the forward of a dilated 2-D pool goes from 36.7 to 0.37 ms on Metal and from 35.6 to 1.4 ms on the CPU; with indices the CPU goes from 55.6 to 3.1 ms (LCD-1164).
@@ -866,6 +862,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Tooling
 
+- The commit gate checks nine more rules: H2, H8, H9, S7, S8, S9, strict `xfail` pins, out-of-scope names, and the docs site's wording. H6 also sees the other GPU vendor's name inside an identifier. Sites that predate a check are dated exemptions, and one that no longer matches anything fails (LCD-841).
 - The phase gate's `core:rest` job spends much less time in two test files. Tests that collect garbage in loops freeze the heap that predates their module, and each rules-audit control mutation runs only the test it names. The job's limit is 80 minutes, up from 60 (LCD-1178).
 
 - `tools/bench_vs_ref.py`: a Lucid-versus-reference benchmark for the performance gates (`python -m tools.bench_vs_ref`). It times four model workloads (ResNet-18 train step, GPT-2-small-shape train step, ViT-B/16 inference, a small GPT) and the conv2d, batch_norm, matmul, scaled-dot-product attention, layer_norm, softmax, reduction and strided-argmax micro workloads on `cpu` and `metal`, each framework in a fresh process, three rounds alternating who goes first, reporting the median of the round medians with the machine load. The table is sorted by ratio with cells over 1.5x flagged; `--json` saves a run and `--compare BASELINE` exits non-zero when a cell got more than `--threshold` worse (judged by ratio, so the reference's own drift cancels). Without the reference installed it prints Lucid's times alone and exits 0 (LCD-1143).
