@@ -61,12 +61,7 @@ class SigmoidEmitter final : public OpEmitter {
 public:
     std::string_view op_name() const override { return "sigmoid"; }
     bool emit(BuilderContext& ctx, const OpNode& node) override {
-        return emit_unary(ctx, node, [](MPSGraph* g, MPSGraphTensor* x) -> MPSGraphTensor* {
-            // Declined for complex64 so it runs eagerly: the eager kernel picks the form of
-            // the quotient by the sign of the real part, and one MPSGraph primitive is inf / inf
-            // at a large one (as its complex tanh is).
-            if (x.dataType == MPSDataTypeComplexFloat32)
-                return nil;
+        return emit_unary(ctx, node, [](MPSGraph* g, MPSGraphTensor* x) {
             return [g sigmoidWithTensor:x name:@"sigmoid"];
         });
     }
