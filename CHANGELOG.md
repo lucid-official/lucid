@@ -865,6 +865,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `l1_loss`, `mse_loss` with a weight, `smooth_l1_loss` with `beta=0`, `poisson_nll_loss`, `gaussian_nll_loss` with a tensor `var` and the triplet margin losses take a complex pair, as the reference does. A complex `mse_loss` without a weight and `smooth_l1_loss` with `beta > 0` raise `NotImplementedError`, where they raised `TypeError` (LCD-667).
 
+- nextafter on half dtypes; refuse bfloat16 complex
+
 ### Performance
 
 - CPU max and average pool backwards run in parallel, and the max pool forward picks the winner of a small window without branching. Values, indices and gradients are bit-identical to before. On an M4 Max, forward plus backward goes from 7.6 to 1.5 ms for a 3x3 average pool and from 3.8 to 1.9 ms for a 3x3 max pool (LCD-1183).

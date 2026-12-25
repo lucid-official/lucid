@@ -1,6 +1,8 @@
 // lucid/_C/ops/utils/Nextafter.cpp
 //
-// IEEE-754 next-representable-float computation.  Two paths:
+// IEEE-754 next-representable-float computation.  Three paths:
+//   * Half (F16 / BF16, CPU and GPU): an integer step on the uint16 bit
+//     pattern (:func:`next_half_bits`), no round trip through float.
 //   * CPU (F32 or F64): per-element std::nextafter loop.
 //   * GPU (F32 only): pure MLX bit-manipulation pipeline using view()
 //     to reinterpret the float32 buffer as int32, applying the
@@ -62,6 +64,81 @@ template <typename T>
 void run_nextafter(const T* a, const T* b, T* dst, std::size_t n) {
     for (std::size_t i = 0; i < n; ++i)
         dst[i] = std::nextafter(a[i], b[i]);
+}
+
+// The bit layout of a half format: its +inf pattern and what a NaN operand
+// becomes.  float16 keeps the payload of one NaN operand and quiets it: a
+// signalling NaN goes before a quiet one, ``a`` before ``b`` among equals.
+// bfloat16 answers the canonical quiet NaN.  Both are the reference's,
+// measured.
+constexpr std::uint16_t kF16Inf = 0x7C00;
+constexpr std::uint16_t kF16Quiet = 0x0200;
+constexpr std::uint16_t kBF16Inf = 0x7F80;
+constexpr std::uint16_t kBF16Nan = 0x7FC0;
+constexpr std::uint16_t kHalfSign = 0x8000;
+constexpr std::uint16_t kHalfMagnitude = 0x7FFF;
+
+// The next half value after ``x`` toward ``y``, on bit patterns.
+std::uint16_t next_half_bits(std::uint16_t x, std::uint16_t y, bool bf16) {
+    const std::uint16_t inf = bf16 ? kBF16Inf : kF16Inf;
+    const std::uint16_t xa = x & kHalfMagnitude;
+    const std::uint16_t ya = y & kHalfMagnitude;
+    if (xa > inf || ya > inf) {
+        if (bf16)
+            return kBF16Nan;
+        const bool x_signals = xa > inf && (x & kF16Quiet) == 0;
+        const bool y_signals = ya > inf && (y & kF16Quiet) == 0;
+        const bool take_x = x_signals || (!y_signals && xa > inf);
+        return static_cast<std::uint16_t>((take_x ? x : y) | kF16Quiet);
+    }
+    // Equal values, a pair of zeros included, answer ``y`` and so its sign.
+    if (x == y || (xa | ya) == 0)
+        return y;
+    // Off zero: the smallest subnormal with the sign of ``y``.
+    if (xa == 0)
+        return static_cast<std::uint16_t>((y & kHalfSign) | 1);
+    // Away from zero only when ``y`` is farther out on ``x``'s side.
+    const bool outward = (x & kHalfSign) == (y & kHalfSign) && xa < ya;
+    return static_cast<std::uint16_t>(outward ? x + 1 : x - 1);
+}
+
+void run_nextafter_half(
+    const std::uint16_t* a, const std::uint16_t* b, std::uint16_t* dst, std::size_t n, bool bf16) {
+    for (std::size_t i = 0; i < n; ++i)
+        dst[i] = next_half_bits(a[i], b[i], bf16);
+}
+
+// ``next_half_bits`` as an MLX graph over uint16 views of the operands.
+GpuStorage nextafter_gpu_half(const GpuStorage& a, const GpuStorage& b, Dtype dt) {
+    namespace mx = ::mlx::core;
+    const bool bf16 = dt == Dtype::BF16;
+    auto u16 = [](std::uint16_t v) { return mx::array(static_cast<int>(v), mx::uint16); };
+
+    auto x = mx::view(*a.arr, mx::uint16);
+    auto y = mx::view(*b.arr, mx::uint16);
+    auto xa = mx::bitwise_and(x, u16(kHalfMagnitude));
+    auto ya = mx::bitwise_and(y, u16(kHalfMagnitude));
+    auto x_sign = mx::bitwise_and(x, u16(kHalfSign));
+    auto y_sign = mx::bitwise_and(y, u16(kHalfSign));
+
+    auto outward = mx::logical_and(mx::equal(x_sign, y_sign), mx::less(xa, ya));
+    auto step = mx::where(outward, mx::add(x, u16(1)), mx::subtract(x, u16(1)));
+    step = mx::where(mx::equal(xa, u16(0)), mx::bitwise_or(y_sign, u16(1)), step);
+    auto same = mx::logical_or(mx::equal(x, y), mx::equal(mx::bitwise_or(xa, ya), u16(0)));
+    step = mx::where(same, y, step);
+
+    const auto inf = u16(bf16 ? kBF16Inf : kF16Inf);
+    auto x_nan = mx::greater(xa, inf);
+    auto any_nan = mx::logical_or(x_nan, mx::greater(ya, inf));
+    auto quiet_bit = u16(kF16Quiet);
+    auto y_nan = mx::greater(ya, inf);
+    auto x_signals = mx::logical_and(x_nan, mx::equal(mx::bitwise_and(x, quiet_bit), u16(0)));
+    auto y_signals = mx::logical_and(y_nan, mx::equal(mx::bitwise_and(y, quiet_bit), u16(0)));
+    auto take_x = mx::logical_or(x_signals, mx::logical_and(mx::logical_not(y_signals), x_nan));
+    auto nan = bf16 ? u16(kBF16Nan) : mx::bitwise_or(mx::where(take_x, x, y), quiet_bit);
+    step = mx::where(any_nan, nan, step);
+
+    return gpu::wrap_mlx_array(mx::view(step, gpu::to_mlx_dtype(dt)), dt);
 }
 
 // Engine-side IEEE-754 next-toward-b for F32 on Metal/MLX.  The algorithm
@@ -136,8 +213,8 @@ TensorImplPtr nextafter_op(const TensorImplPtr& a_in, const TensorImplPtr& b_in)
     check_schema_dtype(NextafterBackward::schema_v1, a_in->dtype());
 
     auto [a, b] = detail::align_binary_devices(a_in, b_in, "nextafter");
-    if (a->dtype() != Dtype::F32 && a->dtype() != Dtype::F64)
-        ErrorBuilder("nextafter").fail("dtype must be F32 or F64");
+    if (!is_floating_point(a->dtype()))
+        ErrorBuilder("nextafter").fail("dtype must be floating-point");
 
     // Broadcast like every other elementwise op.  Only materialised when
     // the shapes actually differ, so a same-shape call — which is every
@@ -161,12 +238,13 @@ TensorImplPtr nextafter_op(const TensorImplPtr& a_in, const TensorImplPtr& b_in)
         return result;
     }
 
-    // Metal/F32 fast path: bit-twiddle on MLX, no CPU round-trip.
-    if (a->device() == Device::GPU && a->dtype() == Dtype::F32) {
+    // Metal fast path: bit-twiddle on MLX, no CPU round-trip.
+    if (a->device() == Device::GPU && metal_holds(a->dtype())) {
         const auto& ga = std::get<GpuStorage>(a->storage());
         const auto& gb = std::get<GpuStorage>(b->storage());
-        auto result =
-            fresh(Storage{nextafter_gpu_f32(ga, gb)}, a->shape(), a->dtype(), Device::GPU);
+        auto out = is_half_float(a->dtype()) ? nextafter_gpu_half(ga, gb, a->dtype())
+                                             : nextafter_gpu_f32(ga, gb);
+        auto result = fresh(Storage{std::move(out)}, a->shape(), a->dtype(), Device::GPU);
         // ``wire_autograd`` also records the op's operands on an active trace;
         // without that ``lucid.compile`` sees no inputs and refuses the graph.
         kernel::NaryKernel<NextafterBackward, 2>::wire_autograd(
@@ -184,6 +262,11 @@ TensorImplPtr nextafter_op(const TensorImplPtr& a_in, const TensorImplPtr& b_in)
         run_nextafter(reinterpret_cast<const float*>(ca.ptr.get()),
                       reinterpret_cast<const float*>(cb.ptr.get()),
                       reinterpret_cast<float*>(out.ptr.get()), n);
+    } else if (is_half_float(a->dtype())) {
+        run_nextafter_half(reinterpret_cast<const std::uint16_t*>(ca.ptr.get()),
+                           reinterpret_cast<const std::uint16_t*>(cb.ptr.get()),
+                           reinterpret_cast<std::uint16_t*>(out.ptr.get()), n,
+                           a->dtype() == Dtype::BF16);
     } else {
         run_nextafter(reinterpret_cast<const double*>(ca.ptr.get()),
                       reinterpret_cast<const double*>(cb.ptr.get()),
@@ -199,8 +282,7 @@ TensorImplPtr nextafter_op(const TensorImplPtr& a_in, const TensorImplPtr& b_in)
 
 // The reference's ``nextafter`` has a kernel for floats only: a bool or an integer
 // raises ``NotImplementedError`` (measured, LCD-1026), and a complex has no
-// kernel either.  Half floats are answered there and refused here ("dtype must
-// be F32 or F64"): that is the access side, not a refusal this schema declares.
+// kernel either.
 const OpSchema NextafterBackward::schema_v1 =
     OpSchema{"nextafter", 1, AmpPolicy::KeepInput, true}.refusing(
         kBoolAndSignedIntegers | dtype_bit(Dtype::C64) | dtype_bit(Dtype::C128),
