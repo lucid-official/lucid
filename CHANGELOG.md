@@ -652,7 +652,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - A complex `masked_fill` value tensor, complex bounds of `hardtanh_` and `rrelu`, a complex number scattered through an empty index, and `softplus` on a bool tensor answer or refuse as the reference does (LCD-1174)
 
-- name engine classes where the engine has them
+- The type stub of the engine names every class at the path the built engine has it. `engine.compile` and `engine.coreml` classes are real types to a type checker, and `inspect.signature` and `typing.get_type_hints` work across `lucid.compile` and `lucid.coreml` (LCD-1186).
 
 ### Added
 
@@ -797,9 +797,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `lucid.lerp`, `Tensor.lerp` and `lerp_` take complex tensors, on CPU and Metal, with a real or complex number as the weight or a complex weight tensor. The form is chosen by the weight's magnitude, and the gradient conjugates the coefficient (LCD-1079).
 
-- answer complex conv, fold, bilinear and rms_norm (LCD-667)
+- `var`, `std`, `var_mean`, `std_mean`, `logaddexp`, `logsumexp`, `logcumsumexp`, and in `nn.functional` `conv1d` to `conv3d`, `conv_transpose1d` to `conv_transpose3d`, `bilinear`, `fold`, `unfold` and `rms_norm` take complex64 and complex128 (Metal: complex64), with gradients (LCD-667).
 
-- answer complex var, logsumexp and regression losses (LCD-667)
+- `l1_loss`, `mse_loss` with a weight, `smooth_l1_loss` with `beta=0`, `poisson_nll_loss`, `gaussian_nll_loss` with a tensor `var` and the triplet margin losses take a complex pair, as the reference does. A complex `mse_loss` without a weight and `smooth_l1_loss` with `beta > 0` raise `NotImplementedError`, where they raised `TypeError` (LCD-667).
 
 ### Performance
 
