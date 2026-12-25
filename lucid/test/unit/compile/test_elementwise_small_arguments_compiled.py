@@ -74,17 +74,11 @@ _Fn = Callable[[lucid.Tensor], lucid.Tensor]
 @dataclass(frozen=True)
 class _Case:
     fn: _Fn
-    # Where the gradient is compared; the reason stands beside each narrowing.
-    grad_at: Callable[[float], bool] = lambda x: True
     # Absolute slack on the value, as a multiple of eps * |x|.
     value_slack: float = 0.0
     # Absolute slack on the gradient, as a multiple of eps: a derivative such
     # as 1 - y^2 carries the rounding of y.
     grad_slack: float = 4.0
-
-
-def _finite(x: float) -> bool:
-    return math.isfinite(x)
 
 
 # Keyed by emitter name, then by public functions that lower to several ops.
@@ -142,11 +136,9 @@ _CASES: dict[str, _Case] = {
     "celu": _Case(F.celu),
     # x - tanh(x) cancels, so one rounding of tanh(x) is all of a small answer.
     "tanhshrink": _Case(F.tanhshrink, value_slack=2.0),
-    # The gradients of the next three differ from eager's at the ends of their
-    # domain and at NaN (their recorded recipes, not an emitter).
-    "asinh": _Case(lucid.asinh, grad_at=_finite),
-    "acosh": _Case(lucid.acosh, grad_at=lambda x: x > 1.0),
-    "atanh": _Case(lucid.atanh, grad_at=lambda x: abs(x) < 1.0),
+    "asinh": _Case(lucid.asinh),
+    "acosh": _Case(lucid.acosh),
+    "atanh": _Case(lucid.atanh),
 }
 
 # Emitters with no case, each with why.
@@ -260,9 +252,8 @@ def test_compiled_gradient_is_eagers_at_small_arguments(
     name: str, dtype: _Dtype, device_gpu_only: str
 ) -> None:
     case = _CASES[name]
-    points = [p for p in _POINTS if case.grad_at(p)]
-    x = lucid.tensor(points, dtype=getattr(lucid, dtype.name), device=device_gpu_only)
-    ones = lucid.ones(len(points), dtype=x.dtype, device=device_gpu_only)
+    x = lucid.tensor(_POINTS, dtype=getattr(lucid, dtype.name), device=device_gpu_only)
+    ones = lucid.ones(len(_POINTS), dtype=x.dtype, device=device_gpu_only)
 
     eager = _Holds(x.clone(), case.fn)
     _weighted_sum(eager(ones), ones).backward()
@@ -303,3 +294,137 @@ def test_compiled_tanh_stays_within_one_and_keeps_the_sign_of_zero(
         got = compiled(x).tolist()
     assert max(abs(v) for v in got) <= 1.0
     assert [math.copysign(1.0, v) for v in got[-2:]] == [1.0, -1.0]
+
+
+# ── the ends of a domain (LCD-1197) ─────────────────────────────────────────────
+
+_NEXT = 2.0**-10  # one step a float16 still tells from 1
+_EDGES = (
+    math.nan,
+    math.inf,
+    -math.inf,
+    0.0,
+    -0.0,
+    *(sign * m for m in (1.0, 1.0 + _NEXT, 1.0 - _NEXT, 2.0) for sign in (1.0, -1.0)),
+)
+
+_EDGE_FNS: dict[str, _Fn] = {
+    "asinh": lucid.asinh,
+    "acosh": lucid.acosh,
+    "atanh": lucid.atanh,
+    "arcsin": lucid.arcsin,
+    "arccos": lucid.arccos,
+    "log": lucid.log,
+    "log1p": lucid.log1p,
+    "log2": lucid.log2,
+    "log10": lucid.log10,
+    "sqrt": lucid.sqrt,
+    "rsqrt": lucid.rsqrt,
+    "reciprocal": lucid.reciprocal,
+    "tan": lucid.tan,
+    "erfinv": lucid.erfinv,
+    "logit": lucid.logit,
+    "xlogy_x": lambda t: lucid.xlogy(t, 2.0),
+    "xlogy_y": lambda t: lucid.xlogy(2.0, t),
+    "xlogy_zero": lambda t: lucid.xlogy(0.0, t),
+    "digamma": lucid.digamma,
+    "lgamma": lucid.lgamma,
+}
+
+# Still different, each a strict xfail so that a fix shows.
+_EDGE_OPEN: dict[tuple[str, str], str] = {
+    **{
+        ("lgamma", d): "compiled slope at +-0 is NaN, eager's is -+inf (_LogGamma's trace form)"
+        for d in ("float32", "float16")
+    },
+    **{
+        ("digamma", d): "compiled slope at -1, -2, -inf is 0, eager's is inf (_Polygamma's form)"
+        for d in ("float32", "float16")
+    },
+    ("erfinv", "float16"): "compiled half-precision slope next to +-1 is 0.6% low",
+}
+
+
+def _edge_params() -> list[object]:
+    out: list[object] = []
+    for name in _EDGE_FNS:
+        for dtype in _DTYPES:
+            why = _EDGE_OPEN.get((name, dtype.name))
+            marks = [pytest.mark.xfail(strict=True, reason=f"LCD-1197 found: {why}")] if why else []
+            out.append(pytest.param(name, dtype, id=f"{name}-{dtype.name}", marks=marks))
+    return out
+
+
+def _compiled_and_eager_gradient(fn: _Fn, x: lucid.Tensor) -> tuple[list[float], list[float]]:
+    ones = lucid.ones(x.shape, dtype=x.dtype, device=x.device)
+    eager = _Holds(x.clone(), fn)
+    _weighted_sum(eager(ones), ones).backward()
+    model = _Holds(x.clone(), fn)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", CompileFallbackWarning)
+        step = make_step(model, _weighted_sum)
+        step(ones, ones).backward()
+    assert not step.eager_only
+    assert eager.a.grad is not None and model.a.grad is not None
+    return model.a.grad.tolist(), eager.a.grad.tolist()
+
+
+@pytest.mark.parametrize(("name", "dtype"), _edge_params())
+def test_compiled_is_eagers_at_the_ends_of_the_domain(
+    name: str, dtype: _Dtype, device_gpu_only: str
+) -> None:
+    fn = _EDGE_FNS[name]
+    x = lucid.tensor(_EDGES, dtype=getattr(lucid, dtype.name), device=device_gpu_only)
+    compiled = lucid.compile(fn)
+    with lucid.no_grad(), warnings.catch_warnings():
+        warnings.simplefilter("error", CompileFallbackWarning)
+        want = fn(x).tolist()
+        compiled(x)
+        got = compiled(x).tolist()
+    got_grad, want_grad = _compiled_and_eager_gradient(fn, x)
+
+    atol = 4.0 * dtype.eps
+    off = [
+        (what, at, g, w)
+        for what, gs, ws in (("value", got, want), ("slope", got_grad, want_grad))
+        for at, g, w in zip(x.tolist(), gs, ws, strict=True)
+        if not _agrees(g, w, dtype.rtol, atol, dtype.smallest_normal)
+    ]
+    assert not off, f"(which, x, compiled, eager): {off}"
+
+
+# The reference's slopes where the closed form leaves the open domain.
+_INF, _NAN = math.inf, math.nan
+_ROOT_HALF, _ROOT_THIRD = math.sqrt(0.5), math.sqrt(1.0 / 3.0)
+_ENDS = (_NAN, _INF, -_INF, 1.0, -1.0, 0.0, -0.0, 2.0, -2.0)
+_SLOPES: dict[str, tuple[float, ...]] = {
+    "asinh": (_NAN, 0.0, 0.0, _ROOT_HALF, _ROOT_HALF, 1.0, 1.0, 0.2**0.5, 0.2**0.5),
+    "acosh": (_NAN, 0.0, 0.0, _INF, _INF, _NAN, _NAN, _ROOT_THIRD, _ROOT_THIRD),
+    "atanh": (_NAN, -0.0, -0.0, _INF, _INF, 1.0, 1.0, -1.0 / 3.0, -1.0 / 3.0),
+}
+
+
+@pytest.mark.parametrize("dtype", _DTYPES, ids=lambda d: d.name)
+@pytest.mark.parametrize("name", list(_SLOPES))
+def test_inverse_hyperbolic_slopes_at_the_ends_are_the_references(
+    name: str, dtype: _Dtype, device_gpu_only: str
+) -> None:
+    x = lucid.tensor(_ENDS, dtype=getattr(lucid, dtype.name), device=device_gpu_only)
+    got, eager = _compiled_and_eager_gradient(getattr(lucid, name), x)
+    for label, slopes in (("compiled", got), ("eager", eager)):
+        off = [
+            (at, g, w)
+            for at, g, w in zip(_ENDS, slopes, _SLOPES[name], strict=True)
+            if not _agrees(g, w, dtype.rtol, dtype.eps, dtype.smallest_normal)
+        ]
+        assert not off, f"{label} (x, got, want): {off}"
+
+
+@pytest.mark.parametrize("dtype", _DTYPES, ids=lambda d: d.name)
+def test_acosh_derivatives_at_plus_and_minus_one(dtype: _Dtype, device: str) -> None:
+    x = lucid.tensor([1.0, -1.0], dtype=getattr(lucid, dtype.name), device=device)
+    x.requires_grad_(True)
+    (first,) = lucid.autograd.grad(lucid.acosh(x).sum(), [x], create_graph=True)
+    (second,) = lucid.autograd.grad(first.sum(), [x])
+    assert first.tolist() == [math.inf, math.inf]
+    assert second.tolist() == [-math.inf, math.inf]

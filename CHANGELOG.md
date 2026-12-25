@@ -734,6 +734,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `Beta` / `Dirichlet` log densities no longer answer NaN when a concentration's share of the total underflows, and a KL gradient no longer answers NaN where trigamma overflows. (LCD-1209)
 
+- compiled inverse-hyperbolic slopes match eager (LCD-1197)
+
 ### Added
 
 - `multi_margin_loss` and `multilabel_margin_loss` take a 0-d input, one sample of one class. `poisson_nll_loss(full=True)` takes a complex input beside a real target (LCD-1184).

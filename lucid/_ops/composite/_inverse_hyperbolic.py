@@ -24,13 +24,16 @@ exact.
 The derivative is the closed form (``1 / sqrt(1 + x^2)``, ``1 / sqrt(x^2 - 1)``,
 ``1 / (1 - x^2)``), written so that no intermediate leaves the range and so that
 differentiating it again stays exact, which a ``Function`` carries as its ``backward``:
-the slope is a graph of ordinary ops, so every higher order follows.
+the slope is a graph of ordinary ops, so every higher order follows.  A compiled step takes
+the same ``backward`` (``_traced_backward``): the recorded ``forward``'s own derivative is
+NaN at the poles, outside the domain and at NaN, where the closed form is not.
 """
 
 from collections.abc import Callable
 from typing import final, override
 
 import lucid
+from lucid._C import engine as _C_engine
 from lucid._dispatch import _float_input
 from lucid._ops.composite import _complex_inverse_hyperbolic as _complex
 from lucid._ops.composite._opmath import _in_float32
@@ -85,19 +88,14 @@ def _acosh_value(x: Tensor) -> Tensor:
 
 
 def _odd_value(magnitude: Callable[[Tensor], Tensor], x: Tensor) -> Tensor:
-    """The odd function whose value on ``|x|`` is ``magnitude``; a signed zero stays."""
-    return lucid.copysign(magnitude(lucid.abs(x)), x)
+    """The odd function whose value on ``|x|`` is ``magnitude``; a signed zero stays.
 
-
-def _odd_traced(magnitude: Callable[[Tensor], Tensor], x: Tensor) -> Tensor:
-    """:func:`_odd_value` from ops a compile can differentiate, unit slope at 0.
-
-    ``copysign`` has no gradient a compiled step takes (it lost the slope of a small
-    value), and ``|x|`` has none at the origin, where an odd function of unit slope is
-    1.  The sign is a ``where`` on ``x < 0`` and the origin takes ``x`` itself, which
-    keeps a signed zero as well.
+    A recording takes the sign by ``where`` rather than ``copysign``, whose bit reads
+    a compiled or exported graph has no need of; the origin takes ``x`` itself.
     """
     v = magnitude(lucid.abs(x))
+    if _C_engine.compile.current_tracer() is None:
+        return lucid.copysign(v, x)
     return lucid.where(x == 0.0, x, lucid.where(x < 0.0, -v, v))
 
 
@@ -118,7 +116,11 @@ def _acosh_slope(x: Tensor) -> Tensor:
     """
     split = _split(x)
     near = lucid.clamp(x, min=-split, max=split)
-    return lucid.rsqrt((near - 1.0) * (near + 1.0)) / _beyond(lucid.abs(x), split)
+    square = near * near
+    # at ±1 the product has a zero of the wrong sign at -1 and two terms whose derivative
+    # is ``0 * inf``; ``near^2 - 1`` is +0 there and differentiates as ``2 near``
+    radicand = lucid.where(square == 1.0, square - 1.0, (near - 1.0) * (near + 1.0))
+    return lucid.rsqrt(radicand) / _beyond(lucid.abs(x), split)
 
 
 def _atanh_slope(x: Tensor) -> Tensor:
@@ -150,29 +152,17 @@ def _atanh_value(x: Tensor) -> Tensor:
     return _odd_value(_atanh_magnitude, x)
 
 
-def _asinh_traced(x: Tensor) -> Tensor:
-    if x.is_complex():
-        return _complex.asinh_value(x)
-    return _odd_traced(_asinh_magnitude, x)
-
-
-def _atanh_traced(x: Tensor) -> Tensor:
-    if x.is_complex():
-        return _complex.atanh_value(x)
-    return _odd_traced(_atanh_magnitude, x)
-
-
 @final
 class _Asinh(Function):
     """``asinh`` with its exact slope ``1 / sqrt(1 + x^2)``, a graph of ordinary ops."""
 
-    _trace_form = staticmethod(_asinh_traced)
+    _traced_backward = True
 
     @override
     @staticmethod
     def forward(ctx: FunctionCtx, x: Tensor) -> Tensor:
         ctx.save_for_backward(x)
-        return _asinh_value(x.detach())
+        return _asinh_value(x)
 
     @override
     @staticmethod
@@ -187,13 +177,13 @@ class _Asinh(Function):
 class _Acosh(Function):
     """``acosh`` with its exact slope ``1 / sqrt(x^2 - 1)``, a graph of ordinary ops."""
 
-    _trace_form = staticmethod(_acosh_value)
+    _traced_backward = True
 
     @override
     @staticmethod
     def forward(ctx: FunctionCtx, x: Tensor) -> Tensor:
         ctx.save_for_backward(x)
-        return _acosh_value(x.detach())
+        return _acosh_value(x)
 
     @override
     @staticmethod
@@ -208,13 +198,13 @@ class _Acosh(Function):
 class _Atanh(Function):
     """``atanh`` with its exact slope ``1 / (1 - x^2)``, a graph of ordinary ops."""
 
-    _trace_form = staticmethod(_atanh_traced)
+    _traced_backward = True
 
     @override
     @staticmethod
     def forward(ctx: FunctionCtx, x: Tensor) -> Tensor:
         ctx.save_for_backward(x)
-        return _atanh_value(x.detach())
+        return _atanh_value(x)
 
     @override
     @staticmethod
