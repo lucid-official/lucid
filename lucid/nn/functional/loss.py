@@ -1552,8 +1552,8 @@ def poisson_nll_loss(
         Include the Stirling approximation term
         :math:`\log(y!) \approx y\log y - y + \tfrac{1}{2}\log(2\pi y)`
         in the loss, where ``target > 1`` (at 0 and 1 the true
-        :math:`\log(y!)` is 0).  A complex ``target`` has no order to mask by.  Has no effect on gradients (constant in
-        ``input``) but yields the correct log-likelihood value.
+        :math:`\log(y!)` is 0); a complex ``target`` is refused.  Constant
+        in ``input``, so it changes the value and not the gradient.
     eps : float, optional
         Small constant added before :math:`\log` when
         ``log_input=False`` (default ``1e-8``).

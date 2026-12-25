@@ -600,7 +600,8 @@ def _check_kind(
     A bool or an integer is refused as every op refuses one (:func:`refusal`: the
     reference's class, and a cast to name).  A complex operand is a
     ``NotImplementedError``, as for every op with no complex kernel, and a floating
-    operand where class indices go a dtype mismatch; both name the dtype.  A bool or integer *target* or ``var`` beside a floating input is a dtype
+    operand where class indices go a dtype mismatch; both name the dtype.  A bool or
+    integer *target* or ``var`` beside a floating input is a dtype
     mismatch whatever the loss's own class (``_TARGETS``), and so is a bool or integer
     operand the call says is (``mismatch``, or an input beside the ``beside`` target of
     another dtype, for the losses in ``_MISMATCH_BESIDE_TARGET``)."""

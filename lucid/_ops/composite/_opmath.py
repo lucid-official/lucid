@@ -59,7 +59,9 @@ def _real(x: Tensor) -> Tensor:
     """
     x = _float_input(x)
     if lucid.is_complex(x):
-        raise _C_engine.NotImplementedError(f"expected a real input to a function of a real variable, got {x.dtype}")
+        raise _C_engine.NotImplementedError(
+            f"expected a real input to a function of a real variable, got {x.dtype}"
+        )
     return x
 
 
