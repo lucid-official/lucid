@@ -20,12 +20,7 @@ _C, _H, _W = 2, 6, 7
 
 # Inside, partly outside, wholly outside, empty, inverted and map-sized boxes.
 _BOXES: list[list[list[float]]] = [
-    [
-        [0.5, 1.0, 4.0, 5.5],
-        [-3.0, -2.0, 3.0, 4.0],
-        [2.0, 2.0, 2.0, 2.0],
-        [-1.0, -1.0, 7.0, 6.0],
-    ],
+    [[0.5, 1.0, 4.0, 5.5], [-3.0, -2.0, 3.0, 4.0], [2.0, 2.0, 2.0, 2.0], [-1.0, -1.0, 7.0, 6.0]],
     [],
     [[9.0, 8.0, 12.0, 11.0], [4.0, 3.0, 1.0, 1.0], [0.0, 0.0, 30.0, 25.0]],
 ]
@@ -44,10 +39,7 @@ def _taps(coord: float, size: int) -> list[tuple[int, float]]:
 
 
 def _oracle(
-    boxes: Sequence[Sequence[float]],
-    out: tuple[int, int],
-    sampling_ratio: int,
-    aligned: bool,
+    boxes: Sequence[Sequence[float]], out: tuple[int, int], sampling_ratio: int, aligned: bool
 ) -> list[list[list[dict[tuple[int, int], float]]]]:
     """For every box and output cell, the weight of each feature pixel."""
     out_h, out_w = out
@@ -159,19 +151,14 @@ def test_graph_does_not_grow_with_the_number_of_boxes(
         # Alternately small and large, so both levels are used.
         rows = [[0.0, 0.0, 8.0 + 200.0 * (i % 2), 8.0 + 3.0 * i] for i in range(count)]
         boxes = [_boxes(rows, device)] * 2
-        return _graph_size(
-            multiscale_roi_align(feats, boxes, 2, scales, sampling_ratio)
-        )
+        return _graph_size(multiscale_roi_align(feats, boxes, 2, scales, sampling_ratio))
 
     assert size(2) == size(40)
 
 
 def test_multiscale_keeps_proposal_order(device: str) -> None:
     """Rows come back image by image, whatever level each box was sent to."""
-    feats = [
-        lucid.randn(2, _C, 64, 64, device=device),
-        lucid.randn(2, _C, 32, 32, device=device),
-    ]
+    feats = [lucid.randn(2, _C, 64, 64, device=device), lucid.randn(2, _C, 32, 32, device=device)]
     scales = [0.25, 0.125]
     small, large = [0.0, 0.0, 40.0, 40.0], [0.0, 0.0, 250.0, 250.0]
     per_image = [[large, small, large], [small, large]]

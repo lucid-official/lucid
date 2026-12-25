@@ -1749,9 +1749,7 @@ _SMALL_TOTAL_KL = (
 
 
 @pytest.mark.parametrize("row", _SMALL_TOTAL_KL)
-def test_small_total_beta_kl_keeps_its_digits(
-    row: tuple[tuple[float, ...], float],
-) -> None:
+def test_small_total_beta_kl_keeps_its_digits(row: tuple[tuple[float, ...], float]) -> None:
     """Was 81 eps and 3e5 eps of itself in float64 (LCD-1194)."""
     args, want = row
     value, _ = _value_and_grads(_beta_kl_of, args, "cpu", lucid.float64)

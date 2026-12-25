@@ -32,14 +32,8 @@ _WINDOWS: dict[str, tuple[dict[str, object], Callable[[int, int], float]]] = {
     "hamming": ({}, _cosine_sum([0.54, 0.46])),
     "blackman": ({}, _cosine_sum([0.42, 0.50, 0.08])),
     "nuttall": ({}, _cosine_sum([0.3635819, 0.4891775, 0.1365995, 0.0106411])),
-    "gaussian": (
-        {"std": 7.0},
-        lambda n, N: math.exp(-0.5 * ((n - 0.5 * (N - 1)) / 7.0) ** 2),
-    ),
-    "exponential": (
-        {"tau": 3.0},
-        lambda n, N: math.exp(-abs(n - 0.5 * (N - 1)) / 3.0),
-    ),
+    "gaussian": ({"std": 7.0}, lambda n, N: math.exp(-0.5 * ((n - 0.5 * (N - 1)) / 7.0) ** 2)),
+    "exponential": ({"tau": 3.0}, lambda n, N: math.exp(-abs(n - 0.5 * (N - 1)) / 3.0)),
 }
 
 

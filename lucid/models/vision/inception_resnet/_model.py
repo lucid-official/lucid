@@ -49,7 +49,10 @@ import lucid.nn.functional as F
 from lucid._tensor.tensor import Tensor
 from lucid.models._base import PretrainedModel
 from lucid.models._tasks import ImageClassificationModel
-from lucid.models._utils._classification import BasicConvBnReLU2d as _ConvBnReLU, classification_loss
+from lucid.models._utils._classification import (
+    BasicConvBnReLU2d as _ConvBnReLU,
+    classification_loss,
+)
 from lucid.models._mixins import BackboneMixin, ClassificationHeadMixin, FeatureInfo
 from lucid.models._output import BaseModelOutput, ImageClassificationOutput
 from lucid.models.vision.inception_resnet._config import InceptionResNetConfig

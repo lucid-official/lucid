@@ -287,8 +287,7 @@ def test_building_a_tensor_from_a_python_int_past_int64(
 ) -> None:
     for data in (value, [1, value], [0.5, value], [True, value]):
         _same(
-            ref,
-            lambda lib: lib.tensor(data, dtype=None if dtype is None else getattr(lib, dtype)),
+            ref, lambda lib: lib.tensor(data, dtype=None if dtype is None else getattr(lib, dtype))
         )
 
 

@@ -45,6 +45,7 @@ _HALVES = device_dtype_params([lucid.float16, lucid.bfloat16])
 
 Unary = Callable[[lucid.Tensor], lucid.Tensor]
 
+
 class _Scaled(nn.Module):
     """``fn(a * x)`` of one parameter ``a``, so a step's gradient in ``a`` is ``fn``'s slope."""
 

@@ -35,7 +35,7 @@ _BARE_ALLOWED = {
         "log(s) of a sum in [1, n] scales e_lo <= 4e-6, the rounding of 1/p: its "
         "error reaches the norm below 1e-10 relative, and metal::precise::log "
         "leaves every measured norm unchanged"
-    ),
+    )
 }
 
 # MLX function -> why a fused (fast-math) graph may call it.
@@ -79,7 +79,7 @@ _FUSED_ALLOWED = {
 # Helpers of ours a graph names but does not compile.
 _NOT_FOLLOWED = {
     # ``Forward<FloorDiv>`` is called eagerly (``gpu_fn::fused``), never traced.
-    "gpu_floor_divide_float32",
+    "gpu_floor_divide_float32"
 }
 
 # GpuBackend method with a transcendental in a fused graph -> its ulp cases.

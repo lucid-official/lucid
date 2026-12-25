@@ -518,7 +518,7 @@ def test_every_compile_marked_function_has_an_edge_case() -> None:
 
 # Still different, each a strict xfail so that a fix shows.
 _EDGE_OPEN: dict[tuple[str, str], str] = {
-    ("erfinv", "float16"): "LCD-1197 found: compiled half-precision slope next to +-1 is 0.6% low",
+    ("erfinv", "float16"): "LCD-1197 found: compiled half-precision slope next to +-1 is 0.6% low"
 }
 
 

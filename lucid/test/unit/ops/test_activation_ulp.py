@@ -95,12 +95,7 @@ _CASES: dict[str, tuple[_Op, _Ref, _Ref, tuple[float, ...]]] = {
         lambda v: _sigmoid(2.0 * v) if 2.0 * v <= 20.0 else 1.0,
         _ARGS,
     ),
-    "logsigmoid": (
-        F.logsigmoid,
-        lambda v: -_softplus(-v),
-        lambda v: _sigmoid(-v),
-        _ARGS,
-    ),
+    "logsigmoid": (F.logsigmoid, lambda v: -_softplus(-v), lambda v: _sigmoid(-v), _ARGS),
     "mish": (F.mish, lambda v: v * math.tanh(_softplus(v)), _mish_slope, _ARGS),
     "silu": (
         F.silu,
@@ -138,19 +133,9 @@ _CASES: dict[str, tuple[_Op, _Ref, _Ref, tuple[float, ...]]] = {
         (-0.3, -1e-7, 0.0, 1e-7, 0.35, 0.956, 1.0, 1.5),
     ),
     "log1p": (lucid.log1p, math.log1p, lambda v: 1.0 / (1.0 + v), _LOG1P_ARGS),
-    "logaddexp": (
-        lambda x: lucid.logaddexp(lucid.zeros_like(x), x),
-        _softplus,
-        _sigmoid,
-        _ARGS,
-    ),
+    "logaddexp": (lambda x: lucid.logaddexp(lucid.zeros_like(x), x), _softplus, _sigmoid, _ARGS),
     "bce_target_0": (_bce(0.0), _softplus, _sigmoid, _ARGS),
-    "bce_target_1": (
-        _bce(1.0),
-        lambda v: _softplus(-v),
-        lambda v: -_sigmoid(-v),
-        _ARGS,
-    ),
+    "bce_target_1": (_bce(1.0), lambda v: _softplus(-v), lambda v: -_sigmoid(-v), _ARGS),
 }
 
 

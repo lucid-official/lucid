@@ -273,10 +273,7 @@ def test_lucid_answers_and_refuses_where_the_reference_does(
         return
     with pytest.raises(RuntimeError) as caught:
         route.call(lucid.linalg, operand)
-    assert _holds_class(route, caught.value), (
-        type(caught.value),
-        str(caught.value),
-    )
+    assert _holds_class(route, caught.value), (type(caught.value), str(caught.value))
 
 
 def _dtype_names(result: object) -> tuple[str, ...]:
@@ -297,10 +294,7 @@ def test_the_reference_does_what_the_table_says(ref: ModuleType, route: Route, d
         return
     with pytest.raises(RuntimeError) as caught:
         route.call(ref.linalg, operand)
-    assert _holds_class(route, caught.value), (
-        type(caught.value),
-        str(caught.value),
-    )
+    assert _holds_class(route, caught.value), (type(caught.value), str(caught.value))
 
 
 _ANSWERED = [(route, dtype) for route, dtype in _CASES if dtype in route.answers]

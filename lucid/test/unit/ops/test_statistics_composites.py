@@ -90,9 +90,7 @@ def test_an_unknown_interpolation_rule_is_refused():
 
 def test_nanquantile_ignores_the_nans():
     _close(_v(lucid.nanquantile(_t(V_NAN), 0.5)), np.nanquantile(V_NAN, 0.5))
-    _close(
-        _v(lucid.nanquantile(_t(V_NAN), _q([0.25, 0.75]))), np.nanquantile(V_NAN, [0.25, 0.75])
-    )
+    _close(_v(lucid.nanquantile(_t(V_NAN), _q([0.25, 0.75]))), np.nanquantile(V_NAN, [0.25, 0.75]))
 
 
 def test_a_single_nan_is_what_separates_it_from_quantile():

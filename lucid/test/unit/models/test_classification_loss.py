@@ -51,9 +51,7 @@ _SHRINK_MORE: dict[str, dict[str, object]] = {
     "coatnet_6_cls": dict(mixed_s3=None),
     "coatnet_7_cls": dict(mixed_s3=None),
     "cspdarknet_53_cls": dict(
-        depths=(1, 1, 1, 1, 1),
-        out_chs=(16, 16, 16, 16, 16),
-        groups=(1, 1, 1, 1, 1),
+        depths=(1, 1, 1, 1, 1), out_chs=(16, 16, 16, 16, 16), groups=(1, 1, 1, 1, 1)
     ),
 }
 

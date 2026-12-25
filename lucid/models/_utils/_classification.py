@@ -15,11 +15,7 @@ from lucid._tensor.tensor import Tensor
 
 
 def classification_loss(
-    logits: Tensor,
-    labels: Tensor,
-    *,
-    label_smoothing: float = 0.0,
-    cast_indices: bool = False,
+    logits: Tensor, labels: Tensor, *, label_smoothing: float = 0.0, cast_indices: bool = False
 ) -> Tensor:
     r"""Loss of a classification head, chosen by its number of output units.
 

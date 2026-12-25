@@ -157,14 +157,7 @@ def _grn_inputs(shape: tuple[int, ...], dtype: type = np.float32) -> list[np.nda
 
 @pytest.mark.parametrize(
     "shape",
-    [
-        (1, 1, 1, 1),
-        (2, 3, 1, 7),
-        (2, 64, 7, 7),
-        (1, 3, 200, 200),
-        (8, 32, 16, 16),
-        (3, 5, 1, 2049),
-    ],
+    [(1, 1, 1, 1), (2, 3, 1, 7), (2, 64, 7, 7), (1, 3, 200, 200), (8, 32, 16, 16), (3, 5, 1, 2049)],
 )
 def test_grn_matches_the_definition(device: str, shape: tuple[int, ...]) -> None:
     x, gamma, beta, g = _grn_inputs(shape)
@@ -211,10 +204,7 @@ def test_grn_gradients_pass_the_finite_difference_check() -> None:
 
 
 @pytest.mark.parametrize("p", [1.3, 2.0])
-@pytest.mark.parametrize(
-    "shape, dim",
-    [((96, 512), 1), ((24, 64, 14, 14), 1), ((3, 40000, 2), 1)],
-)
+@pytest.mark.parametrize("shape, dim", [((96, 512), 1), ((24, 64, 14, 14), 1), ((3, 40000, 2), 1)])
 def test_lp_normalize_bits_do_not_depend_on_the_split(
     shape: tuple[int, ...], dim: int, p: float
 ) -> None:

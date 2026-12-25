@@ -38,16 +38,8 @@ def _value(fw: ModuleType, device: str, data: float = 2.0, **kwargs: Any) -> Any
 _FILLS: list[tuple[str, Callable[[Any, Any, Any], Any], float]] = [
     ("masked_fill", lambda fw, x, v: x.masked_fill(_mask(fw, x), v), 2.0),
     ("free_masked_fill", lambda fw, x, v: fw.masked_fill(x, _mask(fw, x), v), 2.0),
-    (
-        "masked_fill_",
-        lambda fw, x, v: (x * 1).masked_fill_(_mask(fw, x), v),
-        2.0,
-    ),
-    (
-        "index_fill",
-        lambda fw, x, v: x.index_fill(0, fw.tensor([0, 2]).to(x.device), v),
-        2.0,
-    ),
+    ("masked_fill_", lambda fw, x, v: (x * 1).masked_fill_(_mask(fw, x), v), 2.0),
+    ("index_fill", lambda fw, x, v: x.index_fill(0, fw.tensor([0, 2]).to(x.device), v), 2.0),
     (
         "index_fill_",
         lambda fw, x, v: (x * 1).index_fill_(0, fw.tensor([0, 2]).to(x.device), v),
@@ -62,11 +54,7 @@ _FILLS: list[tuple[str, Callable[[Any, Any, Any], Any], float]] = [
 class TestFillValueGradient:
     @pytest.mark.parametrize("x_grad", [False, True])
     def test_value_receives_the_filled_positions(
-        self,
-        call: Callable[[Any, Any, Any], Any],
-        grad: float,
-        device: str,
-        x_grad: bool,
+        self, call: Callable[[Any, Any, Any], Any], grad: float, device: str, x_grad: bool
     ) -> None:
         x = lucid.ones(3, device=device, requires_grad=x_grad)
         v = _value(lucid, device, requires_grad=True)
@@ -170,10 +158,7 @@ def test_cpu_value_for_a_gpu_tensor_moves() -> None:
 @pytest.mark.parametrize("call,grad", [c[1:] for c in _FILLS], ids=[c[0] for c in _FILLS])
 @pytest.mark.parametrize("dtype", ["float32", "float16", "complex64"])
 def test_fill_gradients_match_the_reference(
-    ref: ModuleType,
-    call: Callable[[Any, Any, Any], Any],
-    grad: float,
-    dtype: str,
+    ref: ModuleType, call: Callable[[Any, Any, Any], Any], grad: float, dtype: str
 ) -> None:
     del grad  # the reference is the oracle here
     seen: list[tuple[list[Any], complex]] = []

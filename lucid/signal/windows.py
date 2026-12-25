@@ -96,12 +96,7 @@ def _degenerate(
 
 
 def _finish(
-    window: Tensor,
-    M: int,
-    sym: bool,
-    dtype: DTypeLike,
-    device: DeviceLike,
-    requires_grad: bool,
+    window: Tensor, M: int, sym: bool, dtype: DTypeLike, device: DeviceLike, requires_grad: bool
 ) -> Tensor:
     """Turn the float64 working window into the one asked for.
 
