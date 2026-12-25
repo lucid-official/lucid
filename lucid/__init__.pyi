@@ -10787,7 +10787,7 @@ def bincount(input: Tensor, weights: Tensor | None = None, minlength: _int = 0) 
 
     Raises
     ------
-    TypeError
+    NotImplementedError
         ``input`` is not an integer tensor.
     ValueError
         ``input`` is not 1-D or holds a negative value, ``minlength`` is
