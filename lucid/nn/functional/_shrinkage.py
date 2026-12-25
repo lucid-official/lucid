@@ -3,6 +3,8 @@
 Re-exported by :mod:`lucid.nn.functional.activations`.
 """
 
+import math
+
 from lucid._C import engine as _C_engine
 from lucid._dispatch import _float_operand, _unwrap, _wrap
 from lucid._ops._bool_refusal import refuse, refuse_bool
@@ -57,9 +59,10 @@ def hardshrink(input: Tensor, lambd: float = 0.5) -> Tensor:
         lambd = kernel_scalar(input._impl.dtype, lambd, "hardshrink", read=ScalarRead.STORAGE)
     refuse("hardshrink", input)
     outside = _unwrap((input > lambd) | (input < -lambd))
-    return _keep_in_graph(
-        _wrap(_C_engine.where(outside, _unwrap(input), _dead_zone_zero(input))), input
-    )
+    out = _wrap(_C_engine.where(outside, _unwrap(input), _dead_zone_zero(input)))
+    if math.isnan(lambd):  # every element is kept, none passes a gradient
+        out = out + input.detach()
+    return _keep_in_graph(out, input)
 
 
 def tanhshrink(input: Tensor) -> Tensor:
@@ -150,9 +153,9 @@ def softshrink(input: Tensor, lambd: float = 0.5) -> Tensor:
     """
     if isinstance(lambd, complex):
         lambd = double_scalar(lambd)
-    if lambd < 0.0:
+    if not 0.0 <= lambd < math.inf:
         raise _C_engine.InvalidArgument(
-            f"softshrink: lambd must be no less than 0.0, but got {lambd}"
+            f"softshrink: lambd must be finite and no less than 0.0, but got {lambd}"
         )
     refuse("softshrink", input)
     xi = _unwrap(input)

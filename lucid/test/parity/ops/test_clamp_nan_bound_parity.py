@@ -46,6 +46,8 @@ def test_hardtanh_values_match_the_reference(
     _same(got.tolist(), want.tolist())
 
 
+# Six elements take the reference's scalar loop, which passes the gradient at a
+# NaN as its Metal kernel does; its CPU vector loop does not.
 @pytest.mark.parity
 @pytest.mark.xfail(
     strict=True,
@@ -62,3 +64,30 @@ def test_hardtanh_gradient_matches_the_reference(
     ref.nn.functional.hardtanh(r, lo, hi).sum().backward()
     assert x.grad is not None
     _same(x.grad.tolist(), r.grad.tolist())
+
+
+@pytest.mark.parity
+@pytest.mark.parametrize("lambd", [_NAN, _INF, -_INF, -1.0, 0.0, 0.5], ids=str)
+def test_hardshrink_matches_the_reference(ref: ModuleType, device: str, lambd: float) -> None:
+    # The reference's CPU gradient at a NaN differs between its vector loop and
+    # its scalar tail; this length is all vector loop.
+    x = lucid.tensor(_VALUES * 16, device=device)
+    x.requires_grad = True
+    r = ref.tensor(_VALUES * 16, requires_grad=True)
+    out, want = F.hardshrink(x, lambd), ref.nn.functional.hardshrink(r, lambd)
+    out.sum().backward()
+    want.sum().backward()
+    _same(out.tolist(), want.tolist())
+    assert x.grad is not None
+    _same(x.grad.tolist(), r.grad.tolist())
+
+
+@pytest.mark.parity
+@pytest.mark.parametrize("lambd", [_NAN, _INF, -1.0], ids=str)
+def test_softshrink_refuses_what_the_reference_refuses(
+    ref: ModuleType, device: str, lambd: float
+) -> None:
+    with pytest.raises(RuntimeError):
+        ref.nn.functional.softshrink(ref.tensor(_VALUES), lambd)
+    with pytest.raises(ValueError, match="no less than 0.0"):
+        F.softshrink(lucid.tensor(_VALUES, device=device), lambd)

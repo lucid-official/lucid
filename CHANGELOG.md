@@ -688,6 +688,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - export a clamp with a NaN bound as NaN (LCD-1192)
 
+- guard integer clip bounds and NaN shrink thresholds (LCD-1192)
+
 ### Added
 
 - `multi_margin_loss` and `multilabel_margin_loss` take a 0-d input, one sample of one class. `poisson_nll_loss(full=True)` takes a complex input beside a real target (LCD-1184).

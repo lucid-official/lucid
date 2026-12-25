@@ -542,8 +542,12 @@ CpuBackend::clip(const Storage& a, const Shape& shape, Dtype dt, double min_v, d
             // Clamping keeps the dtype for integers.  The bounds arrive
             // as doubles; they are compared in int64 so a bound outside
             // the caller's width still clamps rather than wrapping.
-            const std::int64_t lo = static_cast<std::int64_t>(min_v);
-            const std::int64_t hi = static_cast<std::int64_t>(max_v);
+            // 2^63, the double nearest int64's maximum, is one past it.
+            const auto read = [](double v) {
+                return v >= 0x1p63 ? INT64_MAX : static_cast<std::int64_t>(v);
+            };
+            const std::int64_t lo = read(min_v);
+            const std::int64_t hi = read(max_v);
             detail::for_each_int(dt, cs.ptr.get(), ptr.get(), numel, [lo, hi](auto v) {
                 using T = decltype(v);
                 const std::int64_t w = static_cast<std::int64_t>(v);
