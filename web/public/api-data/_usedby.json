@@ -116,6 +116,10 @@
     },
     {
       "kind": "module",
+      "module": "lucid._ops.composite._complex_elementary"
+    },
+    {
+      "kind": "module",
       "module": "lucid._ops.composite._count_samplers"
     },
     {
@@ -484,6 +488,10 @@
     },
     {
       "kind": "module",
+      "module": "lucid.linalg._pivots"
+    },
+    {
+      "kind": "module",
       "module": "lucid.linalg._slogdet"
     },
     {
@@ -697,6 +705,10 @@
     {
       "kind": "module",
       "module": "lucid.signal.windows"
+    },
+    {
+      "kind": "module",
+      "module": "lucid.special._polynomials"
     },
     {
       "kind": "module",
@@ -1076,6 +1088,10 @@
     },
     {
       "kind": "module",
+      "module": "lucid._ops.composite._complex_elementary"
+    },
+    {
+      "kind": "module",
       "module": "lucid._ops.composite._complex_phase"
     },
     {
@@ -1175,6 +1191,10 @@
     {
       "kind": "module",
       "module": "lucid._ops.composite._bessel"
+    },
+    {
+      "kind": "module",
+      "module": "lucid._ops.composite._complex_elementary"
     },
     {
       "kind": "module",
