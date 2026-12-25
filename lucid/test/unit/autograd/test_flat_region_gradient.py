@@ -181,7 +181,7 @@ def test_grid_sample_source_outside_takes_nothing(device):
 
 
 def _scalar(like: lucid.Tensor, value: float) -> lucid.Tensor:
-    return lucid.full((), value, device=like.device.type)
+    return lucid.full((), value, dtype=like.dtype, device=like.device.type)
 
 
 _NAN_SLOPE = {
@@ -193,16 +193,23 @@ _NAN_SLOPE = {
     "weibull_cdf": lambda x: dist.Weibull(_scalar(x, 1.0), 2.0).cdf(x),
     "poisson_log_prob": lambda x: dist.Poisson(_scalar(x, 2.0)).log_prob(x),
     "log_ndtr": lucid.special.log_ndtr,
+    "i0e": lucid.special.i0e,
     "i1": lucid.special.i1,
+    "i1e": lucid.special.i1e,
     "bessel_j0": lucid.special.bessel_j0,
     "bessel_j1": lucid.special.bessel_j1,
 }
 
 
+@pytest.mark.parametrize("dtype", ["float32", "float64"])
 @pytest.mark.parametrize("name", list(_NAN_SLOPE))
-def test_nan_input_has_a_nan_slope(name, device):
+def test_nan_input_has_a_nan_slope(name, dtype, device):
     """A clamp drops the gradient at NaN, so these must not be built on one."""
-    x = lucid.tensor([_NAN, 0.5] * 32, device=device, requires_grad=True)
+    if dtype == "float64" and device == "metal":
+        pytest.skip("Metal has no float64")
+    x = lucid.tensor(
+        [_NAN, 0.5] * 32, dtype=getattr(lucid, dtype), device=device, requires_grad=True
+    )
     dist.Distribution.set_default_validate_args(False)
     try:
         (got,) = lucid.autograd.grad(_NAN_SLOPE[name](x).sum(), [x])

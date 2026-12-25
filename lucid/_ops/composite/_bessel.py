@@ -37,7 +37,7 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING, final, override
 
 import lucid
-from lucid._ops.composite._opmath import _in_float32, _real
+from lucid._ops.composite._opmath import _clamp_keeping_nan, _in_float32, _real
 from lucid._ops.composite._sinc import _sin_over
 from lucid.autograd.function import Function, FunctionCtx
 
@@ -121,8 +121,11 @@ def _below(ax: Tensor, edge: float) -> Tensor:
 
 
 def _above(ax: Tensor, edge: float) -> Tensor:
-    """``ax`` clamped into an upper branch ``[edge, ∞)``."""
-    return lucid.clamp(ax, min=edge)
+    """``ax`` clamped into an upper branch ``[edge, ∞)``, a ``nan`` kept.
+
+    A ``nan`` argument takes the upper branch, so its slope is ``nan`` there.
+    """
+    return _clamp_keeping_nan(ax, min=edge)
 
 
 def _edge_value(x: Tensor, at_zero: float) -> Tensor:
@@ -235,7 +238,7 @@ def _vanish_at_inf(x: Tensor, scaled: Callable[[Tensor], Tensor]) -> Tensor:
     The clamp has no gradient there, and the ``where`` takes the constant.
     """
     bound = lucid.finfo(x.dtype).max
-    value = scaled(lucid.clip(x, -bound, bound))
+    value = scaled(_clamp_keeping_nan(x, -bound, bound))
     return lucid.where(lucid.isinf(x), lucid.zeros_like(x), value)
 
 
