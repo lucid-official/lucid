@@ -532,8 +532,8 @@ Storage GpuBackend::dirichlet_kl(const Storage& a, const Storage& b, const Shape
     if (x.size() == 0)
         return Storage{gpu::wrap_mlx_array(::mlx::core::zeros(mlx_batch, x.dtype()), dt)};
     auto out = gpu::dirichlet_kl_kernel_call(x, y, nullptr)[0];
-    return Storage{gpu::wrap_mlx_array(
-        ::mlx::core::contiguous(::mlx::core::reshape(out, mlx_batch)), dt)};
+    return Storage{
+        gpu::wrap_mlx_array(::mlx::core::contiguous(::mlx::core::reshape(out, mlx_batch)), dt)};
 }
 
 std::vector<Storage> GpuBackend::dirichlet_kl_backward(
@@ -548,8 +548,8 @@ std::vector<Storage> GpuBackend::dirichlet_kl_backward(
         grads = gpu::dirichlet_kl_kernel_call(x, y, &*std::get<GpuStorage>(grad).arr);
     std::vector<Storage> out;
     for (const auto& g : grads)
-        out.emplace_back(gpu::wrap_mlx_array(
-            ::mlx::core::contiguous(::mlx::core::reshape(g, x.shape())), dt));
+        out.emplace_back(
+            gpu::wrap_mlx_array(::mlx::core::contiguous(::mlx::core::reshape(g, x.shape())), dt));
     return out;
 }
 

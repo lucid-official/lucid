@@ -1256,8 +1256,9 @@ inline constexpr const char* kBatchElemSrc = R"MSL(
 }  // namespace gamma_kl_detail
 
 // ``KL(Dir(a) || Dir(b))`` of float32 (K, n) arrays, and with ``grad`` (n) the cotangents.
-inline std::vector<::mlx::core::array> dirichlet_kl_kernel_call(
-    const ::mlx::core::array& a, const ::mlx::core::array& b, const ::mlx::core::array* grad) {
+inline std::vector<::mlx::core::array> dirichlet_kl_kernel_call(const ::mlx::core::array& a,
+                                                                const ::mlx::core::array& b,
+                                                                const ::mlx::core::array* grad) {
     namespace mx = ::mlx::core;
     const int components = a.shape(0);
     const std::size_t n = a.size() / static_cast<std::size_t>(components);

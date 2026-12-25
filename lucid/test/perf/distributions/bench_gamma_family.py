@@ -25,8 +25,8 @@ outputs materialised and the device synchronised before the clock stops (an MLX 
 timing the forward alone measures graph construction).  The reported time is the **minimum** of
 ``--repeats`` runs after warm-up; ``ratio`` is ``current / plain``.  The inputs sit in the centred
 lane (large parameters, values near the mean), but both branches run on every lane, so the cost does
-not depend on the values.  The KL cases draw two unequal laws; on the CPU an eager call runs the engine's
-kernels.
+not depend on the values.  The KL cases draw two unequal laws; an eager call runs the engine's kernels
+on the CPU and, in float32, on Metal, so their ``metal`` rows time the Metal kernels.
 """
 
 import argparse

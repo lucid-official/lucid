@@ -5,6 +5,10 @@ parameters are within the kernel's range runs the engine's kernel of the same fo
 (``lucid/_C/backend/cpu/GammaKl.h``).  The plain form in float64 is the reference here: values and
 every slope, over the whole of each range.  Its own accuracy is
 ``test_gamma_family_large_parameters.py``'s job.
+
+Metal has the same kernels in float32 (``lucid/_C/backend/gpu/GammaKl.h``), which answer every
+parameter.  Their bound is what the plain form reaches on Metal, both measured against the plain
+form in float64 on the CPU.
 """
 
 import itertools
@@ -325,6 +329,204 @@ def test_the_engine_ops_refuse_what_they_cannot_read() -> None:
     with pytest.raises(Exception):
         _C_engine.gamma_kl_backward(a, a, a, a, _ones(3)._impl)
     if lucid.metal.is_available():
-        on_metal = _ones(3, 2, device="metal")._impl
+        halves = _ones(3, 2, dtype=lucid.float16, device="metal")._impl
         with pytest.raises(Exception):
-            _C_engine.dirichlet_kl_value(on_metal, on_metal)
+            _C_engine.dirichlet_kl_value(halves, halves)
+        many = _ones(65, 2, device="metal")._impl
+        with pytest.raises(Exception):
+            _C_engine.dirichlet_kl_value(many, many)
+        with pytest.raises(Exception):
+            _C_engine.dirichlet_kl_backward(many, many, _ones(2, device="metal")._impl)
+
+
+# ── Metal ──────────────────────────────────────────────────────────────
+
+_metal = pytest.mark.skipif(not lucid.metal.is_available(), reason="needs Metal")
+
+
+def _on_metal(forward: Forward, columns: Sequence[object]) -> tuple[list[float], list[list[float]]]:
+    xs = [lucid.tensor(c, dtype=lucid.float32, device="metal").requires_grad_() for c in columns]
+    out = forward(*xs)
+    grads = lucid.autograd.grad(out.sum(), xs)
+    flat = [g.to("cpu").reshape(out.numel(), -1).tolist() for g in grads]
+    return out.to("cpu").tolist(), [sum((g[i] for g in flat), []) for i in range(out.numel())]
+
+
+def _row_errors(
+    got: tuple[list[float], list[list[float]]],
+    want: tuple[list[float], list[list[float]]],
+    held: Sequence[list[object]],
+) -> list[float]:
+    """Per batch element, the worst error in float32 epsilons of value and slopes."""
+    out = []
+    for row in range(len(want[0])):
+        params = [p for c in held for p in (c[row] if isinstance(c[row], list) else [c[row]])]
+        floors = [1.0] + [1.0 / p for p in params]
+        worst = 0.0
+        for x, y, floor in zip([got[0][row], *got[1][row]], [want[0][row], *want[1][row]], floors):
+            y = lucid.tensor(y, dtype=lucid.float32).item()
+            if x == y or (math.isnan(x) and math.isnan(y)):
+                continue
+            if not (math.isfinite(x) and math.isfinite(y)):
+                worst = math.inf
+                continue
+            worst = max(worst, abs(x - y) / (_EPS[lucid.float32] * max(abs(y), floor)))
+        out.append(worst)
+    return out
+
+
+def _assert_no_worse_than_plain(
+    kernel: Forward, plain: Forward, columns: Sequence[object], whole: bool
+) -> None:
+    held = [lucid.tensor(c, dtype=lucid.float32).to(lucid.float64).tolist() for c in columns]
+    want = _value_and_slopes(plain, held, lucid.float64)
+    ours = _row_errors(_on_metal(kernel, held), want, held)
+    theirs = _row_errors(_on_metal(plain, held), want, held)
+    # Row for row, up to the noise of two orders of the same rounding: at most 1 in 100 rows
+    # (ill-conditioned ones) is more than four times the plain form's.
+    worse = [i for i, (x, y) in enumerate(zip(ours, theirs)) if x > max(4.0 * y, 64.0)]
+    assert len(worse) <= len(ours) // 100, (len(worse), [ours[i] for i in worse[:5]])
+    if not whole:
+        assert max(ours) <= 2.0 * max(theirs) + 64.0, (max(ours), max(theirs))
+
+
+_METAL_RANGES = (((-2.0, 3.0), False), ((-6.0, 6.0), False), ((-37.0, 37.0), True))
+
+
+@_metal
+@pytest.mark.parametrize("k", [1, 2, 3, 10])
+def test_metal_dirichlet_is_no_worse_than_plain(k: int) -> None:
+    rng = random.Random(100 + k)
+    for (low, high), whole in _METAL_RANGES:
+        a = _draw(rng, low, high, k, 600)
+        b = _draw(rng, low, high, k, 600)
+        for i in range(0, 600, 3):
+            b[i] = [_near(rng, x, low, high) for x in a[i]]
+        _assert_no_worse_than_plain(*_DIRICHLET, [a, b], whole)
+
+
+@_metal
+def test_metal_gamma_is_no_worse_than_plain() -> None:
+    rng = random.Random(4)
+    for (low, high), whole in _METAL_RANGES:
+        rows = _draw(rng, low, high, 4, 1500)
+        for i in range(0, 1500, 3):
+            rows[i][2:] = [_near(rng, x, low, high) for x in rows[i][:2]]
+        _assert_no_worse_than_plain(*_GAMMA, [list(c) for c in zip(*rows)], whole)
+
+
+@_metal
+@pytest.mark.parametrize(("a", "b"), _LOPSIDED)
+def test_metal_lopsided_rows(a: list[float], b: list[float]) -> None:
+    _assert_no_worse_than_plain(*_DIRICHLET, [[a], [b]], True)
+
+
+_METAL_EDGES = (0.0, 1e-44, 1e-38, 0.5, 3.0, 20.0, 1e38, math.inf, math.nan, -1.0)
+
+
+def _edge_rows() -> list[list[float]]:
+    """One and two of the four parameters replaced by an edge value."""
+    rows = []
+    for count in (1, 2):
+        for slots in itertools.combinations(range(4), count):
+            for values in itertools.product(_METAL_EDGES, repeat=count):
+                row = [3.0, 2.0, 5.0, 15.0]
+                for slot, value in zip(slots, values):
+                    row[slot] = value
+                rows.append(row)
+    return rows
+
+
+def _assert_same_limits(kernel: Forward, plain: Forward, columns: Sequence[object]) -> None:
+    got = _on_metal(kernel, columns)
+    want = _on_metal(plain, columns)
+    held = [lucid.tensor(c, dtype=lucid.float32).to(lucid.float64).tolist() for c in columns]
+    exact = _value_and_slopes(plain, held, lucid.float64)
+    for row, params in enumerate(_edge_rows()):
+        invalid = any(not (math.isfinite(p) and p >= 0.0) for p in params)
+        pairs = zip([got[0][row], *got[1][row]], [want[0][row], *want[1][row]])
+        for slot, (x, y) in enumerate(pairs):
+            # A slope of an invalid row may be nan in one form and an infinity in the other.
+            if invalid and slot and not (math.isfinite(x) and math.isfinite(y)):
+                continue
+            same = x == y or (math.isnan(x) and math.isnan(y))
+            if same or abs(x - y) <= 1e-5 * max(1.0, abs(y)):
+                continue
+            # Elsewhere only nearer to float64 than the plain form (whose reverse pass can
+            # overflow where the slope itself fits).
+            truth = lucid.tensor([exact[0][row], *exact[1][row]][slot], dtype=lucid.float32).item()
+            nearer = math.isnan(y) or abs(x - truth) <= abs(y - truth)
+            assert nearer and math.isfinite(truth), (params, slot, x, y, truth)
+
+
+@_metal
+def test_metal_edge_parameters_answer_as_the_plain_form() -> None:
+    rows = _edge_rows()
+    _assert_same_limits(*_GAMMA, [list(c) for c in zip(*rows)])
+    _assert_same_limits(*_DIRICHLET, [[r[:2] for r in rows], [r[2:] for r in rows]])
+
+
+@_metal
+def test_metal_reaches_the_kernels_without_a_host_read(monkeypatch: pytest.MonkeyPatch) -> None:
+    def refuse(*_: object) -> None:
+        raise AssertionError("the plain form ran")
+
+    monkeypatch.setattr(KL, "_dirichlet_kl_plain", refuse)
+    monkeypatch.setattr(KL, "_gamma_kl_plain", refuse)
+    # A zero, a NaN and a negative row in the batch: nothing is inspected on the host.
+    a = lucid.tensor([[2.0, 0.0, math.nan], [3.0, 1.0, -1.0]], device="metal").requires_grad_()
+    b = lucid.ones(2, 3, device="metal").requires_grad_()
+    syncs = _C_engine.host_sync_count()
+    out = KL._dirichlet_kl_components(a, b) + KL._gamma_kl_impl(a, b, b, a).sum(dim=0)
+    lucid.autograd.grad(out.sum(), [a, b])
+    assert _C_engine.host_sync_count() == syncs
+
+
+@_metal
+def test_metal_many_components_and_single_elements() -> None:
+    lucid.manual_seed(0)
+    for shape in ((64, 3), (2, 1), (1, 1), (3,)):
+        a = (0.3 + 30.0 * lucid.rand(*shape, device="metal")).requires_grad_()
+        b = (0.3 + 30.0 * lucid.rand(*shape, device="metal")).requires_grad_()
+        got = KL._dirichlet_kl_components(a, b)
+        want = KL._dirichlet_kl_plain(a, b)
+        _close(got.to("cpu"), want.to("cpu"), lucid.float32)
+    x = lucid.tensor(2.0, device="metal")
+    _close(
+        KL._gamma_kl_impl(x, x, x + 1.0, x).to("cpu"),
+        KL._gamma_kl_plain(x, x, x + 1.0, x).to("cpu"),
+        lucid.float32,
+    )
+    # More components than one thread holds take the plain form.
+    many = lucid.ones(65, 2, device="metal")
+    assert KL._dirichlet_kl_components(many, many * 2.0).shape == (2,)
+    empty = lucid.ones(3, 0, device="metal")
+    assert KL._dirichlet_kl_components(empty, empty).shape == (0,)
+    none = empty[0]
+    assert KL._gamma_kl_impl(none, none, none, none).shape == (0,)
+
+
+@_metal
+@pytest.mark.parametrize("law", ["dirichlet", "gamma"])
+def test_metal_strided_second_order_and_vmap(law: str) -> None:
+    kernel, plain, xs = _laws(lucid.float32)[law]
+    held = [x.detach().to("metal") for x in xs]
+    strided = [lucid.stack([x, x + 1.0], dim=-1)[..., 0] for x in held]
+    _close(kernel(*strided).to("cpu"), plain(*held).to("cpu"), lucid.float32)
+    batched = [lucid.stack([x, x + 1.0]) for x in held]
+    mapped = lucid.func.vmap(kernel)(*batched)
+    _close(
+        mapped.to("cpu"),
+        lucid.stack([plain(*(b[i] for b in batched)) for i in range(2)]).to("cpu"),
+        lucid.float32,
+    )
+    seconds = []
+    for forward in (kernel, plain):
+        leaves = [x.detach().requires_grad_() for x in held]
+        first = lucid.autograd.grad(forward(*leaves).sum(), leaves, create_graph=True)
+        total = first[0].sum()
+        for g in first[1:]:
+            total = total + (g * g).sum()
+        seconds.append(lucid.autograd.grad(total, leaves))
+    for got, want in zip(*seconds):
+        _close(got.to("cpu"), want.to("cpu"), lucid.float32)
