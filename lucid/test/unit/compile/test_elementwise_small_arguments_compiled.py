@@ -26,9 +26,25 @@ from lucid.compile import make_step
 from lucid.compile._core.fallback import CompileFallbackWarning
 
 _MAGNITUDES = (
-    1e-30, 1e-20, 1e-12, 1e-9, 1e-7, 1e-5, 1e-4, 1e-3, 1e-2, 0.1,
-    0.4999, 0.5, 0.5001, 1.0, 5.0, 9.0, 20.0, 90.0,
-)  # fmt: skip
+    1e-30,
+    1e-20,
+    1e-12,
+    1e-9,
+    1e-7,
+    1e-5,
+    1e-4,
+    1e-3,
+    1e-2,
+    0.1,
+    0.4999,
+    0.5,
+    0.5001,
+    1.0,
+    5.0,
+    9.0,
+    20.0,
+    90.0,
+)
 _POINTS = (
     *(sign * m for m in _MAGNITUDES for sign in (1.0, -1.0)),
     0.0,
@@ -116,9 +132,7 @@ _CASES: dict[str, _Case] = {
     "hard_swish": _Case(F.hardswish),
     # Where tanh has saturated, x (1 + tanh) / 2 is one rounding of tanh, and
     # its slope x^3 times one.
-    "gelu": _Case(
-        lambda t: F.gelu(t, approximate="tanh"), value_slack=1.0, grad_slack=32.0
-    ),
+    "gelu": _Case(lambda t: F.gelu(t, approximate="tanh"), value_slack=1.0, grad_slack=32.0),
     "gelu_exact": _Case(F.gelu, value_slack=1.0),
     # Composed of the lowerings above (no emitter of their own).
     "expm1": _Case(lucid.expm1),
@@ -143,18 +157,35 @@ _AXIS = "normalises along an axis; not elementwise"
 _LEFT_OUT: dict[str, str] = {
     **dict.fromkeys(
         (
-            "add", "sub", "mul", "div", "pow", "maximum", "minimum",
-            "floordiv", "remainder", "fmod", "nextafter",
+            "add",
+            "sub",
+            "mul",
+            "div",
+            "pow",
+            "maximum",
+            "minimum",
+            "floordiv",
+            "remainder",
+            "fmod",
+            "nextafter",
         ),
         _TWO_OPERANDS,
-    ),  # fmt: skip
+    ),
     **dict.fromkeys(
         (
-            "isnan", "isinf", "isfinite", "invert", "equal", "not_equal",
-            "greater", "greater_equal", "less", "less_equal",
+            "isnan",
+            "isinf",
+            "isfinite",
+            "invert",
+            "equal",
+            "not_equal",
+            "greater",
+            "greater_equal",
+            "less",
+            "less_equal",
         ),
         _PREDICATE,
-    ),  # fmt: skip
+    ),
     **dict.fromkeys(("astype", "bitcast"), _NOT_A_NUMBER),
     **dict.fromkeys(("softmax", "log_softmax"), _AXIS),
 }
@@ -175,9 +206,7 @@ def _agrees(got: float, want: float, rtol: float, atol: float, tiny: float) -> b
     if math.isnan(want):
         return math.isnan(got)
     if got == want:
-        return want != 0.0 or atol > 0.0 or math.copysign(1.0, got) == math.copysign(
-            1.0, want
-        )
+        return want != 0.0 or atol > 0.0 or math.copysign(1.0, got) == math.copysign(1.0, want)
     if math.isnan(got) or math.isinf(got) or math.isinf(want):
         return False
     # A subnormal result is flushed or kept as the kernel happens to do.
@@ -218,13 +247,9 @@ def test_compiled_value_is_eagers_at_small_arguments(
     assert not compiled.cache_info()["eager_only"]
 
     off = []
-    for at, g, w, e in zip(
-        x.tolist(), got.tolist(), want.tolist(), exact.tolist(), strict=True
-    ):
+    for at, g, w, e in zip(x.tolist(), got.tolist(), want.tolist(), exact.tolist(), strict=True):
         atol = case.value_slack * dtype.eps * abs(at) if math.isfinite(at) else 0.0
-        if not any(
-            _agrees(g, ref, dtype.rtol, atol, dtype.smallest_normal) for ref in (w, e)
-        ):
+        if not any(_agrees(g, ref, dtype.rtol, atol, dtype.smallest_normal) for ref in (w, e)):
             off.append((at, g, w))
     assert not off, f"(x, compiled, eager): {off}"
 
@@ -256,9 +281,7 @@ def test_compiled_gradient_is_eagers_at_small_arguments(
     atol = case.grad_slack * dtype.eps
     off = [
         (at, g, w)
-        for at, g, w in zip(
-            x.tolist(), model.a.grad.tolist(), eager.a.grad.tolist(), strict=True
-        )
+        for at, g, w in zip(x.tolist(), model.a.grad.tolist(), eager.a.grad.tolist(), strict=True)
         if not _agrees(g, w, dtype.rtol, atol, dtype.smallest_normal)
     ]
     assert not off, f"(x, compiled, eager): {off}"
@@ -270,9 +293,9 @@ def test_compiled_tanh_stays_within_one_and_keeps_the_sign_of_zero(
 ) -> None:
     # MPSGraph's tanh answers 1 + 2^-23 for some arguments between 8 and 10.
     near = lucid.arange(-2000, 2001, device=device_gpu_only).to(lucid.float32) * 0.005
-    x = lucid.cat(
-        [near, lucid.tensor([0.0, -0.0], device=device_gpu_only)], dim=0
-    ).to(getattr(lucid, dtype.name))
+    x = lucid.cat([near, lucid.tensor([0.0, -0.0], device=device_gpu_only)], dim=0).to(
+        getattr(lucid, dtype.name)
+    )
     compiled = lucid.compile(lucid.tanh)
     with lucid.no_grad(), warnings.catch_warnings():
         warnings.simplefilter("error", CompileFallbackWarning)
