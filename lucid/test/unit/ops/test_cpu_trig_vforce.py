@@ -326,10 +326,11 @@ def test_strided_and_tanh_gelu_inputs() -> None:
         _assert_bits(got, getattr(lucid, name)(_t(dense)).numpy(), dense)
         tiny = np.abs(dense) < 1e-20
         _assert_bits(got[tiny], _exact(name, dense[tiny]), dense[tiny])
-    # GELU's tanh uses raw vtanh_unfixed_{f32,f64} (LCD-595) because 1 + tanh(u)
-    # and 1 - tanh(u)^2 absorb a 1-ulp difference on a tiny u: its forward and
-    # backward bits match the fixed lucid.tanh formula bit-for-bit and stay
-    # within 2 ulp of the float64 oracle.
+    # GELU's value is x / (1 + exp(-2u)), which has no subtraction to cancel in the
+    # negative tail (LCD-1196), so its bits are not those of 0.5 x (1 + tanh u).
+    # In the edge band both spellings are good to 2 ulp: they stay within 4 of
+    # each other, value and gradient, and float32 within 2 and 3 of the float64
+    # oracle.
     c1 = 0.7978845608028654
     c2 = 0.044715
     rng = np.random.default_rng(595)
@@ -350,9 +351,6 @@ def test_strided_and_tanh_gelu_inputs() -> None:
         out.sum().backward()
         assert tx.grad is not None
 
-        # On the entire |x| <= edge band where split_edges post-fixes tanh,
-        # 1 + tanh(u) and 1 - tanh(u)^2 absorb the 1-ulp difference at tiny u
-        # so the output and gradient bits are identical to the fixed tanh path.
         ux = _t(xs)
         c1_t = float(np.dtype(dtype).type(c1))
         c2_t = float(np.dtype(dtype).type(c2))
@@ -362,8 +360,18 @@ def test_strided_and_tanh_gelu_inputs() -> None:
         dinner = c1_t * (1.0 + 3.0 * c2_t * ux * ux)
         want_bwd = (0.5 * (1.0 + t_fixed) + 0.5 * ux * (1.0 - t_fixed * t_fixed) * dinner).numpy()
         in_edge = np.abs(xs) <= edge
-        _assert_bits(out.detach().numpy()[in_edge], want_fwd[in_edge], xs[in_edge])
-        _assert_bits(tx.grad.numpy()[in_edge], want_bwd[in_edge], xs[in_edge])
+        value, slope = out.detach().numpy()[in_edge], tx.grad.numpy()[in_edge]
+        assert int(_ulp(value, want_fwd[in_edge]).max()) <= 4
+        assert int(_ulp(slope, want_bwd[in_edge]).max()) <= 4
+        if dtype is np.float32:
+            wide = xs[in_edge].astype(np.float64)
+            u = c1 * (wide + c2 * wide**3)
+            t = np.tanh(u)
+            true_slope = 0.5 * (1.0 + t) + 0.5 * wide * (1.0 - t * t) * c1 * (
+                1.0 + 3.0 * c2 * wide * wide
+            )
+            assert int(_ulp(value, (0.5 * wide * (1.0 + t)).astype(dtype)).max()) <= 2
+            assert int(_ulp(slope, true_slope.astype(dtype)).max()) <= 3
 
         x64 = xs[:9].astype(np.float64)
         inner = math.sqrt(2.0 / math.pi) * (x64 + 0.044715 * x64**3)
