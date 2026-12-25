@@ -513,6 +513,13 @@ void check_axis_scatter_shapes(
 
 }  // namespace
 
+TensorImplPtr empty_index_as_int64(const TensorImplPtr& indices) {
+    const Dtype dt = indices->dtype();
+    if (indices->numel() != 0 || dt == Dtype::I32 || dt == Dtype::I64)
+        return indices;
+    return zeros_op(indices->shape(), Dtype::I64, indices->device());
+}
+
 AxisScatterOperands axis_scatter_operands(const char* op,
                                           const TensorImplPtr& base,
                                           const TensorImplPtr& indices,
@@ -523,10 +530,11 @@ AxisScatterOperands axis_scatter_operands(const char* op,
     Validator::input(src, std::string(op) + ".src").non_null();
     Validator::pair(base, indices, op).same_device();
     Validator::pair(base, src, op).same_device();
-    require_scatter_dtypes(op, base, indices, src);
+    const TensorImplPtr index = empty_index_as_int64(indices);
+    require_scatter_dtypes(op, base, index, src);
 
     const Shape& bs = base->shape();
-    const Shape& is = indices->shape();
+    const Shape& is = index->shape();
     const Shape& ss = src->shape();
     const int ndim = static_cast<int>(bs.size());
     // A 0-d base never reaches here: on_scalar_scatter takes it first.
@@ -534,8 +542,8 @@ AxisScatterOperands axis_scatter_operands(const char* op,
     // An empty index writes nothing and skips the rank and extent checks, as
     // the reference does.  Normalise the empty index and source slice to base's
     // rank so the backend kernels and backward nodes see an empty slice along d.
-    if (indices->numel() == 0)
-        return empty_axis_scatter_operands(d, bs, indices, src);
+    if (index->numel() == 0)
+        return empty_axis_scatter_operands(d, bs, index, src);
     check_axis_scatter_shapes(op, d, bs, is, ss);
     // Only the corner of src the index covers is scattered; every backend
     // reads src in the index's own layout.
@@ -545,7 +553,7 @@ AxisScatterOperands axis_scatter_operands(const char* op,
         if (ss[k] > is[k])
             values = narrow_op(values, i, 0, is[k]);
     }
-    return {d, indices, std::move(values)};
+    return {d, index, std::move(values)};
 }
 
 TensorImplPtr dispatch_axis_scatter(const char* scope_name,

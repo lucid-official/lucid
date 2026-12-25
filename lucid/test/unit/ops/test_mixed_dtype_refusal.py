@@ -331,29 +331,13 @@ _INDEX_CALLS: dict[str, IndexCall] = {
     ),
 }
 
-#: The empty cells the reference answers and Lucid's engine still refuses: a bool index is an engine
-#: error whether or not it has elements.
-_EMPTY_OPEN = frozenset({("gather", "bool"), ("take_along_dim-flat", "bool")})
-_EMPTY_OPEN_REASON = (
-    "LCD-1100: the engine's gather refuses an empty bool index, as it refuses a full one"
-)
-
 _X = [[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]]
 _I = [[0, 2], [1, 0]]
 
 
-def _index_cells(*, empty: bool) -> list[ParameterSet]:
+def _index_cells() -> list[ParameterSet]:
     return [
-        pytest.param(
-            name,
-            dtype,
-            id=f"{name}-{dtype}",
-            marks=(
-                [pytest.mark.xfail(strict=True, reason=_EMPTY_OPEN_REASON)]
-                if empty and (name, dtype) in _EMPTY_OPEN
-                else []
-            ),
-        )
+        pytest.param(name, dtype, id=f"{name}-{dtype}")
         for name in _INDEX_CALLS
         for dtype in _INDEX_DTYPES
     ]
@@ -382,7 +366,7 @@ def _index_want(name: str, dtype: str, *, empty: bool) -> str:
     return "answers" if dtype in (entry.answered_empty if empty else entry.answered) else "refuses"
 
 
-@pytest.mark.parametrize(("name", "dtype"), _index_cells(empty=False))
+@pytest.mark.parametrize(("name", "dtype"), _index_cells())
 def test_lucid_reads_the_index_dtypes_the_reference_reads(
     device: str, name: str, dtype: str
 ) -> None:
@@ -390,7 +374,7 @@ def test_lucid_reads_the_index_dtypes_the_reference_reads(
     assert got == _index_want(name, dtype, empty=False)
 
 
-@pytest.mark.parametrize(("name", "dtype"), _index_cells(empty=True))
+@pytest.mark.parametrize(("name", "dtype"), _index_cells())
 def test_lucid_reads_the_dtype_of_an_empty_index_as_the_reference_does(
     device: str, name: str, dtype: str
 ) -> None:

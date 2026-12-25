@@ -612,12 +612,13 @@ TensorImplPtr gather_from_scalar(const TensorImplPtr& a, const TensorImplPtr& in
 // tensors must have the same rank.  The output shape equals indices.shape.
 // Attaches GatherBackward (a scatter-add over indices) only when `a` requires
 // a gradient; `indices` itself is always treated as non-differentiable.
-TensorImplPtr gather_op(const TensorImplPtr& a, const TensorImplPtr& indices, int axis) {
-    if (!a || !indices)
+TensorImplPtr gather_op(const TensorImplPtr& a, const TensorImplPtr& indices_in, int axis) {
+    if (!a || !indices_in)
         ErrorBuilder("gather").fail("null input");
     // Checked, not assumed: a CPU index beside a metal source reached a
     // backend that read the wrong storage kind and threw bad_variant_access.
-    Validator::pair(a, indices, "gather").same_device();
+    Validator::pair(a, indices_in, "gather").same_device();
+    const TensorImplPtr indices = empty_index_as_int64(indices_in);
     if (auto out = gather_from_scalar(a, indices, axis))
         return out;
     const Dtype dt = a->dtype();

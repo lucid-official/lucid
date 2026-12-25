@@ -71,6 +71,11 @@ LUCID_API TensorImplPtr zeros_op(const Shape& shape,
                                  Device device,
                                  bool requires_grad = false);
 
+// The index a gather or a scatter kernel reads for ``indices``.  The reference
+// reads no element of an empty index, so any dtype is answered: one the kernels
+// cannot read goes over as int64.  Every other index comes back as it is.
+TensorImplPtr empty_index_as_int64(const TensorImplPtr& indices);
+
 // Create a tensor of the given shape filled with ones.
 //
 // Parameters
