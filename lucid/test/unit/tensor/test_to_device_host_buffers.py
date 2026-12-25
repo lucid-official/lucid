@@ -28,6 +28,7 @@ under a sanitizer.
 import gc
 import json
 import os
+import pathlib
 import pickle
 import subprocess
 import sys
@@ -154,6 +155,22 @@ def test_a_metal_to_cpu_move_makes_no_device_side_copy() -> None:
         above <= _MB
     ), f"{above / _MB:.1f} MB of Metal memory made for a {nbytes / _MB:.0f} MB move"
     assert kept[0].tolist() == g.tolist()
+
+
+@pytest.mark.parametrize("name", ["dense", "transposed", "row slice at an offset"])
+def test_pickling_or_saving_a_metal_tensor_makes_one_host_copy(
+    name: str, tmp_path: pathlib.Path
+) -> None:
+    """``to_bytes`` downloads into the bytes object: no host block in between (LCD-1016)."""
+    src = _view(name, lucid.randn(*_BIG, device="metal"))
+    lucid.eval(src)
+    nbytes = src.numel() * 4
+    blobs: list[bytes] = []
+    above = _peak(_CPU, lambda: blobs.append(pickle.dumps(src)))
+    assert above <= _MB, f"{above / _MB:.1f} MB of host blocks for a {nbytes / _MB:.0f} MB pickle"
+    above = _peak(_CPU, lambda: lucid.save(src, tmp_path / "t.ldt"))
+    assert above <= _MB, f"{above / _MB:.1f} MB of host blocks for a {nbytes / _MB:.0f} MB save"
+    assert pickle.loads(blobs[0]).tolist() == src.tolist()
 
 
 _LAYOUTS = ("dense", "transposed", "row slice at an offset", "column slice", "every other row")

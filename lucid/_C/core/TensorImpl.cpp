@@ -1465,6 +1465,18 @@ std::vector<std::byte> contig_snapshot_cpu(const CpuStorage& s,
     return out;
 }
 
+// A bytes object of ``size`` bytes for the caller to fill before anyone reads it.
+py::bytes uninitialised_bytes(std::size_t size) {
+    PyObject* raw = PyBytes_FromStringAndSize(nullptr, static_cast<Py_ssize_t>(size));
+    if (!raw)
+        throw py::error_already_set();
+    return py::reinterpret_steal<py::bytes>(raw);
+}
+
+std::byte* bytes_data(py::bytes& bytes) {
+    return reinterpret_cast<std::byte*>(PyBytes_AS_STRING(bytes.ptr()));
+}
+
 // The view's elements, row-major, as a bytes object packed straight into the
 // object's own buffer.  Going through a vector snapshot first held two copies
 // of the tensor at once, and ``pickle``, ``tolist`` and ``save`` all read
@@ -1475,13 +1487,9 @@ py::bytes packed_bytes(const CpuStorage& s,
                        std::size_t storage_offset) {
     const std::size_t elem = dtype_size(s.dtype);
     const std::size_t total = shape_numel(shape) * elem;
-    PyObject* raw = PyBytes_FromStringAndSize(nullptr, static_cast<Py_ssize_t>(total));
-    if (!raw)
-        throw py::error_already_set();
-    auto out = py::reinterpret_steal<py::bytes>(raw);
+    py::bytes out = uninitialised_bytes(total);
     if (total > 0)
-        strided::pack(s.ptr.get() + storage_offset,
-                      reinterpret_cast<std::byte*>(PyBytes_AS_STRING(raw)), shape, stride, elem);
+        strided::pack(s.ptr.get() + storage_offset, bytes_data(out), shape, stride, elem);
     return out;
 }
 
@@ -1684,8 +1692,10 @@ py::bytes TensorImpl::to_bytes() const {
                 return packed_bytes(s, meta_.shape, meta_.stride, offset_);
             },
             [&](const GpuStorage& g) -> py::bytes {
-                CpuStorage cpu = gpu::download_gpu_to_cpu(g, meta_.shape);
-                return py::bytes(reinterpret_cast<const char*>(cpu.ptr.get()), total);
+                // Straight into the object's buffer: one host copy, not two.
+                py::bytes out = uninitialised_bytes(total);
+                gpu::download_gpu_into(g, meta_.shape, bytes_data(out));
+                return out;
             },
             [&](const SharedStorage& sh) -> py::bytes {
                 return packed_bytes(sh.cpu_view(), meta_.shape, meta_.stride, offset_);

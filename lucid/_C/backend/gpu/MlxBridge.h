@@ -199,6 +199,11 @@ LUCID_API void pin_shared_storage(SharedStorage& sh, const Shape& shape);
 // at ~100 GB/s).
 LUCID_API CpuStorage download_gpu_to_cpu(const GpuStorage& gpu, const Shape& shape);
 
+// The download itself, into ``dst``: ``shape``'s elements, dense and
+// row-major, ``shape_numel(shape) * dtype_size(gpu.dtype)`` bytes of them.
+// For a caller that owns the destination, so no host block is made between.
+LUCID_API void download_gpu_into(const GpuStorage& gpu, const Shape& shape, std::byte* dst);
+
 // Wrap a caller-owned ``mlx::core::array`` into a tracked ``GpuStorage``.
 //
 // Takes ownership of ``arr`` (moves it) and packages it as a

@@ -207,7 +207,7 @@ GpuStorage upload_cpu_to_gpu(const CpuStorage& cpu, const Shape& shape) {
     return out;
 }
 
-CpuStorage download_gpu_to_cpu(const GpuStorage& gpu, const Shape& shape) {
+void download_gpu_into(const GpuStorage& gpu, const Shape& shape, std::byte* dst) {
     if (!gpu.arr) {
         ErrorBuilder("download_gpu_to_cpu").fail("null GPU array");
     }
@@ -215,14 +215,10 @@ CpuStorage download_gpu_to_cpu(const GpuStorage& gpu, const Shape& shape) {
     // Empty output (e.g. an empty-input/empty-result matmul): nothing to copy.
     // Short-circuit BEFORE touching MLX — realizing a 0-element array
     // (``contiguous()`` + ``eval()`` below) SIGSEGVs on Metal, an uncatchable
-    // crash on ``.numpy()`` / repr of such a tensor.  The empty CpuStorage here
-    // is identical to what the post-eval path produced.
+    // crash on ``.numpy()`` / repr of such a tensor.
     const std::size_t total = shape_numel(shape) * dtype_size(gpu.dtype);
-    CpuStorage out;
-    out.dtype = gpu.dtype;
-    out.nbytes = total;
     if (total == 0) {
-        return out;
+        return;
     }
 
     // Force shape-major byte layout before reading.  array::data<T>() returns
@@ -235,10 +231,18 @@ CpuStorage download_gpu_to_cpu(const GpuStorage& gpu, const Shape& shape) {
     ::mlx::core::array materialised = ::mlx::core::contiguous(*gpu.arr);
     materialised.eval();
 
-    out.ptr = allocate_aligned_bytes(total, Device::CPU);
     MemoryTracker::track_host_sync(total);
     const auto* src = materialised.data<std::uint8_t>();
-    std::memcpy(out.ptr.get(), src, total);
+    std::memcpy(dst, src, total);
+}
+
+CpuStorage download_gpu_to_cpu(const GpuStorage& gpu, const Shape& shape) {
+    CpuStorage out;
+    out.dtype = gpu.dtype;
+    out.nbytes = shape_numel(shape) * dtype_size(gpu.dtype);
+    if (out.nbytes > 0)
+        out.ptr = allocate_aligned_bytes(out.nbytes, Device::CPU);
+    download_gpu_into(gpu, shape, out.ptr.get());
     return out;
 }
 
