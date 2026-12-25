@@ -730,6 +730,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - float32 erfc and its slope to a few ulp (LCD-1209)
 
+- digamma to a few ulp, finite slope near 0 (LCD-1208)
+
 ### Added
 
 - `multi_margin_loss` and `multilabel_margin_loss` take a 0-d input, one sample of one class. `poisson_nll_loss(full=True)` takes a complex input beside a real target (LCD-1184).

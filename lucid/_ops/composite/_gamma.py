@@ -314,18 +314,38 @@ _BERNOULLI_2K: tuple[float, ...] = (
 )
 
 # The recurrence moves the argument up by this much before the asymptotic
-# series is evaluated.  At x + 8 >= 8, six Bernoulli terms leave the n = 0
-# series a truncation error near 1e-14 relative, below float64's own noise
-# for the values involved.
+# series is evaluated, in every order and both precisions but float32's digamma.
 _SHIFT = 8
 
-# ``digamma``'s Bernoulli terms and shift for float32.  Float64 keeps the plan above.  Float32's
-# epsilon is 1e-7, so at x + 4 >= 4 four terms leave a truncation of 7e-9 (worst at x -> 0, where
-# psi is large), and the shorter shift also sums fewer rounded reciprocals: against a 50-digit
-# oracle the worst error over (0, 1e30] is 3.4 epsilons, from 5.3 at the shift of 8, for half the
-# passes.
+# ``digamma``'s and trigamma's float64 series are not cut off after six Bernoulli terms: the
+# seventh is still 7e-15 at z = 8.6, 30 epsilons of ``digamma(0.63)`` (LCD-1208).  These are the
+# six coefficients of a fit on u = 1/z^2 in [0, 1/64], which cost the same and are exact to 1e-17:
+#     psi(z)  = log z - 1/(2z) - u P(u),              c_k of P, here as B_2k / (2k)
+#     psi'(z) = 1/z + u/2 + (u/z) Q(u),               c_k of Q, here as B_2k
+_PSI_FIT: tuple[float, ...] = (
+    0.08333333333333287,
+    -0.008333333331168558,
+    0.003968252342841619,
+    -0.004166217650696842,
+    0.007519088230747095,
+    -0.017711160415846534,
+)
+_TRIGAMMA_FIT: tuple[float, ...] = (
+    0.1666666666666603,
+    -0.03333333330396469,
+    0.02380950174113664,
+    -0.033327227198005537,
+    0.07498454186764437,
+    -0.20667659543769643,
+)
+
+# ``digamma``'s Bernoulli terms and shift for float32, whose epsilon is 1e-7: at x + 4 >= 4 four
+# terms leave a truncation of 7e-9 (worst at x -> 0, where psi is large), and the shorter shift
+# also sums fewer rounded reciprocals.
 _SHIFT_F32 = 4
-_TERMS_F32 = 4
+_PSI_SERIES_F32: tuple[float, ...] = tuple(
+    b / (2.0 * k) for k, b in enumerate(_BERNOULLI_2K[:4], start=1)
+)
 
 
 @functools.cache
@@ -347,28 +367,40 @@ def _cot_derivative_poly(n: int) -> tuple[int, ...]:
 
 
 def _psi_series(x: Tensor, one: Tensor) -> Tensor:
-    """:math:`\\psi(x)` for ``x > 0``: recurrence shift, then the series."""
-    # psi(x) = psi(x + K) - sum_{k<K} 1/(x + k), and
-    # psi(z) ~ log z - 1/(2z) - sum_k B_2k / (2k z^2k).  ``one`` is a 0-d one of x's dtype and
-    # device: x + k is built by adding it to the last, one op per term.
-    shift, terms = (
-        (_SHIFT, len(_BERNOULLI_2K)) if x.dtype == lucid.float64 else (_SHIFT_F32, _TERMS_F32)
+    r""":math:`\psi(x)` for ``x > 0``: recurrence shift, then the series.
+
+    With ``K`` the shift,
+
+    .. math::
+
+        \psi(x) = \ln(1 + x/K) - \Bigl[\frac{1}{2(x+K)} + u P(u) - \ln K
+                  + \sum_{k<K} \frac{1}{x+k}\Bigr] - \frac1x .
+
+    Read as ``log(x + K)`` minus the sum of the reciprocals, two terms of size 2 cancel to a
+    value under 1 around the root and each brings its own rounding (25 float64 epsilons with
+    the truncated series).  Here the logarithm is below ``ln 2`` for a small ``x``, ``ln K`` is
+    taken off before the reciprocals, smallest first, and ``1/x`` comes last.
+    """
+    shift, coeffs = (
+        (_SHIFT, _PSI_FIT) if x.dtype == lucid.float64 else (_SHIFT_F32, _PSI_SERIES_F32)
     )
+    # ``one`` is a 0-d one of x's dtype and device: x + k is built by adding it to the last,
+    # one op per term.
     xk = x
-    total = lucid.reciprocal(xk)
+    recips: list[Tensor] = []
     for _ in range(shift - 1):
         xk = xk + one
-        total = total + lucid.reciprocal(xk)
-    xr = xk + one
-    r = lucid.reciprocal(xr)
+        recips.append(lucid.reciprocal(xk))
+    r = lucid.reciprocal(xk + one)
     r2 = r * r
     # Horner, opened with the top term so that no full-size constant is filled first.
-    poly = r2 * (_BERNOULLI_2K[terms - 1] / (2.0 * terms)) + (
-        _BERNOULLI_2K[terms - 2] / (2.0 * (terms - 1))
-    )
-    for k in range(terms - 2, 0, -1):
-        poly = poly * r2 + (_BERNOULLI_2K[k - 1] / (2.0 * k))
-    return lucid.log(xr) - 0.5 * r - r2 * poly - total
+    poly = r2 * coeffs[-1] + coeffs[-2]
+    for c in reversed(coeffs[:-2]):
+        poly = poly * r2 + c
+    total = (0.5 * r + r2 * poly) - math.log(shift)
+    for term in reversed(recips):
+        total = total + term
+    return (lucid.log1p(x * (1.0 / shift)) - total) - lucid.reciprocal(x)
 
 
 def _positive(n: int, x: Tensor) -> Tensor:
@@ -401,9 +433,10 @@ def _positive(n: int, x: Tensor) -> Tensor:
     sign = 1.0 if n % 2 == 1 else -1.0
     shift = (sign * float(math.factorial(n))) * powers
     lead = lucid.exp(math.lgamma(n) - n * lucid.log(xr))
+    bernoulli = _TRIGAMMA_FIT if n == 1 and x.dtype == lucid.float64 else _BERNOULLI_2K
     coeffs = [
         b * float(math.prod(range(n, 2 * k + n))) / float(math.factorial(2 * k))
-        for k, b in enumerate(_BERNOULLI_2K, start=1)
+        for k, b in enumerate(bernoulli, start=1)
     ]
     poly = r2 * coeffs[-1] + coeffs[-2]
     for c in reversed(coeffs[:-2]):
@@ -457,7 +490,24 @@ class _Polygamma(Function):
     @staticmethod
     def backward(ctx: FunctionCtx, grad: Tensor) -> tuple[None, Tensor, None]:
         (x,) = ctx.saved_tensors
-        return None, grad * _polygamma(ctx.order + 1, x, bool(ctx.positive)), None
+        slope = _polygamma(ctx.order + 1, x, bool(ctx.positive))
+        if ctx.order:
+            return None, grad * slope, None
+        return None, _digamma_cotangent(grad, x, slope), None
+
+
+def _digamma_cotangent(grad: Tensor, x: Tensor, slope: Tensor) -> Tensor:
+    """``grad * psi'(x)``, also where ``psi'(x) ~ 1 / x^2`` overflows and the product does not.
+
+    Below ``|x| = 1e-19`` in float32 the slope is ``inf``, while a caller's cotangent is often of
+    the size of ``x`` (a KL divergence's ``(a - b) psi(a)``): ``inf * 1e-30`` turned the two
+    such terms of a gradient into ``-inf + inf``.  There the product is ``grad / x / x``, the
+    rest of ``psi'`` being of order 1.
+    """
+    # ``|x| < 1``: the pole at 0 is the only place the square overflows.
+    over = lucid.isinf(slope) & (x != 0.0) & (lucid.abs(x) < 1.0)
+    held = lucid.where(over, x, 1.0)
+    return lucid.where(over, grad / held / held, grad * slope)
 
 
 def _polygamma(n: int, x: Tensor, positive: bool = False) -> Tensor:
