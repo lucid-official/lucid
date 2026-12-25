@@ -108,6 +108,10 @@
     },
     {
       "kind": "module",
+      "module": "lucid._ops._repeat_interleave"
+    },
+    {
+      "kind": "module",
       "module": "lucid._ops._search"
     },
     {
@@ -429,6 +433,10 @@
     {
       "kind": "module",
       "module": "lucid.diffeq._solvers"
+    },
+    {
+      "kind": "module",
+      "module": "lucid.distributions._stirling_kl"
     },
     {
       "kind": "module",
@@ -1176,6 +1184,10 @@
     },
     {
       "kind": "module",
+      "module": "lucid.distributions._stirling_kl"
+    },
+    {
+      "kind": "module",
       "module": "lucid.distributions._stirling_math"
     },
     {
@@ -1287,6 +1299,10 @@
     {
       "kind": "module",
       "module": "lucid.diffeq._event"
+    },
+    {
+      "kind": "module",
+      "module": "lucid.distributions._stirling_kl"
     },
     {
       "kind": "module",
@@ -3981,6 +3997,24 @@
       "module": "lucid.models.vision.mask_rcnn._model"
     }
   ],
+  "lucid.models._output.MaskClassificationOutput": [
+    {
+      "kind": "module",
+      "module": "lucid.models"
+    },
+    {
+      "kind": "module",
+      "module": "lucid.models._utils._mask_postprocess"
+    },
+    {
+      "kind": "module",
+      "module": "lucid.models.vision.mask2former._model"
+    },
+    {
+      "kind": "module",
+      "module": "lucid.models.vision.maskformer._model"
+    }
+  ],
   "lucid.models._output.MaskedLMOutput": [
     {
       "kind": "module",
@@ -4183,14 +4217,6 @@
     {
       "kind": "module",
       "module": "lucid.models.vision.fcn._model"
-    },
-    {
-      "kind": "module",
-      "module": "lucid.models.vision.mask2former._model"
-    },
-    {
-      "kind": "module",
-      "module": "lucid.models.vision.maskformer._model"
     },
     {
       "kind": "module",
@@ -4760,6 +4786,10 @@
     },
     {
       "kind": "module",
+      "module": "lucid.models.generative.diamond._imagination"
+    },
+    {
+      "kind": "module",
       "module": "lucid.models.generative.diamond._model"
     },
     {
@@ -4787,6 +4817,10 @@
     {
       "kind": "module",
       "module": "lucid.models.generative.diamond"
+    },
+    {
+      "kind": "module",
+      "module": "lucid.models.generative.diamond._imagination"
     },
     {
       "kind": "module",
@@ -10167,6 +10201,12 @@
       "module": "lucid.models.vision.mask2former._pretrained"
     }
   ],
+  "lucid.models.vision.mask2former._model.Mask2FormerOutput": [
+    {
+      "kind": "module",
+      "module": "lucid.models.vision.mask2former"
+    }
+  ],
   "lucid.models.vision.mask2former._pretrained.mask2former_swin_base": [
     {
       "kind": "module",
@@ -14221,6 +14261,14 @@
     {
       "kind": "module",
       "module": "lucid.models._utils._mask_paste"
+    },
+    {
+      "kind": "module",
+      "module": "lucid.models._utils._mask_postprocess"
+    },
+    {
+      "kind": "module",
+      "module": "lucid.models._utils._reconstruction"
     },
     {
       "kind": "module",

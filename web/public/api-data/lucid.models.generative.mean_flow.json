@@ -3,7 +3,7 @@
   "name": "mean_flow",
   "path": "lucid.models.generative.mean_flow",
   "kind": "module",
-  "source": "https://github.com/lucid-official/lucid/blob/d4aa46d/lucid/models/generative/mean_flow/__init__.py#L1",
+  "source": "https://github.com/lucid-official/lucid/blob/4ef63d1/lucid/models/generative/mean_flow/__init__.py#L1",
   "members": [
     {
       "name": "MeanFlowConfig",
@@ -15,7 +15,7 @@
       ],
       "labels": [],
       "signature": "MeanFlowConfig(sample_size: int | tuple[int, int] = 32, in_channels: int = 4, out_channels: int = 4, act_fn: SiLUActivation = 'silu', patch_size: int = 2, hidden_size: int = 768, depth: int = 12, num_heads: int = 12, mlp_ratio: float = 4.0, frequency_embedding_size: int = 256, num_classes: int = 1000, class_dropout: float = 0.1, time_conditioning: TimeConditioning = 't_interval', time_sampler: TimeSampler = 'lognorm', lognorm_mean: float = -0.4, lognorm_std: float = 1.0, ratio_r_not_t: float = 0.25, adaptive_weight_power: float = 1.0, adaptive_weight_eps: float = 0.001, guidance_scale: float = 1.0, guidance_mix: float = 0.0, guidance_interval: tuple[float, float] = (0.0, 1.0))",
-      "source": "https://github.com/lucid-official/lucid/blob/d4aa46d/lucid/models/generative/mean_flow/_config.py#L60",
+      "source": "https://github.com/lucid-official/lucid/blob/4ef63d1/lucid/models/generative/mean_flow/_config.py#L60",
       "subcategory": "config",
       "methods": [
         {
@@ -26,7 +26,7 @@
             "property"
           ],
           "signature": "num_patches: int",
-          "source": "https://github.com/lucid-official/lucid/blob/d4aa46d/lucid/models/generative/mean_flow/_config.py#L256",
+          "source": "https://github.com/lucid-official/lucid/blob/4ef63d1/lucid/models/generative/mean_flow/_config.py#L257",
           "summary": "Tokens the field is cut into — `(sample_size / patch_size)^2`.",
           "extended": null,
           "parameters": [],
@@ -162,7 +162,7 @@
         {
           "name": "guidance_mix",
           "annotation": "float",
-          "description": "$\\kappa$, which mixes the model's own class-conditional\naverage velocity into the target alongside the class-unconditional\none.  The effective scale a sampler sees is\n$\\omega' = \\omega / (1 - \\kappa)$.",
+          "description": "$\\kappa$, which mixes the model's own class-conditional\naverage velocity into the target alongside the class-unconditional\none.  The effective scale a sampler sees is\n$\\omega' = \\omega / (1 - \\kappa)$; to get a chosen\n$\\omega'$ set $\\kappa = 1 - \\omega / \\omega'$.",
           "default": "0.0"
         },
         {
@@ -194,7 +194,7 @@
       ],
       "labels": [],
       "signature": "MeanFlowForImageGeneration(config: MeanFlowConfig)",
-      "source": "https://github.com/lucid-official/lucid/blob/d4aa46d/lucid/models/generative/mean_flow/_model.py#L291",
+      "source": "https://github.com/lucid-official/lucid/blob/4ef63d1/lucid/models/generative/mean_flow/_model.py#L291",
       "subcategory": "model",
       "methods": [
         {
@@ -203,7 +203,7 @@
           "kind": "function",
           "labels": [],
           "signature": "__init__(config: MeanFlowConfig)",
-          "source": "https://github.com/lucid-official/lucid/blob/d4aa46d/lucid/models/generative/mean_flow/_model.py#L325",
+          "source": "https://github.com/lucid-official/lucid/blob/4ef63d1/lucid/models/generative/mean_flow/_model.py#L325",
           "subcategory": "model",
           "summary": "Initialise the model. See the class docstring for parameters.",
           "extended": null,
@@ -225,7 +225,7 @@
           "kind": "function",
           "labels": [],
           "signature": "forward(images: Tensor, labels: Tensor | None = None)",
-          "source": "https://github.com/lucid-official/lucid/blob/d4aa46d/lucid/models/generative/mean_flow/_model.py#L384",
+          "source": "https://github.com/lucid-official/lucid/blob/4ef63d1/lucid/models/generative/mean_flow/_model.py#L396",
           "subcategory": "model",
           "summary": "One training step of the MeanFlow objective.",
           "extended": null,
@@ -239,7 +239,7 @@
             {
               "name": "labels",
               "annotation": "Tensor or None",
-              "description": "`(B,)` class indices.  In training mode each is replaced by\nthe unconditional token with probability `MeanFlowConfig.class_dropout`, which\nis what leaves the model able to produce both fields.",
+              "description": "`(B,)` class indices.  In training mode each is replaced by\nthe unconditional token with probability `MeanFlowConfig.class_dropout`, which\nis what leaves the model able to produce both fields.  A dropped\nsample is not guided: its velocity, both in the target and in the\ntangent, is $\\epsilon - x$.  The same holds for every sample\nwhen `labels` is `None`.",
               "default": "None"
             }
           ],
@@ -262,7 +262,7 @@
           "kind": "function",
           "labels": [],
           "signature": "generate(n_samples: int = 1, labels: Tensor | None = None, steps: int = 1, noise: Tensor | None = None, device: str | None = None)",
-          "source": "https://github.com/lucid-official/lucid/blob/d4aa46d/lucid/models/generative/mean_flow/_model.py#L460",
+          "source": "https://github.com/lucid-official/lucid/blob/4ef63d1/lucid/models/generative/mean_flow/_model.py#L476",
           "subcategory": "model",
           "summary": "Sample by walking the average velocity backwards from noise.",
           "extended": null,
@@ -355,7 +355,7 @@
       ],
       "labels": [],
       "signature": "MeanFlowModel(config: MeanFlowConfig)",
-      "source": "https://github.com/lucid-official/lucid/blob/d4aa46d/lucid/models/generative/mean_flow/_model.py#L115",
+      "source": "https://github.com/lucid-official/lucid/blob/4ef63d1/lucid/models/generative/mean_flow/_model.py#L115",
       "subcategory": "model",
       "methods": [
         {
@@ -364,7 +364,7 @@
           "kind": "function",
           "labels": [],
           "signature": "__init__(config: MeanFlowConfig)",
-          "source": "https://github.com/lucid-official/lucid/blob/d4aa46d/lucid/models/generative/mean_flow/_model.py#L165",
+          "source": "https://github.com/lucid-official/lucid/blob/4ef63d1/lucid/models/generative/mean_flow/_model.py#L165",
           "subcategory": "model",
           "summary": "Initialise the network. See the class docstring for parameters.",
           "extended": null,
@@ -386,7 +386,7 @@
           "kind": "function",
           "labels": [],
           "signature": "forward(z: Tensor, r: Tensor, t: Tensor, labels: Tensor | None = None)",
-          "source": "https://github.com/lucid-official/lucid/blob/d4aa46d/lucid/models/generative/mean_flow/_model.py#L238",
+          "source": "https://github.com/lucid-official/lucid/blob/4ef63d1/lucid/models/generative/mean_flow/_model.py#L238",
           "subcategory": "model",
           "summary": "Evaluate the average-velocity field.",
           "extended": null,
@@ -481,7 +481,7 @@
       ],
       "labels": [],
       "signature": "MeanFlowOutput(loss: Tensor, prediction: Tensor, target: Tensor)",
-      "source": "https://github.com/lucid-official/lucid/blob/d4aa46d/lucid/models/generative/mean_flow/_model.py#L76",
+      "source": "https://github.com/lucid-official/lucid/blob/4ef63d1/lucid/models/generative/mean_flow/_model.py#L76",
       "subcategory": "model",
       "methods": [],
       "summary": "What a MeanFlow training step reports.",
@@ -519,7 +519,7 @@
       "kind": "function",
       "labels": [],
       "signature": "mean_flow_base_2(pretrained: bool = False, overrides: object = {})",
-      "source": "https://github.com/lucid-official/lucid/blob/d4aa46d/lucid/models/generative/mean_flow/_pretrained.py#L113",
+      "source": "https://github.com/lucid-official/lucid/blob/4ef63d1/lucid/models/generative/mean_flow/_pretrained.py#L124",
       "subcategory": "pretrained",
       "summary": "Base width, patch 2 — the smallest reported model.",
       "extended": null,
@@ -546,7 +546,7 @@
         ">>> from lucid.models import mean_flow_base_2\n>>> config = mean_flow_base_2().config\n>>> config.hidden_size, config.depth, config.num_patches\n(768, 12, 256)"
       ],
       "notes": [
-        "Reference: Geng et al., [arXiv:2505.13447](https://arxiv.org/abs/2505.13447), 2025, Tables 2 and 4.\nReports 6.17 FID at one function evaluation on ImageNet 256x256."
+        "Reference: Geng et al., [arXiv:2505.13447](https://arxiv.org/abs/2505.13447), 2025, Tables 2 and 4.\nReports 6.17 FID at one function evaluation on ImageNet 256x256.\n\nTrains with effective guidance $\\omega' = 2.0$ ($\\omega = 1$,\n$\\kappa = 0.5$)."
       ],
       "attributes": [],
       "warns": [],
@@ -752,7 +752,7 @@
       "kind": "function",
       "labels": [],
       "signature": "mean_flow_base_2_gen(pretrained: bool = False, overrides: object = {})",
-      "source": "https://github.com/lucid-official/lucid/blob/d4aa46d/lucid/models/generative/mean_flow/_pretrained.py#L341",
+      "source": "https://github.com/lucid-official/lucid/blob/4ef63d1/lucid/models/generative/mean_flow/_pretrained.py#L360",
       "subcategory": "pretrained",
       "summary": "`mean_flow_base_2` posed as a sampler.",
       "extended": null,
@@ -993,7 +993,7 @@
       "kind": "function",
       "labels": [],
       "signature": "mean_flow_base_4(pretrained: bool = False, overrides: object = {})",
-      "source": "https://github.com/lucid-official/lucid/blob/d4aa46d/lucid/models/generative/mean_flow/_pretrained.py#L64",
+      "source": "https://github.com/lucid-official/lucid/blob/4ef63d1/lucid/models/generative/mean_flow/_pretrained.py#L72",
       "subcategory": "pretrained",
       "summary": "The ablation backbone — Base width, patch 4.",
       "extended": null,
@@ -1020,7 +1020,7 @@
         ">>> from lucid.models import mean_flow_base_4\n>>> config = mean_flow_base_4().config\n>>> config.patch_size, config.num_patches\n(4, 64)"
       ],
       "notes": [
-        "Reference: Geng, Deng, Bai, Kolter, and He, *\"Mean Flows for One-step\nGenerative Modeling\"*, [arXiv:2505.13447](https://arxiv.org/abs/2505.13447), 2025, Table 4.\n\nThis is the configuration every ablation in Table 1 runs on, at 80\nepochs rather than the 240 the reported models get — its FID of 61.06\nis a comparison point between design choices, not a headline number.\nPatch 4 over a 32-wide latent leaves 64 tokens against `B/2`'s 256,\nwhich is what makes a six-way study affordable."
+        "Reference: Geng, Deng, Bai, Kolter, and He, *\"Mean Flows for One-step\nGenerative Modeling\"*, [arXiv:2505.13447](https://arxiv.org/abs/2505.13447), 2025, Table 4.\n\nIt is unguided ($\\omega = 1$, $\\kappa = 0$): Table 1 only\nsweeps guidance on it, and the baseline it marks is without.\n\nThis is the configuration every ablation in Table 1 runs on, at 80\nepochs rather than the 240 the reported models get — its FID of 61.06\nis a comparison point between design choices, not a headline number.\nPatch 4 over a 32-wide latent leaves 64 tokens against `B/2`'s 256,\nwhich is what makes a six-way study affordable."
       ],
       "attributes": [],
       "warns": [],
@@ -1226,7 +1226,7 @@
       "kind": "function",
       "labels": [],
       "signature": "mean_flow_base_4_gen(pretrained: bool = False, overrides: object = {})",
-      "source": "https://github.com/lucid-official/lucid/blob/d4aa46d/lucid/models/generative/mean_flow/_pretrained.py#L299",
+      "source": "https://github.com/lucid-official/lucid/blob/4ef63d1/lucid/models/generative/mean_flow/_pretrained.py#L318",
       "subcategory": "pretrained",
       "summary": "`mean_flow_base_4` posed as a sampler.",
       "extended": null,
@@ -1467,7 +1467,7 @@
       "kind": "function",
       "labels": [],
       "signature": "mean_flow_large_2(pretrained: bool = False, overrides: object = {})",
-      "source": "https://github.com/lucid-official/lucid/blob/d4aa46d/lucid/models/generative/mean_flow/_pretrained.py#L202",
+      "source": "https://github.com/lucid-official/lucid/blob/4ef63d1/lucid/models/generative/mean_flow/_pretrained.py#L217",
       "subcategory": "pretrained",
       "summary": "Large width, patch 2.",
       "extended": null,
@@ -1494,7 +1494,7 @@
         ">>> from lucid.models import mean_flow_large_2\n>>> config = mean_flow_large_2().config\n>>> config.depth, config.guidance_interval\n(24, (0.0, 0.8))"
       ],
       "notes": [
-        "Reference: Geng et al., [arXiv:2505.13447](https://arxiv.org/abs/2505.13447), 2025, Tables 2 and 4.\nReports 3.84 FID at one function evaluation.\n\nThe guidance defaults change here: the paper drops the mixing weight\nto 0.2 and stops applying guidance above `t = 0.8`, which is a\ntuning of the target rather than of the network."
+        "Reference: Geng et al., [arXiv:2505.13447](https://arxiv.org/abs/2505.13447), 2025, Tables 2 and 4.\nReports 3.84 FID at one function evaluation.\n\nThe guidance defaults change here: effective scale\n$\\omega' = 2.5$ ($\\omega = 0.2$, $\\kappa = 0.92$),\nnot applied above `t = 0.8`.  This is a tuning of the target rather\nthan of the network."
       ],
       "attributes": [],
       "warns": [],
@@ -1700,7 +1700,7 @@
       "kind": "function",
       "labels": [],
       "signature": "mean_flow_large_2_gen(pretrained: bool = False, overrides: object = {})",
-      "source": "https://github.com/lucid-official/lucid/blob/d4aa46d/lucid/models/generative/mean_flow/_pretrained.py#L425",
+      "source": "https://github.com/lucid-official/lucid/blob/4ef63d1/lucid/models/generative/mean_flow/_pretrained.py#L444",
       "subcategory": "pretrained",
       "summary": "`mean_flow_large_2` posed as a sampler.",
       "extended": null,
@@ -1941,7 +1941,7 @@
       "kind": "function",
       "labels": [],
       "signature": "mean_flow_medium_2(pretrained: bool = False, overrides: object = {})",
-      "source": "https://github.com/lucid-official/lucid/blob/d4aa46d/lucid/models/generative/mean_flow/_pretrained.py#L156",
+      "source": "https://github.com/lucid-official/lucid/blob/4ef63d1/lucid/models/generative/mean_flow/_pretrained.py#L170",
       "subcategory": "pretrained",
       "summary": "Medium width, patch 2.",
       "extended": null,
@@ -1968,7 +1968,7 @@
         ">>> from lucid.models import mean_flow_medium_2\n>>> config = mean_flow_medium_2().config\n>>> config.hidden_size, config.depth\n(1024, 16)"
       ],
       "notes": [
-        "Reference: Geng et al., [arXiv:2505.13447](https://arxiv.org/abs/2505.13447), 2025, Tables 2 and 4.\nReports 5.01 FID at one function evaluation.\n\nA size DiT does not define — the paper introduces it to fill the gap\nbetween Base and Large, at Large's width and two thirds of its depth."
+        "Reference: Geng et al., [arXiv:2505.13447](https://arxiv.org/abs/2505.13447), 2025, Tables 2 and 4.\nReports 5.01 FID at one function evaluation.  Effective guidance\n$\\omega' = 2.0$ ($\\omega = 1$, $\\kappa = 0.5$).\n\nA size DiT does not define — the paper introduces it to fill the gap\nbetween Base and Large, at Large's width and two thirds of its depth."
       ],
       "attributes": [],
       "warns": [],
@@ -2174,7 +2174,7 @@
       "kind": "function",
       "labels": [],
       "signature": "mean_flow_medium_2_gen(pretrained: bool = False, overrides: object = {})",
-      "source": "https://github.com/lucid-official/lucid/blob/d4aa46d/lucid/models/generative/mean_flow/_pretrained.py#L383",
+      "source": "https://github.com/lucid-official/lucid/blob/4ef63d1/lucid/models/generative/mean_flow/_pretrained.py#L402",
       "subcategory": "pretrained",
       "summary": "`mean_flow_medium_2` posed as a sampler.",
       "extended": null,
@@ -2415,7 +2415,7 @@
       "kind": "function",
       "labels": [],
       "signature": "mean_flow_xlarge_2(pretrained: bool = False, overrides: object = {})",
-      "source": "https://github.com/lucid-official/lucid/blob/d4aa46d/lucid/models/generative/mean_flow/_pretrained.py#L249",
+      "source": "https://github.com/lucid-official/lucid/blob/4ef63d1/lucid/models/generative/mean_flow/_pretrained.py#L265",
       "subcategory": "pretrained",
       "summary": "Extra-large width, patch 2 — the paper's headline model.",
       "extended": null,
@@ -2442,7 +2442,7 @@
         ">>> from lucid.models import mean_flow_xlarge_2\n>>> config = mean_flow_xlarge_2().config\n>>> config.hidden_size, config.depth, config.num_heads\n(1152, 28, 16)"
       ],
       "notes": [
-        "Reference: Geng et al., [arXiv:2505.13447](https://arxiv.org/abs/2505.13447), 2025, Tables 2 and 4.\nReports 3.43 FID at one function evaluation on ImageNet 256x256 and\n2.93 at two — the first figure being the one that closes most of the\ngap to 250-step diffusion models of the same backbone (DiT-XL/2 at\n2.27, SiT-XL/2 at 2.06)."
+        "Reference: Geng et al., [arXiv:2505.13447](https://arxiv.org/abs/2505.13447), 2025, Tables 2 and 4.\nReports 3.43 FID at one function evaluation on ImageNet 256x256 and\n2.93 at two — the first figure being the one that closes most of the\ngap to 250-step diffusion models of the same backbone (DiT-XL/2 at\n2.27, SiT-XL/2 at 2.06).\n\nEffective guidance $\\omega' = 2.5$ ($\\omega = 0.2$,\n$\\kappa = 0.92$), applied up to `t = 0.75`."
       ],
       "attributes": [],
       "warns": [],
@@ -2648,7 +2648,7 @@
       "kind": "function",
       "labels": [],
       "signature": "mean_flow_xlarge_2_gen(pretrained: bool = False, overrides: object = {})",
-      "source": "https://github.com/lucid-official/lucid/blob/d4aa46d/lucid/models/generative/mean_flow/_pretrained.py#L467",
+      "source": "https://github.com/lucid-official/lucid/blob/4ef63d1/lucid/models/generative/mean_flow/_pretrained.py#L486",
       "subcategory": "pretrained",
       "summary": "`mean_flow_xlarge_2` posed as a sampler.",
       "extended": null,
