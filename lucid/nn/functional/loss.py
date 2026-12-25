@@ -57,7 +57,11 @@ from lucid.nn.functional._loss_checks import (
     _triplet_distances,
 )
 from lucid.nn.functional._index_checks import (
-    _ClassTargets, _check_ctc, _class_index, _class_targets, _poison
+    _ClassTargets,
+    _check_ctc,
+    _class_index,
+    _class_targets,
+    _poison,
 )
 from lucid.nn.functional._inplace import _keep_in_graph
 from lucid._scalar_cast import number_arguments
@@ -890,18 +894,14 @@ def binary_cross_entropy(
 def _bce_with_logits_elementwise(
     x: Tensor, target: Tensor, pos_weight: Tensor | None, acc: _dtype
 ) -> Tensor:
-    # ``max(x, 0) - x y + log(1 + exp(-|x|))`` has the right value and the
-    # wrong derivative at x = 0: the subgradients there are clamp' = 1 and
-    # sign(0) = 0, so d/dx came out 1 - y instead of 1/2 - y, and a
-    # zero-initialised head got no gradient at all from its positive
-    # labels.  ``(1 - y) x + softplus(-x)`` is the same function written
-    # with one smooth piece, and softplus is stable for any |x|.
-    xa: Tensor = x.to(dtype=acc)
-    y: Tensor = target.to(dtype=acc)
-    softplus_neg: Tensor = _wrap(_C_engine.softplus(_unwrap(-xa)))
-    if pos_weight is None:
-        return (1.0 - y) * xa + softplus_neg
-    return (1.0 - y) * xa + (1.0 + (pos_weight - 1.0) * y) * softplus_neg
+    # One smooth piece per side of 0: no kink there, no cancellation for hard labels.
+    xa, y = x.to(dtype=acc), target.to(dtype=acc)
+    above: Tensor = xa > 0.0
+    s: Tensor = _wrap(_C_engine.softplus(_unwrap(_lucid.where(above, -xa, xa))))
+    py: Tensor = y if pos_weight is None else pos_weight * y
+    if pos_weight is not None:
+        s = (1.0 + (pos_weight - 1.0) * y) * s
+    return _lucid.where(above, (1.0 - y) * xa + s, s - py * xa)
 
 
 @_amp_op("bce_with_logits")
