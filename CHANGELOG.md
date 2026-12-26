@@ -834,6 +834,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Per-class suppression of detections keeps classes apart when a box has negative coordinates; before, such a box could remove one of another class. (LCD-1219)
 
+- render the arXiv link of a model page's citation
+
 ### Added
 
 - `F.conv_transpose1d`, `F.conv_transpose2d` and `F.conv_transpose3d` take int64 operands on CPU and Metal, wrapping at 64 bits. int8, int16 and int32 still raise `NotImplementedError` (LCD-1059).

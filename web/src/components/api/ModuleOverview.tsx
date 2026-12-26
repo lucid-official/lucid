@@ -175,9 +175,9 @@ export async function ModuleOverview({ data }: ModuleOverviewProps) {
               <div className="text-[10px] font-semibold tracking-widest uppercase text-lucid-text-disabled mb-1.5">
                 Paper
               </div>
-              <p className="text-sm text-lucid-text-mid leading-relaxed italic border-l-2 border-lucid-border pl-3">
-                {data.citation}
-              </p>
+              <div className="text-sm text-lucid-text-mid leading-relaxed italic border-l-2 border-lucid-border pl-3">
+                <MathText text={data.citation} />
+              </div>
             </div>
           )}
           {data.theory && (
