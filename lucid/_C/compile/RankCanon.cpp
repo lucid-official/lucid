@@ -828,7 +828,8 @@ std::optional<AxisRuns> fitting_runs(const Dims& shape, const std::vector<int>& 
 
 // A rule for a one-input op whose result has the input's rank and whose attributes name
 // axes: ``axis_keys`` says which axes are solo, ``remap_attrs`` re-points the attributes
-// at the runs.
+// at the runs.  Named axes too far apart for one op at rank <= 4 (``flip`` of axes 1 and 3
+// of a rank-5 tensor) are run one after another where ``parts`` can take the op apart.
 class AxisRule : public RankRule {
 public:
     std::optional<RankRewrite> plan(const OpNode& node, const RankEnv& env) const final {
@@ -840,21 +841,9 @@ public:
         if (in.size() != out.shape.size() || !rank_canon_wants(out.shape) ||
             !concrete_and_nonempty(in) || !concrete_and_nonempty(out.shape))
             return std::nullopt;
-        const auto key = axis_keys(node, in);
-        if (!key)
-            return std::nullopt;
-        const auto runs = fitting_runs(in, *key, env.dynamic_batch());
-        if (!runs)
-            return std::nullopt;
-
-        RankRewrite rewrite;
-        rewrite.input_shapes = {shape_in_runs(in, *runs)};
-        rewrite.out_shape = shape_in_runs(out.shape, *runs);
-        if (element_count(rewrite.input_shapes[0]) != element_count(in) ||
-            element_count(rewrite.out_shape) != element_count(out.shape) ||
-            !remap_attrs(node, *runs, in, rewrite))
-            return std::nullopt;
-        return rewrite;
+        if (auto whole = plan_at_runs(node, in, out.shape, env.dynamic_batch()))
+            return whole;
+        return plan_in_stages(node, in, env.dynamic_batch());
     }
 
 protected:
@@ -863,6 +852,52 @@ protected:
     // Point the attributes at the runs; false leaves the node alone.
     virtual bool remap_attrs(const OpNode&, const AxisRuns&, const Dims&, RankRewrite&) const {
         return true;
+    }
+    // Ops of the same name that compose to ``node``, each naming fewer axes and keeping
+    // the shape.  Empty when the op cannot be taken apart.
+    virtual std::vector<OpNode> parts(const OpNode&, const Dims&) const { return {}; }
+
+private:
+    // ``node`` as one op at its runs.
+    std::optional<RankRewrite>
+    plan_at_runs(const OpNode& node, const Dims& in, const Dims& out, bool pin) const {
+        const auto key = axis_keys(node, in);
+        if (!key)
+            return std::nullopt;
+        const auto runs = fitting_runs(in, *key, pin);
+        if (!runs)
+            return std::nullopt;
+
+        RankRewrite rewrite;
+        rewrite.input_shapes = {shape_in_runs(in, *runs)};
+        rewrite.out_shape = shape_in_runs(out, *runs);
+        if (element_count(rewrite.input_shapes[0]) != element_count(in) ||
+            element_count(rewrite.out_shape) != element_count(out) ||
+            !remap_attrs(node, *runs, in, rewrite))
+            return std::nullopt;
+        return rewrite;
+    }
+
+    // Each part is a pass over the data, so only at the costly lead.
+    std::optional<RankRewrite> plan_in_stages(const OpNode& node, const Dims& in, bool pin) const {
+        if (!rank_canon_wants_costly(in))
+            return std::nullopt;
+        const std::vector<OpNode> pieces = parts(node, in);
+        if (pieces.size() < 2)
+            return std::nullopt;
+        std::optional<RankRewrite> staged;
+        for (const OpNode& piece : pieces) {
+            auto one = plan_at_runs(piece, in, in, pin);
+            if (!one || !one->attrs)
+                return std::nullopt;
+            if (!staged)
+                staged = std::move(one);
+            else
+                staged->then.push_back(RankStage{std::move(one->input_shapes[0]),
+                                                 std::move(one->out_shape),
+                                                 std::move(*one->attrs)});
+        }
+        return staged;
     }
 };
 
@@ -907,6 +942,26 @@ protected:
         rewrite.attrs = with_attr(node.attrs, "dims", std::move(dims));
         return true;
     }
+
+    // One flip per group of flipped axes that sit together.
+    std::vector<OpNode> parts(const OpNode& node, const Dims& in) const override {
+        const auto key = axis_keys(node, in);
+        if (!key)
+            return {};
+        const AxisRuns runs = axis_runs(in, *key, false);
+        std::map<std::size_t, Perm> groups;
+        for (std::size_t a = 0; a < in.size(); ++a) {
+            if ((*key)[a] != kPlainAxis && runs.run_of[a] != kDropped)
+                groups[runs.run_of[a]].push_back(static_cast<std::int64_t>(a));
+        }
+        std::vector<OpNode> pieces;
+        for (auto& [run, dims] : groups) {
+            OpNode piece = node;
+            piece.attrs = with_attr(node.attrs, "dims", std::move(dims));
+            pieces.push_back(std::move(piece));
+        }
+        return pieces;
+    }
 };
 
 // ``roll`` by ``shifts`` along ``axes``: an axis that really moves is solo (a merged
@@ -941,6 +996,21 @@ protected:
         attrs["shifts"] = std::move(shifts);
         rewrite.attrs = std::move(attrs);
         return true;
+    }
+
+    // One roll per axis that moves.
+    std::vector<OpNode> parts(const OpNode& node, const Dims& in) const override {
+        const auto moves = effective_moves(node, in);
+        if (!moves)
+            return {};
+        std::vector<OpNode> pieces;
+        for (const auto& [axis, shift] : *moves) {
+            OpNode piece = node;
+            piece.attrs = with_attr(node.attrs, "axes", Perm{static_cast<std::int64_t>(axis)});
+            piece.attrs["shifts"] = Perm{shift};
+            pieces.push_back(std::move(piece));
+        }
+        return pieces;
     }
 
 private:

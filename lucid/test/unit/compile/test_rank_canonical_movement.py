@@ -131,9 +131,9 @@ def test_flip_over_negative_dims_names_the_same_runs() -> None:
     assert _ints(node, "dims") == [1]
 
 
-def test_flip_of_every_other_axis_cannot_reach_rank_4() -> None:
+def test_flip_of_every_other_axis_runs_in_stages() -> None:
     ops = _canon(lambda t: lucid.flip(t, [0, 2, 4]), _filled(R5))
-    assert _shape(_only(ops, "flip")) == R5
+    assert [len(_shape(n)) <= 3 for n in _named(ops, "flip")] == [True] * 3
 
 
 def test_roll_keeps_each_rolled_axis_in_a_run_of_its_own() -> None:
