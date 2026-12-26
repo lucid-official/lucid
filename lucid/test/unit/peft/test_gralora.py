@@ -211,7 +211,7 @@ class TestMerging:
             GraloraConfig(r=2, gralora_k=2, hybrid_r=1, target_modules=["0"], init_weights=False),
         )
         x = lucid.randn(5, 8)
-        peft.set_adapter(["a", "b"])
+        peft.base_model.set_adapter(["a", "b"])
         with lucid.no_grad():
             both = peft(x)
             weights = []

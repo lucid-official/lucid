@@ -166,7 +166,7 @@ class TestMiss:
             for p in peft.parameters():
                 if p.shape[0] == 2 and p.ndim == 3:
                     p.copy_(lucid.randn(*p.shape) * 0.2)
-        peft.set_adapter(["a", "b"])
+        peft.base_model.set_adapter(["a", "b"])
         x = lucid.randn(3, 8)
         with lucid.no_grad():
             before = peft(x)
@@ -629,9 +629,9 @@ class TestTrainableTokens:
         )
         peft.add_adapter("b", TrainableTokensConfig(token_indices=[3], target_modules=["0"]))
         peft.add_adapter("c", TrainableTokensConfig(token_indices=[2], target_modules=["0"]))
-        peft.set_adapter(["a", "b"])
+        peft.base_model.set_adapter(["a", "b"])
         peft(lucid.tensor([[1, 3]]))
-        peft.set_adapter(["a", "c"])
+        peft.base_model.set_adapter(["a", "c"])
         with pytest.raises(ValueError, match="disjunct token indices"):
             peft(lucid.tensor([[1, 3]]))
 

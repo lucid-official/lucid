@@ -422,7 +422,7 @@ class TestModulesToSave:
         peft = get_peft_model(
             _Classifier(), LoraConfig(target_modules=["encoder"], task_type="SEQ_CLS")
         )
-        assert peft.peft_config["default"].modules_to_save == ["classifier"]
+        assert peft.peft_config["default"].modules_to_save == ["classifier", "pre_classifier"]
         assert peft.get_base_model().classifier.modules_to_save["default"].weight.requires_grad
 
     def test_a_task_head_joins_user_entries(self) -> None:

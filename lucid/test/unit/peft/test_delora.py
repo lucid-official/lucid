@@ -224,7 +224,7 @@ class TestMerging:
         )
         peft.add_adapter("b", DeloraConfig(r=3, target_modules=["0", "2"], init_weights=False))
         x = lucid.randn(5, 6)
-        peft.set_adapter(["a", "b"])
+        peft.base_model.set_adapter(["a", "b"])
         with lucid.no_grad():
             both = peft(x)
             weights = []

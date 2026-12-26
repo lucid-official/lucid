@@ -19,6 +19,7 @@ from lucid.peft import LoraConfig, PeftConfig, PeftType, TaskType
 from lucid.peft.tuners._base import _TUNERS, _AdapterHost
 from lucid.peft.tuners._prompt._encoder import _Injection
 from lucid.peft.tuners._prompt._tuner import _PromptLearningTuner
+from lucid.peft.tuners.lora import AstraConfig, preprocess_astra
 from lucid.peft.tuners.lora._inits import _Init
 from lucid.test._helpers.special_tokens import NO_SPECIAL_TOKENS
 from lucid.test.audit._builders import BUILDERS
@@ -122,7 +123,7 @@ def _lm() -> nn.Module:
 def test_the_registry_has_every_family_this_guard_is_for() -> None:
     assert len(_HOSTS) >= 10
     assert {PeftType.LORA, PeftType.PROMPT_TUNING} <= set(_TUNERS)
-    assert _IN_FRONT and _FACTORISING == ["lora_ga", "olora", "pissa"]
+    assert _IN_FRONT and _FACTORISING == ["astra", "lora_ga", "olora", "pissa"]
 
 
 @pytest.mark.parametrize("host", _HOSTS, ids=lambda host: host.__name__)
@@ -174,6 +175,19 @@ def test_a_token_level_prompt_without_a_head_to_cut_is_refused_whole(
     _assert_unchanged(before, _state(model))
 
 
+def _prepared(
+    net: nn.Sequential, init: str, *, r: int, targets: list[str], built: list[str]
+) -> LoraConfig:
+    """The config that adapts ``built``; ``astra`` first gathers what it needs over ``targets``."""
+    if init != "astra":
+        return LoraConfig(r=r, target_modules=built, init_lora_weights=init)
+    config = LoraConfig(
+        r=r, target_modules=targets, init_lora_weights=init, astra_config=AstraConfig()
+    )
+    preprocess_astra(net, config, run_model=lambda: net(lucid.randn(16, 6)))
+    return dataclasses.replace(config, target_modules=built)
+
+
 @pytest.mark.parametrize("init", _FACTORISING)
 def test_an_initialisation_that_rewrites_the_base_is_undone_when_a_later_layer_is_refused(
     init: str,
@@ -181,8 +195,9 @@ def test_an_initialisation_that_rewrites_the_base_is_undone_when_a_later_layer_i
     lucid.manual_seed(0)
     net = nn.Sequential(nn.Linear(6, 8), nn.ReLU(), nn.Linear(8, 2))
     before = _state(net)
-    config = LoraConfig(r=4, target_modules=["0", "2"], init_lora_weights=init)
-    with pytest.raises(ValueError, match="r <= min"):
+    # The first layer takes rank 4 and is rewritten; the second, of two outputs, cannot.
+    config = _prepared(net, init, r=4, targets=["0"], built=["0", "2"])
+    with pytest.raises(ValueError, match="r <= (min|out_features)"):
         _TUNERS[PeftType.LORA](net, config, "default")
     _assert_unchanged(before, _state(net))
 
@@ -195,7 +210,8 @@ def test_an_initialisation_that_rewrites_the_base_is_undone_when_the_constructor
     net = nn.Sequential(nn.Linear(6, 8), nn.ReLU(), nn.Linear(8, 2))
     before = _state(net)
     host = _TUNERS[PeftType.LORA]
+    config = _prepared(net, init, r=2, targets=["0", "2"], built=["0", "2"])
     monkeypatch.setattr(host, "_mark_only_adapters_as_trainable", _refuse)
     with pytest.raises(_Refused):
-        host(net, LoraConfig(r=2, target_modules=["0", "2"], init_lora_weights=init), "default")
+        host(net, config, "default")
     _assert_unchanged(before, _state(net))
