@@ -370,9 +370,9 @@ Storage CpuBackend::conv_nd_forward(const Storage& x,
                     static_cast<std::size_t>(bi) * Cout * O_total;
             const T* bp = reinterpret_cast<const T*>(b_cpu.ptr.get());
             for (int c = 0; c < Cout; ++c) {
-                T* row = yp + static_cast<std::size_t>(c) * O_total;
+                const T bv = bp[c];  // a local: read through bp, it could alias yp
                 for (int i = 0; i < O_total; ++i)
-                    row[i] += bp[c];
+                    yp[static_cast<std::size_t>(c) * O_total + i] += bv;
             }
         };
         if (dt == Dtype::F32)
