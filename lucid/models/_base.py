@@ -514,8 +514,10 @@ class PretrainedModel(nn.Module):
               weights.lucid       # when safe_serialization=False
 
         The companion :meth:`from_pretrained` (or any ``AutoModelFor*``
-        class) reads this directory layout and prefers SafeTensors when
-        both files are present.
+        class) reads this directory layout.  A save leaves only the format it
+        wrote: the other one of these two files is removed from ``path`` once
+        the new one is complete, so an earlier save's weights cannot be loaded
+        in place of this one's.
 
         Examples
         --------
@@ -523,18 +525,30 @@ class PretrainedModel(nn.Module):
         >>> model.save_pretrained("/tmp/my_resnet50", safe_serialization=True)
         """
         os.makedirs(path, exist_ok=True)
+        # The new file is complete before the other format's goes: a directory
+        # never holds both (the reader would prefer a stale one), and an
+        # interrupted save never leaves it without weights.
+        written, stale = "weights.lucid", "model.safetensors"
+        if safe_serialization:
+            written, stale = stale, written
+        staged = os.path.join(path, f".{written}.tmp")
+        try:
+            if safe_serialization:
+                _lucid.save_safetensors(
+                    self.state_dict(), staged, metadata={"model_type": self.config.model_type}
+                )
+            else:
+                _lucid.save(self.state_dict(), staged)
+            os.replace(staged, os.path.join(path, written))
+        finally:
+            if os.path.exists(staged):
+                os.remove(staged)
         document = self.config.to_dict()
         document["architectures"] = [type(self).__name__]
         with open(os.path.join(path, "config.json"), "w", encoding="utf-8") as f:
             json.dump(document, f, indent=2, sort_keys=True)
-        if safe_serialization:
-            _lucid.save_safetensors(
-                self.state_dict(),
-                os.path.join(path, "model.safetensors"),
-                metadata={"model_type": self.config.model_type},
-            )
-        else:
-            _lucid.save(self.state_dict(), os.path.join(path, "weights.lucid"))
+        if os.path.exists(os.path.join(path, stale)):
+            os.remove(os.path.join(path, stale))
 
     def num_parameters(self, *, only_trainable: bool = False) -> int:
         r"""Return the total number of elements across all parameters.
