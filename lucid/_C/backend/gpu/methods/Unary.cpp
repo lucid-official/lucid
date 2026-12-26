@@ -53,15 +53,15 @@ Storage GpuBackend::round(const Storage& a, const Shape& shape, Dtype dt) {
 }
 
 Storage GpuBackend::sin(const Storage& a, const Shape& shape, Dtype dt) {
-    return mlx_unary(a, shape, dt, [](auto& x) { return ::mlx::core::sin(x); });
+    return mlx_unary(a, shape, dt, [](auto& x) { return gpu_libm(ComplexLibmOp::Sin, x); });
 }
 
 Storage GpuBackend::cos(const Storage& a, const Shape& shape, Dtype dt) {
-    return mlx_unary(a, shape, dt, [](auto& x) { return ::mlx::core::cos(x); });
+    return mlx_unary(a, shape, dt, [](auto& x) { return gpu_libm(ComplexLibmOp::Cos, x); });
 }
 
 Storage GpuBackend::tanh(const Storage& a, const Shape& shape, Dtype dt) {
-    return mlx_unary(a, shape, dt, [](auto& x) { return ::mlx::core::tanh(x); });
+    return mlx_unary(a, shape, dt, [](auto& x) { return gpu_libm(ComplexLibmOp::Tanh, x); });
 }
 
 Storage GpuBackend::log1p(const Storage& a, const Shape& shape, Dtype dt) {
@@ -81,7 +81,7 @@ Storage GpuBackend::atanh(const Storage& a, const Shape& shape, Dtype dt) {
 }
 
 Storage GpuBackend::log2(const Storage& a, const Shape& shape, Dtype dt) {
-    return mlx_unary(a, shape, dt, [](auto& x) { return ::mlx::core::log2(x); });
+    return mlx_unary(a, shape, dt, [](auto& x) { return gpu_libm(ComplexLibmOp::Log2, x); });
 }
 
 Storage GpuBackend::erf(const Storage& a, const Shape& shape, Dtype dt) {
@@ -124,27 +124,27 @@ Storage GpuBackend::cube_root(const Storage& a, const Shape& shape, Dtype dt) {
 }
 
 Storage GpuBackend::tan(const Storage& a, const Shape& shape, Dtype dt) {
-    return mlx_unary(a, shape, dt, [](auto& x) { return ::mlx::core::tan(x); });
+    return mlx_unary(a, shape, dt, [](auto& x) { return gpu_libm(ComplexLibmOp::Tan, x); });
 }
 
 Storage GpuBackend::asin(const Storage& a, const Shape& shape, Dtype dt) {
-    return mlx_unary(a, shape, dt, [](auto& x) { return ::mlx::core::arcsin(x); });
+    return mlx_unary(a, shape, dt, [](auto& x) { return gpu_libm(ComplexLibmOp::Asin, x); });
 }
 
 Storage GpuBackend::acos(const Storage& a, const Shape& shape, Dtype dt) {
-    return mlx_unary(a, shape, dt, [](auto& x) { return ::mlx::core::arccos(x); });
+    return mlx_unary(a, shape, dt, [](auto& x) { return gpu_libm(ComplexLibmOp::Acos, x); });
 }
 
 Storage GpuBackend::atan(const Storage& a, const Shape& shape, Dtype dt) {
-    return mlx_unary(a, shape, dt, [](auto& x) { return ::mlx::core::arctan(x); });
+    return mlx_unary(a, shape, dt, [](auto& x) { return gpu_libm(ComplexLibmOp::Atan, x); });
 }
 
 Storage GpuBackend::sinh(const Storage& a, const Shape& shape, Dtype dt) {
-    return mlx_unary(a, shape, dt, [](auto& x) { return ::mlx::core::sinh(x); });
+    return mlx_unary(a, shape, dt, [](auto& x) { return gpu_libm(ComplexLibmOp::Sinh, x); });
 }
 
 Storage GpuBackend::cosh(const Storage& a, const Shape& shape, Dtype dt) {
-    return mlx_unary(a, shape, dt, [](auto& x) { return ::mlx::core::cosh(x); });
+    return mlx_unary(a, shape, dt, [](auto& x) { return gpu_libm(ComplexLibmOp::Cosh, x); });
 }
 
 Storage GpuBackend::invert(const Storage& a, const Shape& shape, Dtype dt) {

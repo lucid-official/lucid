@@ -54,11 +54,6 @@ operation order (``g * conj(cos x)``, ``(-0.5 * g) * conj(y * y * y)``, ``g * co
 not the real chain rule between two conjugations.  ``sgn`` and ``angle`` write the reference's
 quotients (``(g - sgn^2 * conj(g)) / (2 |z|)`` and ``g * z / |z|^2 * 1j``).
 
-Metal's complex ``sin`` / ``cos`` / ``tan`` / ``sinh`` / ``cosh`` / ``tanh`` differ from the reference at
-a non-finite or signed-zero input (LCD-1152, forward).  A gradient built from one of those is compared
-on the elements where that forward agrees (``_UnaryGradCase.metal_factor``); drop the field when the
-forward is fixed.  Metal's complex ``pow`` answers as ``std::pow`` there (``ComplexPow.h``).
-
 ``exp2``, ``expm1``, ``log10``, ``log1p``, ``sinc`` and the gradients of the inverse hyperbolic
 functions follow the reference too (LCD-1167).  The elements left different are asserted with
 their reason (``_Difference``): ``acosh`` of ``+-0 + nan j`` is the standard's ``nan + i pi / 2``;
@@ -437,10 +432,6 @@ def test_complex_gradient_matches_the_reference_at_every_special_pair(
 class _UnaryGradCase:
     name: str
     fn: Callable[[ModuleType, Any], Any]
-    #: The forward the gradient is built from, for a case whose Metal forward is not the reference's
-    #: at a non-finite input: ``sin``'s slope is ``cos``, ``tanh``'s is ``1 - tanh^2`` (LCD-1152).  On Metal the gradient is compared on the elements where this
-    #: forward is the reference's, so the gradient formula is still checked everywhere it can be.
-    metal_factor: Callable[[ModuleType, Any], Any] | None = None
     differs: _Difference | None = None
 
 
@@ -458,12 +449,12 @@ _UNARY_GRAD_CASES = [
     # and is not the real chain rule between two conjugations.
     _UnaryGradCase("rsqrt", lambda lib, x: lib.rsqrt(x)),
     _UnaryGradCase("square", lambda lib, x: lib.square(x)),
-    _UnaryGradCase("sin", lambda lib, x: lib.sin(x), metal_factor=lambda lib, x: lib.cos(x)),
-    _UnaryGradCase("cos", lambda lib, x: lib.cos(x), metal_factor=lambda lib, x: lib.sin(x)),
-    _UnaryGradCase("tan", lambda lib, x: lib.tan(x), metal_factor=lambda lib, x: lib.tan(x)),
-    _UnaryGradCase("sinh", lambda lib, x: lib.sinh(x), metal_factor=lambda lib, x: lib.cosh(x)),
-    _UnaryGradCase("cosh", lambda lib, x: lib.cosh(x), metal_factor=lambda lib, x: lib.sinh(x)),
-    _UnaryGradCase("tanh", lambda lib, x: lib.tanh(x), metal_factor=lambda lib, x: lib.tanh(x)),
+    _UnaryGradCase("sin", lambda lib, x: lib.sin(x)),
+    _UnaryGradCase("cos", lambda lib, x: lib.cos(x)),
+    _UnaryGradCase("tan", lambda lib, x: lib.tan(x)),
+    _UnaryGradCase("sinh", lambda lib, x: lib.sinh(x)),
+    _UnaryGradCase("cosh", lambda lib, x: lib.cosh(x)),
+    _UnaryGradCase("tanh", lambda lib, x: lib.tanh(x)),
     _UnaryGradCase("asin", lambda lib, x: lib.asin(x)),
     _UnaryGradCase("acos", lambda lib, x: lib.acos(x)),
     _UnaryGradCase("atan", lambda lib, x: lib.atan(x)),
@@ -525,18 +516,6 @@ def _unary_grad_params() -> list[Any]:
     return out
 
 
-def _agreeing(got: np.ndarray, want: np.ndarray, name: str) -> np.ndarray:
-    """The elements where ``got`` is ``want`` in both lanes: NaN and the same infinity count, and a
-    zero lane has the reference's sign (Metal's ``cos(0+0j)`` is ``1-0j``, where the reference's
-    is ``1+0j``, and the gradient built on it takes the other sign of zero)."""
-    ok = np.ones(got.shape, dtype=bool)
-    for lane in ("real", "imag"):
-        g, w = getattr(got, lane), getattr(want, lane)
-        ok &= np.isclose(g, w, equal_nan=True, **_TOL[name])
-        ok &= ~((g == 0) & (w == 0) & (np.signbit(g) != np.signbit(w)))
-    return ok
-
-
 @pytest.mark.parity
 @pytest.mark.parametrize(("case", "upstream", "device", "dtype"), _unary_grad_params())
 def test_complex_unary_gradient_matches_the_reference_at_every_special_value(
@@ -557,16 +536,7 @@ def test_complex_unary_gradient_matches_the_reference_at_every_special_value(
         )
 
     got, want = grad(lucid), grad(ref)
-    if device == "metal" and case.metal_factor is not None:
-        factor = case.metal_factor
-
-        def forward(lib: ModuleType) -> np.ndarray:
-            return _numpy(factor(lib, _tensor(lib, _VALUES, name, device)))
-
-        keep = _agreeing(forward(lucid), forward(ref), name)
-        assert keep.sum() >= 16, "the forward the gradient is built from agrees nowhere"
-        got, want = got[keep], want[keep]
-    elif case.differs is not None:
+    if case.differs is not None:
         apart = _where(*case.differs.values)
         case.differs.check(got[apart], _VALUES[apart], upstream, name)
         got, want = got[~apart], want[~apart]
@@ -584,7 +554,27 @@ def _zero_of_either_sign(got: np.ndarray, z: np.ndarray, upstream: complex, name
     assert (np.abs(got) < 1e-6).all() and (got.imag == 0).all()
 
 
-_VALUE_OPS = ["exp", "log", "exp2", "expm1", "log10", "log1p", "sinc", "asinh", "acosh", "atanh"]
+_VALUE_OPS = [
+    "exp",
+    "log",
+    "log2",
+    "sin",
+    "cos",
+    "tan",
+    "sinh",
+    "cosh",
+    "tanh",
+    "asin",
+    "acos",
+    "atan",
+    "exp2", "expm1",
+    "log10",
+    "log1p",
+    "sinc",
+    "asinh",
+    "acosh",
+    "atanh",
+]
 _VALUE_DIFFERENCES: dict[tuple[str, str], _Difference] = {
     **{
         ("acosh", name): _Difference(

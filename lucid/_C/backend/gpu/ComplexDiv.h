@@ -49,9 +49,9 @@
 // contiguous, a size-1 operand as element 0, and broadcast or permuted operands
 // through their strides with no copy.
 //
-// The other special-value lanes of MLX's complex kernels: ``pow`` is answered by ComplexPow.h.
-// ``cumprod``, whose MLX scan gives NaN for an infinite first element, the trigonometric and
-// hyperbolic functions, ``asin``, ``acos``, ``atan`` and ``log2`` are still MLX's (LCD-1152).
+// The other special-value lanes of MLX's complex kernels are ComplexPow.h's (``pow``) and
+// ComplexLibm.h's (``log2``, the trigonometric, hyperbolic and arc functions).  ``cumprod``,
+// whose MLX scan gives NaN for an infinite first element, is still MLX's (LCD-1152).
 #pragma once
 
 #include <cstddef>
