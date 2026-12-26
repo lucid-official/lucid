@@ -31,7 +31,6 @@ from lucid.coreml._convert import (
     moved,
     scalar_like,
     scatter_along_axis,
-    summed,
     widened,
 )
 from lucid.coreml._linear import fused_linear_gelu, fused_linear_relu, linear, matmul
@@ -1281,15 +1280,18 @@ def _ones(b: Builder, op: TracedOp, _ins: list[str]) -> Constant | EmitResult:
 # ── reductions ───────────────────────────────────────────────────────────────
 
 
-@_emitter("prod")
-def _prod(b: Builder, op: TracedOp, ins: list[str]) -> EmitResult:
-    return _reduce(b, op, ins, "reduce_prod")
+def _sum_of(b: Builder, value: str, dims: list[int], keepdim: bool) -> EmitResult:
+    axes, keep = b.const_ints(dims), b.const_bool(keepdim)
+    return "reduce_sum", [("x", value), ("axes", axes), ("keep_dims", keep)]
 
 
 @_emitter("sum")
-def _sum(b: Builder, op: TracedOp, ins: list[str]) -> EmitResult:
+@_emitter("prod")
+def _reduction(b: Builder, op: TracedOp, ins: list[str]) -> EmitResult:
+    """``dims``/``keepdim`` are MIL's ``axes``/``keep_dims``."""
     dims = [_as_int(d) for d in _as_seq(_attr(op, "dims"))]
-    return summed(b, ins[0], dims, bool(_attr(op, "keepdim")))
+    name, bindings = _sum_of(b, ins[0], dims, bool(_attr(op, "keepdim")))
+    return ("reduce_prod" if op.name == "prod" else name), bindings
 
 
 def _reduce_every_axis(b: Builder, value: str, mil_name: str) -> EmitResult:
@@ -1376,11 +1378,7 @@ def _var(b: Builder, op: TracedOp, ins: list[str]) -> EmitResult:
 
 def _dot_product(b: Builder, left: str, right: str) -> EmitResult:
     product = b.emit("mul", [("x", left), ("y", right)], b.shape_of(left))
-    return "reduce_sum", [
-        ("x", product),
-        ("axes", b.const_ints([0])),
-        ("keep_dims", b.const_bool(False)),
-    ]
+    return _sum_of(b, product, [0], False)
 
 
 @_emitter("dot")
@@ -1508,7 +1506,7 @@ def _trace(b: Builder, _op: TracedOp, ins: list[str]) -> EmitResult:
         ],
         [len(steps)],
     )
-    return summed(b, diagonal, [0], False)
+    return _sum_of(b, diagonal, [0], False)
 
 
 def _argsort_operands(b: Builder, op: TracedOp, x: str) -> Bindings:

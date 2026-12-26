@@ -8,13 +8,11 @@ chips nobody measured, so the promise is the weaker one: exact within
 
 A matmul, linear, convolution or product reaches past that range from small
 operands, so it is refused over integers (``conv`` refuses int32 anyway, only
-when the package is compiled).  A sum is written by
-:func:`lucid.coreml._convert.summed` as a running sum, which is within the
-promise whenever its partial sums are.
+when the package is compiled).  A sum is not refused: it is within the promise
+while its partial sums are.
 
 :func:`checked` is asked about every operation on its way into the program,
-so an emitter states nothing about it.  ``reduce_sum`` stays listed, so a
-translation that reaches it with integers by another road is stopped.
+so an emitter states nothing about it.
 """
 
 from collections.abc import Callable
@@ -30,7 +28,6 @@ _FLOAT_COMPUTED: dict[str, tuple[str, ...]] = {
     "linear": ("x", "weight", "bias"),
     "matmul": ("x", "y"),
     "reduce_prod": ("x",),
-    "reduce_sum": ("x",),
 }
 
 

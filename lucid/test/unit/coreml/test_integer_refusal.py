@@ -1,4 +1,4 @@
-"""Integers Core ML would compute in float: refused, or summed (LCD-1244).
+"""Integers Core ML would compute in float: refused, or kept in range (LCD-1244).
 
 Some chips compute int32 in float32 and round past ``2**24``, so every value
 that has to be exact here stays within that range, partial sums included, and
@@ -140,6 +140,7 @@ _SUMS: dict[str, Callable[[lucid.Tensor], lucid.Tensor]] = {
     "count": lambda x: (x > 0).sum(dim=-1),
     "count-every": lambda x: (x > 0).sum(),
     "count-float": lambda x: (x > 0).sum(dim=-1, keepdim=True).float(),
+    "dot": lambda x: lucid.linalg.dot(x[0, 1], x[1, 1]),
 }
 
 

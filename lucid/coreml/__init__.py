@@ -34,9 +34,10 @@ partial sums and results are exact within ``+-2**24``, and past it the
 result depends on the chip, with no error.  ``linear``, ``matmul``,
 ``conv``, ``bilinear`` and ``prod`` over integer operands raise
 :class:`UnsupportedOp`, because small operands reach past that range there;
-cast to a float first if float32 precision is enough.  ``sum`` over
-integers or bools is written as a running sum.  ``predict`` warns for an
-integer input past ``2**24`` and refuses one outside int32.  Inside the
+cast to a float first if float32 precision is enough.  A sum over integers
+or bools is exact while its partial sums stay within ``+-2**24``.
+``predict`` warns for an integer input past ``2**24`` and refuses one
+outside int32.  Inside the
 program int64 values are held as int32, and int8 / int16 are not wrapped at
 their own width: keep intermediate integers within both.
 
