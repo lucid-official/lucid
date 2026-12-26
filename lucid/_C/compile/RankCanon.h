@@ -43,22 +43,26 @@
 //
 // Layout of the pass
 // ------------------
-// :class:`RankRule` is the unit a card adds — elementwise, permute, softmax and
-// matmul batch dims so far, reductions next: ``handles`` names the ops it owns
-// and ``plan`` returns the canonical shape of each input and of the output (and
-// the axis attributes that move with it, and the further nodes of an op split in
-// steps).  The driver, :class:`RankCanon`, owns everything else — id minting,
-// view de-duplication, region index remapping — so a rule is pure shape
-// arithmetic.
+// :class:`RankRule` is the unit a card adds, one per family of emitters:
+// ``handles`` names the ops it owns and ``plan`` returns the canonical shape of
+// each input and of the output (and the axis attributes that move with it, and
+// the further nodes of an op split in steps).  The driver, :class:`RankCanon`,
+// owns everything else — id minting, view de-duplication, region index
+// remapping — so a rule is pure shape arithmetic.
 //
 // A permute of a feed is left as recorded (MPSGraph transposes a feed in place at
 // full speed; the rewrite made it 14-80% slower).
 //
 // A rewrite is also dropped when a consumer of its result outside the reshape family
-// would still read it at rank 5+ (an op no rule owns, one a rule declined, a
-// custom-backward region): MPSGraph then materialises the view, and the rewrite costs
+// would still read it at rank 5+ (an op no rule owns, one a rule declined):
+// MPSGraph then materialises the view, and the rewrite costs
 // more than it saves.  A result flows on only to rewritten ops, views, reductions (which
 // read a view for free) and graph outputs.
+//
+// The ops of a custom-backward region, forward and backward, are rewritten like any
+// other.  A view made inside a region is not reused outside it: the walker does not
+// differentiate the region's forward ops, so a gradient reaching such a view from
+// outside would be lost.
 //
 // Attention needs no exemption: ``MpsBuilder``'s fused-attention workaround
 // (``collect_softmax_outputs``) runs on the rewritten graph and follows the views.

@@ -998,6 +998,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - run linear, losses and argmax at rank 4 (LCD-1267)
 - stage a flip or roll over separated axes (LCD-1267)
 - name a dynamic-batch output at rank 4 (LCD-1267)
+- rewrite custom-backward regions too (LCD-1267)
 
 ---
 

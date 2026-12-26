@@ -201,7 +201,7 @@ class _Reversal(Function):
 
 
 @needs_metal
-def test_a_custom_backward_region_keeps_its_ops_and_its_indices_follow_the_rewrite() -> None:
+def test_a_custom_backward_region_is_rewritten_and_its_indices_follow() -> None:
     x = _filled(_BIG).to(COMPILE_DEVICE)
     w = _filled(_BIG, 1.0).to(COMPILE_DEVICE)
     x.requires_grad_(True)
@@ -213,19 +213,12 @@ def test_a_custom_backward_region_keeps_its_ops_and_its_indices_follow_the_rewri
     result = _C_engine.compile.canonicalize_rank(graph, feeds, False)
     assert len(result) > len(graph)
     for before, after in zip(graph.vjp_regions, result.vjp_regions, strict=True):
+        # the region still spans its own ops, now with the views the pass put among them
         want = [n.name for n in graph.ops[before.fwd_begin : before.fwd_end]]
-        assert [n.name for n in result.ops[after.fwd_begin : after.fwd_end]] == want
-        assert len(after.bwd_ops) == len(before.bwd_ops)
-    # The ops inside the region were not wrapped; the ones outside it were.
-    original = {n.outputs[0].id: tuple(n.outputs[0].shape) for n in graph.ops}
-    inside = {
-        n.outputs[0].id for r in graph.vjp_regions for n in graph.ops[r.fwd_begin : r.fwd_end]
-    }
-    for node in result.ops:
-        if node.outputs[0].id in inside:
-            assert tuple(node.outputs[0].shape) == original[node.outputs[0].id]
-    wrapped = [n for n in result.ops if n.name == "mul" and len(n.outputs[0].shape) == 1]
-    assert wrapped, "a mul outside the region runs flat"
+        inside = result.ops[after.fwd_begin : after.fwd_end]
+        assert [n.name for n in inside if n.name != "reshape"] == want
+        computed = [n for n in (*inside, *after.bwd_ops) if n.name != "reshape"]
+        assert all(len(m.shape) <= 4 for n in computed for m in n.outputs)
 
 
 # ── values ────────────────────────────────────────────────────────────────────────────

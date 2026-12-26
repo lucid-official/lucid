@@ -171,6 +171,20 @@ coalesce_broadcast(const std::vector<Dims>& operands, const Dims& out, bool keep
 // RankEnv
 // ────────────────────────────────────────────────────────────────────
 
+namespace {
+
+// Every id a region names for itself, besides those of its backward ops.
+std::vector<TensorId> region_ids(const VjpRegion& r) {
+    std::vector<TensorId> ids = r.input_ids;
+    ids.insert(ids.end(), r.cotangent_ids.begin(), r.cotangent_ids.end());
+    ids.insert(ids.end(), r.input_grad_ids.begin(), r.input_grad_ids.end());
+    for (const TensorMeta& m : r.output_metas)
+        ids.push_back(m.id);
+    return ids;
+}
+
+}  // namespace
+
 RankEnv::RankEnv(const TraceGraph& graph,
                  const std::unordered_map<TensorId, TensorImplPtr>& external_feeds,
                  bool dynamic_batch)
@@ -187,24 +201,26 @@ RankEnv::RankEnv(const TraceGraph& graph,
         for (const TensorMeta& m : node.outputs)
             note(m.id);
     };
-    for (const OpNode& node : graph.ops) {
+    auto note_results = [&](const OpNode& node) {
         note_node(node);
         for (const TensorMeta& m : node.outputs) {
             operands_[m.id] = RankOperand{m.shape, m.dtype};
             producers_[m.id] = node.name;
         }
-    }
+    };
+    for (const OpNode& node : graph.ops)
+        note_results(node);
     for (const VjpRegion& r : graph.vjp_regions) {
-        for (TensorId id : r.input_ids)
+        for (TensorId id : region_ids(r))
             note(id);
-        for (TensorId id : r.cotangent_ids)
-            note(id);
-        for (TensorId id : r.input_grad_ids)
-            note(id);
-        for (const TensorMeta& m : r.output_metas)
-            note(m.id);
+        // A cotangent has the shape of the output it is the gradient of.
+        for (std::size_t j = 0; j < r.cotangent_ids.size() && j < r.output_metas.size(); ++j) {
+            if (r.cotangent_ids[j] >= 0)
+                operands_[r.cotangent_ids[j]] =
+                    RankOperand{r.output_metas[j].shape, r.output_metas[j].dtype};
+        }
         for (const OpNode& node : r.bwd_ops)
-            note_node(node);
+            note_results(node);
     }
 }
 
@@ -1788,9 +1804,24 @@ const std::vector<std::unique_ptr<RankRule>>& rank_rules() {
 
 namespace {
 
-// The ops a custom-backward region owns: [fwd_begin, fwd_end) of any region.
-// The walker skips their per-op VJP and the region's own backward reads their
-// ids, so they stay as recorded.
+// Every op the builder emits: the graph's own, then each custom-backward region's
+// backward.  A region's backward reads the forward's results, so a consumer still comes
+// after its producer.
+using Program = std::vector<const OpNode*>;
+
+Program program_of(const TraceGraph& graph) {
+    Program program;
+    for (const OpNode& node : graph.ops)
+        program.push_back(&node);
+    for (const VjpRegion& r : graph.vjp_regions) {
+        for (const OpNode& node : r.bwd_ops)
+            program.push_back(&node);
+    }
+    return program;
+}
+
+// The ops a custom-backward region owns: [fwd_begin, fwd_end) of any region.  The walker
+// skips their per-op VJP, so a view made among them passes no gradient on.
 std::vector<bool> ops_inside_regions(const TraceGraph& graph) {
     std::vector<bool> inside(graph.ops.size(), false);
     for (const VjpRegion& r : graph.vjp_regions) {
@@ -1864,17 +1895,17 @@ using Plans = std::vector<std::optional<RankRewrite>>;
 // lead 1024).  Skipped under a symbolic batch, where each layout pins axis 0 its own way.
 class LayoutFollower {
 public:
-    LayoutFollower(const TraceGraph& graph, const RankEnv& env, Plans& plans)
-        : graph_(graph), env_(env), plans_(plans) {}
+    LayoutFollower(const Program& program, const RankEnv& env, Plans& plans)
+        : program_(program), env_(env), plans_(plans) {}
 
     void run() {
         if (env_.dynamic_batch())
             return;
         lead_producers();
-        for (std::size_t i = 0; i < graph_.ops.size(); ++i) {
+        for (std::size_t i = 0; i < program_.size(); ++i) {
             if (!plans_[i])
                 continue;
-            const OpNode& node = graph_.ops[i];
+            const OpNode& node = *program_[i];
             RankRewrite& plan = *plans_[i];
             if (const Dims* adopt = adoptable(node, plan); adopt != nullptr)
                 adopt_layout(node, plan, Dims(*adopt));
@@ -1893,10 +1924,10 @@ private:
     // two readers want differently keeps its own layout.
     void lead_producers() {
         Wanted wanted;
-        for (std::size_t i = graph_.ops.size(); i-- > 0;) {
+        for (std::size_t i = program_.size(); i-- > 0;) {
             if (!plans_[i])
                 continue;
-            const OpNode& node = graph_.ops[i];
+            const OpNode& node = *program_[i];
             RankRewrite& plan = *plans_[i];
             if (elementwise_ops().count(node.name) == 0)
                 ask_for_inputs(node, plan, wanted);
@@ -1966,7 +1997,7 @@ private:
         plan.out_shape = shape;
     }
 
-    const TraceGraph& graph_;
+    const Program& program_;
     const RankEnv& env_;
     Plans& plans_;
     std::unordered_map<TensorId, Dims> layout_;
@@ -1984,46 +2015,28 @@ private:
 // every decision a node depends on.
 class WideReads {
 public:
-    WideReads(const TraceGraph& graph, const std::vector<bool>& inside, const Plans& plans)
-        : graph_(graph), inside_(inside), plans_(plans) {
-        for (std::size_t i = 0; i < graph.ops.size(); ++i) {
-            for (TensorId id : graph.ops[i].inputs) {
+    WideReads(const Program& program, const Plans& plans) : program_(program), plans_(plans) {
+        for (std::size_t i = 0; i < program.size(); ++i) {
+            for (TensorId id : program[i]->inputs) {
                 if (id >= 0)
                     readers_[id].push_back(i);
             }
         }
-        for (const VjpRegion& r : graph.vjp_regions)
-            note_region(r);
     }
 
     // Whether anything reads ``id`` at rank 5+ in the graph as it will be emitted.
     bool read_wide(TensorId id) const {
-        if (region_reads_.count(id) != 0)
-            return true;
         const auto it = readers_.find(id);
         return it != readers_.end() && std::any_of(it->second.begin(), it->second.end(),
                                                    [&](std::size_t c) { return reader_wide(c); });
     }
 
 private:
-    void note_region(const VjpRegion& r) {
-        region_reads_.insert(r.input_ids.begin(), r.input_ids.end());
-        region_reads_.insert(r.cotangent_ids.begin(), r.cotangent_ids.end());
-        for (const OpNode& node : r.bwd_ops) {
-            for (TensorId id : node.inputs) {
-                if (id >= 0)
-                    region_reads_.insert(id);
-            }
-        }
-    }
-
     // Whether op ``c``, reading a result, makes it be read at rank 5+.
     bool reader_wide(std::size_t c) const {
         if (plans_[c])
             return false;
-        const OpNode& node = graph_.ops[c];
-        if (inside_[c])
-            return true;
+        const OpNode& node = *program_[c];
         if (reads_views_for_free(node))
             return false;
         if (!passes_through(node))
@@ -2032,21 +2045,17 @@ private:
         return rank_canon_wants(out.shape) && read_wide(out.id);
     }
 
-    const TraceGraph& graph_;
-    const std::vector<bool>& inside_;
+    const Program& program_;
     const Plans& plans_;
     std::unordered_map<TensorId, std::vector<std::size_t>> readers_;
-    std::unordered_set<TensorId> region_reads_;
 };
 
-void drop_rewrites_read_wide(const TraceGraph& graph,
-                             const std::vector<bool>& inside,
-                             Plans& plans) {
-    const WideReads reads(graph, inside, plans);
-    for (std::size_t i = graph.ops.size(); i-- > 0;) {
+void drop_rewrites_read_wide(const Program& program, Plans& plans) {
+    const WideReads reads(program, plans);
+    for (std::size_t i = program.size(); i-- > 0;) {
         if (!plans[i])
             continue;
-        const auto& outputs = graph.ops[i].outputs;
+        const auto& outputs = program[i]->outputs;
         // A piece below the lead gate costs next to nothing to read at rank 5+ (a slice
         // loop of a few iterations), so only the pieces above it count.
         if (std::any_of(outputs.begin(), outputs.end(), [&](const TensorMeta& m) {
@@ -2062,6 +2071,17 @@ void drop_rewrites_read_wide(const TraceGraph& graph,
 // reshaped: it reads the root — the feed, or the canonical result — instead.
 class ViewBook {
 public:
+    // What has been viewed and aliased so far.  Saved and put back around the ops of a
+    // custom-backward region: a view made there has no VJP, so an op outside has to make
+    // its own or its gradient would stop at the view.
+    struct State {
+        std::unordered_map<TensorId, TensorId> aliases;
+        std::unordered_map<TensorId, TensorId> roots;
+        std::map<std::pair<std::int64_t, Dims>, TensorId> views;
+    };
+    State state() const { return state_; }
+    void restore(State state) { state_ = std::move(state); }
+
     ViewBook(const RankEnv& env, TensorId next) : env_(env), next_(next) {}
 
     // A fresh id for a tensor of ``like``'s dtype and device at ``shape``.
@@ -2074,14 +2094,16 @@ public:
     std::size_t added() const { return added_; }
 
     // ``node`` is a pure view of its input.
-    void note_view_op(const OpNode& node) { roots_[node.outputs[0].id] = node.inputs[0]; }
+    void note_view_op(const OpNode& node) { state_.roots[node.outputs[0].id] = node.inputs[0]; }
     // ``canonical`` holds the elements of the original result ``original``.
-    void note_canonical(TensorId original, TensorId canonical) { aliases_[original] = canonical; }
+    void note_canonical(TensorId original, TensorId canonical) {
+        state_.aliases[original] = canonical;
+    }
 
     // The canonical result standing in for ``id``, or ``id``.
     TensorId canonical_of(TensorId id) const {
-        const auto it = aliases_.find(id);
-        return it == aliases_.end() ? id : it->second;
+        const auto it = state_.aliases.find(id);
+        return it == state_.aliases.end() ? id : it->second;
     }
 
     // An id that holds ``id``'s elements at ``shape``; the reshape that makes it is
@@ -2093,12 +2115,12 @@ public:
         if (have != nullptr && have->shape == shape)
             return source;
         const auto key = std::make_pair(static_cast<std::int64_t>(source), shape);
-        auto it = views_.find(key);
-        if (it == views_.end()) {
+        auto it = state_.views.find(key);
+        if (it == state_.views.end()) {
             TensorMeta from = like;
             if (have != nullptr)
                 from.dtype = have->dtype;
-            it = views_.emplace(key, reshape(ops, source, mint(from, shape))).first;
+            it = state_.views.emplace(key, reshape(ops, source, mint(from, shape))).first;
         }
         return it->second;
     }
@@ -2114,9 +2136,9 @@ public:
 private:
     TensorId root_of(TensorId id) const {
         for (;;) {
-            if (const auto a = aliases_.find(id); a != aliases_.end()) {
+            if (const auto a = state_.aliases.find(id); a != state_.aliases.end()) {
                 id = a->second;
-            } else if (const auto r = roots_.find(id); r != roots_.end()) {
+            } else if (const auto r = state_.roots.find(id); r != state_.roots.end()) {
                 id = r->second;
             } else {
                 return id;
@@ -2138,9 +2160,7 @@ private:
     TensorId next_;
     std::size_t added_ = 0;
     std::unordered_map<TensorId, TensorMeta> made_;
-    std::unordered_map<TensorId, TensorId> aliases_;
-    std::unordered_map<TensorId, TensorId> roots_;
-    std::map<std::pair<std::int64_t, Dims>, TensorId> views_;
+    State state_;
 };
 
 // Append ``node`` as ``plan`` rewrites it — views of its inputs, the canonical node(s),
@@ -2186,6 +2206,24 @@ void emit_rewritten(const OpNode& node, const RankRewrite& plan, ViewBook& book,
     }
 }
 
+// Append ``node``, rewritten when it has a plan.  A recorded view of a rewritten result
+// reads the canonical one.  Returns whether it was rewritten.
+bool emit_node(const OpNode& node,
+               const std::optional<RankRewrite>& plan,
+               ViewBook& book,
+               TraceGraph& out) {
+    if (plan) {
+        emit_rewritten(node, *plan, book, out);
+        return true;
+    }
+    out.ops.push_back(node);
+    if (is_pure_view(node)) {
+        out.ops.back().inputs[0] = book.canonical_of(node.inputs[0]);
+        book.note_view_op(node);
+    }
+    return false;
+}
+
 }  // namespace
 
 RankCanon::RankCanon(const TraceGraph& graph,
@@ -2198,28 +2236,26 @@ RankCanon::RankCanon(const TraceGraph& graph,
         return;
 
     const RankEnv env(graph, external_feeds, dynamic_batch);
-    const std::vector<bool> inside = ops_inside_regions(graph);
-    std::vector<std::optional<RankRewrite>> plans(graph.ops.size());
+    const Program program = program_of(graph);
+    Plans plans(program.size());
     bool any_plan = false;
-    for (std::size_t i = 0; i < graph.ops.size(); ++i) {
-        if (inside[i])
-            continue;
+    for (std::size_t i = 0; i < program.size(); ++i) {
         for (const auto& rule : rank_rules()) {
-            if (!rule->handles(graph.ops[i]))
+            if (!rule->handles(*program[i]))
                 continue;
-            plans[i] = rule->plan(graph.ops[i], env);
+            plans[i] = rule->plan(*program[i], env);
             any_plan = any_plan || plans[i].has_value();
             break;
         }
     }
     if (any_plan) {
-        drop_rewrites_read_wide(graph, inside, plans);
-        LayoutFollower(graph, env, plans).run();
+        drop_rewrites_read_wide(program, plans);
+        LayoutFollower(program, env, plans).run();
         any_plan = std::any_of(plans.begin(), plans.end(),
                                [](const auto& plan) { return plan.has_value(); });
     }
     if (any_plan)
-        rewrite(env, plans, inside);
+        rewrite(env, plans, ops_inside_regions(graph));
 }
 
 void RankCanon::rewrite(const RankEnv& env,
@@ -2233,26 +2269,41 @@ void RankCanon::rewrite(const RankEnv& env,
     ViewBook book(env, std::max<TensorId>(src.next_id, env.max_id() + 1));
     std::vector<std::size_t> position(src.ops.size() + 1, 0);
 
-    for (std::size_t i = 0; i < src.ops.size(); ++i) {
-        position[i] = out->ops.size();
-        const OpNode& node = src.ops[i];
-        if (plans[i]) {
-            emit_rewritten(node, *plans[i], book, *out);
-            ++nodes_rewritten_;
-            continue;
+    // What each region's backward may read: the book as its forward ops left it.
+    std::vector<ViewBook::State> at_end(src.vjp_regions.size());
+    auto note_ends = [&](std::size_t i) {
+        for (std::size_t r = 0; r < src.vjp_regions.size(); ++r) {
+            if (std::min(src.vjp_regions[r].fwd_end, src.ops.size()) == i)
+                at_end[r] = book.state();
         }
-        out->ops.push_back(node);
-        if (inside[i] || !is_pure_view(node))
-            continue;
-        // A view of a rewritten result reads the canonical one.
-        out->ops.back().inputs[0] = book.canonical_of(node.inputs[0]);
-        book.note_view_op(node);
+    };
+    ViewBook::State outside;
+    bool was_inside = false;
+    for (std::size_t i = 0; i < src.ops.size(); ++i) {
+        note_ends(i);
+        if (inside[i] != was_inside) {
+            if (was_inside)
+                book.restore(std::move(outside));
+            else
+                outside = book.state();
+            was_inside = inside[i];
+        }
+        position[i] = out->ops.size();
+        nodes_rewritten_ += emit_node(src.ops[i], plans[i], book, *out) ? 1 : 0;
     }
+    note_ends(src.ops.size());
     position[src.ops.size()] = out->ops.size();
 
-    for (VjpRegion& region : out->vjp_regions) {
+    std::size_t next_plan = src.ops.size();
+    for (std::size_t r = 0; r < out->vjp_regions.size(); ++r) {
+        VjpRegion& region = out->vjp_regions[r];
         region.fwd_begin = position[std::min(region.fwd_begin, src.ops.size())];
         region.fwd_end = position[std::min(region.fwd_end, src.ops.size())];
+        book.restore(std::move(at_end[r]));
+        TraceGraph backward;
+        for (const OpNode& node : src.vjp_regions[r].bwd_ops)
+            nodes_rewritten_ += emit_node(node, plans[next_plan++], book, backward) ? 1 : 0;
+        region.bwd_ops = std::move(backward.ops);
     }
     out->next_id = book.next_id();
     views_added_ = book.added();
