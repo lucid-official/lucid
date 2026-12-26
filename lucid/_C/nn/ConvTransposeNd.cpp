@@ -37,9 +37,8 @@
 namespace lucid {
 
 // The reference has no bool transposed-convolution kernel in any dimension
-// (``NotImplementedError``).  It answers int64 only, and this op answers no
-// integer (the CPU kernel and MLX's conv are floating-only), so the message
-// offers a float.
+// (``NotImplementedError``).  It answers int64 only among the integers, and so
+// does this op, wrapping at 64 bits (``backend/{cpu,gpu}/IntConv.h``).
 template <>
 const OpSchema ConvTranspose1dBackward::schema_v1 =
     OpSchema{"conv_transpose1d", 1, AmpPolicy::Promote, true}.refusing(

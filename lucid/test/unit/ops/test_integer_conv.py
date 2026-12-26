@@ -1,11 +1,12 @@
-"""``F.conv1d`` / ``conv2d`` / ``conv3d`` of integer operands (LCD-1059).
+"""``F.conv1d`` / ``conv2d`` / ``conv3d`` and their transposes on integers (LCD-1059).
 
 Both streams compute in the operand dtype and wrap at its width, as the reference CPU
 does.  The expected values are computed here by brute force in Python integers, which
 do not overflow, and reduced modulo ``2**width`` afterwards.
 
 A dilation above 1 is computed for int64 only: the reference refuses it for the narrower
-widths, and so does Lucid.
+widths, and so does Lucid.  A transposed convolution is computed for int64 only, as
+in the reference.
 """
 
 import itertools
@@ -296,6 +297,178 @@ def test_metal_conv_past_one_patch_block() -> None:
     assert int((gpu.to("cpu") != cpu).sum().item()) == 0
 
 
+# ── transposed, int64 ────────────────────────────────────────────────────────
+
+
+class _Up(NamedTuple):
+    """One transposed convolution: ``N`` is ``len(size)``, every knob per axis."""
+
+    size: tuple[int, ...]
+    kernel: tuple[int, ...]
+    stride: tuple[int, ...]
+    padding: tuple[int, ...]
+    output_padding: tuple[int, ...]
+    dilation: tuple[int, ...]
+    groups: int = 1
+    batch: int = 2
+    cin: int = 4
+    cout: int = 6
+
+    @property
+    def out(self) -> tuple[int, ...]:
+        axes = zip(
+            self.size,
+            self.kernel,
+            self.stride,
+            self.padding,
+            self.output_padding,
+            self.dilation,
+            strict=True,
+        )
+        return tuple((n - 1) * s - 2 * p + d * (k - 1) + 1 + op for n, k, s, p, op, d in axes)
+
+
+_UP = {
+    "1d-plain": _Up((5,), (3,), (1,), (0,), (0,), (1,)),
+    "1d-stride-output-padding": _Up((4,), (3,), (3,), (1,), (2,), (1,)),
+    "1d-dilated-output-padding": _Up((4,), (2,), (2,), (0,), (2,), (3,)),
+    "1d-groups": _Up((4,), (3,), (2,), (1,), (1,), (1,), groups=2),
+    "1d-padding-past-kernel": _Up((6,), (2,), (2,), (3,), (0,), (1,)),
+    "1d-stride-past-kernel": _Up((3,), (1,), (3,), (0,), (0,), (1,)),
+    "2d-plain": _Up((3, 4), (3, 2), (1, 1), (0, 0), (0, 0), (1, 1)),
+    "2d-stride": _Up((3, 3), (3, 3), (2, 3), (1, 2), (1, 2), (1, 1)),
+    "2d-dilated": _Up((4, 3), (2, 3), (1, 2), (1, 1), (0, 1), (3, 2)),
+    "2d-groups": _Up((3, 3), (2, 2), (2, 2), (0, 0), (0, 0), (1, 1), groups=2),
+    "2d-depthwise": _Up((3, 4), (2, 3), (1, 2), (0, 1), (0, 1), (1, 1), groups=4, cout=8),
+    "3d-plain": _Up((2, 3, 3), (2, 2, 3), (1, 1, 1), (0, 0, 0), (0, 0, 0), (1, 1, 1), batch=1),
+    "3d-everything": _Up((3, 2, 3), (2, 3, 2), (2, 1, 3), (1, 1, 0), (1, 0, 2), (1, 2, 1), 2),
+}
+
+
+def _brute_up(x: list[int], w: list[int], bias: list[int] | None, up: _Up) -> list[int]:
+    """The int64 transposed convolution of ``up``, scattered input by input."""
+    cin_g = up.cin // up.groups
+    cout_g = up.cout // up.groups
+    x_shape = (up.batch, up.cin, *up.size)
+    w_shape = (up.cin, cout_g, *up.kernel)
+    y_shape = (up.batch, up.cout, *up.out)
+    values = [0] * math.prod(y_shape)
+    if bias is not None:
+        step = math.prod(up.out)
+        values = [bias[(i // step) % up.cout] for i in range(len(values))]
+    for b, ci in itertools.product(range(up.batch), range(up.cin)):
+        first = (ci // cin_g) * cout_g
+        for at in itertools.product(*map(range, up.size)):
+            value = x[_offset((b, ci, *at), x_shape)]
+            for co, tap in itertools.product(
+                range(cout_g), itertools.product(*map(range, up.kernel))
+            ):
+                o = [
+                    i * s + k * d - p
+                    for i, k, s, p, d in zip(
+                        at, tap, up.stride, up.padding, up.dilation, strict=True
+                    )
+                ]
+                if all(0 <= j < n for j, n in zip(o, up.out, strict=True)):
+                    values[_offset((b, first + co, *o), y_shape)] += (
+                        value * w[_offset((ci, co, *tap), w_shape)]
+                    )
+    return [_wrap(v, "int64") for v in values]
+
+
+def _up_operands(
+    up: _Up, device: str, bias: bool, seed: int = 0
+) -> tuple[list[int], list[int], list[int] | None, list[lucid.Tensor | None]]:
+    x_shape = (up.batch, up.cin, *up.size)
+    w_shape = (up.cin, up.cout // up.groups, *up.kernel)
+    x = _values(math.prod(x_shape), "int64", seed + 1)
+    w = _values(math.prod(w_shape), "int64", seed + 2)
+    b = _values(up.cout, "int64", seed + 3) if bias else None
+    tensors = [
+        _tensor(x, x_shape, "int64", device),
+        _tensor(w, w_shape, "int64", device),
+        None if b is None else _tensor(b, (up.cout,), "int64", device),
+    ]
+    return x, w, b, tensors
+
+
+def _upsample(up: _Up, *tensors: lucid.Tensor | None) -> lucid.Tensor:
+    x, w, b = tensors
+    assert x is not None and w is not None
+    return _TRANSPOSE[len(up.size)](
+        x, w, b, up.stride, up.padding, up.output_padding, up.groups, up.dilation
+    )
+
+
+@pytest.mark.parametrize("name", list(_UP))
+@pytest.mark.parametrize("bias", [True, False])
+def test_int64_conv_transpose(name: str, bias: bool, device: str) -> None:
+    up = _UP[name]
+    x, w, b, tensors = _up_operands(up, device, bias)
+    want = (_brute_up(x, w, b, up), (up.batch, up.cout, *up.out))
+    _check(_upsample(up, *tensors), want, "int64", device)
+
+
+@pytest.mark.parametrize("name", ["1d-groups", "2d-stride", "3d-plain"])
+def test_int64_conv_transpose_unbatched(name: str, device: str) -> None:
+    up = _UP[name]._replace(batch=1)
+    x, w, b, (x_t, w_t, b_t) = _up_operands(up, device, True)
+    assert x_t is not None
+    out = _upsample(up, x_t.reshape(up.cin, *up.size), w_t, b_t)
+    _check(out, (_brute_up(x, w, b, up), (up.cout, *up.out)), "int64", device)
+
+
+def test_int64_conv_transpose_of_transposed_views(device: str) -> None:
+    up = _UP["2d-plain"]
+    x, w, b, (x_t, w_t, b_t) = _up_operands(up, device, True)
+    assert x_t is not None and w_t is not None
+    x_view = x_t.permute(0, 1, 3, 2).contiguous().permute(0, 1, 3, 2)
+    w_view = w_t.permute(1, 0, 3, 2).contiguous().permute(1, 0, 3, 2)
+    want = (_brute_up(x, w, b, up), (up.batch, up.cout, *up.out))
+    _check(_upsample(up, x_view, w_view, b_t), want, "int64", device)
+
+
+def test_int64_conv_transpose_wraps(device: str) -> None:
+    top = (1 << 63) - 1
+    one = _tensor([1], (1, 1, 1), "int64", device)
+    w = _tensor([top], (1, 1, 1), "int64", device)
+    out = F.conv_transpose1d(one, w, _tensor([1], (1,), "int64", device))
+    _check(out, ([-top - 1], (1, 1, 1)), "int64", device)
+
+
+def test_int64_conv_transpose_empty_operands(device: str) -> None:
+    def zeros(*shape: int) -> lucid.Tensor:
+        return lucid.zeros(list(shape), dtype=lucid.int64, device=device)
+
+    bias = _tensor([3, -4], (2,), "int64", device)
+    no_rows = F.conv_transpose2d(zeros(0, 1, 4, 4), zeros(1, 2, 3, 3), bias)
+    assert tuple(no_rows.shape) == (0, 2, 6, 6) and no_rows.dtype is lucid.int64
+    # No input channel is an empty sum: the output is the bias.
+    out = F.conv_transpose1d(zeros(1, 0, 3), zeros(0, 2, 2), bias)
+    _check(out, ([3] * 4 + [-4] * 4, (1, 2, 4)), "int64", device)
+
+
+def test_int64_conv_transpose_under_autocast(device: str) -> None:
+    up = _UP["2d-stride"]
+    x, w, b, tensors = _up_operands(up, device, True)
+    with lucid.amp.autocast(device):
+        out = _upsample(up, *tensors)
+    _check(out, (_brute_up(x, w, b, up), (up.batch, up.cout, *up.out)), "int64", device)
+
+
+@_needs_metal
+def test_metal_conv_transpose_past_one_patch_block() -> None:
+    def filled(*shape: int) -> lucid.Tensor:
+        n = math.prod(shape)
+        return (lucid.arange(n, dtype=lucid.int64) * 16777619).reshape(*shape)
+
+    x, w, b = filled(2, 8, 512, 512), filled(8, 2, 3, 3), filled(2)
+    cpu = F.conv_transpose2d(x, w, b, stride=2, padding=1)
+    gpu = F.conv_transpose2d(x.to("metal"), w.to("metal"), b.to("metal"), stride=2, padding=1)
+    assert tuple(gpu.shape) == (2, 2, 1023, 1023) and gpu.dtype is lucid.int64
+    assert int((gpu.to("cpu") != cpu).sum().item()) == 0
+
+
 # ── dtype rules ──────────────────────────────────────────────────────────────
 
 
@@ -355,6 +528,16 @@ def test_compiled_conv(dtype: str, name: str, bias: bool) -> None:
 
     want = _brute(x, w, b, case, dtype)
     assert _run_compiled(fn, *[t for t in tensors if t is not None]) == [want, want]
+
+
+@_needs_metal
+@pytest.mark.parametrize("name", ["1d-stride-output-padding", "2d-groups", "3d-plain"])
+def test_compiled_int64_conv_transpose(name: str) -> None:
+    up = _UP[name]
+    x, w, b, tensors = _up_operands(up, "metal", True)
+    want = (_brute_up(x, w, b, up), (up.batch, up.cout, *up.out))
+    got = _run_compiled(lambda *args: _upsample(up, *args), *[t for t in tensors if t is not None])
+    assert got == [want, want]
 
 
 @_needs_metal
@@ -419,3 +602,22 @@ def test_the_reference_refuses_narrow_dilation_too(
     w = ref.ones((1, 1) + kernel, dtype=kind)
     with pytest.raises(NotImplementedError):
         getattr(ref.nn.functional, f"conv{len(kernel)}d")(x, w, dilation=dil)
+
+
+@pytest.mark.parity
+@pytest.mark.parametrize("name", list(_UP))
+def test_int64_conv_transpose_matches_the_reference(
+    ref: ModuleType, name: str, device: str
+) -> None:
+    up = _UP[name]
+    _, _, _, tensors = _up_operands(up, device, True, seed=30)
+    theirs = getattr(ref.nn.functional, f"conv_transpose{len(up.size)}d")
+    want = theirs(
+        *(_theirs(ref, t, "int64") for t in tensors),
+        up.stride,
+        up.padding,
+        up.output_padding,
+        up.groups,
+        up.dilation,
+    )
+    _check(_upsample(up, *tensors), (want.reshape(-1).tolist(), tuple(want.shape)), "int64", device)

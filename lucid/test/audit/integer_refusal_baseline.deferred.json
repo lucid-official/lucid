@@ -14,21 +14,5 @@
     "to build rather than a check to delete.  And the probe's own artifacts."
   ],
   "owner": "deferred",
-  "deviations": {
-    "F.conv_transpose1d": {
-      "reason": "no integer kernel: CPU raises NotImplementedError (F32/F64 only), Metal the backend's InvalidArgument; the reference answers int64 (the narrower widths it refuses, as Lucid does)",
-      "cpu": {"int64": "over-refuse"},
-      "metal": {"int64": "over-refuse"}
-    },
-    "F.conv_transpose2d": {
-      "reason": "no integer kernel: CPU raises NotImplementedError (F32/F64 only), Metal the backend's InvalidArgument; the reference answers int64 (the narrower widths it refuses, as Lucid does)",
-      "cpu": {"int64": "over-refuse"},
-      "metal": {"int64": "over-refuse"}
-    },
-    "F.conv_transpose3d": {
-      "reason": "no integer kernel: CPU raises NotImplementedError (F32/F64 only), Metal the backend's InvalidArgument; the reference answers int64 (the narrower widths it refuses, as Lucid does)",
-      "cpu": {"int64": "over-refuse"},
-      "metal": {"int64": "over-refuse"}
-    }
-  }
+  "deviations": {}
 }

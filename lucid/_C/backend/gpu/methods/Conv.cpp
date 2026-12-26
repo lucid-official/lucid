@@ -109,7 +109,7 @@ Storage GpuBackend::conv_transpose_nd_forward(const Storage& x,
                                               int Cout,
                                               const int*,
                                               const int*,
-                                              const int*,
+                                              const int* O,
                                               const IBackend::ConvTransposeNdOpts& opts,
                                               const Shape& out_shape,
                                               Dtype dt) {
@@ -120,6 +120,16 @@ Storage GpuBackend::conv_transpose_nd_forward(const Storage& x,
 
     if (gpu_conv_has_empty_operand(*gx.arr, *gW.arr, shape_numel(out_shape)))
         return Storage{gpu::wrap_mlx_array(gpu_conv_bias_only(*gb.arr, out_shape), dt)};
+
+    // MLX convolves only inexact types.
+    if (is_integral(dt)) {
+        auto y = gpu::int_conv_nd(*gx.arr, *gW.arr, *gb.arr,
+                                  std::vector<int>(opts.stride, opts.stride + N),
+                                  std::vector<int>(opts.pad, opts.pad + N),
+                                  std::vector<int>(opts.dilation, opts.dilation + N),
+                                  std::vector<int>(O, O + N), opts.groups, /*transposed=*/true);
+        return Storage{gpu::wrap_mlx_array(std::move(y), dt)};
+    }
 
     // PERF: contiguous before conv_transpose — same rationale as forward
     // conv path. See conv_nd_forward for the microbench data.
@@ -216,7 +226,7 @@ Storage GpuBackend::conv_nd_forward(const Storage& x,
     // MLX convolves only inexact types, the pointwise matmul below included.
     if (is_integral(dt)) {
         auto y = gpu::int_conv_nd(*gx.arr, *gW.arr, *gb.arr, sv, pv, dv, std::vector<int>(O, O + N),
-                                  opts.groups);
+                                  opts.groups, /*transposed=*/false);
         return Storage{gpu::wrap_mlx_array(std::move(y), dt)};
     }
 

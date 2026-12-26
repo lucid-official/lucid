@@ -110,12 +110,9 @@ Storage CpuBackend::conv_transpose_nd_forward(const Storage& x,
                                    dt);
     const int N = opts.N;
     const int G = opts.groups;
-    int S_total = 1, K_total = 1, O_total = 1;
-    for (int i = 0; i < N; ++i) {
-        S_total *= S[i];
-        K_total *= K[i];
-        O_total *= O[i];
-    }
+    const int O_total = checked_extent(O, N, "output positions");
+    const int K_total = checked_extent(K, N, "kernel taps");
+    const int S_total = checked_extent(S, N, "input positions");
     // Grouping splits both channel axes.  The transposed weight is
     // ``(Cin, Cout / G, K...)``, so its *rows* carry the group (row
     // ``ci`` belongs to group ``ci / Cin_g``) and its row length is
@@ -126,12 +123,17 @@ Storage CpuBackend::conv_transpose_nd_forward(const Storage& x,
     const int K_flat_g = Cout_g * K_total;
 
     CpuStorage out_cpu = alloc_cpu(static_cast<std::size_t>(B) * Cout * O_total, dt);
-    CpuStorage cols_cpu = alloc_cpu(static_cast<std::size_t>(K_flat_g) * S_total, dt);
-    detail::zero_bytes(out_cpu.ptr.get(), out_cpu.nbytes);
-
     const auto& x_cpu = std::get<CpuStorage>(x);
     const auto& W_cpu = std::get<CpuStorage>(W);
     const auto& b_cpu = std::get<CpuStorage>(b);
+    const auto geometry = cpu::int_conv_geometry(B, G, Cin_g, Cout_g, N, S, K, O, opts.stride,
+                                                 opts.pad, opts.dilation);
+    if (cpu::int_conv_by_dtype(dt, x_cpu.ptr.get(), W_cpu.ptr.get(), b_cpu.ptr.get(),
+                               out_cpu.ptr.get(), geometry, /*transposed=*/true))
+        return Storage{std::move(out_cpu)};
+
+    CpuStorage cols_cpu = alloc_cpu(static_cast<std::size_t>(K_flat_g) * S_total, dt);
+    detail::zero_bytes(out_cpu.ptr.get(), out_cpu.nbytes);
 
     // One body for F32 and F64: the two used to be copy-pasted, which is
     // how a fix to one silently missed the other.
@@ -311,7 +313,7 @@ Storage CpuBackend::conv_nd_forward(const Storage& x,
     const auto geometry = cpu::int_conv_geometry(B, opts.groups, Cin_g, Cout_g, N, S, K, O,
                                                  opts.stride, opts.pad, opts.dilation);
     if (cpu::int_conv_by_dtype(dt, x_cpu.ptr.get(), W_cpu.ptr.get(), b_cpu.ptr.get(),
-                               out_cpu.ptr.get(), geometry))
+                               out_cpu.ptr.get(), geometry, /*transposed=*/false))
         return Storage{std::move(out_cpu)};
     const int slab = column_slab(O, N, K_flat);
     CpuStorage cols_cpu = alloc_cpu(column_slab_elements(O, N, K_flat, slab), dt);
