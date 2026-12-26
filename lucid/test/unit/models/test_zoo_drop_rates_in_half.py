@@ -7,14 +7,20 @@ rate a config has is on, at once.
 """
 
 import dataclasses
+from collections.abc import Callable
 from typing import Any
 
 import pytest
 
 import lucid
 import lucid.models as models
+import lucid.nn as nn
 from lucid.models._registry import _REGISTRY
 from lucid.models._utils._classification import DropPath, drop_path
+from lucid.models.generative.ddpm._model import _AttentionBlock as _DDPMAttention
+from lucid.models.generative.diamond._model import _SelfAttention2d
+from lucid.models.generative.flow_matching._model import _AttentionBlock as _FlowAttention
+from lucid.models.generative.rectified_flow._model import _AttnBlock
 from lucid.models.vision.resnest._model import _DropBlock2d
 from lucid.models.vision.swin._model import _WindowAttention
 from lucid.test.unit.models.test_models_train_step import CASES, _family_of
@@ -90,3 +96,30 @@ def test_window_attention_scales_before_the_product() -> None:
     got = attention.half()(x.half())
     assert bool(got.isfinite().all())
     assert (got.float() - want).abs().max().item() < 0.05 * want.abs().max().item()
+
+
+_BLOCKS: dict[str, Callable[[], nn.Module]] = {
+    "ddpm": lambda: _DDPMAttention(32, groups=8),
+    "diamond": lambda: _SelfAttention2d(32, 32),
+    "flow_matching": lambda: _FlowAttention(32, head_channels=32, groups=8),
+    "rectified_flow": lambda: _AttnBlock(32, group_limit=8, skip_rescale=False, init_scale=1.0),
+}
+
+
+@pytest.mark.parametrize("name", list(_BLOCKS))
+def test_a_diffusion_attention_block_scales_before_the_product(name: str) -> None:
+    """Queries and keys of 60 over 32 channels score 1.15e5, past float16.
+
+    Every score is the same, so the attention is a plain mean and its answer is exact.
+    """
+    block = _BLOCKS[name]().eval()
+    for key, p in block.named_parameters():
+        if key.startswith(("qkv", "query", "key")):
+            nn.init.constant_(p, 60.0 if key.endswith("bias") else 0.0)
+        elif key.startswith(("proj", "out_proj")) and key.endswith("weight"):
+            nn.init.constant_(p, 1.0 / 32)
+    x = lucid.randn(1, 32, 4, 4)
+    want = block(x)
+    got = block.half()(x.half())
+    assert bool(got.isfinite().all())
+    assert (got.float() - want).abs().max().item() < 0.02 * want.abs().max().item()
