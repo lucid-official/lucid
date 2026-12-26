@@ -472,6 +472,12 @@ def amax(input: Tensor, dim: int | Sequence[int] | None = None, keepdim: bool = 
     Tensor
         Maxima along ``dim``; shape depends on ``dim`` and ``keepdim``.
 
+    Notes
+    -----
+    When the largest value is zero and a slice holds both ``0.0`` and
+    ``-0.0``, the CPU returns ``0.0``.  On Metal the sign of that zero is
+    unspecified.
+
     See Also
     --------
     amin : analogous minimum reduction.
@@ -504,6 +510,12 @@ def amin(input: Tensor, dim: int | Sequence[int] | None = None, keepdim: bool = 
     -------
     Tensor
         Minima along ``dim``.
+
+    Notes
+    -----
+    When the smallest value is zero and a slice holds both ``0.0`` and
+    ``-0.0``, the CPU returns ``-0.0``.  On Metal the sign of that zero is
+    unspecified.
 
     See Also
     --------

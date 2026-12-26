@@ -55,6 +55,16 @@ with a one-time notice, where the index is checked.  The switch is read at every
 and is part of the cache key.  A program restored with :func:`load_compiled` has no
 trace to inspect and is not checked.
 
+Differences from eager.  An eigenvalue of ``linalg.eigh`` is accurate to rounding of
+the matrix's norm, not of the eigenvalue itself, so a pair many orders of magnitude
+smaller than the largest one loses digits.  Where ``0.0`` and ``-0.0`` tie in ``max``,
+``min``, ``maximum``, ``minimum`` or ``max_pool2d``, the sign of the zero is unspecified.
+
+A module that builds a tensor from a buffer or parameter on its first call and stores it
+in an attribute that held ``None`` runs eagerly for that signature, with a one-time
+notice: the stored tensor would go stale when the buffer is written.  Build it in
+``__init__``, or register it as a buffer.
+
 Memory.  An ``MPSGraphExecutable`` keeps the buffers MPSGraph planned for its
 intermediates until it is released, so every signature a long-lived wrapper has
 compiled pins memory in proportion to its tensors.  The executables are therefore

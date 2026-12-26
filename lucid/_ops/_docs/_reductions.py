@@ -612,6 +612,10 @@ or a sequence of axes it is shared equally among the tied positions, the
 subgradient the reference framework's ``amax`` gives.  For two tensors a
 tie gives each operand half.
 
+When the largest value is zero and a slice holds both ``0.0`` and ``-0.0``,
+the CPU returns ``0.0`` from a reduction without an index.  On Metal, and with
+an ``int`` ``dim``, the sign of that zero is the one the backend met first.
+
 Examples
 --------
 >>> import lucid
@@ -674,6 +678,10 @@ gradient to the returned index (the first extremum); with ``dim`` ``None``
 or a sequence of axes it is shared equally among the tied positions, the
 subgradient the reference framework's ``amin`` gives.  For two tensors a
 tie gives each operand half.
+
+When the smallest value is zero and a slice holds both ``0.0`` and ``-0.0``,
+the CPU returns ``-0.0`` from a reduction without an index.  On Metal, and with
+an ``int`` ``dim``, the sign of that zero is the one the backend met first.
 
 Examples
 --------

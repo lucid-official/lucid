@@ -1030,6 +1030,16 @@ def compile(
     and is part of the cache key.  A program restored with :func:`load_compiled` has no
     trace to inspect and is not checked.
 
+    Differences from eager.  An eigenvalue of ``linalg.eigh`` is accurate to rounding of
+    the matrix's norm, not of the eigenvalue itself, so a pair many orders of magnitude
+    smaller than the largest one loses digits.  Where ``0.0`` and ``-0.0`` tie in ``max``,
+    ``min``, ``maximum``, ``minimum`` or ``max_pool2d``, the sign of the zero is unspecified.
+
+    A module that builds a tensor from a buffer or parameter on its first call and stores it
+    in an attribute that held ``None`` runs eagerly for that signature, with a one-time
+    notice: the stored tensor would go stale when the buffer is written.  Build it in
+    ``__init__``, or register it as a buffer.
+
     Memory.  An ``MPSGraphExecutable`` keeps the buffers MPSGraph planned for its
     intermediates until it is released, so every signature a long-lived wrapper has
     compiled pins memory in proportion to its tensors.  The executables are therefore
@@ -4128,6 +4138,11 @@ def add(input: Tensor, other: Tensor | Scalar | _complex, *, alpha: Scalar | _co
 
     Autograd: gradient flows back to both operands as the identity (:math:`\partial \text{out}/\partial \text{input} = 1`, :math:`\partial \text{out}/\partial \text{other} = 1`), with broadcasted dimensions summed.
 
+    Complex operands are added one component at a time, so an infinite component leaves the
+    other one as it is: ``(inf+0j) + (1+0j)`` is ``inf+0j``.  The reference framework multiplies
+    ``other`` by ``alpha`` as a complex number first, which gives NaN in the other component
+    when ``other`` is infinite.
+
     Examples
     --------
     >>> import lucid
@@ -4166,6 +4181,9 @@ def sub(input: Tensor, other: Tensor | Scalar | _complex, *, alpha: Scalar | _co
         \text{out}_i = \text{input}_i - \text{other}_i
 
     Autograd: :math:`\partial \text{out}/\partial \text{input} = 1`, :math:`\partial \text{out}/\partial \text{other} = -1`.
+
+    Complex operands are subtracted one component at a time; at an infinite ``other`` the
+    reference framework gives NaN in the other component, as for :func:`lucid.add`.
 
     Examples
     --------
@@ -8553,6 +8571,9 @@ def subtract(input: Tensor, other: Tensor | Scalar | _complex, *, alpha: Scalar 
 
     Autograd: :math:`\partial \text{out}/\partial \text{input} = 1`, :math:`\partial \text{out}/\partial \text{other} = -1`.
 
+    Complex operands are subtracted one component at a time; at an infinite ``other`` the
+    reference framework gives NaN in the other component, as for :func:`lucid.add`.
+
     Examples
     --------
     >>> import lucid
@@ -9069,6 +9090,10 @@ def max(input: Tensor, other: Tensor) -> Tensor:
     subgradient the reference framework's ``amax`` gives.  For two tensors a
     tie gives each operand half.
 
+    When the largest value is zero and a slice holds both ``0.0`` and ``-0.0``,
+    the CPU returns ``0.0`` from a reduction without an index.  On Metal, and with
+    an ``int`` ``dim``, the sign of that zero is the one the backend met first.
+
     Examples
     --------
     >>> import lucid
@@ -9141,6 +9166,10 @@ def min(input: Tensor, other: Tensor) -> Tensor:
     or a sequence of axes it is shared equally among the tied positions, the
     subgradient the reference framework's ``amin`` gives.  For two tensors a
     tie gives each operand half.
+
+    When the smallest value is zero and a slice holds both ``0.0`` and ``-0.0``,
+    the CPU returns ``-0.0`` from a reduction without an index.  On Metal, and with
+    an ``int`` ``dim``, the sign of that zero is the one the backend met first.
 
     Examples
     --------
@@ -10221,6 +10250,12 @@ def amax(input: Tensor, dim: _int | Sequence[_int] | None = None, keepdim: _bool
     Tensor
         Maxima along ``dim``; shape depends on ``dim`` and ``keepdim``.
 
+    Notes
+    -----
+    When the largest value is zero and a slice holds both ``0.0`` and
+    ``-0.0``, the CPU returns ``0.0``.  On Metal the sign of that zero is
+    unspecified.
+
     See Also
     --------
     amin : analogous minimum reduction.
@@ -10249,6 +10284,12 @@ def amin(input: Tensor, dim: _int | Sequence[_int] | None = None, keepdim: _bool
     -------
     Tensor
         Minima along ``dim``.
+
+    Notes
+    -----
+    When the smallest value is zero and a slice holds both ``0.0`` and
+    ``-0.0``, the CPU returns ``-0.0``.  On Metal the sign of that zero is
+    unspecified.
 
     See Also
     --------

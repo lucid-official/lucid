@@ -5026,6 +5026,11 @@ class Tensor:
 
         Autograd: gradient flows back to both operands as the identity (:math:`\partial \text{out}/\partial \text{input} = 1`, :math:`\partial \text{out}/\partial \text{other} = 1`), with broadcasted dimensions summed.
 
+        Complex operands are added one component at a time, so an infinite component leaves the
+        other one as it is: ``(inf+0j) + (1+0j)`` is ``inf+0j``.  The reference framework multiplies
+        ``other`` by ``alpha`` as a complex number first, which gives NaN in the other component
+        when ``other`` is infinite.
+
         Examples
         --------
         >>> import lucid
@@ -5064,6 +5069,9 @@ class Tensor:
             \text{out}_i = \text{input}_i - \text{other}_i
 
         Autograd: :math:`\partial \text{out}/\partial \text{input} = 1`, :math:`\partial \text{out}/\partial \text{other} = -1`.
+
+        Complex operands are subtracted one component at a time; at an infinite ``other`` the
+        reference framework gives NaN in the other component, as for :func:`lucid.add`.
 
         Examples
         --------
@@ -7034,6 +7042,10 @@ class Tensor:
         subgradient the reference framework's ``amax`` gives.  For two tensors a
         tie gives each operand half.
 
+        When the largest value is zero and a slice holds both ``0.0`` and ``-0.0``,
+        the CPU returns ``0.0`` from a reduction without an index.  On Metal, and with
+        an ``int`` ``dim``, the sign of that zero is the one the backend met first.
+
         Examples
         --------
         >>> import lucid
@@ -7106,6 +7118,10 @@ class Tensor:
         or a sequence of axes it is shared equally among the tied positions, the
         subgradient the reference framework's ``amin`` gives.  For two tensors a
         tie gives each operand half.
+
+        When the smallest value is zero and a slice holds both ``0.0`` and ``-0.0``,
+        the CPU returns ``-0.0`` from a reduction without an index.  On Metal, and with
+        an ``int`` ``dim``, the sign of that zero is the one the backend met first.
 
         Examples
         --------
@@ -10420,6 +10436,12 @@ class Tensor:
         Tensor
             Maxima along ``dim``; shape depends on ``dim`` and ``keepdim``.
 
+        Notes
+        -----
+        When the largest value is zero and a slice holds both ``0.0`` and
+        ``-0.0``, the CPU returns ``0.0``.  On Metal the sign of that zero is
+        unspecified.
+
         See Also
         --------
         amin : analogous minimum reduction.
@@ -10448,6 +10470,12 @@ class Tensor:
         -------
         Tensor
             Minima along ``dim``.
+
+        Notes
+        -----
+        When the smallest value is zero and a slice holds both ``0.0`` and
+        ``-0.0``, the CPU returns ``-0.0``.  On Metal the sign of that zero is
+        unspecified.
 
         See Also
         --------
@@ -12732,6 +12760,9 @@ class Tensor:
             \text{out}_i = \text{input}_i - \text{other}_i
 
         Autograd: :math:`\partial \text{out}/\partial \text{input} = 1`, :math:`\partial \text{out}/\partial \text{other} = -1`.
+
+        Complex operands are subtracted one component at a time; at an infinite ``other`` the
+        reference framework gives NaN in the other component, as for :func:`lucid.add`.
 
         Examples
         --------

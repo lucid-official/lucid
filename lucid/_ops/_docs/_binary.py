@@ -31,6 +31,11 @@ Mathematical definition:
 
 Autograd: gradient flows back to both operands as the identity (:math:`\partial \text{out}/\partial \text{input} = 1`, :math:`\partial \text{out}/\partial \text{other} = 1`), with broadcasted dimensions summed.
 
+Complex operands are added one component at a time, so an infinite component leaves the
+other one as it is: ``(inf+0j) + (1+0j)`` is ``inf+0j``.  The reference framework multiplies
+``other`` by ``alpha`` as a complex number first, which gives NaN in the other component
+when ``other`` is infinite.
+
 Examples
 --------
 >>> import lucid
@@ -66,6 +71,9 @@ Mathematical definition:
     \text{out}_i = \text{input}_i - \text{other}_i
 
 Autograd: :math:`\partial \text{out}/\partial \text{input} = 1`, :math:`\partial \text{out}/\partial \text{other} = -1`.
+
+Complex operands are subtracted one component at a time; at an infinite ``other`` the
+reference framework gives NaN in the other component, as for :func:`lucid.add`.
 
 Examples
 --------
