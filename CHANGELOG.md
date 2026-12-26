@@ -113,6 +113,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Behaviour change:** `conj()` of a real tensor returns the tensor itself, as in the reference, so writing to the result always writes the original. Use `x.conj().clone()` for a separate tensor (LCD-1280).
+
 - **Behaviour change:** `lucid.peft` refuses the initialisations `"pissa"`, `"olora"` and `"lora_ga"` for an adapter added beside another one, because they rewrite the base weights and changed what the first adapter computed. Create the model with that adapter first; loading a trained one is not affected (LCD-1279).
 
 - **Behaviour change:** `add_weighted_adapter` combines adapters with `lora_bias`; DoRA and `target_parameters` adapters raise `ValueError` instead of `NotImplementedError` (LCD-1279).
@@ -466,6 +468,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `lucid.roll` along an axis that is not the batch no longer returns wrong values under `lucid.compile(..., dynamic=True)` (LCD-1283).
+
+- Complex `cumprod` on Metal follows the CPU at infinities and NaN; `cosh`, `sinh` and `cos` keep the right result beside a subnormal part; `tan` and `tanh` on the CPU keep their digits near a pole, and `log2` near the unit circle (LCD-1281).
+
+- A compiled `diagonal` keeps -0.0 (LCD-1281).
+
+- After `p.detach_()` on a `Parameter`, a write through a view made before is no longer refused (LCD-1280).
+
 - `set_adapter(..., inference_mode=True)` and a config with `inference_mode=True` turn the adapter's dropout off, and a saved head of a model in eval mode stays in eval mode (LCD-1279).
 
 - `merge_and_unload(adapter_names=[...])` keeps the trained head of the adapter you name; it kept the head of the active one (LCD-1279).
@@ -482,7 +492,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The complex `mean` on the CPU divides as the reference does when the sum is infinite or NaN (LCD-1152).
 
-- Under `lucid.compile`, complex `sin`, `cos`, `sinh`, `cosh`, `mean`, `matmul` and `outer` run eagerly, because the compiled results differed at infinities and NaN (LCD-1152).
+- Under `lucid.compile`, complex `sin`, `cos`, `sinh`, `cosh` and vector-shaped `matmul` and `outer` run eagerly, because the compiled results differed at infinities and NaN (LCD-1152, LCD-1281).
 
 - Mask R-CNN mask targets average the mask under each output bin, as the reference does; a fine pattern could be off by a factor of two (LCD-1277).
 
@@ -952,19 +962,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - A custom backward that is compiled into the graph keeps the rounding of a cancelling sum, as eager does (LCD-1272).
 
-- conj of a real tensor is the tensor, and pin view behaviour (LCD-1280)
-
-- answer complex cumprod, subnormal and tan cases (LCD-1281)
-
-- form complex matmul, outer and mean as eager (LCD-1281)
-
-- gather a complex diagonal by its two parts (LCD-1281)
-
-- roll one axis of a dynamic batch (LCD-1283)
-
-- state the limits of the complex products (LCD-1281)
-
 ### Performance
+
+- Complex `matmul`, `mean` and `outer` are compiled again under `lucid.compile` when the result has at least two rows and two columns, with eager's values at infinities and NaN (LCD-1281).
 
 - Under `lucid.compile(..., dynamic=True)`, results of rank 5 and above no longer run a slice loop: `t * 2` on (2048, 4, 4, 4, 4) takes 1.1 ms instead of 14 ms on an M1 Pro. A small rank-5 result takes about 0.1 ms longer (LCD-1267).
 
@@ -1019,7 +1019,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `roi_align` (Fast, Faster and Mask R-CNN) is one autograd node: 200 boxes on 256 channels peak at 0.22 GB instead of 3.25 GB on the CPU, and forward plus backward is 1.45x as fast on Metal (M4 Max) (LCD-1203).
 
 - Mask R-CNN training runs the mask head on positive RoIs only; a 64x64 training step peaks at 0.24 GB instead of about 6 GB. With `targets`, background rows of `pred_masks` are now zero (LCD-1203).
-- keep complex cumprod lazy below 1M elements (LCD-1281)
 
 ---
 
