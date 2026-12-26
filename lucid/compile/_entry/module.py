@@ -940,6 +940,19 @@ class CompiledModule[**P, R](_ModuleWrapper):
             R, self._dispatch_call(cast(tuple[object, ...], args), cast(dict[str, object], kwargs))
         )
 
+    def _answers_eagerly(self, key: CacheKey, leaves: list[Tensor]) -> bool:
+        """Whether this call runs eagerly whatever the cache holds."""
+        if self._symbolic and any(leaf.numel() == 0 for leaf in leaves):
+            # One executable serves every batch size, and MPSGraph aborts on a
+            # zero-size buffer: eager on every run, without giving up the key.
+            _fallback_notice("zero-size", "a zero-size tensor in the call (MPSGraph aborts)")
+            return True
+        return (
+            key in self._eager_only
+            or hooks_decline(self._model, "CompiledModule")
+            or tensors_have_active_hooks(leaves)
+        )
+
     def _dispatch_call(self, args: tuple[object, ...], kwargs: dict[str, object]) -> object:
         """Signature-agnostic cache lookup + execute (body of :meth:`__call__`)."""
         from lucid.compile._core.trace_context import recording_active
@@ -975,11 +988,7 @@ class CompiledModule[**P, R](_ModuleWrapper):
         # An eager call's result is differentiable already: the gradient
         # check, which can walk the tree, is for calls that would compile.
         leaves = leaf_tensors(args, kwargs)
-        if (
-            key in self._eager_only
-            or hooks_decline(self._model, "CompiledModule")
-            or tensors_have_active_hooks(leaves)
-        ):
+        if self._answers_eagerly(key, leaves):
             self._count(key)
             return run_eager(self._model, args, kwargs)
 

@@ -297,6 +297,11 @@ inline Shape validate_feed(const CompiledExecutable* exe,
 
     const Shape& want = exe->input_shapes[i];
     const Shape& got = impl->shape();
+    // MPSGraph aborts the process on a zero-size buffer.  A trace refuses one, so only a
+    // symbolic batch can bring one to a finished executable.
+    if (exe->dynamic_batch && std::ranges::find(got, 0) != got.end())
+        throw std::invalid_argument(at + " is zero-size, which a compiled executable cannot "
+                                         "run (MPSGraph aborts on it); run the model eagerly");
     const bool is_static_slot = exe->static_feed_slots.find(i) != exe->static_feed_slots.end();
     const bool batch_varies = exe->dynamic_batch && !is_static_slot && !want.empty();
 
