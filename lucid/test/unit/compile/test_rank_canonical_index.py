@@ -154,10 +154,10 @@ def test_a_one_hot_below_rank_5_is_left_alone() -> None:
 
 
 def test_an_embedding_a_wide_consumer_reads_keeps_its_layout() -> None:
-    """``topk`` has no rule and reads the answer at rank 5: the guard drops the rewrite, since the
+    """``argmax`` has no rule and reads the answer at rank 5: the guard drops the rewrite, since the
     view would be materialised for it.  The value rows below reach the emitter this way."""
     ops = _canon(
-        lambda w, i: lucid.topk(F.embedding(i, w), 2, dim=-1)[0], _table(lucid.int32), _rows(R4)
+        lambda w, i: lucid.argmax(F.embedding(i, w), dim=-1), _table(lucid.int32), _rows(R4)
     )
     assert _shape(_only(ops, "embedding")) == (*R4, WIDTH)
 
@@ -520,11 +520,11 @@ def test_a_search_with_a_sequence_per_row_is_whole(right: bool, dtype: str) -> N
 @pytest.mark.parametrize("dtype", ["int32", "int64"])
 @pytest.mark.parametrize("rank", [4, 5])
 def test_an_embedding_the_pass_leaves_at_rank_5_is_whole(rank: int, dtype: str) -> None:
-    """The rewrite is dropped when a reader (here ``topk``) would read the answer at rank 5+, so
+    """The rewrite is dropped when a reader (here ``argmax``) would read the answer at rank 5+, so
     ``lane_take`` sees the wide answer itself: it merges around the table only when the answer is
     rank <= 4 uncarried (rank 4 index -> rank 5 here, and the merge was 1.4x-1.9x slower)."""
     table = _wide((ROWS, WIDTH), dtype, 71)
-    fn: Callable[..., lucid.Tensor] = lambda w, i: lucid.topk(F.embedding(i, w), 2, dim=-1)[0]
+    fn: Callable[..., lucid.Tensor] = lambda w, i: lucid.argmax(F.embedding(i, w), dim=-1)
     _holds(fn, table, _row_ids(_RANKS[rank], 72))
 
 

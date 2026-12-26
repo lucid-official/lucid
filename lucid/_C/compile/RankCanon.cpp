@@ -238,7 +238,10 @@ const std::unordered_set<std::string_view>& elementwise_ops() {
         "neg", "abs", "exp", "log", "sqrt", "square", "reciprocal", "rsqrt", "arccos", "arcsin",
         "arctan", "ceil", "floor", "trunc", "round", "cube", "cube_root", "log2", "sign", "erf",
         "erfinv", "clip", "sin", "cos", "tan", "sinh", "cosh", "astype", "isfinite", "isnan",
-        "isinf", "invert", "pow_scalar", "rpow_scalar",
+        "isinf", "invert", "pow_scalar", "rpow_scalar", "nan_to_num",
+        // the value itself under a new id; ``detach``'s VJP passes nothing on, and stays
+        // the node between a consumer and its producer because it is rewritten, not skipped
+        "detach", "contiguous",
         // binary
         "add", "sub", "mul", "div", "pow", "maximum", "minimum", "floordiv", "remainder", "fmod",
         "nextafter", "equal", "not_equal", "greater", "greater_equal", "less", "less_equal",
@@ -966,7 +969,7 @@ private:
     }
 };
 
-// A scan (``cumsum`` and kin) or ``repeat`` along one axis: the axes before it merge,
+// A scan (``cumsum`` and kin), ``repeat``, ``lp_normalize`` or a sort along one axis: the axes before it merge,
 // the axes after it merge, ``axis`` is re-pointed at the middle run.
 class SingleAxisRule final : public AxisRule {
 public:
@@ -1139,6 +1142,113 @@ private:
             rewrite.input_shapes.push_back(std::move(canonical));
         }
         return true;
+    }
+};
+
+// The one tensor ``node`` reads and the named axis of it, with the other axes merged
+// around that one.  Nullopt when the node is not of that shape or the axes do not merge.
+struct NamedAxis {
+    const RankOperand* source;
+    std::size_t at;
+    AxisRuns runs;
+
+    std::int64_t run() const { return static_cast<std::int64_t>(runs.run_of[at]); }
+};
+
+std::optional<NamedAxis> named_axis(const OpNode& node, const RankEnv& env, const char* attr) {
+    if (node.inputs.size() != 1 || node.inputs[0] < 0 || reads_fused_producer(node, env))
+        return std::nullopt;
+    const RankOperand* source = env.find(node.inputs[0]);
+    const std::int64_t* axis = int_attr_of(node, attr);
+    if (source == nullptr || axis == nullptr || is_complex(source->dtype) ||
+        !concrete_and_nonempty(source->shape))
+        return std::nullopt;
+    const auto at = axis_index(*axis, source->shape.size());
+    if (!at)
+        return std::nullopt;
+    std::vector<int> key(source->shape.size(), kPlainAxis);
+    key[*at] = kSoloAxis;
+    const auto runs = fitting_runs(source->shape, key, env.dynamic_batch());
+    if (!runs)
+        return std::nullopt;
+    return NamedAxis{source, *at, *runs};
+}
+
+// ``topk``: values and indices have the source's rank with ``k`` on the named axis.
+class TopKRule final : public RankRule {
+public:
+    bool handles(const OpNode& node) const override { return node.name == "topk"; }
+
+    std::optional<RankRewrite> plan(const OpNode& node, const RankEnv& env) const override {
+        const auto named = named_axis(node, env, "axis");
+        if (!named || node.outputs.size() != 2 || !rank_canon_wants(named->source->shape))
+            return std::nullopt;
+        for (const TensorMeta& out : node.outputs) {
+            if (out.shape.size() != named->source->shape.size() ||
+                !concrete_and_nonempty(out.shape))
+                return std::nullopt;
+        }
+        RankRewrite rewrite;
+        rewrite.input_shapes = {shape_in_runs(named->source->shape, named->runs)};
+        rewrite.out_shape = shape_in_runs(node.outputs[0].shape, named->runs);
+        rewrite.extra_outputs = {shape_in_runs(node.outputs[1].shape, named->runs)};
+        rewrite.attrs = with_attr(node.attrs, "axis", named->run());
+        return rewrite;
+    }
+};
+
+// ``unbind``: one output per index of the named axis, which each of them drops.
+class UnbindRule final : public RankRule {
+public:
+    bool handles(const OpNode& node) const override { return node.name == "unbind"; }
+
+    std::optional<RankRewrite> plan(const OpNode& node, const RankEnv& env) const override {
+        const auto named = named_axis(node, env, "axis");
+        if (!named || !rank_canon_wants(named->source->shape) ||
+            static_cast<std::int64_t>(node.outputs.size()) != named->source->shape[named->at])
+            return std::nullopt;
+        Dims piece = shape_in_runs(named->source->shape, named->runs);
+        piece.erase(piece.begin() + static_cast<std::ptrdiff_t>(named->run()));
+        if (piece.empty())
+            return std::nullopt;
+        for (const TensorMeta& out : node.outputs) {
+            if (out.shape.size() + 1 != named->source->shape.size() ||
+                element_count(out.shape) != element_count(piece))
+                return std::nullopt;
+        }
+        RankRewrite rewrite;
+        rewrite.input_shapes = {shape_in_runs(named->source->shape, named->runs)};
+        rewrite.out_shape = piece;
+        rewrite.extra_outputs.assign(node.outputs.size() - 1, piece);
+        rewrite.attrs = with_attr(node.attrs, "axis", named->run());
+        return rewrite;
+    }
+};
+
+// ``unfold_dim``: the named axis becomes the window count and a window axis is appended, so
+// the merged source has to leave room for that one (rank <= 3).
+class UnfoldDimRule final : public RankRule {
+public:
+    bool handles(const OpNode& node) const override { return node.name == "unfold_dim"; }
+
+    std::optional<RankRewrite> plan(const OpNode& node, const RankEnv& env) const override {
+        const auto named = named_axis(node, env, "dim");
+        if (!named || node.outputs.size() != 1 || named->runs.count > 3)
+            return std::nullopt;
+        const Dims& out = node.outputs[0].shape;
+        const Dims& in = named->source->shape;
+        if (out.size() != in.size() + 1 || !concrete_and_nonempty(out) ||
+            !(rank_canon_wants(in) || rank_canon_wants(out)))
+            return std::nullopt;
+        RankRewrite rewrite;
+        rewrite.input_shapes = {shape_in_runs(in, named->runs)};
+        rewrite.out_shape = rewrite.input_shapes[0];
+        rewrite.out_shape[static_cast<std::size_t>(named->run())] = out[named->at];
+        rewrite.out_shape.push_back(out.back());
+        if (element_count(rewrite.out_shape) != element_count(out))
+            return std::nullopt;
+        rewrite.attrs = with_attr(node.attrs, "dim", named->run());
+        return rewrite;
     }
 };
 
@@ -1460,8 +1570,11 @@ const std::vector<std::unique_ptr<RankRule>>& rank_rules() {
         v.push_back(std::make_unique<MatmulRule>());
         v.push_back(std::make_unique<FlipRule>());
         v.push_back(std::make_unique<RollRule>());
-        v.push_back(std::make_unique<SingleAxisRule>(
-            std::vector<std::string_view>{"cumsum", "cumprod", "cummax", "cummin", "repeat"}));
+        v.push_back(std::make_unique<SingleAxisRule>(std::vector<std::string_view>{
+            "cumsum", "cumprod", "cummax", "cummin", "repeat", "lp_normalize", "sort", "argsort"}));
+        v.push_back(std::make_unique<TopKRule>());
+        v.push_back(std::make_unique<UnbindRule>());
+        v.push_back(std::make_unique<UnfoldDimRule>());
         v.push_back(std::make_unique<PadRule>());
         v.push_back(std::make_unique<TileRule>());
         v.push_back(std::make_unique<TriRule>());
@@ -1496,6 +1609,20 @@ std::vector<bool> ops_inside_regions(const TraceGraph& graph) {
     return inside;
 }
 
+// Whether any op's result or any feed is rank 5+ (``x.unbind(1)`` of a rank-5 feed has
+// rank <= 4 results).
+bool any_rank_wide(const TraceGraph& graph,
+                   const std::unordered_map<TensorId, TensorImplPtr>& external_feeds) {
+    const auto wide = [](const TensorMeta& m) { return m.shape.size() >= kRankCanonMinRank; };
+    return std::any_of(graph.ops.begin(), graph.ops.end(),
+                       [&](const OpNode& n) {
+                           return std::any_of(n.outputs.begin(), n.outputs.end(), wide);
+                       }) ||
+           std::any_of(external_feeds.begin(), external_feeds.end(), [](const auto& feed) {
+               return feed.second && feed.second->shape().size() >= kRankCanonMinRank;
+           });
+}
+
 OpNode reshape_node(TensorId from, const TensorMeta& to) {
     OpNode node;
     node.name = "reshape";
@@ -1512,12 +1639,15 @@ bool is_pure_view(const OpNode& node) {
     return names.count(node.name) != 0 && node.inputs.size() == 1 && node.outputs.size() == 1;
 }
 
-// Ops that hand their input on unchanged: a pure view, and ``dropout`` as the
-// emitter binds it (identity in eval or at p == 0; a training dropout is a mask
-// multiply by the time it is recorded).
+// Ops that hand their input on unchanged: a pure view, ``detach`` / ``contiguous``, and
+// ``dropout`` as the emitter binds it (identity in eval or at p == 0; a training dropout
+// is a mask multiply by the time it is recorded).  ``detach`` is not a pure view: a view
+// of its result must stay behind it, or the gradient would pass.
 bool passes_through(const OpNode& node) {
-    return (is_pure_view(node) ||
-            (node.name == "dropout" && node.inputs.size() == 1 && node.outputs.size() == 1));
+    if (is_pure_view(node))
+        return true;
+    return node.inputs.size() == 1 && node.outputs.size() == 1 &&
+           (node.name == "dropout" || node.name == "detach" || node.name == "contiguous");
 }
 
 // Consumers that read the view of a canonical result for free.  Reductions:
@@ -1866,10 +1996,7 @@ RankCanon::RankCanon(const TraceGraph& graph,
     : original_(&graph) {
     if (rank_canon_min_lead() < 0)
         return;
-    const bool any_wide = std::any_of(graph.ops.begin(), graph.ops.end(), [](const OpNode& n) {
-        return n.outputs.size() == 1 && n.outputs[0].shape.size() >= kRankCanonMinRank;
-    });
-    if (!any_wide)
+    if (!any_rank_wide(graph, external_feeds))
         return;
 
     const RankEnv env(graph, external_feeds, dynamic_batch);
@@ -1979,7 +2106,7 @@ void drop_feeds_read_by_more_than_views(const TraceGraph& graph,
 std::unordered_map<TensorId, int> compute_reader_counts(const TraceGraph& graph) {
     std::unordered_map<TensorId, int> counts;
     for (const OpNode& node : graph.ops) {
-        if (node.name == "split_at" || node.name == "split")
+        if (node.name == "split_at" || node.name == "split" || node.name == "unbind")
             continue;
         for (TensorId id : node.inputs)
             ++counts[id];

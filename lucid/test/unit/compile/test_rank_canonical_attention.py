@@ -98,16 +98,16 @@ def test_the_block_stays_as_recorded_below_the_gate() -> None:
 # ── LCD-925: a rewrite whose consumer reads rank 5+ ───────────────────────────────────
 
 
-# ``topk`` has no rule and builds no canonical layout of its own: it reads its operand at
+# ``argmax`` has no rule and builds no canonical layout of its own: it reads its operand at
 # the rank it was recorded at.  (``layer_norm`` and the pool3d ops canonicalise internally
 # since LCD-927, so a view in front of them is free: see the last test of this block.)
-def _topk(x: lucid.Tensor) -> lucid.Tensor:
-    return lucid.topk(x, 2, dim=-1)[0].sum()
+def _unruled(x: lucid.Tensor) -> lucid.Tensor:
+    return lucid.argmax(x, dim=-1).sum()
 
 
 def test_a_producer_read_by_an_op_no_rule_owns_is_left_alone() -> None:
     def fn(x: lucid.Tensor) -> lucid.Tensor:
-        return _topk(x + x)
+        return _unruled(x + x)
 
     ops = _canon(fn, _filled((8, 4, 2, 4, 16)), gate="0")
     assert "reshape" not in [n.name for n in ops]
@@ -116,7 +116,7 @@ def test_a_producer_read_by_an_op_no_rule_owns_is_left_alone() -> None:
 
 def test_a_chain_ending_at_such_a_consumer_is_left_alone_back_to_its_start() -> None:
     def fn(x: lucid.Tensor) -> lucid.Tensor:
-        return _topk(((x + x) * 2.0).exp())
+        return _unruled(((x + x) * 2.0).exp())
 
     ops = _canon(fn, _filled((8, 4, 2, 4, 16)), gate="0")
     assert "reshape" not in [n.name for n in ops]
@@ -125,7 +125,7 @@ def test_a_chain_ending_at_such_a_consumer_is_left_alone_back_to_its_start() -> 
 def test_a_producer_read_through_a_view_by_such_a_consumer_is_left_alone() -> None:
     def fn(x: lucid.Tensor) -> lucid.Tensor:
         y = (x + x).reshape(8, 4, 2, 16, 4)
-        return _topk(y)
+        return _unruled(y)
 
     ops = _canon(fn, _filled((8, 4, 2, 4, 16)), gate="0")
     assert list(_named(ops, "add")[0].outputs[0].shape) == [8, 4, 2, 4, 16]
