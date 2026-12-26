@@ -17,6 +17,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `eos_token_id` takes a list, tuple, set or 1-D integer tensor in `generate` and in the text configs, and a row stops at any of them. A list used to be ignored, so generation never stopped (LCD-1250).
+
+- `static` and `compiled` caches accept every length `dynamic` does, and the Transformer refuses a cache longer than its position table (LCD-1252).
+
+- T5 and Transformer `generate` refuse a source that is not 2-D integer ids, an empty source and a mask of the wrong shape by name (LCD-1252).
+
+- int8 and int16 results of an exported Core ML package wrap as eager does, and saturate when converted from a float (LCD-1248).
+
+- `F.pad` on integer and bool tensors exports a Core ML package that loads (LCD-1248).
+
+- an int32 input passed straight to a Core ML output no longer saturates past 2**23 (LCD-1248).
+
 - `binary_cross_entropy_with_logits` on CPU no longer reads past the end of a broadcast `weight` or `pos_weight` in its backward, and the engine loss and bilinear kernels refuse a vector of the wrong shape (LCD-1249).
 
 - `from_pretrained`, the `AutoModelFor*` classes, `AutoConfig` and `ModelConfig.load` read a folder downloaded from the `lucid-dl` hub. Its nested `config.json` used to be ignored, and a model of default size was built. A folder whose config disagrees with its checkpoint warns once, and is refused if a weight would have another size (LCD-1243).
@@ -814,20 +826,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Per-class suppression of detections keeps classes apart when a box has negative coordinates; before, such a box could remove one of another class. (LCD-1219)
 
-- promise exact integers only within 2**24 (LCD-1244)
-
-- sum integers with reduce_sum again (LCD-1244)
-
-- wrap int8 and int16 results at their own width (LCD-1248)
-
-- refuse an int16 power by a tensor exponent (LCD-1248)
-
-- stop generate at any of several end tokens (LCD-1250)
-
-- check what generate is given before it works (LCD-1252)
-
-- check the seq2seq start id and tighten generate tests
-
 ### Added
 
 - `F.conv_transpose1d`, `F.conv_transpose2d` and `F.conv_transpose3d` take int64 operands on CPU and Metal, wrapping at 64 bits. int8, int16 and int32 still raise `NotImplementedError` (LCD-1059).
@@ -1093,6 +1091,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The zoo's accept-side config guard (`test_the_zoo_matrix_shrunken_config_is_not_refused`) replays the compile-matrix shrink over every registered default in every domain, not only vision (LCD-1113).
 
 ### Changed
+
+- **Behaviour change:** `generate` without a `pad_token_id` pads finished rows with the first end token, as the reference does, and warns for a batch without `attention_mask`. GPT-2 rows now end in 50256, not 0 (LCD-1250).
+
+- **Behaviour change:** `generate` raises `ValueError` when the prompt already fills `max_length`, and refuses an end, pad or start token id that is not an integer inside the vocabulary (LCD-1252).
+
+- **Behaviour change:** `lucid.coreml.export` refuses an int16 power with a tensor exponent, because `predict` could hang on some GPUs, and an int8 or int16 `dot` that is too long to sum exactly (LCD-1248).
 
 - **Behaviour change:** `addcmul`, `addcdiv` and `addr` multiply the scalar into the first factor first, as the reference does. The last bit of many results changes, and results near the end of the range overflow where the reference overflows (LCD-1102).
 
