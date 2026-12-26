@@ -428,6 +428,10 @@
     },
     {
       "kind": "module",
+      "module": "lucid.coreml._width"
+    },
+    {
+      "kind": "module",
       "module": "lucid.diffeq._fused"
     },
     {
@@ -1472,6 +1476,10 @@
     },
     {
       "kind": "module",
+      "module": "lucid.coreml._exact"
+    },
+    {
+      "kind": "module",
       "module": "lucid.coreml._model"
     },
     {
@@ -1481,6 +1489,10 @@
     {
       "kind": "module",
       "module": "lucid.coreml._weights"
+    },
+    {
+      "kind": "module",
+      "module": "lucid.coreml._width"
     }
   ],
   "lucid.coreml._build.StatefulModel": [
@@ -1497,6 +1509,14 @@
     {
       "kind": "module",
       "module": "lucid.coreml._emit"
+    },
+    {
+      "kind": "module",
+      "module": "lucid.coreml._exact"
+    },
+    {
+      "kind": "module",
+      "module": "lucid.coreml._width"
     }
   ],
   "lucid.coreml._build.UnsupportedRank": [
@@ -3062,6 +3082,10 @@
     },
     {
       "kind": "module",
+      "module": "lucid.models._config_file"
+    },
+    {
+      "kind": "module",
       "module": "lucid.models._meta"
     },
     {
@@ -3293,6 +3317,10 @@
     {
       "kind": "module",
       "module": "lucid.models._checkpoint"
+    },
+    {
+      "kind": "module",
+      "module": "lucid.models._config_file"
     },
     {
       "kind": "module",
@@ -4321,6 +4349,10 @@
     {
       "kind": "module",
       "module": "lucid.models._base"
+    },
+    {
+      "kind": "module",
+      "module": "lucid.models._config_file"
     }
   ],
   "lucid.models._registry.list_models": [
@@ -13421,6 +13453,14 @@
     {
       "kind": "module",
       "module": "lucid.models._base"
+    },
+    {
+      "kind": "module",
+      "module": "lucid.models._checkpoint"
+    },
+    {
+      "kind": "module",
+      "module": "lucid.models._config_file"
     },
     {
       "kind": "module",
@@ -25266,6 +25306,10 @@
   "lucid.weights._base.WeightsEnum": [
     {
       "kind": "module",
+      "module": "lucid.models._config_file"
+    },
+    {
+      "kind": "module",
       "module": "lucid.weights"
     },
     {
@@ -25318,6 +25362,10 @@
     }
   ],
   "lucid.weights._registry.weights_for": [
+    {
+      "kind": "module",
+      "module": "lucid.models._config_file"
+    },
     {
       "kind": "module",
       "module": "lucid.weights"
