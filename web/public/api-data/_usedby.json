@@ -3090,6 +3090,10 @@
     },
     {
       "kind": "module",
+      "module": "lucid.models.vision._common._yolo"
+    },
+    {
+      "kind": "module",
       "module": "lucid.models.vision.alexnet._config"
     },
     {
@@ -3267,14 +3271,6 @@
     {
       "kind": "module",
       "module": "lucid.models.vision.yolo._v1"
-    },
-    {
-      "kind": "module",
-      "module": "lucid.models.vision.yolo._v2"
-    },
-    {
-      "kind": "module",
-      "module": "lucid.models.vision.yolo._v3"
     },
     {
       "kind": "module",
