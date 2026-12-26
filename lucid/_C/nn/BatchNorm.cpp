@@ -32,6 +32,7 @@
 #include "../core/Error.h"
 #include "../core/ErrorBuilder.h"
 #include "../core/GradMode.h"
+#include "../core/Helpers.h"
 #include "../core/OpRegistry.h"
 #include "../core/Profiler.h"
 #include "../core/SchemaGuard.h"

@@ -7,6 +7,7 @@
 #include "../../backend/Dispatcher.h"
 #include "../../compile/Tracer.h"
 #include "../../core/GradMode.h"
+#include "../../core/Helpers.h"
 #include "../../core/OpRegistry.h"
 #include "../../core/Scope.h"
 #include "../../core/TensorImpl.h"

@@ -15,6 +15,7 @@
 #include "../backend/Dispatcher.h"
 #include "../core/Error.h"
 #include "../core/ErrorBuilder.h"
+#include "../core/Helpers.h"
 #include "../core/OpRegistry.h"
 #include "../core/SchemaGuard.h"
 #include "../core/Scope.h"

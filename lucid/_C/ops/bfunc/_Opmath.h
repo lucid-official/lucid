@@ -51,6 +51,7 @@
 #include "../../core/Device.h"
 #include "../../core/Dtype.h"
 #include "../../core/ErrorBuilder.h"
+#include "../../core/Helpers.h"
 #include "../../core/OpSchema.h"
 #include "../../core/PhantomMode.h"
 #include "../../core/SchemaGuard.h"
