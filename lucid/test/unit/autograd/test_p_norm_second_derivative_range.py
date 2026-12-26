@@ -165,7 +165,7 @@ SUBNORMAL = [1e-40, -1e-41, 2e-42]
 
 
 @pytest.mark.parametrize("cotangent", [1.0, 1e-10])
-@pytest.mark.parametrize("p", [0.5, 1.5, 1.9, 4.0])
+@pytest.mark.parametrize("p", [0.5, 1.5, 1.9, 2.0, 4.0])
 def test_a_subnormal_slice_has_no_nan_second_derivative(
     device: str, p: float, cotangent: float
 ) -> None:
@@ -181,16 +181,6 @@ def test_a_subnormal_slice_has_no_nan_second_derivative(
             assert a == math.copysign(math.inf, b), f"entry {i}: {a} vs {b}"
         elif scale[i] <= F32_MAX:
             assert abs(a - b) <= 1e-4 * scale[i] + 1e-44, f"entry {i}: {a} vs {b}"
-
-
-@pytest.mark.xfail(
-    strict=True,
-    reason="LCD-1270: the CPU's p = 2 is not this kernel but sqrt(sum(x*x)) over x / max|x| "
-    "(lucid.linalg), whose two overflowing terms of a subnormal slice meet as inf - inf",
-)
-def test_the_cpu_euclidean_norm_of_a_subnormal_slice_is_still_open() -> None:
-    got = _second_derivative("cpu", 2.0, SUBNORMAL, [1.0] * 3).tolist()
-    assert not any(math.isnan(v) for v in got), got
 
 
 @pytest.mark.parametrize("p", [1.5, 3.0])

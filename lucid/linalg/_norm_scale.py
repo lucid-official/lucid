@@ -73,7 +73,7 @@ def _scaled_p_norm(r: _Impl, p: float, axes: list[int], keepdim: bool) -> _Impl:
     (a ~200 us device sync) and no extra pass is needed.
 
     What is left on the CPU is ``p = 2``, whose plain graph keeps its range
-    wherever the forward does, and ``p < 0``.  The rescale
+    wherever the forward does (the kernel takes over outside it), and ``p < 0``.  The rescale
     costs several passes over the input, and only a slice whose magnitude is
     outside the window where ``|x|^p`` is representable needs it.  The
     reduction therefore runs plain first and its answers are read: when every
@@ -108,6 +108,13 @@ def _scaled_p_norm(r: _Impl, p: float, axes: list[int], keepdim: bool) -> _Impl:
             )
         )
         if not outside.item():
+            return out
+    if p == 2:
+        # The kernel's recorded backward stays in range where the plain root's does not:
+        # the second derivative of a subnormal slice was ``inf - inf``.  A norm past the
+        # dtype's largest value keeps the rescaled graph, whose gradient is finite there.
+        out = _C_engine.linalg.p_norm(r, 2.0, axes, keepdim)
+        if _C_engine.all(_C_engine.isfinite(out)).item():
             return out
     return _rescaled_p_norm(r, p, axes, keepdim, exponent)
 
