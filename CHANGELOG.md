@@ -962,6 +962,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - A custom backward that is compiled into the graph keeps the rounding of a cancelling sum, as eager does (LCD-1272).
 
+- keep a dynamic result on the batch it follows (LCD-1283)
+
 ### Performance
 
 - Complex `matmul`, `mean` and `outer` are compiled again under `lucid.compile` when the result has at least two rows and two columns, with eager's values at infinities and NaN (LCD-1281).

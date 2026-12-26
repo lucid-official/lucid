@@ -534,6 +534,40 @@ inline std::vector<Shape> feed_target_shapes(const std::vector<Shape>& logical,
     return any ? targets : std::vector<Shape>{};
 }
 
+// The traced batch size, as ``first_batch_axis`` reads it at run time: the leading axis
+// of the first feed that is not a parameter, or -1.
+inline std::int64_t traced_batch(const std::vector<TensorId>& ids,
+                                 const std::vector<Shape>& shapes,
+                                 const std::unordered_set<TensorId>& params) {
+    for (std::size_t i = 0; i < ids.size(); ++i) {
+        if (params.count(ids[i]) == 0 && !shapes[i].empty())
+            return shapes[i][0];
+    }
+    return -1;
+}
+
+// Whether every result of a symbolic-batch graph follows the batch as the runner reads it:
+// ``output_shapes_for_call`` gives a result the call's batch size when its recorded leading
+// axis is the traced one, so exactly those the graph must type with a symbolic axis 0, and
+// no result may carry it anywhere else.  A pad or unsqueeze along axis 0 does not.
+inline bool results_follow_batch(const std::vector<MPSGraphTensor*>& targets,
+                                 const std::vector<Shape>& logical,
+                                 std::int64_t batch) {
+    for (std::size_t j = 0; j < targets.size(); ++j) {
+        NSArray<NSNumber*>* shape = targets[j].shape;
+        if (shape == nil)
+            return false;
+        for (NSUInteger a = 1; a < shape.count; ++a) {
+            if (shape[a].longLongValue < 0)
+                return false;
+        }
+        const bool carried = shape.count > 0 && shape[0].longLongValue < 0;
+        if (carried != (!logical[j].empty() && logical[j][0] == batch))
+            return false;
+    }
+    return true;
+}
+
 // Whether the graph has a symbolic batch: a negative dim on a feed.
 inline bool feeds_are_symbolic(NSDictionary<MPSGraphTensor*, MPSGraphShapedType*>* feeds) {
     for (MPSGraphShapedType* type in feeds.allValues)
@@ -841,6 +875,21 @@ public:
         }
     }
 };
+
+namespace {
+
+// Phase 1.6: tell the runner this executable's batch is symbolic, and which feed slots
+// are parameters, whose leading dim is structural: a call rewrites only the others'.
+inline void mark_symbolic_batch(CompiledExecutable& exe,
+                                const std::unordered_set<TensorId>& params) {
+    exe.dynamic_batch = true;
+    for (std::size_t i = 0; i < exe.input_ids.size(); ++i) {
+        if (params.count(exe.input_ids[i]) != 0)
+            exe.static_feed_slots.insert(i);
+    }
+}
+
+}  // namespace
 
 }  // namespace lucid::compile
 
@@ -1200,6 +1249,10 @@ CompiledExecutable* MpsBuilder::compile_trace(bool dynamic_batch,
         }
         if (target_tensors.empty())
             return fail("compile_trace: no graph outputs found (every op output consumed)");
+        if (dynamic_batch &&
+            !results_follow_batch(target_tensors, output_shapes,
+                                  traced_batch(ordered_feed_ids, input_shapes, param_id_set)))
+            return fail("compile_trace: a result does not keep the symbolic batch on axis 0");
 
         // Build the feed dictionary for compileWithDevice:feeds: — maps
         // each placeholder to a shape descriptor.
@@ -1231,16 +1284,8 @@ CompiledExecutable* MpsBuilder::compile_trace(bool dynamic_batch,
         // Phase 1.6: tell the runner which feed slots are parameters
         // (whose first dim is structural) so a BS != trace-BS call
         // only rewrites the leading axis for non-parameter slots.
-        if (dynamic_batch) {
-            exe->dynamic_batch = true;
-            const std::unordered_set<TensorId> param_id_set_for_exe(param_ids.begin(),
-                                                                    param_ids.end());
-            for (std::size_t i = 0; i < exe->input_ids.size(); ++i) {
-                if (param_id_set_for_exe.find(exe->input_ids[i]) != param_id_set_for_exe.end()) {
-                    exe->static_feed_slots.insert(i);
-                }
-            }
-        }
+        if (dynamic_batch)
+            mark_symbolic_batch(*exe, param_id_set);
         return exe.release();
     }
 }

@@ -1171,6 +1171,23 @@ class CompiledModule[**P, R](_ModuleWrapper):
         constants = self._built_in_call(tracer, args, kwargs or {})
         return graph_symbolic_safe(graph, int(first.shape[0]), batch_ids, constants)
 
+    def _settle_symbolic(self, used: bool, args: tuple[object, ...]) -> None:
+        """Record what this trace settles about the symbolic batch.
+
+        A key wildcards every leading axis but 1, so whatever sits under a
+        wildcard key must be symbolic: one later lowering that declines moves
+        the module to per-shape keys.  A trace at batch 1 is keyed by its shape,
+        and speaks for no other size unless it declined.
+        """
+        if not self._symbolic:
+            return
+        if used and (
+            self._symbolic_resolved is not None
+            or tuple(getattr(args[0], "shape", ()))[:1] == (1,)
+        ):
+            return
+        object.__setattr__(self, "_symbolic_resolved", used)
+
     def _built_in_call(
         self,
         tracer: _C_engine.compile.Tracer | None,
@@ -1368,9 +1385,7 @@ class CompiledModule[**P, R](_ModuleWrapper):
         # safe (``_want_symbolic``).  A graph that passes the gate yet still can't
         # lower symbolically — e.g. an off-dim-0 view, which the emitter rejects
         # so ``compile_or_cached`` returns None — falls back to per-shape static.
-        # The decision is cached in ``_symbolic_resolved`` so later input shapes
-        # key consistently (the model's symbolic-safety is graph-structural, the
-        # same across batch sizes).
+        # What this trace settles for later shapes: ``_settle_symbolic``.
         use_dynamic = self._want_symbolic(graph, args, tracer, kwargs)
         exe = self._emit(graph, ext, use_dynamic, explicit_outputs)
         if exe is None and use_dynamic:
@@ -1378,8 +1393,7 @@ class CompiledModule[**P, R](_ModuleWrapper):
             exe = self._emit(graph, ext, False, explicit_outputs)
         if exe is None:
             return None
-        if self._symbolic and self._symbolic_resolved is None:
-            object.__setattr__(self, "_symbolic_resolved", use_dynamic)
+        self._settle_symbolic(use_dynamic, args)
 
         input_source = _feed_sources(exe, ext, args, kwargs)
         if input_source is None:
