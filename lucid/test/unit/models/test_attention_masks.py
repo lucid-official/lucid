@@ -39,11 +39,7 @@ _SCORING = ("c_attn.weight", "query.weight", "key.weight", "q_proj", "k_proj", "
 
 _DTYPES = [lucid.float32, lucid.float16, lucid.bfloat16]
 _SMALL = dict(
-    vocab_size=40,
-    hidden_size=32,
-    num_attention_heads=2,
-    num_hidden_layers=2,
-    intermediate_size=64,
+    vocab_size=40, hidden_size=32, num_attention_heads=2, num_hidden_layers=2, intermediate_size=64
 )
 
 

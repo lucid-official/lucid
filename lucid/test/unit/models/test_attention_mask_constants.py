@@ -95,8 +95,7 @@ def test_no_model_file_writes_a_mask_constant() -> None:
                 found.append(f"{name}:{line}: {source}")
     assert not found, (
         "a hidden attention position is -inf from "
-        "lucid.models._utils._attention_mask.attention_bias, not a constant:\n"
-        + "\n".join(found)
+        "lucid.models._utils._attention_mask.attention_bias, not a constant:\n" + "\n".join(found)
     )
     assert set(_ALLOWED) <= seen, f"stale allow-list entries: {set(_ALLOWED) - seen}"
 
