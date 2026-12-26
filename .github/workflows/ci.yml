@@ -247,14 +247,20 @@ jobs:
   # the author record a fix in the files they touch, and the cross-file
   # counts (mypy, vulture) are lowered by the orchestrator's `--update`
   # after a land, rather than turning main red for an improvement.  No
-  # engine build: the tools read source only.  macOS so mypy sees the same
-  # platform and installed packages as the Macs that wrote the baseline.
+  # engine build: the tools read source only, so it runs on Linux (LCD-1265:
+  # GitHub twice gave it no macOS runner and failed a run whose tests had
+  # passed).  The counts match the Macs that write the baseline: mypy is
+  # given --platform=darwin (tools/quality_gate/config.py MYPY_FLAGS), the
+  # tool versions are pinned, and numpy, mlx and safetensors all install on
+  # Linux.  A count that differs here and not on a Mac is a platform
+  # difference to fix in the collector, not a reason to rebaseline.
   # The gate's own tests run here too (LCD-1155): tools/test_quality_gate.py
   # sat outside `testpaths` and in no job, so a whitelist entry that went stale
   # (`test_every_whitelist_entry_is_needed`) stayed red on main unseen.
   quality-gate:
     name: Quality gate (ratchet)
-    runs-on: macos-26
+    # Pinned, not ubuntu-latest: an image move must not change what is counted.
+    runs-on: ubuntu-24.04
     timeout-minutes: 20          # measured ~40 s of gate + ~100 s of its tests on an M1 Pro
 
     steps:
@@ -263,6 +269,11 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.14"
+
+      # jscpd (the duplication collector) runs through npx.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
 
       - name: Install the pinned tools
         run: |
