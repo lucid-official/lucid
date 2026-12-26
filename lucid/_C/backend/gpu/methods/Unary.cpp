@@ -68,6 +68,18 @@ Storage GpuBackend::log1p(const Storage& a, const Shape& shape, Dtype dt) {
     return mlx_unary(a, shape, dt, [](auto& x) { return ::mlx::core::log1p(x); });
 }
 
+Storage GpuBackend::asinh(const Storage& a, const Shape& shape, Dtype dt) {
+    return mlx_unary(a, shape, dt, [](auto& x) { return ::mlx::core::arcsinh(x); });
+}
+
+Storage GpuBackend::acosh(const Storage& a, const Shape& shape, Dtype dt) {
+    return mlx_unary(a, shape, dt, [](auto& x) { return ::mlx::core::arccosh(x); });
+}
+
+Storage GpuBackend::atanh(const Storage& a, const Shape& shape, Dtype dt) {
+    return mlx_unary(a, shape, dt, [](auto& x) { return ::mlx::core::arctanh(x); });
+}
+
 Storage GpuBackend::log2(const Storage& a, const Shape& shape, Dtype dt) {
     return mlx_unary(a, shape, dt, [](auto& x) { return ::mlx::core::log2(x); });
 }

@@ -300,6 +300,11 @@ void vpow_f64(const double* base, const double* expo, double* out, std::size_t n
 // Both vForce precisions return +0 for log1p(-0).
 constexpr EdgeSpec kSignedZero{{Edge::Identity, 0.0f}, {Edge::Identity, 0.0}};
 LUCID_VFORCE_EDGED(vlog1p, vvlog1pf, vvlog1p, kSignedZero)
+// ``asinh x`` and ``atanh x`` are ``x`` to within half an ulp below the odd
+// functions' threshold, which also keeps the sign of a zero.
+LUCID_VFORCE_EDGED(vasinh, vvasinhf, vvasinh, kOddEdge)
+LUCID_VFORCE_EDGED(vacosh, vvacoshf, vvacosh, kNoEdge)
+LUCID_VFORCE_EDGED(vatanh, vvatanhf, vvatanh, kOddEdge)
 LUCID_VFORCE_EDGED(vsin, vvsinf, vvsin, kSinEdge)
 LUCID_VFORCE_EDGED(vcos, vvcosf, vvcos, kCosEdge)
 LUCID_VFORCE_EDGED(vtan, vvtanf, vvtan, kOddEdge)

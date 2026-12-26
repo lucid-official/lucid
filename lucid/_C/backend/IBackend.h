@@ -490,6 +490,9 @@ public:
     // set above.  Same call shape and dispatch contract as that group.
     virtual Storage log2(const Storage& a, const Shape& shape, Dtype dt) = 0;
     virtual Storage log1p(const Storage& a, const Shape& shape, Dtype dt) = 0;
+    virtual Storage asinh(const Storage& a, const Shape& shape, Dtype dt) = 0;
+    virtual Storage acosh(const Storage& a, const Shape& shape, Dtype dt) = 0;
+    virtual Storage atanh(const Storage& a, const Shape& shape, Dtype dt) = 0;
     virtual Storage erf(const Storage& a, const Shape& shape, Dtype dt) = 0;
     virtual Storage erfinv(const Storage& a, const Shape& shape, Dtype dt) = 0;
     // erfc of a real floating storage, and ``grad * d erfc(a) / da``.

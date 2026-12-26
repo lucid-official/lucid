@@ -557,6 +557,14 @@ LUCID_INTERNAL void vlog2_f64(const double* in, double* out, std::size_t n);
 LUCID_INTERNAL void vlog1p_f32(const float* in, float* out, std::size_t n);
 LUCID_INTERNAL void vlog1p_f64(const double* in, double* out, std::size_t n);
 
+// Element-wise inverse hyperbolic functions (``vvasinh`` / ``vvacosh`` / ``vvatanh``).
+LUCID_INTERNAL void vasinh_f32(const float* in, float* out, std::size_t n);
+LUCID_INTERNAL void vasinh_f64(const double* in, double* out, std::size_t n);
+LUCID_INTERNAL void vacosh_f32(const float* in, float* out, std::size_t n);
+LUCID_INTERNAL void vacosh_f64(const double* in, double* out, std::size_t n);
+LUCID_INTERNAL void vatanh_f32(const float* in, float* out, std::size_t n);
+LUCID_INTERNAL void vatanh_f64(const double* in, double* out, std::size_t n);
+
 // $e^x - 1$ to full relative precision near 0.  Uses ``vvexpm1f`` / ``vvexpm1``.
 LUCID_INTERNAL void vexpm1_f32(const float* in, float* out, std::size_t n);
 LUCID_INTERNAL void vexpm1_f64(const double* in, double* out, std::size_t n);

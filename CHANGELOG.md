@@ -939,6 +939,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `roi_align` (Fast, Faster and Mask R-CNN) is one autograd node: 200 boxes on 256 channels peak at 0.22 GB instead of 3.25 GB on the CPU, and forward plus backward is 1.45x as fast on Metal (M4 Max) (LCD-1203).
 
 - Mask R-CNN training runs the mask head on positive RoIs only; a 64x64 training step peaks at 0.24 GB instead of about 6 GB. With `targets`, background rows of `pred_masks` are now zero (LCD-1203).
+- native value kernels for asinh / acosh / atanh (LCD-1057)
 
 ---
 

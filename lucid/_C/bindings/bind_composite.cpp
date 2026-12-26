@@ -22,6 +22,7 @@
 #include "../ops/composite/Search.h"
 #include "../ops/composite/Stats.h"
 #include "../ops/ufunc/Discrete.h"
+#include "../ops/ufunc/Exponential.h"
 #include "../ops/ufunc/Trig.h"
 #include "../ops/utils/Concat.h"
 #include "../ops/utils/Nextafter.h"
@@ -37,6 +38,11 @@ void register_composite(py::module_& m) {
     // ── elementwise math compositions ───────────────────────────────────────
     m.def("log10", &log10_op, py::arg("a"));
     m.def("log1p", &log1p_op, py::arg("a"));
+    // Value-only kernels behind ``lucid.asinh`` / ``acosh`` / ``atanh``, which own
+    // the slopes; private, so nothing differentiates through them by mistake.
+    m.def("_asinh", &asinh_value_op, py::arg("a"));
+    m.def("_acosh", &acosh_value_op, py::arg("a"));
+    m.def("_atanh", &atanh_value_op, py::arg("a"));
     m.def("exp2", &exp2_op, py::arg("a"));
     m.def("trunc", &trunc_op, py::arg("a"));
     m.def("frac", &frac_op, py::arg("a"));

@@ -89,6 +89,39 @@ TensorImplPtr Log1pBackward::grad_formula_impl(const TensorImplPtr& g,
 
 LUCID_REGISTER_OP(Log1pBackward)
 
+namespace {
+
+using UnaryBackendMethod = Storage (backend::IBackend::*)(const Storage&, const Shape&, Dtype);
+
+// A value-only unary: the slope is the caller's (see ``asinh_value_op``).
+TensorImplPtr value_only(const TensorImplPtr& a, const char* name, UnaryBackendMethod kernel) {
+    Validator::input(a, name).non_null();
+    const Dtype dt = a->dtype();
+    if (dt != Dtype::F32 && !(dt == Dtype::F64 && a->device() == Device::CPU))
+        ErrorBuilder(name).not_implemented("float32, or float64 on the CPU; got " +
+                                           std::string(dtype_name(dt)));
+    if (compile::current_tracer() != nullptr)
+        ErrorBuilder(name).fail("the native kernel has no traced form");
+    OpScopeFull scope{name, a->device(), dt, a->shape()};
+    Storage out =
+        a->is_phantom()
+            ? phantom_storage(a->shape(), dt, a->device())
+            : (backend::Dispatcher::for_device(a->device()).*kernel)(a->storage(), a->shape(), dt);
+    return helpers::fresh(std::move(out), a->shape(), dt, a->device());
+}
+
+}  // namespace
+
+TensorImplPtr asinh_value_op(const TensorImplPtr& a) {
+    return value_only(a, "asinh", &backend::IBackend::asinh);
+}
+TensorImplPtr acosh_value_op(const TensorImplPtr& a) {
+    return value_only(a, "acosh", &backend::IBackend::acosh);
+}
+TensorImplPtr atanh_value_op(const TensorImplPtr& a) {
+    return value_only(a, "atanh", &backend::IBackend::atanh);
+}
+
 // log2 — ForceFP32; gradient includes the chain-rule factor 1/ln(2).
 const OpSchema Log2Backward::schema_v1{"log2", 1, AmpPolicy::ForceFP32, true};
 

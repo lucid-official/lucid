@@ -21,6 +21,10 @@ Past ``2^20`` (float32) or ``2^100`` (float64) the argument is clamped and the m
 and its sign flip, are far below the dtype's precision.  A power of two keeps the division
 exact.
 
+Eager real input takes the value from the native vector kernels (vForce on the CPU, MLX on
+Metal) instead, which keep the same range and cost one pass.  A 16-bit, complex or recorded call
+keeps the ``log1p`` forms: the recording has no node for a kernel, and complex has none.
+
 The derivative is the closed form (``1 / sqrt(1 + x^2)``, ``1 / sqrt(x^2 - 1)``,
 ``1 / (1 - x^2)``), written so that no intermediate leaves the range and so that
 differentiating it again stays exact, which a ``Function`` carries as its ``backward``:
@@ -34,7 +38,7 @@ from typing import final, override
 
 import lucid
 from lucid._C import engine as _C_engine
-from lucid._dispatch import _float_input
+from lucid._dispatch import _float_input, _unwrap, _wrap
 from lucid._ops.composite import _complex_inverse_hyperbolic as _complex
 from lucid._ops.composite._opmath import _in_float32
 from lucid._tensor.tensor import Tensor
@@ -75,10 +79,12 @@ def _atanh_magnitude(a: Tensor) -> Tensor:
     return 0.5 * lucid.log1p((a + a) / (1.0 - a))
 
 
-def _acosh_value(x: Tensor) -> Tensor:
+def _acosh_value(x: Tensor, native: bool) -> Tensor:
     """Principal acosh. Real inputs below one yield NaN."""
     if x.is_complex():
         return _complex.acosh_value(x)
+    if _native(native):
+        return _wrap(_C_engine._acosh(_unwrap(x)))
     split = _split(x)
     t = lucid.clamp(x, max=split) - 1.0
     # the two roots rather than one root of the product: below 1 the first is NaN,
@@ -140,15 +146,32 @@ def _atanh_slope(x: Tensor) -> Tensor:
     return 1.0 / (exact + (flat - flat.detach()))
 
 
-def _asinh_value(x: Tensor) -> Tensor:
+def _takes_kernel(x: Tensor) -> bool:
+    """Whether ``x`` has a native kernel: float32, or float64 on the CPU stream.
+
+    Judged on the input the caller passed, so a 16-bit one, evaluated in float32 afterwards,
+    keeps the composite.  A recording never takes one (:func:`_native`).
+    """
+    return x.dtype == lucid.float32 or (x.dtype == lucid.float64 and x.device.type == "cpu")
+
+
+def _native(native: bool) -> bool:
+    return native and _C_engine.compile.current_tracer() is None
+
+
+def _asinh_value(x: Tensor, native: bool) -> Tensor:
     if x.is_complex():
         return _complex.asinh_value(x)
+    if _native(native):
+        return _wrap(_C_engine._asinh(_unwrap(x)))
     return _odd_value(_asinh_magnitude, x)
 
 
-def _atanh_value(x: Tensor) -> Tensor:
+def _atanh_value(x: Tensor, native: bool) -> Tensor:
     if x.is_complex():
         return _complex.atanh_value(x)
+    if _native(native):
+        return _wrap(_C_engine._atanh(_unwrap(x)))
     return _odd_value(_atanh_magnitude, x)
 
 
@@ -160,9 +183,9 @@ class _Asinh(Function):
 
     @override
     @staticmethod
-    def forward(ctx: FunctionCtx, x: Tensor) -> Tensor:
+    def forward(ctx: FunctionCtx, x: Tensor, native: bool) -> Tensor:
         ctx.save_for_backward(x)
-        return _asinh_value(x)
+        return _asinh_value(x, native)
 
     @override
     @staticmethod
@@ -181,9 +204,9 @@ class _Acosh(Function):
 
     @override
     @staticmethod
-    def forward(ctx: FunctionCtx, x: Tensor) -> Tensor:
+    def forward(ctx: FunctionCtx, x: Tensor, native: bool) -> Tensor:
         ctx.save_for_backward(x)
-        return _acosh_value(x)
+        return _acosh_value(x, native)
 
     @override
     @staticmethod
@@ -202,9 +225,9 @@ class _Atanh(Function):
 
     @override
     @staticmethod
-    def forward(ctx: FunctionCtx, x: Tensor) -> Tensor:
+    def forward(ctx: FunctionCtx, x: Tensor, native: bool) -> Tensor:
         ctx.save_for_backward(x)
-        return _atanh_value(x)
+        return _atanh_value(x, native)
 
     @override
     @staticmethod
@@ -215,34 +238,40 @@ class _Atanh(Function):
         return grad * _atanh_slope(x)
 
 
-def _apply_asinh(x: Tensor) -> Tensor:
-    out = _Asinh.apply(x)
+def _apply_asinh(x: Tensor, native: bool) -> Tensor:
+    out = _Asinh.apply(x, native)
     assert isinstance(out, Tensor)
     return out
 
 
-def _apply_acosh(x: Tensor) -> Tensor:
-    out = _Acosh.apply(x)
+def _apply_acosh(x: Tensor, native: bool) -> Tensor:
+    out = _Acosh.apply(x, native)
     assert isinstance(out, Tensor)
     return out
 
 
-def _apply_atanh(x: Tensor) -> Tensor:
-    out = _Atanh.apply(x)
+def _apply_atanh(x: Tensor, native: bool) -> Tensor:
+    out = _Atanh.apply(x, native)
     assert isinstance(out, Tensor)
     return out
 
 
 def _asinh(input: Tensor) -> Tensor:
     """``lucid.asinh``: a 16-bit input is evaluated in float32, a complex input gives the principal value."""
-    return _in_float32(_apply_asinh, _float_input(input))
+    x = _float_input(input)
+    native = _takes_kernel(x)
+    return _in_float32(lambda t: _apply_asinh(t, native), x)
 
 
 def _acosh(input: Tensor) -> Tensor:
     """``lucid.acosh``: a 16-bit input is evaluated in float32, a complex input gives the principal value."""
-    return _in_float32(_apply_acosh, _float_input(input))
+    x = _float_input(input)
+    native = _takes_kernel(x)
+    return _in_float32(lambda t: _apply_acosh(t, native), x)
 
 
 def _atanh(input: Tensor) -> Tensor:
     """``lucid.atanh``: a 16-bit input is evaluated in float32, a complex input gives the principal value."""
-    return _in_float32(_apply_atanh, _float_input(input))
+    x = _float_input(input)
+    native = _takes_kernel(x)
+    return _in_float32(lambda t: _apply_atanh(t, native), x)

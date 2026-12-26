@@ -509,4 +509,19 @@ public:
 // :class:`ErfinvBackward` — backward node.
 LUCID_API TensorImplPtr erfinv_op(const TensorImplPtr& a);
 
+// The values of ``asinh`` / ``acosh`` / ``atanh`` on the native vector kernels
+// (vForce / MLX), with no autograd node.  The range-safe slopes of every order
+// live in ``lucid/_ops/composite/_inverse_hyperbolic.py``, their one owner,
+// which calls these from its ``Function.forward`` for eager real input.
+//
+// Raises
+// ------
+// NotImplementedError
+//     ``a`` is not float32 (either device) or float64 on the CPU.
+// LucidError
+//     A compile tracer is recording: these have no traced form.
+LUCID_API TensorImplPtr asinh_value_op(const TensorImplPtr& a);
+LUCID_API TensorImplPtr acosh_value_op(const TensorImplPtr& a);
+LUCID_API TensorImplPtr atanh_value_op(const TensorImplPtr& a);
+
 }  // namespace lucid

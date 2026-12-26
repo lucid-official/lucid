@@ -86,6 +86,9 @@ public:
     Storage relu(const Storage&, const Shape&, Dtype dt) override { return phantom(dt); }
     Storage log2(const Storage&, const Shape&, Dtype dt) override { return phantom(dt); }
     Storage log1p(const Storage&, const Shape&, Dtype dt) override { return phantom(dt); }
+    Storage asinh(const Storage&, const Shape&, Dtype dt) override { return phantom(dt); }
+    Storage acosh(const Storage&, const Shape&, Dtype dt) override { return phantom(dt); }
+    Storage atanh(const Storage&, const Shape&, Dtype dt) override { return phantom(dt); }
     Storage erf(const Storage&, const Shape&, Dtype dt) override { return phantom(dt); }
     Storage erfinv(const Storage&, const Shape&, Dtype dt) override { return phantom(dt); }
     Storage erfc(const Storage&, const Shape&, Dtype dt) override { return phantom(dt); }

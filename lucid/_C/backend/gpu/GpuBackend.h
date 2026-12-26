@@ -467,6 +467,9 @@ public:
 
     Storage log2(const Storage& a, const Shape& shape, Dtype dt) override;
     Storage log1p(const Storage& a, const Shape& shape, Dtype dt) override;
+    Storage asinh(const Storage& a, const Shape& shape, Dtype dt) override;
+    Storage acosh(const Storage& a, const Shape& shape, Dtype dt) override;
+    Storage atanh(const Storage& a, const Shape& shape, Dtype dt) override;
 
     Storage erf(const Storage& a, const Shape& shape, Dtype dt) override;
 
