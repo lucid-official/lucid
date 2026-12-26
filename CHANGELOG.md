@@ -440,6 +440,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - tidy dtype refusal owners, drop 2-D dot (LCD-1063)
 
+- one owner for the no-vector rhs rule (LCD-1094)
+
 ### Fixed
 
 - Core ML export of `~x` on integers gives `-1 - x`; it failed with a raw compile error (LCD-1254).

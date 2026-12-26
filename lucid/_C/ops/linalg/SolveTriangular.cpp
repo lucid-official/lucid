@@ -104,7 +104,7 @@ TensorImplPtr solve_triangular_op(const TensorImplPtr& a,
     if (a->device() != b->device())
         ErrorBuilder("solve_triangular").fail("A and b must be on the same device");
     const SolveRhs rhs =
-        solve_rhs_contract(a->shape(), b->shape(), VectorRhs::OneD, "solve_triangular");
+        solve_rhs_contract(a->shape(), b->shape(), VectorRhs::Refused, "solve_triangular");
     ErrorContextGuard ctx{"solve_triangular"};
 
     // An empty system has an empty solution; BLAS will not be the one to say

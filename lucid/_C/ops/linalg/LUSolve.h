@@ -23,10 +23,9 @@
 // - The CPU stream dispatches to LAPACK ``sgetrs_``/``dgetrs_`` (``cgetrs_``/
 //   ``zgetrs_`` for ``C64``/``C128``) via ``IBackend::linalg_lu_solve()``.
 // - ``b`` follows the solve family's right-hand-side contract
-//   (``solve_rhs_contract``, ``VectorRhs::OneD``): ``(*, n, k)``, or a 1-D
-//   ``(n,)`` vector, with the batch axes of ``LU`` (and its
-//   pivots) and ``b`` broadcast.  Any other shape raises ``ShapeMismatch``
-//   before LAPACK is called.
+//   (``solve_rhs_contract``, ``VectorRhs::Refused``): ``(*, n, k)`` with the
+//   batch axes of ``LU`` (and its pivots) and ``b`` broadcast.  A vector or
+//   any other shape raises ``ShapeMismatch`` before LAPACK is called.
 // - Differentiable in ``LU`` and ``b`` through [[LUSolveBackward]].  For a
 //   complex dtype the gradients are the conjugate-transpose forms below
 //   ($A^{-H} G$ and $R = -Y X^{H}$), as the reference's.

@@ -17,6 +17,7 @@ factor and ``B``), and ``det`` differentiates at a singular matrix — its
 gradient there is the adjugate's transpose, not an inverse failure.
 """
 
+import re
 from collections.abc import Callable
 from typing import Any
 
@@ -340,3 +341,21 @@ def test_slogdet_gradient_at_an_invertible_matrix_is_the_inverse_transpose() -> 
     A = lucid.tensor(M).requires_grad_()
     LA.slogdet(A)[1].sum().backward()
     np.testing.assert_allclose(A.grad.numpy(), np.linalg.inv(M).swapaxes(-1, -2), rtol=1e-10)
+
+
+@pytest.mark.parametrize("device", _devices())
+@pytest.mark.parametrize("b_shape", [(N,), ()], ids=["1-D", "0-d"])
+@pytest.mark.parametrize("op", ["solve_triangular", "lu_solve"])
+def test_the_engine_itself_refuses_a_vector_rhs(
+    op: str, b_shape: tuple[int, ...], device: str
+) -> None:
+    """The rule has one owner: the engine refuses it without the public guard."""
+    a = lucid.eye(N, device=device)
+    b = lucid.ones(b_shape, device=device)
+    pivots = lucid.arange(1, N + 1, dtype=lucid.int32, device=device)
+    message = f"linalg.{op}: The input tensor B must have at least 2 dimensions."
+    with pytest.raises(_C_engine.ShapeMismatch, match=re.escape(message)):
+        if op == "solve_triangular":
+            _C_engine.linalg.solve_triangular(a._impl, b._impl, True, False)
+        else:
+            _C_engine.linalg.lu_solve(a._impl, pivots._impl, b._impl)

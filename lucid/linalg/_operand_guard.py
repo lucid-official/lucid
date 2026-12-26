@@ -3,9 +3,10 @@
 ``solve``, ``solve_ex`` and ``lstsq`` read a 1-D right-hand side as one vector.
 ``solve_triangular``, ``lu_solve`` and ``ldl_solve`` do not: the reference takes a
 matrix ``B`` of at least two dimensions there and refuses anything else, so a
-vector has to be given its column (``b.unsqueeze(-1)``) first.  The engine's
-right-hand-side contract is the wider one ``solve`` needs, so a public wrapper
-that is narrower says so here, before the engine reads the operands.
+vector has to be given its column (``b.unsqueeze(-1)``) first.  The engine owns
+that rule (``VectorRhs::Refused``).  What lives here is what only Python can
+say: the reference's wording and order for a ``left=False`` or multi-fault call,
+before the engine reads transposed or broadcast operands.
 
 With two things wrong, which one is reported is part of the contract, so each
 entry runs its checks in the reference's order.  Every check reads shapes and

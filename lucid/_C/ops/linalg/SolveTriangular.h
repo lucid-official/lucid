@@ -31,8 +31,8 @@
 // Notes
 // -----
 // - ``B`` follows the solve family's right-hand-side contract
-//   (``solve_rhs_contract``, ``VectorRhs::OneD``): ``(*, N, K)``, or a 1-D
-//   ``(N,)`` vector, with the batch axes broadcast.  A B of shape
+//   (``solve_rhs_contract``, ``VectorRhs::Refused``): ``(*, N, K)`` with the
+//   batch axes broadcast.  A vector is refused, and a B of shape
 //   ``A.shape[:-1]`` is a matrix here, not a batch of vectors.  Any other
 //   ``B`` raises ``ShapeMismatch`` before the backend is called.
 // - Differentiable in ``A`` and ``B`` through [[SolveTriangularBackward]].
