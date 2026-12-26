@@ -17,6 +17,7 @@
 #include <cstdint>
 #include <limits>
 #include <numbers>
+#include <type_traits>
 
 #include "ComplexArith.h"
 #include "Parallel.h"
@@ -62,15 +63,21 @@ void vzlog(const Scalar* in, Scalar* out, std::size_t n) {
                 magnitude[i] = std::abs(src[start + i]);
             vlog(magnitude, magnitude, count);
             if constexpr (NearOne) {
+                Scalar s[kComplexLogTile], near_one[kComplexLogTile];
                 for (std::size_t i = 0; i < count; ++i) {
                     const Scalar ax = std::abs(src[start + i].real());
                     const Scalar ay = std::abs(src[start + i].imag());
                     const Scalar m = std::max(ax, ay);
                     const Scalar small = std::min(ax, ay);
-                    const Scalar s = (m - Scalar(1)) * (m + Scalar(1)) + small * small;
-                    if (std::abs(s) < Scalar(0.5))
-                        magnitude[i] = Scalar(0.5) * std::log1p(s);
+                    s[i] = (m - Scalar(1)) * (m + Scalar(1)) + small * small;
                 }
+                if constexpr (std::is_same_v<Scalar, float>)
+                    vlog1p_f32(s, near_one, count);
+                else
+                    vlog1p_f64(s, near_one, count);
+                for (std::size_t i = 0; i < count; ++i)
+                    if (std::abs(s[i]) < Scalar(0.5))
+                        magnitude[i] = Scalar(0.5) * near_one[i];
             }
             for (std::size_t i = 0; i < count; ++i)
                 dst[start + i] = std::complex<Scalar>(magnitude[i], std::arg(src[start + i]));

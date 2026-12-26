@@ -456,14 +456,19 @@ inline ::mlx::core::array gpu_libm(ComplexLibmOp op, const ::mlx::core::array& x
 // both lanes from the first element (LCD-1281).  A non-finite product never turns finite again
 // (``(inf + b j) * w`` has a non-finite lane for every ``w``), so a line has a non-finite value
 // exactly when its last one is non-finite.  That is all a finite operand pays for: one slice of
-// the result and a wait for the scan.  Only when it fails does one kernel pass rewrite the
+// the result and a wait for the scan.  A wait costs about 0.3 ms, more than a small scan, so
+// below ``kCumprodCheckSize`` elements the rewrite pass runs without asking and the graph stays
+// lazy.  Above it, only when the check fails does one kernel pass rewrite the
 // non-finite lanes; the finite ones keep MLX's bits.  The first non-finite index ``k`` of a line
 // is where the sequential textbook product takes over, and it reaches ``nan + nan j`` within
 // three steps: once a lane is NaN every later one is, and two infinite lanes times anything
 // leave a NaN.  The pass therefore needs only the elements next to ``k``.
 //
+// Elements at which checking the last values (a wait) is cheaper than always rewriting.
+inline constexpr std::size_t kCumprodCheckSize = std::size_t{1} << 20;
+
 // ``scanned`` (``mx::cumprod(x, axis)`` of complex64 ``x``) with the reference's non-finite
-// lanes.  Evaluates ``scanned``.
+// lanes.  Evaluates ``scanned`` from ``kCumprodCheckSize`` elements.
 inline ::mlx::core::array gpu_complex_cumprod_lanes(const ::mlx::core::array& x,
                                                     const ::mlx::core::array& scanned,
                                                     int axis) {
@@ -471,12 +476,14 @@ inline ::mlx::core::array gpu_complex_cumprod_lanes(const ::mlx::core::array& x,
     if (x.size() == 0 || x.ndim() == 0)
         return scanned;
     const int ax = axis < 0 ? axis + static_cast<int>(x.ndim()) : axis;
-    const auto last = mx::take(scanned, mx::array(x.shape(ax) - 1), ax);
-    const auto finite =
-        mx::all(mx::logical_and(mx::isfinite(mx::real(last)), mx::isfinite(mx::imag(last))));
-    mx::eval({scanned, finite});
-    if (finite.item<bool>())
-        return scanned;
+    if (x.size() >= kCumprodCheckSize) {
+        const auto last = mx::take(scanned, mx::array(x.shape(ax) - 1), ax);
+        const auto finite =
+            mx::all(mx::logical_and(mx::isfinite(mx::real(last)), mx::isfinite(mx::imag(last))));
+        mx::eval({scanned, finite});
+        if (finite.item<bool>())
+            return scanned;
+    }
     // ``a`` is the operand, ``s`` MLX's scan of it, both row contiguous.
     static const std::string source = std::string(unary_elem_index_src()) + R"(
         const uint64_t step = uint64_t(a_strides[Axis]);

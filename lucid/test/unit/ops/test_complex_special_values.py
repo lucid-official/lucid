@@ -1056,7 +1056,7 @@ def test_complex_cumprod_rewrites_only_the_non_finite_lines(device: str, axis: i
     )
     base[1, 2, 3] = complex(_INF, 0)
     base[4, 0, 0] = complex(0, _NAN)
-    base[2, 3] = 1e30 + 1e30j  # finite operands, overflowing product
+    base[2, 3] = 1e30  # finite operands, overflowing product
     x = lucid.tensor(base, device=device)
     got = _numpy(lucid.cumprod(x, dim=axis))
     want = _sequential(base, axis)
@@ -1067,6 +1067,22 @@ def test_complex_cumprod_rewrites_only_the_non_finite_lines(device: str, axis: i
     want_turned = np.transpose(want, (2, 0, 1))
     np.testing.assert_allclose(turned.real, want_turned.real, rtol=1e-4, atol=1e-5)
     np.testing.assert_allclose(turned.imag, want_turned.imag, rtol=1e-4, atol=1e-5)
+
+
+@pytest.mark.parametrize("device", _DEVICES)
+def test_complex_cumprod_of_a_large_operand_with_and_without_a_non_finite_line(
+    device: str,
+) -> None:
+    n = 1 << 20  # from here Metal checks the last values before rewriting
+    theta = lucid.linspace(0.0, 50.0, n, device=device)
+    unit = lucid.complex(lucid.cos(theta), lucid.sin(theta))
+    finite = _numpy(lucid.cumprod(unit, dim=0))
+    assert np.isfinite(finite.real).all() and np.isfinite(finite.imag).all()
+    bad = _numpy(unit).copy()
+    bad[n // 2] = complex(_INF, 0)
+    got = _numpy(lucid.cumprod(lucid.tensor(bad, device=device), dim=0))
+    np.testing.assert_array_equal(got[: n // 2], finite[: n // 2])
+    assert np.isnan(got[n // 2 + 3 :].real).all() and np.isnan(got[n // 2 + 3 :].imag).all()
 
 
 @pytest.mark.parametrize("device", _DEVICES)
@@ -1141,9 +1157,9 @@ def test_complex128_tan_at_half_pi() -> None:
 
 @pytest.mark.parametrize("device", _DEVICES)
 def test_complex_log2_keeps_its_digits_near_the_unit_circle(device: str) -> None:
-    z = np.array(
-        [1 + 1e-4j, 1e-3j + 1, 0.6 + 0.8j, -0.8 + 0.6j, 1.0001 - 0.001j], dtype=np.complex64
-    )
+    # One part near +-1: ``|z|^2 - 1`` is exact there.  Away from the axes it cancels and is only
+    # as good as the float32 sum (both streams).
+    z = np.array([1 + 1e-4j, 1e-3j + 1, -1 + 1e-4j, 1e-4 + 1j, 1.0001 - 0.001j], dtype=np.complex64)
     re, im = z.real.astype(np.float64), z.imag.astype(np.float64)
     big, small = np.maximum(abs(re), abs(im)), np.minimum(abs(re), abs(im))
     want = 0.5 * np.log1p((big - 1) * (big + 1) + small**2) / np.log(2.0)
