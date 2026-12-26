@@ -43,7 +43,7 @@ from lucid.models.generative._common._transformers import (
     timestep_embedding,
     unpatchify,
 )
-from lucid.models.generative.mean_flow._config import MeanFlowConfig
+from lucid.models.generative.meanflow._config import MeanFlowConfig
 
 __all__ = ["MeanFlowModel", "MeanFlowForImageGeneration", "MeanFlowOutput"]
 
@@ -93,7 +93,7 @@ class MeanFlowOutput(ModelOutput):
     Examples
     --------
     >>> import lucid
-    >>> from lucid.models.generative.mean_flow._model import MeanFlowOutput
+    >>> from lucid.models.generative.meanflow._model import MeanFlowOutput
     >>> out = MeanFlowOutput(
     ...     loss=lucid.zeros(()),
     ...     prediction=lucid.zeros(1, 3, 32, 32),
@@ -147,7 +147,7 @@ class MeanFlowModel(PretrainedModel):
     Examples
     --------
     >>> import lucid
-    >>> from lucid.models.generative.mean_flow import (
+    >>> from lucid.models.generative.meanflow import (
     ...     MeanFlowConfig, MeanFlowModel)
     >>> config = MeanFlowConfig(sample_size=8, patch_size=2, hidden_size=32,
     ...                         depth=2, num_heads=4, num_classes=10)
@@ -310,7 +310,7 @@ class MeanFlowForImageGeneration(ImageGenerationModel):
     Examples
     --------
     >>> import lucid
-    >>> from lucid.models.generative.mean_flow import (
+    >>> from lucid.models.generative.meanflow import (
     ...     MeanFlowConfig, MeanFlowForImageGeneration)
     >>> config = MeanFlowConfig(sample_size=8, patch_size=2, hidden_size=32,
     ...                         depth=2, num_heads=4, num_classes=10)
@@ -514,7 +514,7 @@ class MeanFlowForImageGeneration(ImageGenerationModel):
         Examples
         --------
         >>> import lucid
-        >>> from lucid.models.generative.mean_flow import (
+        >>> from lucid.models.generative.meanflow import (
         ...     MeanFlowConfig, MeanFlowForImageGeneration)
         >>> config = MeanFlowConfig(sample_size=8, patch_size=2,
         ...                         hidden_size=32, depth=2, num_heads=4,

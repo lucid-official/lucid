@@ -209,7 +209,7 @@ class MeanFlowConfig(GenerativeModelConfig):
 
     Examples
     --------
-    >>> from lucid.models.generative.mean_flow import MeanFlowConfig
+    >>> from lucid.models.generative.meanflow import MeanFlowConfig
     >>> config = MeanFlowConfig()
     >>> config.hidden_size, config.depth, config.patch_size
     (768, 12, 2)

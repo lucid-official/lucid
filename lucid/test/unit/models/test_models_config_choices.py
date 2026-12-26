@@ -50,7 +50,7 @@ from lucid.models.generative.dreamer_v3 import DreamerV3Config, DreamerV3Model
 from lucid.models.generative.flow_matching import FlowMatchingModel
 from lucid.models.generative.flow_matching._model import _path_coefficients
 from lucid.models.generative.jit import JiTForImageGeneration
-from lucid.models.generative.mean_flow import MeanFlowForImageGeneration
+from lucid.models.generative.meanflow import MeanFlowForImageGeneration
 from lucid.models.generative.ncsn import NCSNModel
 from lucid.models.generative.nice import NICEModel
 from lucid.models.generative.neural_ode import NeuralODEModel

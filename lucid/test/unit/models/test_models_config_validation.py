@@ -36,7 +36,7 @@ from lucid.models._base import ModelConfig
 from lucid.models._registry import _REGISTRY
 from lucid.models.generative.diamond import DIAMONDConfig
 from lucid.models.generative.dit import DiTConfig
-from lucid.models.generative.mean_flow import MeanFlowConfig
+from lucid.models.generative.meanflow import MeanFlowConfig
 from lucid.models.generative.score_sde import ScoreSDEConfig
 from lucid.models.generative.stable_diffusion import StableDiffusionConfig
 from lucid.models.multimodal.clip import CLIPConfig

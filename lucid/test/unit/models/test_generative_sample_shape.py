@@ -27,7 +27,7 @@ from lucid.models.generative.dreamer_v2 import DreamerV2Config
 from lucid.models.generative.dreamer_v3 import DreamerV3Config
 from lucid.models.generative.genie import GenieConfig
 from lucid.models.generative.jit import JiTConfig
-from lucid.models.generative.mean_flow import MeanFlowConfig
+from lucid.models.generative.meanflow import MeanFlowConfig
 from lucid.models.generative.planet import PlaNetConfig
 from lucid.models.generative.tvm import TVMConfig
 

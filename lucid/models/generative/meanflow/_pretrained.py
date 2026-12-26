@@ -20,8 +20,8 @@ does.
 """
 
 from lucid.models._registry import register_model
-from lucid.models.generative.mean_flow._config import MeanFlowConfig
-from lucid.models.generative.mean_flow._model import MeanFlowForImageGeneration, MeanFlowModel
+from lucid.models.generative.meanflow._config import MeanFlowConfig
+from lucid.models.generative.meanflow._model import MeanFlowForImageGeneration, MeanFlowModel
 from lucid.models._utils._common import apply_overrides, reject_unavailable_pretrained
 
 __all__ = [
@@ -71,7 +71,7 @@ _CFG_XLARGE_2 = MeanFlowConfig(
 
 @register_model(
     task="base",
-    family="mean_flow",
+    family="meanflow",
     model_type="mean_flow",
     model_class=MeanFlowModel,
     default_config=_CFG_BASE_4,
@@ -123,7 +123,7 @@ def mean_flow_base_4(pretrained: bool = False, **overrides: object) -> MeanFlowM
 
 @register_model(
     task="base",
-    family="mean_flow",
+    family="meanflow",
     model_type="mean_flow",
     model_class=MeanFlowModel,
     default_config=_CFG_BASE_2,
@@ -169,7 +169,7 @@ def mean_flow_base_2(pretrained: bool = False, **overrides: object) -> MeanFlowM
 
 @register_model(
     task="base",
-    family="mean_flow",
+    family="meanflow",
     model_type="mean_flow",
     model_class=MeanFlowModel,
     default_config=_CFG_MEDIUM_2,
@@ -216,7 +216,7 @@ def mean_flow_medium_2(pretrained: bool = False, **overrides: object) -> MeanFlo
 
 @register_model(
     task="base",
-    family="mean_flow",
+    family="meanflow",
     model_type="mean_flow",
     model_class=MeanFlowModel,
     default_config=_CFG_LARGE_2,
@@ -264,7 +264,7 @@ def mean_flow_large_2(pretrained: bool = False, **overrides: object) -> MeanFlow
 
 @register_model(
     task="base",
-    family="mean_flow",
+    family="meanflow",
     model_type="mean_flow",
     model_class=MeanFlowModel,
     default_config=_CFG_XLARGE_2,
@@ -317,7 +317,7 @@ def _gen(cfg: MeanFlowConfig, overrides: dict[str, object]) -> MeanFlowForImageG
 
 @register_model(
     task="image-generation",
-    family="mean_flow",
+    family="meanflow",
     model_type="mean_flow",
     model_class=MeanFlowForImageGeneration,
     default_config=_CFG_BASE_4,
@@ -359,7 +359,7 @@ def mean_flow_base_4_gen(
 
 @register_model(
     task="image-generation",
-    family="mean_flow",
+    family="meanflow",
     model_type="mean_flow",
     model_class=MeanFlowForImageGeneration,
     default_config=_CFG_BASE_2,
@@ -401,7 +401,7 @@ def mean_flow_base_2_gen(
 
 @register_model(
     task="image-generation",
-    family="mean_flow",
+    family="meanflow",
     model_type="mean_flow",
     model_class=MeanFlowForImageGeneration,
     default_config=_CFG_MEDIUM_2,
@@ -443,7 +443,7 @@ def mean_flow_medium_2_gen(
 
 @register_model(
     task="image-generation",
-    family="mean_flow",
+    family="meanflow",
     model_type="mean_flow",
     model_class=MeanFlowForImageGeneration,
     default_config=_CFG_LARGE_2,
@@ -485,7 +485,7 @@ def mean_flow_large_2_gen(
 
 @register_model(
     task="image-generation",
-    family="mean_flow",
+    family="meanflow",
     model_type="mean_flow",
     model_class=MeanFlowForImageGeneration,
     default_config=_CFG_XLARGE_2,

@@ -16,7 +16,7 @@ import lucid.nn as nn
 from lucid.models import BERTConfig, BERTForCausalLM, BERTModel
 from lucid.models.generative.diamond import DIAMONDConfig, DIAMONDModel
 from lucid.models.generative.dit import DiTConfig, DiTForImageGeneration
-from lucid.models.generative.mean_flow import MeanFlowConfig, MeanFlowForImageGeneration
+from lucid.models.generative.meanflow import MeanFlowConfig, MeanFlowForImageGeneration
 
 _MODELS_ROOT = Path(__file__).resolve().parents[3] / "models"
 _DEFERRED_DETECTION_FILES = frozenset(

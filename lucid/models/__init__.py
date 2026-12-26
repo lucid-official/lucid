@@ -177,7 +177,7 @@ from lucid.models.generative.vjepa2_ac import (
     VJEPA2ACOutput, vjepa2_ac_vit_giant, vjepa2_ac_vit_giant_world_model,
 )
 # 2025 — MeanFlow (Geng, Deng, Bai, Kolter & He)
-from lucid.models.generative.mean_flow import (
+from lucid.models.generative.meanflow import (
     MeanFlowConfig, MeanFlowModel, MeanFlowForImageGeneration,
     mean_flow_base_4, mean_flow_base_2, mean_flow_medium_2,
     mean_flow_large_2, mean_flow_xlarge_2,

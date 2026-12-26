@@ -48,7 +48,7 @@ _FACTORIES = sorted(name for name in _REGISTRY if _has_class_dropout(name))
 
 
 def test_the_sweep_finds_the_label_conditioned_generators() -> None:
-    assert {_REGISTRY[name].family for name in _FACTORIES} >= {"dit", "jit", "mean_flow", "tvm"}
+    assert {_REGISTRY[name].family for name in _FACTORIES} >= {"dit", "jit", "meanflow", "tvm"}
 
 
 def _labels_seen(factory: str, training: bool) -> list[int]:

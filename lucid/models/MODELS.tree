@@ -70,7 +70,7 @@ lucid/models/
 │   │   │   ├── jit_large_16_gen
 │   │   │   ├── jit_large_32
 │   │   │   └── jit_large_32_gen
-│   │   ├── mean_flow/
+│   │   ├── meanflow/
 │   │   │   ├── mean_flow_base_2
 │   │   │   ├── mean_flow_base_2_gen
 │   │   │   ├── mean_flow_base_4

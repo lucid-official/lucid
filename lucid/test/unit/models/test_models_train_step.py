@@ -447,7 +447,7 @@ ELSEWHERE: dict[str, str] = {
     "rectified_flow": "test_models_recent_e2e.py — .loss",
     "score_sde": "test_models_recent_e2e.py — .loss",
     "dit": "test_models_recent_e2e.py — .loss",
-    "mean_flow": "test_models_recent_e2e.py — .loss",
+    "meanflow": "test_models_recent_e2e.py — .loss",
     "vqvae": "test_models_recent_e2e.py — .loss",
     "stable_diffusion": "test_models_recent_e2e.py — return_loss=True",
     "clip": "test_models_recent_e2e.py — return_loss=True",

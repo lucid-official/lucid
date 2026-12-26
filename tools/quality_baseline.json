@@ -1378,7 +1378,7 @@
     "lucid/models/generative/flow_matching/_pretrained.py": 5,
     "lucid/models/generative/genie/_model.py": 3,
     "lucid/models/generative/genie/_pretrained.py": 5,
-    "lucid/models/generative/mean_flow/_pretrained.py": 16,
+    "lucid/models/generative/meanflow/_pretrained.py": 16,
     "lucid/models/generative/ncsn/_model.py": 1,
     "lucid/models/generative/ncsn/_pretrained.py": 4,
     "lucid/models/generative/neural_ode/_config.py": 1,

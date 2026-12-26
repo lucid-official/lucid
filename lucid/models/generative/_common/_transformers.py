@@ -11,7 +11,7 @@ budget — at 400K steps its FID is close to half the in-context variant's.
 
 It lives at the domain layer because two families use it and neither owns
 it: :mod:`lucid.models.generative.dit` is where it comes from, and
-:mod:`lucid.models.generative.mean_flow` says outright that its network
+:mod:`lucid.models.generative.meanflow` says outright that its network
 "is DiT's, unchanged".  What differs between them is only what produces
 the conditioning vector — a timestep and a class for DiT, two times and a
 class for MeanFlow — and that stays in each family.

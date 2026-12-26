@@ -15,10 +15,10 @@ Each is paired with the mis-wiring it would catch.
 import pytest
 
 import lucid
-import lucid.models.generative.mean_flow._model as _mf_model
+import lucid.models.generative.meanflow._model as _mf_model
 from lucid.models import DiffusionModelOutput
 from lucid.models._registry import _REGISTRY
-from lucid.models.generative.mean_flow import (
+from lucid.models.generative.meanflow import (
     MeanFlowConfig,
     MeanFlowForImageGeneration,
     MeanFlowModel,
