@@ -7,8 +7,9 @@ is held to it without anyone listing it.
 
 import dataclasses
 import pickle
-from typing import get_args, get_type_hints
+from typing import TYPE_CHECKING, get_args, get_type_hints
 
+import numpy as np
 import pytest
 
 import lucid.models  # noqa: F401  (imports every family, so every config subclass exists)
@@ -16,6 +17,9 @@ from lucid.models._base import ModelConfig
 from lucid.models._utils._config_types import check_integer_fields
 from lucid.models.vision.resnet import ResNetConfig
 from lucid.models.vision.vit import ViTConfig
+
+if TYPE_CHECKING:
+    from decimal import Decimal
 
 
 def _config_classes() -> list[type[ModelConfig]]:
@@ -68,3 +72,44 @@ def test_lists_and_integer_like_values_are_still_taken() -> None:
 
 def test_a_class_that_is_no_dataclass_is_left_alone() -> None:
     check_integer_fields(object, (), {"anything": 8.5})
+
+
+@dataclasses.dataclass(frozen=True)
+class _TypeCheckingNames(ModelConfig):
+    note: Decimal | None = None
+    notes: tuple[Decimal, ...] = ()
+    width: int = 8
+
+
+@dataclasses.dataclass(frozen=True)
+class _WithInitVar(ModelConfig):
+    scale: dataclasses.InitVar[float] = 1.0
+    width: int = 8
+
+
+@dataclasses.dataclass(frozen=True, init=False)
+class _OwnInit(ModelConfig):
+    width: int = 8
+
+    def __init__(self, scale: float, width: int = 8) -> None:
+        object.__setattr__(self, "width", width)
+
+
+def test_a_name_imported_for_type_checking_alone_is_allowed() -> None:
+    assert _TypeCheckingNames(width=3).width == 3
+    with pytest.raises(TypeError, match="width must be an integer"):
+        _TypeCheckingNames(width=3.5)  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize("config_class", [_WithInitVar, _OwnInit])
+def test_positions_are_those_of_the_constructor(config_class: type[ModelConfig]) -> None:
+    assert config_class(2.5, 3).width == 3  # type: ignore[call-arg, attr-defined]
+    with pytest.raises(TypeError, match="width must be an integer, got 3.5"):
+        config_class(2.5, 3.5)  # type: ignore[call-arg]
+
+
+def test_another_librarys_numbers_are_read_as_what_they_are() -> None:
+    assert ViTConfig(image_size=np.int64(32), patch_size=16).image_size == 32  # type: ignore[arg-type]
+    for value in (np.bool_(True), np.float32(8.0)):
+        with pytest.raises(TypeError, match="patch_size must be an integer"):
+            ViTConfig(patch_size=value)

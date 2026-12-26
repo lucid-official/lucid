@@ -202,6 +202,7 @@ Most of these built or ran before and then failed later, or silently did somethi
 - **`reset_classifier(n)`** needs `n >= 1` (LCD-1106).
 - **`config.json`** with none of the config's fields raises (LCD-1243). `from_pretrained` prefers an existing folder over a registered name (LCD-1245).
 - **VQ-VAE** sides must be a multiple of `2 ** num_downsample_layers` (LCD-1206).
+- **Integer config fields** refuse a float or a `bool` with a `TypeError` that names the field, integral floats such as `8.0` included (LCD-1277). Write `int(width * 1.5)`, not `width * 1.5`.
 
 ### Text generation
 
@@ -221,6 +222,8 @@ A text classifier with `num_labels=1` or an image classifier with `num_classes=1
 
 With the default `strict=True`, loading a task checkpoint into a backbone (or the reverse) accepts an absent head and warns; `AutoModel.from_pretrained` returns the backbone; a checkpoint where no weight name matches raises (LCD-1247).
 
+A folder or `config.json` of another family raises a `TypeError` that names both `model_type`s, in `from_pretrained` (with `strict=False` too) and in `<Family>Config.load` (LCD-1277). Files saved as `mobilenet_v1` or `yolo_v1`, the names before 3.9.0, still load.
+
 ### Detection
 
 - YOLOv1 / v2 `postprocess(..., image_sizes=[(h, w), ...])` is required; `image_size` is gone (LCD-1219).
@@ -233,6 +236,7 @@ model.postprocess(out, image_sizes=[(height, width)] * batch)
 - **R-CNN family**: 2000 training proposals by default (`rpn_pre_nms_top_n_train`, `rpn_post_nms_top_n_train`; lower them too if you had lowered the old fields) (LCD-1238); boxes are clipped before NMS and empty boxes dropped (LCD-1222); Mask R-CNN mask pasting and multi-image features changed (LCD-1222, LCD-1220).
 - **EfficientDet** batch norm uses `eps=1e-3`, `momentum=0.01`; set `eps=1e-5` on each `BatchNorm2d` to reproduce weights you trained before (LCD-1219). `efficientdet_d7` now has 51.5M parameters, not 74.3M, so old D7 checkpoints do not load (LCD-884).
 - MaskFormer semantic `targets` is a list of `{"labels", "masks"}` per image (LCD-1206).
+- Mask R-CNN mask targets average the mask under each bin, as the reference does, so a mask loss can differ from 3.16.4 (LCD-1277).
 - Half-precision detection returns float32 boxes, proposals, areas and anchors (LCD-1264, LCD-1258).
 
 ### Generative and world models
@@ -242,6 +246,7 @@ model.postprocess(out, image_sizes=[(height, width)] * batch)
 - **All Dreamer versions**: `backward` adds to gradients, so call `zero_grad` each step (LCD-1226). DreamerV2/V3 state dicts gain two counters; load new checkpoints into 3.16.4 with `strict=False` (LCD-1218).
 - **Rollouts** (LCD-951): an episode of `n` steps has `n + 1` entries. For `reward_end_loss` pass `actions[:, 1:]` and `rewards[:, 1:]`.
 - **Flow and diffusion**: fixed-step solvers need `steps=` or `solver_steps` (LCD-1173, saved Neural ODE configs included); the configured solver is actually used (LCD-1168); ODEs run through `lucid.diffeq` and Score SDE takes exactly `steps` (LCD-1262); DiT timesteps, Score SDE samplers and DDIM / PNDM step limits changed (LCD-1223); Flow Matching's variance and time range changed (LCD-1233).
+- **VQ-VAE losses** (LCD-1277): `codebook_loss` and `commitment_loss` are summed over the code dimensions and averaged over the latents, as in the paper, so both are `embedding_dim` (256 by default) times larger, and so are their gradients. `recon_loss` and `nn.VectorQuantizer` are unchanged. For the old commitment weight set `commitment_cost=0.25 / embedding_dim`; for the old total use `out.recon_loss + (out.codebook_loss + beta * out.commitment_loss) / embedding_dim`.
 - **`act_fn`** is now applied (LCD-1166): if you trained DDPM, NCSN, Score SDE or Flow Matching with another name set, the weights were trained with SiLU; load them with `act_fn="silu"`.
 - **Class dropout** happens only in training mode in DiT, MeanFlow and TVM; pass `labels=None` for an unconditional eval loss (LCD-1217). MeanFlow no longer guides unlabelled samples, and four `mean_flow` presets use the paper's guidance (LCD-1231).
 - **DIAMOND** imagination uses the action just sampled (LCD-1230).

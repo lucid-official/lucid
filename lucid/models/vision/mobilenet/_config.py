@@ -82,6 +82,7 @@ class MobileNetConfig(ModelConfig):
     """
 
     model_type: ClassVar[str] = "mobilenet"
+    _former_model_types: ClassVar[tuple[str, ...]] = ("mobilenet_v1",)
 
     num_classes: int = 1000
     in_channels: int = 3

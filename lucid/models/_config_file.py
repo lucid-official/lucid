@@ -94,14 +94,18 @@ def is_hub_document(document: Mapping[str, object]) -> bool:
 
 
 def _family_types(config_cls: type[ModelConfig]) -> set[str]:
-    """The ``model_type`` of ``config_cls``, of the configs it extends and of those extending it."""
+    """The ``model_type`` of ``config_cls``, of the configs it extends and of those extending it.
+
+    With the names they had in earlier releases.
+    """
     related: list[type] = list(config_cls.__mro__)
     queue: list[type] = [config_cls]
     while queue:
         found = queue.pop().__subclasses__()
         related += found
         queue += found
-    return {getattr(c, "model_type", "base") for c in related} - {"base"}
+    names = {getattr(c, "model_type", "base") for c in related}
+    return names.union(*(getattr(c, "_former_model_types", ()) for c in related)) - {"base"}
 
 
 def require_known_fields(

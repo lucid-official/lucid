@@ -6,11 +6,14 @@ below one) stay with each config; this one runs first, so that a float or a
 """
 
 import annotationlib
+import inspect
 import numbers
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import fields, is_dataclass
 from functools import cache
 from typing import TYPE_CHECKING, get_args, get_type_hints
+
+from lucid._promotion import as_builtin
 
 if TYPE_CHECKING:
     from _typeshed import DataclassInstance
@@ -30,8 +33,10 @@ def _non_integers(path: str, value: object) -> Iterator[tuple[str, object]]:
     if isinstance(value, (tuple, list)):
         for i, item in enumerate(value):
             yield from _non_integers(f"{path}[{i}]", item)
-    elif isinstance(value, bool) or (
-        isinstance(value, numbers.Real) and not isinstance(value, numbers.Integral)
+        return
+    number = as_builtin(value)  # another library's bool is no ``bool``
+    if isinstance(number, bool) or (
+        isinstance(number, numbers.Real) and not isinstance(number, numbers.Integral)
     ):
         yield path, value
 
@@ -40,15 +45,23 @@ def _non_integers(path: str, value: object) -> Iterator[tuple[str, object]]:
 def _integer_fields(
     config_class: type[DataclassInstance],
 ) -> tuple[tuple[str, ...], frozenset[str]]:
-    """The positional ``__init__`` order of a config, and its integer-only fields."""
+    """The parameters of a config's ``__init__`` in order, and its integer-only fields.
+
+    The order is the signature's, not the fields': an ``InitVar`` or an ``__init__`` of the
+    class's own puts others between them.
+    """
     hints = get_type_hints(config_class, format=annotationlib.Format.FORWARDREF)
-    init = [f for f in fields(config_class) if f.init]
     integer_only = set()
-    for f in init:
-        atoms = set(_atoms(hints[f.name]))
-        if int in atoms and atoms <= {int, type(None), Ellipsis}:
+    for f in fields(config_class):
+        # Not a set: a name imported for type checking alone is a ForwardRef, which has no hash.
+        atoms = list(_atoms(hints[f.name]))
+        if f.init and int in atoms and all(a in (int, type(None), Ellipsis) for a in atoms):
             integer_only.add(f.name)
-    return tuple(f.name for f in init if not f.kw_only), frozenset(integer_only)
+    signature = inspect.signature(
+        config_class.__init__, annotation_format=annotationlib.Format.FORWARDREF
+    )
+    order = [p.name for p in signature.parameters.values() if p.kind is p.POSITIONAL_OR_KEYWORD]
+    return tuple(order[1:]), frozenset(integer_only)
 
 
 def check_integer_fields(

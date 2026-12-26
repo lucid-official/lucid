@@ -190,6 +190,7 @@ class YOLOConfig(ModelConfig):
     """
 
     model_type: ClassVar[str] = "yolo"
+    _former_model_types: ClassVar[tuple[str, ...]] = ("yolo_v1",)
 
     num_classes: int = 80
     in_channels: int = 3

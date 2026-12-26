@@ -112,6 +112,8 @@ class ModelConfig(ABC):
     """
 
     model_type: ClassVar[str] = "base"
+    #: Names this family had in an earlier release; a file saved under one still loads.
+    _former_model_types: ClassVar[tuple[str, ...]] = ()
 
     def __new__(cls, *args: object, **kwargs: object) -> Self:
         r"""Refuse a non-integer in an integer field before ``__init__`` runs."""

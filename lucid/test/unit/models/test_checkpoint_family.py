@@ -100,3 +100,15 @@ def test_a_config_that_extends_a_family_reads_its_folders_both_ways(
     extended = tmp_path_factory.mktemp("extended")
     _ExtendedLeNet(_ExtendedLeNetConfig()).save_pretrained(str(extended))
     LeNetForImageClassification.from_pretrained(str(extended))
+
+
+@pytest.mark.parametrize(("name", "former"), [("mobilenet", "mobilenet_v1"), ("yolo", "yolo_v1")])
+def test_a_config_saved_under_a_former_name_still_loads(
+    name: str, former: str, tmp_path: Path
+) -> None:
+    """3.9.0 renamed two families; ``AutoModel`` never knew the old names, the classes did."""
+    config, path = _FAMILIES[name](), tmp_path / "config.json"
+    path.write_text(json.dumps({**config.to_dict(), "model_type": former}))
+    assert type(config).load(path) == config
+    with pytest.raises(TypeError, match=former):
+        LeNetConfig.load(path)
