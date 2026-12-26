@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 
 from lucid._C import engine as _C_engine
 from lucid._dispatch import _unwrap, _wrap
+from lucid._ops._autocast import _autocast_entry
 from lucid._scalar_args import _as_int
 from lucid._ops._bool_refusal import refuse as _refuse
 from lucid.nn.functional.dropout import _check_probability
@@ -84,6 +85,64 @@ def _default_scale(head_dim: int) -> float:
     return 1.0 / math.sqrt(head_dim) if head_dim > 0 else 1.0
 
 
+def _widen_half(t: Tensor) -> Tensor:
+    """``t`` in float32 if it is float16 or bfloat16, else ``t`` itself."""
+    import lucid as _lucid
+
+    return t.to(_lucid.float32) if t.dtype in (_lucid.float16, _lucid.bfloat16) else t
+
+
+def _explicit_attention(
+    query: Tensor,
+    key: Tensor,
+    value: Tensor,
+    attn_mask: Tensor | None,
+    scale: float,
+    dead: Tensor | None,
+    dropout_p: float,
+) -> tuple[Tensor, Tensor]:
+    """``(softmax(Q Kᵀ s + M) V, weights)``, with the weights materialised.
+
+    Half operands are widened to float32 for the whole of it, and the output
+    and weights narrowed afterwards: a half score matrix loses most of the
+    gradient's accuracy and, in float16, overflows to NaN past 65504
+    (LCD-1257).  The casts are recorded, so every backward order runs in
+    float32 too.  Under autocast the operands enter through attention's row,
+    as the fused kernel's do, and the output keeps that dtype.
+    """
+    import lucid as _lucid
+    from lucid.nn.functional.activations import softmax
+    from lucid.nn.functional.dropout import dropout
+
+    device = query._impl.device
+    amp = _C_engine.amp_is_active(device)
+    operands = [query, key, value] + ([] if attn_mask is None else [attn_mask])
+    with _autocast_entry("scaled_dot_product_attention", *(t._impl for t in operands)) as cast:
+        query, key, value, *mask = (_wrap(t) for t in cast)
+        out_dtype = value.dtype
+        weights_dtype: DTypeLike = out_dtype
+        # Autocast lifts softmax to float32 on Metal, so the weights stay there.
+        lifted = _C_engine.amp_policy_for("softmax", device) == _C_engine.AmpPolicy.ForceFP32
+        if amp and lifted and out_dtype != _lucid.float64:
+            weights_dtype = _lucid.float32
+        query, key, value, *mask = map(_widen_half, (query, key, value, *mask))
+
+        scores = _lucid.matmul(query, key.mT) * scale
+        if mask:
+            scores = scores + mask[0]
+        weights = softmax(scores, dim=-1)
+        if dead is not None:
+            weights = _lucid.masked_fill(weights, dead, 0.0)
+        if dropout_p > 0.0:
+            weights = dropout(weights, p=dropout_p, training=True)
+        out = _lucid.matmul(weights, value)
+        if out.dtype != out_dtype:
+            out = out.to(out_dtype)
+        if weights.dtype != weights_dtype:
+            weights = weights.to(weights_dtype)
+    return out, weights
+
+
 def _masked_attention(
     query: Tensor,
     key: Tensor,
@@ -113,6 +172,8 @@ def _masked_attention(
     query's dtype here.  The cast is recorded, so a learnable mask's
     gradient comes back in the mask's own dtype.  The engine kernels
     refuse a mismatched mask rather than read it in the wrong dtype.
+
+    With half operands both routes score in float32 (LCD-1257).
     """
     import lucid as _lucid
 
@@ -132,18 +193,7 @@ def _masked_attention(
 
     weights: Tensor | None = None
     if need_weights or dropout_p > 0.0:
-        from lucid.nn.functional.activations import softmax
-        from lucid.nn.functional.dropout import dropout
-
-        scores = _lucid.matmul(query, key.mT) * scale
-        if attn_mask is not None:
-            scores = scores + attn_mask
-        weights = softmax(scores, dim=-1)
-        if dead is not None:
-            weights = _lucid.masked_fill(weights, dead, 0.0)
-        if dropout_p > 0.0:
-            weights = dropout(weights, p=dropout_p, training=True)
-        out = _lucid.matmul(weights, value)
+        out, weights = _explicit_attention(query, key, value, attn_mask, scale, dead, dropout_p)
     else:
         out = _fused_attention(query, key, value, attn_mask, scale, False)
     if dead is not None:

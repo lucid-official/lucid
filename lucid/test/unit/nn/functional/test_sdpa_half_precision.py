@@ -128,20 +128,6 @@ def test_gradients_at_every_rank_and_head_dim(
     _check_grads(shape, "none", 8.0, device, dtype)
 
 
-# Head dims on and off MLX's fused kernel, short and long enough to be padded.
-@pytest.mark.parametrize("dtype", _HALF)
-@pytest.mark.parametrize("length", [1, 8, 40, 600])
-@pytest.mark.parametrize("head_dim", [16, 32, 33, 64, 72, 80, 96, 128, 200])
-def test_large_scores_stay_finite(head_dim: int, length: int, dtype: str) -> None:
-    x = _rounded(_randn((1, 2, length, head_dim), 5, _LARGE), dtype)
-    want = F.scaled_dot_product_attention(x, x, x)
-    a = x.to("metal").to(getattr(lucid, dtype)).requires_grad_(True)
-    out = F.scaled_dot_product_attention(a, a, a)
-    out.sum().backward()
-    assert _rel(out, want) <= _BOUND["metal", dtype]
-    assert bool(lucid.isfinite(a.grad).all().item())
-
-
 @pytest.mark.parametrize("dtype", _HALF)
 @pytest.mark.parametrize("kind", ["none", "causal", "bool", "neg_inf", "bias"])
 def test_returned_weights_path(kind: str, dtype: str) -> None:

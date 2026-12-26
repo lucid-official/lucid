@@ -19,6 +19,7 @@
 #include "../autograd/Helpers.h"
 #include "../backend/Dispatcher.h"
 #include "../compile/Tracer.h"
+#include "../core/AmpPolicy.h"
 #include "../core/Error.h"
 #include "../core/ErrorBuilder.h"
 #include "../core/GradMode.h"
@@ -36,6 +37,7 @@
 #include "../ops/bfunc/Sub.h"
 #include "../ops/bfunc/_BinaryOp.h"
 #include "../ops/gfunc/Gfunc.h"
+#include "../ops/ufunc/Astype.h"
 #include "../ops/ufunc/Reductions.h"
 #include "../ops/ufunc/Softmax.h"
 #include "../ops/ufunc/Transpose.h"
@@ -80,6 +82,20 @@ Shape build_output_shape(const Shape& q_shape, const Shape& v_shape) {
     out.push_back(q_shape[q_shape.size() - 2]);
     out.push_back(v_shape.back());
     return out;
+}
+
+bool is_half(Dtype dt) {
+    return dt == Dtype::F16 || dt == Dtype::BF16;
+}
+
+// The graph backward's half rule, through recorded casts: compute in float32,
+// narrow what is handed back.  The eager kernels do the same (LCD-1257).
+TensorImplPtr widened(const TensorImplPtr& t) {
+    return t && is_half(t->dtype()) ? astype_op(t, Dtype::F32) : t;
+}
+
+TensorImplPtr narrowed(const TensorImplPtr& t, Dtype dt) {
+    return t && t->dtype() != dt ? astype_op(t, dt) : t;
 }
 
 // All data produced by the shared forward kernel, bundled for the two callers.
@@ -288,12 +304,15 @@ std::vector<Storage> ScaledDotProductAttentionBackward::apply(Storage grad_out) 
 
 std::vector<TensorImplPtr>
 ScaledDotProductAttentionBackward::apply_for_graph(const TensorImplPtr& grad_out) {
-    const auto& q = saved_impl_inputs_[0];
-    const auto& k = saved_impl_inputs_[1];
-    const auto& v = saved_impl_inputs_[2];
-    if (!q || !k || !v || !grad_out)
+    if (!saved_impl_inputs_[0] || !saved_impl_inputs_[1] || !saved_impl_inputs_[2] || !grad_out)
         ErrorBuilder("scaled_dot_product_attention")
             .fail("graph-mode backward is missing a saved input");
+    // Autocast would cast the float32 operands straight back to half.
+    const amp::AutocastGuard no_autocast(Dtype::F32, device_, false);
+    const auto q = widened(saved_impl_inputs_[0]);
+    const auto k = widened(saved_impl_inputs_[1]);
+    const auto v = widened(saved_impl_inputs_[2]);
+    const auto g = widened(grad_out);
 
     const int last = static_cast<int>(orig_q_shape_.size()) - 1;
     auto scaled = [this](const TensorImplPtr& t) { return mul_op(t, full_like_op(t, scale_)); };
@@ -306,6 +325,7 @@ ScaledDotProductAttentionBackward::apply_for_graph(const TensorImplPtr& grad_out
         if (!mask)
             mask = std::make_shared<TensorImpl>(saved_mask_, orig_mask_shape_, mask_dtype_, device_,
                                                 false);
+        mask = widened(mask);
         if (mask_dtype_ == Dtype::Bool)
             scores = where_op(mask, scores, full_like_op(scores, -INFINITY));
         else
@@ -323,8 +343,8 @@ ScaledDotProductAttentionBackward::apply_for_graph(const TensorImplPtr& grad_out
     auto p = softmax_op(scores, last);
 
     // dV = Pᵀ g;  dP = g Vᵀ;  dS = P ∘ (dP − Σ dP∘P);  dQ = s·dS K;  dK = s·dSᵀ Q.
-    auto dv = matmul_op(mT_op(p), grad_out);
-    auto dp = matmul_op(grad_out, mT_op(v));
+    auto dv = matmul_op(mT_op(p), g);
+    auto dp = matmul_op(g, mT_op(v));
     auto ds = mul_op(p, sub_op(dp, sum_op(mul_op(dp, p), std::vector<int>{last}, true)));
     auto dq = scaled(matmul_op(ds, k));
     auto dk = scaled(matmul_op(mT_op(ds), q));
@@ -345,7 +365,8 @@ ScaledDotProductAttentionBackward::apply_for_graph(const TensorImplPtr& grad_out
                 std::vector<std::int64_t>(orig_mask_shape_.begin(), orig_mask_shape_.end()));
         }
     }
-    return {dq, dk, dv, dm};
+    return {narrowed(dq, dtype_), narrowed(dk, dtype_), narrowed(dv, dtype_),
+            narrowed(dm, mask_dtype_)};
 }
 
 TensorImplPtr scaled_dot_product_attention_op(const TensorImplPtr& q,

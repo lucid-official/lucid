@@ -32,11 +32,14 @@
 // unfused fallback holds the scores in half — inaccurate, and in float16
 // infinite past 65504, so the output is NaN — so a half call the fused
 // kernel does not take is computed in float32 and narrowed (LCD-1257).
+// ``sdpa_runs_fused`` says which calls MLX fuses; it has to be checked
+// against MLX again whenever the pinned version moves.
 #pragma once
 
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <cstdlib>
 #include <optional>
 #include <string>
 #include <utility>
@@ -61,10 +64,51 @@ inline int sdpa_fused_width(int dq, int dv) {
     return 0;
 }
 
-// Whether MLX takes its fused kernel for operands of these widths and this
-// many queries (72 and 80 are fused only for more than 8).
-inline bool sdpa_runs_fused(int dq, int dv, std::int64_t lq) {
-    return dq == dv && sdpa_fused_width(dq, dv) == dq && (lq > 8 || (dq != 72 && dq != 80));
+// has_fused_kernel()'s full attention kernel, more than 8 queries.
+inline bool sdpa_full_kernel_fused(std::int64_t lq, std::int64_t lk, int dq, int dv, bool causal) {
+    constexpr std::array<int, 5> kDims{64, 72, 80, 96, 128};
+    if (causal && lq > lk)
+        return false;
+    // At 256 only a long causal self-attention is fused on every chip.
+    if (dq == 256)
+        return dv == 256 && causal && lq >= 2048 && lq == lk;
+    if (dq == 96 && dv == 64)
+        return true;
+    return dq == dv && std::ranges::find(kDims, dq) != kDims.end();
+}
+
+// has_fused_kernel()'s vector kernel, at most 8 queries.
+inline bool sdpa_vector_kernel_fused(
+    std::int64_t lq, std::int64_t lk, int dq, int dv, std::int64_t gqa, bool arr_mask) {
+    constexpr std::array<int, 5> kDims{64, 96, 128, 192, 256};
+    if (lq > lk || lq * gqa > 32)
+        return false;
+    if (dq != dv)
+        return (dq == 96 && dv == 64) || (dq == 192 && dv == 128);
+    if (dq == 512)
+        return lq == 1 && gqa == 8 && !arr_mask && lk >= 1024 &&
+               std::getenv("MLX_SDPA_D512_MIN_KL") == nullptr;
+    return std::ranges::find(kDims, dq) != kDims.end();
+}
+
+// Whether MLX takes its fused kernel for this call: has_fused_kernel() and
+// ScaledDotProductAttention::use_fallback() of
+// mlx/backend/metal/scaled_dot_product_attention.cpp at tag v0.32.3.  Where
+// that depends on the chip (NAX) or an environment override the answer is
+// "no": a wrong "yes" lets a float16 call overflow to NaN, a wrong "no" only
+// costs the float32 scores' memory.
+inline bool sdpa_runs_fused(std::int64_t lq,
+                            std::int64_t lk,
+                            int dq,
+                            int dv,
+                            std::int64_t gqa,
+                            bool causal,
+                            bool arr_mask,
+                            bool training) {
+    if (training)
+        return false;
+    return lq > 8 ? sdpa_full_kernel_fused(lq, lk, dq, dv, causal)
+                  : sdpa_vector_kernel_fused(lq, lk, dq, dv, gqa, arr_mask);
 }
 
 inline ::mlx::core::array sdpa_fused(const ::mlx::core::array& q,
@@ -82,7 +126,11 @@ inline ::mlx::core::array sdpa_fused(const ::mlx::core::array& q,
         width != 0 && (q.shape(-1) != width || dv != width) && lq * lk >= 4 * (lq + lk) * width;
     const int run_dq = pad ? width : q.shape(-1);
     const int run_dv = pad ? width : dv;
-    if (backend::is_half(q.dtype()) && !sdpa_runs_fused(run_dq, run_dv, lq)) {
+    const bool causal = mask_mode == "causal";
+    // Lucid runs this outside MLX's grad tracing, so never as ``training``.
+    if (backend::is_half(q.dtype()) &&
+        !sdpa_runs_fused(lq, lk, run_dq, run_dv, q.shape(1) / k.shape(1), causal, mask.has_value(),
+                         /*training=*/false)) {
         std::vector<mx::array> ins{q, k, v};
         if (mask)
             ins.push_back(*mask);
