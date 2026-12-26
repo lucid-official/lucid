@@ -890,7 +890,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The engine now checks that each result's storage matches its shape, so a short result is an error instead of an out-of-bounds read. Shape messages spell shapes as `[2, 3]` (LCD-1072).
 
-- write constants in the type of a half operand (LCD-1273)
+- Core ML export of a model that keeps part of its work in float16 no longer fails in a FLOAT32 package, and `x ** c`, a half `var` and `amax` / `amin` of a bool value now export (LCD-1273).
 
 ### Performance
 
