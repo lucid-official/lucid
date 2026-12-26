@@ -913,6 +913,28 @@ void sytrf(const i32* n,
     zsytrf_(&uplo, n, a, lda, ipiv, work, lwork, info);
 }
 
+// The Hermitian siblings, ``A = L D L^H``.
+void hetrf(const i32* n,
+           Complex64* a,
+           const i32* lda,
+           i32* ipiv,
+           Complex64* work,
+           const i32* lwork,
+           i32* info) {
+    const char uplo = 'L';
+    chetrf_(&uplo, n, a, lda, ipiv, work, lwork, info);
+}
+void hetrf(const i32* n,
+           Complex128* a,
+           const i32* lda,
+           i32* ipiv,
+           Complex128* work,
+           const i32* lwork,
+           i32* info) {
+    const char uplo = 'L';
+    zhetrf_(&uplo, n, a, lda, ipiv, work, lwork, info);
+}
+
 // ``getrf`` of an m-by-n matrix: the packed factor and ``min(m, n)`` pivots.
 template <typename T>
 void lu_factor_complex(const T* A, int m, int n, T* LU_out, int* ipiv_out, int* info_out) {
@@ -953,9 +975,10 @@ void lu_solve_complex(const T* LU, const int* ipiv, T* B, int n, int nrhs, int* 
         from_col_major(Bc.data(), B, n, nrhs);
 }
 
-// ``sytrf`` ('L'), the symmetric ``A = L D L^T`` of a complex matrix.  As the
-// real wrappers: ``info > 0`` still completes the factorisation and is written.
-template <typename T>
+// ``sytrf`` ('L'), the symmetric ``A = L D L^T`` of a complex matrix, or with
+// ``Hermitian`` ``hetrf``'s ``A = L D L^H``.  As the real wrappers: ``info > 0``
+// still completes the factorisation and is written.
+template <bool Hermitian, typename T>
 void ldl_factor_complex(const T* A, T* A_out, int* ipiv, int n, int* info_out) {
     std::vector<T> Ac(static_cast<std::size_t>(n) * n);
     to_col_major(A, Ac.data(), n, n);
@@ -963,10 +986,16 @@ void ldl_factor_complex(const T* A, T* A_out, int* ipiv, int n, int* info_out) {
     std::vector<i32> piv(static_cast<std::size_t>(n));
     T wkopt{};
     i32 N = n, lda = ld(n), info = 0, lwork = -1;
-    sytrf(&N, Ac.data(), &lda, piv.data(), &wkopt, &lwork, &info);
+    auto factor = [&](T* work, const i32* size) {
+        if constexpr (Hermitian)
+            hetrf(&N, Ac.data(), &lda, piv.data(), work, size, &info);
+        else
+            sytrf(&N, Ac.data(), &lda, piv.data(), work, size, &info);
+    };
+    factor(&wkopt, &lwork);
     lwork = static_cast<i32>(wkopt.real());
     std::vector<T> work(static_cast<std::size_t>(lwork));
-    sytrf(&N, Ac.data(), &lda, piv.data(), work.data(), &lwork, &info);
+    factor(work.data(), &lwork);
     *info_out = info;
     if (info >= 0) {
         from_col_major(Ac.data(), A_out, n, n);
@@ -998,12 +1027,22 @@ void lapack_lu_solve_c128(
 }
 
 void lapack_ldl_factor_c64(const Complex64* A, Complex64* A_out, int* ipiv, int n, int* info_out) {
-    ldl_factor_complex(A, A_out, ipiv, n, info_out);
+    ldl_factor_complex<false>(A, A_out, ipiv, n, info_out);
 }
 
 void lapack_ldl_factor_c128(
     const Complex128* A, Complex128* A_out, int* ipiv, int n, int* info_out) {
-    ldl_factor_complex(A, A_out, ipiv, n, info_out);
+    ldl_factor_complex<false>(A, A_out, ipiv, n, info_out);
+}
+
+void lapack_hermitian_ldl_factor_c64(
+    const Complex64* A, Complex64* A_out, int* ipiv, int n, int* info_out) {
+    ldl_factor_complex<true>(A, A_out, ipiv, n, info_out);
+}
+
+void lapack_hermitian_ldl_factor_c128(
+    const Complex128* A, Complex128* A_out, int* ipiv, int n, int* info_out) {
+    ldl_factor_complex<true>(A, A_out, ipiv, n, info_out);
 }
 
 }  // namespace lucid::backend::cpu

@@ -329,9 +329,10 @@ Storage GpuBackend::linalg_householder_product(const Storage& H,
     return Storage{gpu::upload_cpu_to_gpu(std::get<CpuStorage>(result), q_shape)};
 }
 
-std::vector<Storage> GpuBackend::linalg_ldl_factor(const Storage& a, const Shape& shape, Dtype dt) {
+std::vector<Storage>
+GpuBackend::linalg_ldl_factor(const Storage& a, const Shape& shape, Dtype dt, bool hermitian) {
     Storage a_cpu{gpu::download_gpu_to_cpu(std::get<GpuStorage>(a), shape)};
-    auto out = Dispatcher::for_device(Device::CPU).linalg_ldl_factor(a_cpu, shape, dt);
+    auto out = Dispatcher::for_device(Device::CPU).linalg_ldl_factor(a_cpu, shape, dt, hermitian);
     // Shapes mirror ldl_factor_op: LD keeps the input shape, pivots are
     // batch dims + n.  The MLX array must carry the batch dims too — it
     // holds only as many elements as its shape names, and every later

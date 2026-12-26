@@ -1248,7 +1248,7 @@ public:
     // pivots_i32, info_i32}: info is sytrf's own code per matrix (a singular
     // D is returned, not raised).
     virtual std::vector<Storage>
-    linalg_ldl_factor(const Storage& a, const Shape& shape, Dtype dt) = 0;
+    linalg_ldl_factor(const Storage& a, const Shape& shape, Dtype dt, bool hermitian) = 0;
 
     // Broadcasts `a` from src_shape to dst_shape following NumPy rules.
     virtual Storage

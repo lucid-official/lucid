@@ -1279,7 +1279,8 @@ public:
                                        Dtype dt) override;
 
     // ldl_factor: the CPU backend's ``sytrf``, uploaded (MLX has no LDLᵀ).
-    std::vector<Storage> linalg_ldl_factor(const Storage& a, const Shape& shape, Dtype dt) override;
+    std::vector<Storage>
+    linalg_ldl_factor(const Storage& a, const Shape& shape, Dtype dt, bool hermitian) override;
 
     // fold (col2im) — Metal-native via ``scatter_add_axis``.
     //

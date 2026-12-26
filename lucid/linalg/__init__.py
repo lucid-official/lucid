@@ -28,7 +28,11 @@ from lucid.linalg._operand_guard import (
     _require_square,
     _require_triangular_system,
 )
-from lucid.linalg._pivots import _bunch_kaufman_steps, _check_pivots
+from lucid.linalg._pivots import (
+    _check_pivots,
+    _replay_bunch_kaufman,
+    _solve_bunch_kaufman_d,
+)
 
 _la = _C_engine.linalg
 
@@ -2383,9 +2387,10 @@ def ldl_solve(LD: Tensor, pivots: Tensor, B: Tensor, *, hermitian: bool = False)
         Right-hand side of shape ``(*, n, k)``.  Its batch dimensions broadcast
         with those of ``LD``; a vector is refused.
     hermitian : bool, keyword-only, optional
-        If ``True``, treat ``LD`` as a Hermitian :math:`L D L^H`
-        factorisation.  For real inputs this is identical to ``False``.
-        Default ``False``.
+        If ``True``, ``LD`` is a Hermitian :math:`L D L^H` factorisation, as
+        :func:`ldl_factor` makes it for ``hermitian=True``; the triangular
+        sweeps use :math:`L^H` and each 2x2 block of :math:`D` is Hermitian.
+        For real inputs this is identical to ``False``.  Default ``False``.
 
     Returns
     -------
@@ -2432,7 +2437,6 @@ def ldl_solve(LD: Tensor, pivots: Tensor, B: Tensor, *, hermitian: bool = False)
     >>> ldl_solve(LD, piv, b)
     tensor([[1.], [1.]])
     """
-    del hermitian
     batch = _check_ldl_solve_operands(LD, pivots, B)
     n = int(LD.shape[-1])
     k = int(B.shape[-1])
@@ -2445,29 +2449,7 @@ def ldl_solve(LD: Tensor, pivots: Tensor, B: Tensor, *, hermitian: bool = False)
         list[list[int]], lucid.broadcast_to(pivots, (*batch, n)).reshape(-1, n).tolist()
     )
 
-    # Replay every matrix's interchanges on host indices, O(n) each:
-    #   order[i]    — the row of B the forward sweep sees at position i
-    #                 (B permuted by Pᵀ);
-    #   partner[i]  — the other row of i's 2x2 block of D, or i itself;
-    #   moves       — (columns, row, row) for each interchange that reaches
-    #                 earlier columns of L, as syconv swaps them.
-    orders: list[int] = []
-    partners: list[int] = []
-    moves: list[list[tuple[int, int, int]]] = []
-    for piv in piv_rows:
-        order = list(range(n))
-        partner = list(range(n))
-        moved: list[tuple[int, int, int]] = []
-        for start, size, other in _bunch_kaufman_steps(piv, n):
-            a = start + size - 1  # the row this step interchanged
-            order[a], order[other] = order[other], order[a]
-            if other != a and start > 0:
-                moved.append((start, a, other))
-            if size == 2:
-                partner[start], partner[start + 1] = start + 1, start
-        orders.extend(order)
-        partners.extend(partner)
-        moves.append(moved)
+    orders, partners, moves = _replay_bunch_kaufman(piv_rows, n)
 
     device = LD.device
     rows = lucid.arange(n, dtype=lucid.int64, device=device).unsqueeze(-1)
@@ -2477,7 +2459,11 @@ def ldl_solve(LD: Tensor, pivots: Tensor, B: Tensor, *, hermitian: bool = False)
     # to D, not L.  For row i that is LD[i, partner] + LD[partner, i], the
     # other term lying in the cleared upper triangle.
     paired = partner_col != rows
-    offdiag = lucid.gather(LD, -1, partner_col) + lucid.gather(LD.mT, -1, partner_col)
+    # ``LD.mT`` / ``LD.mH`` supplies the upper half of each block: ``D`` is
+    # symmetric, or Hermitian with its upper entry the conjugate.
+    conjugated = hermitian and LD.is_complex()
+    upper = LD.mH if conjugated else LD.mT
+    offdiag = lucid.gather(LD, -1, partner_col) + lucid.gather(upper, -1, partner_col)
     in_d = (rows.mT == partner_col) & (partner_col < rows)
     L = lucid.where(in_d, lucid.zeros_like(LD), lucid.tril(LD, -1))
     if any(moves):
@@ -2500,35 +2486,9 @@ def ldl_solve(LD: Tensor, pivots: Tensor, B: Tensor, *, hermitian: bool = False)
     inverse_index = lucid.argsort(order_index, dim=-2)
     Y = lucid.gather(B, -2, lucid.broadcast_to(order_index, (*batch, n, k)))
     Y = solve_triangular(L, Y, upper=False, unitriangular=True)
-    Y = _solve_bunch_kaufman_d(LD, offdiag, partner_col, paired, Y)
-    Y = solve_triangular(L.mT, Y, upper=True, unitriangular=True)
+    Y = _solve_bunch_kaufman_d(LD, offdiag, partner_col, paired, Y, conjugated)
+    Y = solve_triangular(L.mH if conjugated else L.mT, Y, upper=True, unitriangular=True)
     return lucid.gather(Y, -2, lucid.broadcast_to(inverse_index, (*batch, n, k)))
-
-
-def _solve_bunch_kaufman_d(
-    LD: Tensor, offdiag: Tensor, partner_col: Tensor, paired: Tensor, Y: Tensor
-) -> Tensor:
-    """``D⁻¹ Y`` for ``sytrf``'s block-diagonal ``D``, in closed form.
-
-    A 1×1 block divides.  A 2×2 block ``[[a, b], [b, c]]`` takes ``sytrs``'s
-    scaled inverse — every quantity divided by ``b`` first, so the
-    determinant ``ac - b²`` is never formed — and the formula is the same
-    for both rows of the block, written from that row's side::
-
-        z_i = ((d_o / b)(y_i / b) - y_o / b) / ((d_i / b)(d_o / b) - 1)
-
-    with ``o`` the row's partner.  O(n k), against a dense solve's O(n³).
-    The masked-out branch of each ``where`` is kept finite, so neither
-    leaks a NaN into the other's gradient.
-    """
-    k = int(Y.shape[-1])
-    d = LD.diagonal(dim1=-2, dim2=-1).unsqueeze(-1)  # (*, n, 1)
-    d_o = lucid.gather(d, -2, partner_col)
-    Y_o = lucid.gather(Y, -2, lucid.broadcast_to(partner_col, tuple(Y.shape[:-1]) + (k,)))
-    one = lucid.ones_like(d)
-    b = lucid.where(paired, offdiag, one)
-    blocks = ((d_o / b) * (Y / b) - Y_o / b) / lucid.where(paired, (d / b) * (d_o / b) - 1.0, one)
-    return lucid.where(paired, blocks, Y / lucid.where(paired, one, d))
 
 
 # ── linalg.diagonal — batched-view alias of lucid.diagonal ─────────────────

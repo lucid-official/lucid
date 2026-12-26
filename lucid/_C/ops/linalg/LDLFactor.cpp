@@ -11,7 +11,7 @@
 #include "_Detail.h"
 namespace lucid {
 
-std::vector<TensorImplPtr> ldl_factor_op(const TensorImplPtr& a) {
+std::vector<TensorImplPtr> ldl_factor_op(const TensorImplPtr& a, bool hermitian) {
     using namespace linalg_detail;
     Validator::input(a, "ldl_factor.a").non_null();
     linalg_detail::require_solver_dtype_or_complex(a->dtype(), "ldl_factor");
@@ -33,7 +33,7 @@ std::vector<TensorImplPtr> ldl_factor_op(const TensorImplPtr& a) {
 
     OpScopeFull scope{"ldl_factor", a->device(), a->dtype(), sh};
     auto out = backend::Dispatcher::for_device(a->device())
-                   .linalg_ldl_factor(a->storage(), sh, a->dtype());
+                   .linalg_ldl_factor(a->storage(), sh, a->dtype(), hermitian);
 
     auto ld = fresh(std::move(out[0]), sh, a->dtype(), a->device());
     auto piv = fresh(std::move(out[1]), empty_piv, Dtype::I32, a->device());

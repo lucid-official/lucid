@@ -124,14 +124,14 @@ void register_linalg(py::module_& m) {
     // ldl_factor: LDL^T factorisation for symmetric matrices + sytrf's info.
     m.def(
         "ldl_factor",
-        [](const TensorImplPtr& a) {
-            auto r = ldl_factor_op(a);
+        [](const TensorImplPtr& a, bool hermitian) {
+            auto r = ldl_factor_op(a, hermitian);
             return py::make_tuple(r[0], r[1], r[2]);
         },
-        py::arg("a"),
-        "LDL^T factorisation for symmetric matrices.\n"
+        py::arg("a"), py::arg("hermitian") = false,
+        "LDL^T factorisation for symmetric matrices (L D L^H for complex with hermitian).\n"
         "Returns (LD_packed, pivots, info): info is sytrf's int32 code per\n"
-        "matrix.  CPU: LAPACK ssytrf/dsytrf.  GPU: CPU fallback.");
+        "matrix.  CPU: LAPACK ?sytrf / ?hetrf.  GPU: CPU fallback.");
 }
 
 }  // namespace lucid::bindings

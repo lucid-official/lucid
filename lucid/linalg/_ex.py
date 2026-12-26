@@ -576,9 +576,9 @@ def ldl_factor(input: Tensor, *, hermitian: bool = False) -> tuple[Tensor, Tenso
     hermitian : bool, keyword-only, optional
         Whether a complex ``input`` is Hermitian rather than symmetric.  A real
         ``input`` is both, so either value factors it the same.  Default
-        ``False``, as the reference's.  ``True`` on a complex ``input`` raises
-        :class:`NotImplementedError`: it asks for the Hermitian
-        :math:`A = L D L^H` (LAPACK ``hetrf``), which the engine does not have.
+        ``False``, as the reference's.  ``True`` on a complex ``input`` factors
+        the Hermitian :math:`A = L D L^H` (LAPACK ``hetrf``), reading only the
+        lower triangle and taking the diagonal as real.
 
     Returns
     -------
@@ -597,7 +597,7 @@ def ldl_factor(input: Tensor, *, hermitian: bool = False) -> tuple[Tensor, Tenso
 
     Notes
     -----
-    Backed by LAPACK ``sytrf``.  Cost is :math:`O(n^3 / 3)`.  Pair
+    Backed by LAPACK ``sytrf`` (``hetrf`` for a Hermitian complex input).  Cost is :math:`O(n^3 / 3)`.  Pair
     with :func:`ldl_solve` for solving symmetric indefinite systems.
 
     ``sytrf`` writes the factor into the lower triangle and leaves the
@@ -652,8 +652,7 @@ def ldl_factor_ex(
     input : Tensor
         Symmetric / Hermitian matrix of shape ``(*, n, n)``.
     hermitian : bool, keyword-only, optional
-        As :func:`ldl_factor`, including its refusal of ``True`` on a complex
-        ``input``.  Default ``False``.
+        As :func:`ldl_factor`.  Default ``False``.
     check_errors : bool, keyword-only, optional
         If ``True``, raise :class:`LinAlgError` for the first failed matrix
         instead of reporting it through ``info``.
@@ -689,18 +688,11 @@ def _ldl_factor_ex(
     A: Tensor, *, check_errors: bool, op: str, hermitian: bool
 ) -> _LdlFactorExResult:
     """``(LD, pivots, info)``, ``info`` being ``sytrf``'s own code from the
-    kernel; ``check_errors`` raises for the first matrix it marks.  The
-    kernel is the symmetric ``A = L D Lᵀ``: for a real ``A`` that is also the
-    Hermitian one, so ``hermitian`` chooses nothing; for a complex ``A`` it
-    does, and only ``False`` has a kernel."""
+    kernel; ``check_errors`` raises for the first matrix it marks.  A complex
+    ``A`` is factored as symmetric ``L D Lᵀ`` or, with ``hermitian``, as
+    Hermitian ``L D Lᴴ``; a real one is both."""
     _require_square("linalg.ldl_factor_ex", A)
-    if hermitian and A.is_complex():
-        raise NotImplementedError(
-            f"{op}: hermitian=True on a complex matrix needs the Hermitian factorization "
-            "A = L D Lᴴ (LAPACK hetrf), which the engine does not have yet; "
-            "hermitian=False factors the complex symmetric A = L D Lᵀ"
-        )
-    ld_impl, piv_impl, info_impl = _la.ldl_factor(_unwrap(A))
+    ld_impl, piv_impl, info_impl = _la.ldl_factor(_unwrap(A), hermitian)
     LD, pivots, info = lucid.tril(_wrap(ld_impl)), _wrap(piv_impl), _wrap(info_impl)
     if check_errors:
         _raise_ex_failure(op, info, _zero_block_reason)

@@ -681,8 +681,9 @@ Storage CpuBackend::linalg_householder_product(const Storage& H,
     return Storage{CpuStorage{q_ptr, q_nb, dt}};
 }
 
-std::vector<Storage> CpuBackend::linalg_ldl_factor(const Storage& a, const Shape& shape, Dtype dt) {
-    return cpu::ldl_factor(std::get<CpuStorage>(a), shape, dt);
+std::vector<Storage>
+CpuBackend::linalg_ldl_factor(const Storage& a, const Shape& shape, Dtype dt, bool hermitian) {
+    return cpu::ldl_factor(std::get<CpuStorage>(a), shape, dt, hermitian);
 }
 
 Shape CpuBackend::reduced_norm_shape(const Shape& shape,

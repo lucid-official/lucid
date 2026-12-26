@@ -662,8 +662,9 @@ lapack_ldl_factor_f64(const double* A, double* A_out, int* ipiv, int n, int* inf
 // - ``lapack_lu_solve_c*``  : ``cgetrs_`` / ``zgetrs_``, ``B`` overwritten by
 //   $A^{-1} B$ for the packed factor of a square $A$.
 // - ``lapack_ldl_factor_c*``: ``csytrf_`` / ``zsytrf_``, the *symmetric*
-//   $A = L D L^{T}$ of the lower triangle (no conjugate: the Hermitian
-//   ``?hetrf`` factorisation is not wrapped).
+//   $A = L D L^{T}$ of the lower triangle (no conjugate).
+// - ``lapack_hermitian_ldl_factor_c*``: ``chetrf_`` / ``zhetrf_``, the
+//   Hermitian $A = L D L^{H}$ of the lower triangle.
 LUCID_INTERNAL void
 lapack_lu_factor_c64(const Complex64* A, int m, int n, Complex64* LU_out, int* ipiv_out, int* info);
 LUCID_INTERNAL void lapack_lu_factor_c128(
@@ -676,6 +677,10 @@ LUCID_INTERNAL void
 lapack_ldl_factor_c64(const Complex64* A, Complex64* A_out, int* ipiv, int n, int* info);
 LUCID_INTERNAL void
 lapack_ldl_factor_c128(const Complex128* A, Complex128* A_out, int* ipiv, int n, int* info);
+LUCID_INTERNAL void
+lapack_hermitian_ldl_factor_c64(const Complex64* A, Complex64* A_out, int* ipiv, int n, int* info);
+LUCID_INTERNAL void lapack_hermitian_ldl_factor_c128(
+    const Complex128* A, Complex128* A_out, int* ipiv, int n, int* info);
 
 // Single-precision row-major → column-major transpose (LAPACK ingress).
 //

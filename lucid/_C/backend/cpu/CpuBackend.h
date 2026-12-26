@@ -937,7 +937,8 @@ public:
 
     // ``{LD, pivots, info}`` — sytrf completes when D is singular, so its
     // ``info`` is returned, not raised (``LinalgFactor.h``).
-    std::vector<Storage> linalg_ldl_factor(const Storage& a, const Shape& shape, Dtype dt) override;
+    std::vector<Storage>
+    linalg_ldl_factor(const Storage& a, const Shape& shape, Dtype dt, bool hermitian) override;
 
     // fold (col2im): scatter-add (N, C*kH*kW, L) → (N, C, outH, outW)
     Storage nn_fold(const Storage& x,

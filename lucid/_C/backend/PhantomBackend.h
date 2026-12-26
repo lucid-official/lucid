@@ -528,7 +528,7 @@ public:
     linalg_householder_product(const Storage&, const Storage&, const Shape&, Dtype dt) override {
         return phantom(dt);
     }
-    std::vector<Storage> linalg_ldl_factor(const Storage&, const Shape&, Dtype dt) override {
+    std::vector<Storage> linalg_ldl_factor(const Storage&, const Shape&, Dtype dt, bool) override {
         return {phantom(dt), phantom(Dtype::I32), phantom(Dtype::I32)};
     }
     Storage broadcast(const Storage&, const Shape&, const Shape&, Dtype dt) override {

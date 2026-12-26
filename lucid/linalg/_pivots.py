@@ -118,3 +118,72 @@ def _bunch_kaufman_steps(piv: list[int], n: int) -> list[tuple[int, int, int]]:
         steps.append((k, 2, -p - 1))
         k += 2
     return steps
+
+
+def _replay_bunch_kaufman(
+    piv_rows: list[list[int]], n: int
+) -> tuple[list[int], list[int], list[list[tuple[int, int, int]]]]:
+    """Replay every matrix's ``sytrf`` interchanges on host indices, ``O(n)`` each.
+
+    Returns ``(orders, partners, moves)``, the first two concatenated over the
+    batch: ``order[i]`` is the row of ``B`` the forward sweep sees at position
+    ``i`` (``B`` permuted by ``Pᵀ``); ``partner[i]`` is the other row of ``i``'s
+    2x2 block of ``D``, or ``i`` itself; ``moves`` holds, per matrix,
+    ``(columns, row, row)`` for each interchange that reaches earlier columns
+    of ``L``, as ``syconv`` swaps them.
+    """
+    orders: list[int] = []
+    partners: list[int] = []
+    moves: list[list[tuple[int, int, int]]] = []
+    for piv in piv_rows:
+        order = list(range(n))
+        partner = list(range(n))
+        moved: list[tuple[int, int, int]] = []
+        for start, size, other in _bunch_kaufman_steps(piv, n):
+            a = start + size - 1  # the row this step interchanged
+            order[a], order[other] = order[other], order[a]
+            if other != a and start > 0:
+                moved.append((start, a, other))
+            if size == 2:
+                partner[start], partner[start + 1] = start + 1, start
+        orders.extend(order)
+        partners.extend(partner)
+        moves.append(moved)
+    return orders, partners, moves
+
+
+def _solve_bunch_kaufman_d(
+    LD: Tensor,
+    offdiag: Tensor,
+    partner_col: Tensor,
+    paired: Tensor,
+    Y: Tensor,
+    conjugated: bool,
+) -> Tensor:
+    """``D⁻¹ Y`` for ``sytrf``'s block-diagonal ``D``, in closed form.
+
+    A 1×1 block divides.  A 2×2 block ``[[a, b'], [b, c]]`` (``b' = b``, or
+    ``conj(b)`` when ``conjugated``) takes ``sytrs``'s scaled inverse — every
+    quantity divided by an off-diagonal entry first, so the determinant
+    ``ac - b b'`` is never formed — and the formula is the same for both rows
+    of the block, written from that row's side::
+
+        z_i = ((d_o / b_oi)(y_i / b_io) - y_o / b_oi)
+              / ((d_i / b_io)(d_o / b_oi) - 1)
+
+    with ``o`` the row's partner and ``b_io`` the entry of row ``i``, column
+    ``o``.  O(n k), against a dense solve's O(n³).
+    The masked-out branch of each ``where`` is kept finite, so neither
+    leaks a NaN into the other's gradient.
+    """
+    k = int(Y.shape[-1])
+    d = LD.diagonal(dim1=-2, dim2=-1).unsqueeze(-1)  # (*, n, 1)
+    d_o = lucid.gather(d, -2, partner_col)
+    Y_o = lucid.gather(Y, -2, lucid.broadcast_to(partner_col, tuple(Y.shape[:-1]) + (k,)))
+    one = lucid.ones_like(d)
+    b = lucid.where(paired, offdiag, one)  # D[i, o]
+    mirrored = b.conj() if conjugated else b  # D[o, i]
+    blocks = ((d_o / mirrored) * (Y / b) - Y_o / mirrored) / lucid.where(
+        paired, (d / b) * (d_o / mirrored) - 1.0, one
+    )
+    return lucid.where(paired, blocks, Y / lucid.where(paired, one, d))

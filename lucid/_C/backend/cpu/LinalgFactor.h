@@ -89,9 +89,12 @@ inline std::vector<Storage> lu_factor(const CpuStorage& a, const Shape& shape, D
     ErrorBuilder("cpu_backend::linalg_lu_factor").not_implemented("only F32/F64/complex supported");
 }
 
-// ``sytrf`` of every (n, n) matrix: ``{LD, pivots (batch, n), info}``.  The
-// complex dtypes are the *symmetric* ``A = L D L^T`` (``csytrf`` / ``zsytrf``).
-inline std::vector<Storage> ldl_factor(const CpuStorage& a, const Shape& shape, Dtype dt) {
+// ``sytrf`` of every (n, n) matrix: ``{LD, pivots (batch, n), info}``.  A
+// complex dtype is the *symmetric* ``A = L D L^T`` (``csytrf`` / ``zsytrf``), or
+// with ``hermitian`` the ``A = L D L^H`` of ``chetrf`` / ``zhetrf``.  For a real
+// dtype the two are one and the same, so ``hermitian`` chooses nothing there.
+inline std::vector<Storage>
+ldl_factor(const CpuStorage& a, const Shape& shape, Dtype dt, bool hermitian) {
     const int n = static_cast<int>(shape[shape.size() - 1]);
     auto run = [&](auto tag, auto sytrf) {
         using T = decltype(tag);
@@ -104,9 +107,11 @@ inline std::vector<Storage> ldl_factor(const CpuStorage& a, const Shape& shape, 
     if (dt == Dtype::F64)
         return run(double{}, lapack_ldl_factor_f64);
     if (dt == Dtype::C64)
-        return run(Complex64{}, lapack_ldl_factor_c64);
+        return run(Complex64{},
+                   hermitian ? lapack_hermitian_ldl_factor_c64 : lapack_ldl_factor_c64);
     if (dt == Dtype::C128)
-        return run(Complex128{}, lapack_ldl_factor_c128);
+        return run(Complex128{},
+                   hermitian ? lapack_hermitian_ldl_factor_c128 : lapack_ldl_factor_c128);
     ErrorBuilder("cpu_backend::linalg_ldl_factor")
         .not_implemented("only F32/F64/complex supported");
 }

@@ -16,8 +16,8 @@
 // to the CPU kernel because MLX does not expose ``*sytrf`` natively.
 //
 // A complex input is factored as a complex *symmetric* matrix,
-// $A = L D L^\top$ with no conjugation.  The Hermitian $A = L D L^H$
-// (``*hetrf``) has no kernel here: the op takes no ``hermitian`` flag.
+// $A = L D L^\top$ with no conjugation, or with ``hermitian`` as the Hermitian
+// $A = L D L^H$ (``chetrf`` / ``zhetrf``).  A real input is both.
 //
 // Output packing follows the LAPACK convention:
 // - The packed factor matrix has the same shape as the input ``(..., N, N)``.
@@ -65,6 +65,8 @@ namespace lucid {
 //     Square symmetric matrix of shape ``(..., N, N)`` with dtype ``F32``,
 //     ``F64``, ``C64`` or ``C128``.  The matrix need not be positive definite;
 //     only the lower triangle is read.
+// hermitian : bool
+//     Whether a complex ``a`` is Hermitian rather than symmetric.
 //
 // Returns
 // -------
@@ -116,6 +118,6 @@ namespace lucid {
 // --------
 // - ``cholesky_op`` — cheaper alternative when $A$ is SPD.
 // - ``solve_triangular_op`` — building block for ``ldl_solve``.
-LUCID_API std::vector<TensorImplPtr> ldl_factor_op(const TensorImplPtr& a);
+LUCID_API std::vector<TensorImplPtr> ldl_factor_op(const TensorImplPtr& a, bool hermitian);
 
 }  // namespace lucid

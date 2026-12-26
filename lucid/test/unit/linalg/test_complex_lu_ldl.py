@@ -20,12 +20,11 @@ only; MLX has no ``complex128``):
 * the boundaries: empty matrices, a transposed view, a batch with a broadcast right-hand
   side, a singular matrix reported through ``info``.
 
-The Hermitian ``ldl_factor(hermitian=True)`` of a complex matrix needs ``?hetrf``, which the
-engine does not have; it is refused by name, and a complex ``LD`` has no derivative (the
-reference defines none for any dtype), which its backward says.
+``hermitian=True`` on a complex matrix is the Hermitian ``A = L D Lᴴ`` (``?hetrf``, LCD-1131),
+with ``ldl_solve`` sweeping ``Lᴴ`` and reading each 2x2 block of ``D`` as Hermitian.  A complex
+``LD`` has no derivative (the reference defines none for any dtype), which its backward says.
 """
 
-from collections.abc import Callable
 from types import ModuleType
 from typing import Any
 
@@ -516,16 +515,127 @@ def test_ldl_solve_gradient_of_the_right_hand_side_is_the_adjoint_solve(
     _close(got, np.linalg.solve(a.conj().T, w), name, scale=100)
 
 
+def _hermitian(
+    n: int, seed: int, name: str, *, zero_diagonal: bool = False, batch: tuple[int, ...] = ()
+) -> np.ndarray:
+    """A complex *Hermitian* matrix, ``A == A.conj().T``, with a real diagonal."""
+    a = _rand((*batch, n, n), seed, name)
+    a = a + np.swapaxes(a, -1, -2).conj()
+    if zero_diagonal:  # no 1x1 pivot to take: Bunch-Kaufman opens 2x2 blocks
+        a = a - np.eye(n) * np.diagonal(a, axis1=-2, axis2=-1)[..., None]
+    return a
+
+
+def _rebuild_hermitian(ld: np.ndarray, piv: np.ndarray) -> np.ndarray:
+    """``M D Mᴴ`` of one packed ``hetrf`` factor: ``M = P₁L₁ P₂L₂ ⋯``, step by step."""
+    n = ld.shape[-1]
+    m = np.eye(n, dtype=np.complex128)
+    d = np.zeros((n, n), dtype=np.complex128)
+    k = 0
+    while k < n:
+        size = 1 if piv[k] > 0 else 2
+        row = k + size - 1
+        other = abs(int(piv[k])) - 1
+        p = np.eye(n)
+        p[[row, other]] = p[[other, row]]
+        step = np.eye(n, dtype=np.complex128)
+        step[k + size :, k : k + size] = ld[k + size :, k : k + size]
+        m = m @ p @ step
+        d[k, k] = ld[k, k].real
+        if size == 2:
+            d[k + 1, k + 1] = ld[k + 1, k + 1].real
+            d[k + 1, k] = ld[k + 1, k]
+            d[k, k + 1] = np.conj(ld[k + 1, k])
+        k += size
+    return m @ d @ m.conj().T
+
+
 @pytest.mark.parametrize(("device", "dtype"), _PLACEMENTS)
-@pytest.mark.parametrize("op", [LA.ldl_factor, LA.ldl_factor_ex], ids=["ldl_factor", "_ex"])
-def test_hermitian_complex_is_refused_by_name(
-    op: Callable[..., Any], device: str, dtype: lucid.dtype
-):
-    """``hermitian=True`` on a complex matrix asks for ``A = L D Lᴴ`` (``hetrf``), which the
-    kernel is not: refused for what is missing, not as a dtype it does take."""
-    a = _t(lucid, _symmetric(3, 71, _name(dtype)), _name(dtype), device)
-    with pytest.raises(NotImplementedError, match="Hermitian factorization"):
-        op(a, hermitian=True)
+@pytest.mark.parametrize(("case", "kw"), _LDL_CASES, ids=[c[0] for c in _LDL_CASES])
+def test_hermitian_ldl_factor_gives_back_the_matrix_and_solves(
+    case: str, kw: dict[str, Any], device: str, dtype: lucid.dtype
+) -> None:
+    name = _name(dtype)
+    a = _hermitian(seed=81 + kw["n"], name=name, **kw)
+    b = _rand((kw["n"], 3), 82, name)
+    ld, piv = LA.ldl_factor(_t(lucid, a, name, device), hermitian=True)
+    assert ld.dtype == dtype and piv.dtype == lucid.int32
+    if kw.get("zero_diagonal"):
+        assert (_numpy(piv) < 0).any()
+    _close(_rebuild_hermitian(_numpy(ld), _numpy(piv)), a, name, scale=10)
+    x = LA.ldl_solve(ld, piv, _t(lucid, b, name, device), hermitian=True)
+    assert x.dtype == dtype
+    _close(x, np.linalg.solve(a, b), name, scale=100)
+
+
+@pytest.mark.parametrize(("device", "dtype"), _PLACEMENTS)
+def test_hermitian_ldl_reads_the_lower_triangle_and_a_real_diagonal(
+    device: str, dtype: lucid.dtype
+) -> None:
+    """The upper triangle and the diagonal's imaginary parts are not part of a Hermitian matrix."""
+    name = _name(dtype)
+    a = _hermitian(4, 83, name)
+    junk = a + np.triu(_rand((4, 4), 84, name), 1) + 1j * np.eye(4)
+    b = _rand((4, 2), 85, name)
+    ld, piv = LA.ldl_factor(_t(lucid, junk, name, device), hermitian=True)
+    x = LA.ldl_solve(ld, piv, _t(lucid, b, name, device), hermitian=True)
+    _close(x, np.linalg.solve(a, b), name, scale=100)
+
+
+@pytest.mark.parametrize(("device", "dtype"), _PLACEMENTS)
+def test_hermitian_ldl_solves_a_batch_with_mixed_pivots(device: str, dtype: lucid.dtype) -> None:
+    name = _name(dtype)
+    a = np.stack([_hermitian(4, 86, name), _hermitian(4, 87, name, zero_diagonal=True)])
+    b = _rand((4, 2), 88, name)
+    ld, piv = LA.ldl_factor(_t(lucid, a, name, device), hermitian=True)
+    x = LA.ldl_solve(ld, piv, _t(lucid, b, name, device), hermitian=True)
+    _close(x, np.linalg.solve(a, np.broadcast_to(b, (2, 4, 2))), name, scale=100)
+
+
+@pytest.mark.parametrize(("device", "dtype"), _PLACEMENTS)
+def test_hermitian_ldl_solve_gradient_of_the_right_hand_side_is_the_adjoint_solve(
+    device: str, dtype: lucid.dtype
+) -> None:
+    """``A`` is Hermitian, so ``dB = A⁻ᴴ G = A⁻¹ G``."""
+    name = _name(dtype)
+    a = _hermitian(4, 89, name, zero_diagonal=True)
+    b, w = _rand((4, 2), 90, name), _rand((4, 2), 91, name)
+    ld, piv = LA.ldl_factor(_t(lucid, a, name, device), hermitian=True)
+    bb = _t(lucid, b, name, device, grad=True)
+    out = LA.ldl_solve(ld, piv, bb, hermitian=True)
+    (got,) = lucid.autograd.grad(_loss(lucid, out, w, name, device), [bb])
+    _close(got, np.linalg.solve(a, w), name, scale=100)
+
+
+@pytest.mark.parity
+@pytest.mark.parametrize(("device", "dtype"), _PLACEMENTS)
+@pytest.mark.parametrize(("case", "kw"), _LDL_CASES, ids=[c[0] for c in _LDL_CASES])
+def test_hermitian_ldl_matches_the_reference(
+    ref: ModuleType, case: str, kw: dict[str, Any], device: str, dtype: lucid.dtype
+) -> None:
+    name = _name(dtype)
+    a = _hermitian(seed=93 + kw["n"], name=name, **kw)
+    b = _rand((kw["n"], 2), 94, name)
+    ld, piv, info = LA.ldl_factor_ex(_t(lucid, a, name, device), hermitian=True)
+    want_ld, want_piv, want_info = ref.linalg.ldl_factor_ex(_t(ref, a, name, device), hermitian=True)
+    _close(ld, np.tril(_numpy(want_ld)), name, scale=10)
+    assert piv.tolist() == want_piv.tolist()
+    assert info.tolist() == want_info.tolist()
+    got = LA.ldl_solve(ld, piv, _t(lucid, b, name, device), hermitian=True)
+    rld, rpiv = ref.linalg.ldl_factor(_t(ref, a, name, device), hermitian=True)
+    want = ref.linalg.ldl_solve(rld, rpiv, _t(ref, b, name, device), hermitian=True)
+    _close(got, _numpy(want), name, scale=100)
+
+
+@pytest.mark.parametrize(("device", "dtype"), _PLACEMENTS)
+def test_a_singular_hermitian_matrix_is_reported_through_info(
+    device: str, dtype: lucid.dtype
+) -> None:
+    zero = lucid.zeros(3, 3, dtype=dtype, device=device)
+    _, _, info = LA.ldl_factor_ex(zero, hermitian=True)
+    assert int(info) > 0
+    with pytest.raises(LA.LinAlgError):
+        LA.ldl_factor(zero, hermitian=True)
 
 
 @pytest.mark.parametrize("hermitian", [False, True])
@@ -537,12 +647,15 @@ def test_a_real_matrix_is_factored_either_way(hermitian: bool, device: str) -> N
 
 
 @pytest.mark.parametrize(("device", "dtype"), _PLACEMENTS)
-def test_a_complex_ldl_factor_has_no_derivative_and_says_so(device: str, dtype: lucid.dtype):
+@pytest.mark.parametrize("hermitian", [False, True])
+def test_a_complex_ldl_factor_has_no_derivative_and_says_so(
+    hermitian: bool, device: str, dtype: lucid.dtype
+):
     """The reference defines none, for any dtype.  The factor stays attached to ``A`` — a
     detached one would train nothing without a word — and its backward refuses."""
     name = _name(dtype)
     a = _t(lucid, _symmetric(3, 72, name), name, device, grad=True)
-    ld, _ = LA.ldl_factor(a)
+    ld, _ = LA.ldl_factor(a, hermitian=hermitian)
     assert ld.requires_grad
     with pytest.raises(NotImplementedError, match="no derivative"):
         lucid.real(ld).sum().backward()

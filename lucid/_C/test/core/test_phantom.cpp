@@ -108,8 +108,8 @@ TEST(PhantomBackendTest, AnIndexIsAnIntegerWhateverItIndexes) {
     const auto pooled = be.max_pool_nd_forward(x, shape, shape, {}, Dtype::F32);
     EXPECT_EQ(storage_dtype(pooled[0]), Dtype::F32);
     EXPECT_EQ(storage_dtype(pooled[1]), Dtype::I32);
-    for (const auto& factors :
-         {be.linalg_lu_factor(x, shape, Dtype::F32), be.linalg_ldl_factor(x, shape, Dtype::F32)}) {
+    for (const auto& factors : {be.linalg_lu_factor(x, shape, Dtype::F32),
+                                be.linalg_ldl_factor(x, shape, Dtype::F32, false)}) {
         EXPECT_EQ(storage_dtype(factors[0]), Dtype::F32);
         EXPECT_EQ(storage_dtype(factors[1]), Dtype::I32);
         EXPECT_EQ(storage_dtype(factors[2]), Dtype::I32);
