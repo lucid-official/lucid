@@ -218,6 +218,10 @@ sys.exit(0 if ref_module() and zoo_module() else 1)
     stage "Dead model-config fields" "$PYTHON_BIN" tools/check_dead_config_fields.py
     stage "H4 numpy guard (sanctioned bridge files only)" "$PYTHON_BIN" tools/check_numpy_h4.py
 
+    # Every rule's check, on a seeded violation: one that stays green, or a level that
+    # does not run the tool it claims, fails here (about 100 s).
+    stage "Rule audit" "$PYTHON_BIN" -m tools.rules audit
+
     # ── The symbol x axis sweep ──────────────────────────────────────────────
     #
     # 1,512 symbols against 33 contract axes, plus the self-check that asks

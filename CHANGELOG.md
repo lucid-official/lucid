@@ -107,6 +107,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Set `LUCID_STRICT_INDEX=1` to make an out-of-range index raise `IndexError` on Metal as it does on the CPU, including in the Python-side index checks; compiled calls that index run eagerly under it. The default behaviour on Metal is unchanged (LCD-892, LCD-991).
 
+- run the rule audit in CI and read H3 forwards (LCD-1271)
+
 ### Changed
 
 - **Behaviour change:** the MeanFlow package moved from `lucid.models.generative.mean_flow` to `lucid.models.generative.meanflow`, and its registry `family` is `"meanflow"`. The factories (`mean_flow_base_2` and the others), `model_type` and the weight names are unchanged, so saved configurations and weights still load.

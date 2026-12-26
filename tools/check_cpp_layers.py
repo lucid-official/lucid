@@ -81,6 +81,14 @@ Enforces the C++ architecture invariants documented in ``obsidian/DEVELOPMENT.md
     number of sites and the reason; one more site, or one fewer, fails
     (LCD-1077).  ``test/`` is not read.
 
+12. ``host-buffer``:
+    Hard Rule H3 read forwards: CPU work runs in ``backend/cpu`` on Accelerate.
+    A layer above it (``ops``, ``kernel``, ``autograd``, ``nn``, ``optim``,
+    ``random``) that casts raw bytes to an element type (``reinterpret_cast<const
+    T*>``) is about to compute on the host itself, so each such file is on
+    ``_HOST_BUFFER_OWNERS`` with what it reads or computes there.  A new file is a
+    violation: put the kernel in ``backend/cpu``, or give the reason.
+
 Existing legacy violations are recorded in ``_ALLOWLIST`` with a date and issue
 citation. The allow-list is a strict ratchet: any new violation OR any stale
 allow-list entry whose violation has been resolved causes the check to fail.
@@ -290,6 +298,38 @@ _HAND_BUILT: dict[str, tuple[int, str]] = {
 # One entry per site, the size the rule registry holds to its ceiling.
 _HAND_BUILT_SITES = tuple(path for path, (sites, _) in _HAND_BUILT.items() for _ in range(sites))
 
+_HOST_BUFFER_DATE = "2026-12-27"
+_HOST_BUFFER_CAST = "reinterpret_cast"
+# Files above the backends that read a host buffer as elements (invariant 12, LCD-1271).
+_HOST_BUFFER_OWNERS: dict[str, str] = {
+    "autograd/Helpers.cpp": "sums gradients in place for types vDSP has no add for",
+    "kernel/BinaryKernel.h": "reads a 0-d operand's value; copies runs of a broadcast",
+    "kernel/primitives/BatchedMatmul.h": "hands typed pointers to the BLAS wrappers",
+    "nn/Embedding.cpp": "reads bag indices and offsets, whose values shape the result",
+    "nn/Interpolate.cpp": "builds the resampling matrix from the two sizes",
+    "ops/bfunc/Tensordot.cpp": "hands typed pointers to the BLAS wrappers",
+    "ops/bfunc/_Opmath.h": "reads a 0-d operand's value",
+    "ops/composite/Search.cpp": "binary search, which Accelerate does not have",
+    "ops/diffeq/BroydenProbe.cpp": "reads 0-d solver results to choose the next step",
+    "ops/diffeq/RkCombine.cpp": "hands typed pointers to the backend's vector kernels",
+    "ops/diffeq/RkErrorNorm.cpp": "error norm in double through the backend's vector kernels",
+    "ops/fft/_Detail.h": "hands typed pointers to the vDSP plans; widens float16 input",
+    "ops/gfunc/Gfunc.cpp": "writes arange / linspace / logspace values from their formula",
+    "ops/linalg/Det.cpp": "reads one flag to choose a formula",
+    "ops/ufunc/Reductions.cpp": "integer and bool products, which vDSP does not have",
+    "ops/ufunc/Scan.cpp": "gradient of a running extremum, a scan with a carried index",
+    "ops/utils/Histogram.cpp": "counts into bins, a data-dependent scatter",
+    "ops/utils/InplaceGraph.cpp": "scatter-add of a view's gradient along two index lists",
+    "ops/utils/Nextafter.cpp": "steps the bits of a float, which Accelerate does not have",
+    "ops/utils/Sort.cpp": "unique: the output's length depends on the data",
+    "optim/_OptimDetail.h": "hands typed pointers to the backend's vector kernels",
+    "random/Random.cpp": "scales the two parts of a complex128 normal draw",
+}
+_ALLOWLIST |= {
+    (path, "host-buffer", _HOST_BUFFER_CAST): (_HOST_BUFFER_DATE, reason)
+    for path, reason in _HOST_BUFFER_OWNERS.items()
+}
+
 
 @dataclass(frozen=True)
 class Violation:
@@ -369,6 +409,13 @@ _MLX_HEADERS = ("mlx/",)
 _ACCELERATE_NAME = re.compile(
     r"\b(?:vDSP_\w+|vDSP(?=\s*::)|vForce(?=\s*::)|vv[a-z][a-z0-9]*(?=\s*\()"
     r"|BNNS\w+|bnns_\w+|vImage\w+|catlas_\w+)"
+)
+# Layers above the backends, and a cast of raw bytes to elements (not to bytes or to an object).
+_ABOVE_BACKENDS = ("ops/", "kernel/", "autograd/", "nn/", "optim/", "random/")
+_ELEMENT_CAST = re.compile(
+    r"\breinterpret_cast\s*<\s*(?:const\s+)?"
+    r"(?:T|float|double|bool|(?:std::)?u?int\d+_t|std::complex\s*<\s*\w+\s*>)"
+    r"\s*(?:const\s*)?\*\s*>"
 )
 _ACCELERATE_HEADERS = ("Accelerate/", "vecLib/", "vDSP", "vForce", "BNNS")
 _HAND_BUILT_RESULT = re.compile(
@@ -713,8 +760,26 @@ def _check_hand_built_result(rel_posix: str, code: str) -> list[Violation]:
     ]
 
 
+def _check_host_buffer(rel_posix: str, code: str) -> list[Violation]:
+    """One violation per file: what is listed is that the file computes on the host at all."""
+    cast = _ELEMENT_CAST.search(code) if rel_posix.startswith(_ABOVE_BACKENDS) else None
+    if cast is None:
+        return []
+    return [
+        Violation(
+            rel_posix,
+            _line_of(code, cast.start()),
+            "host-buffer",
+            _HOST_BUFFER_CAST,
+            f"'{cast.group(0)}' reads a host buffer as elements above the backends (Hard Rule "
+            "H3): put the CPU kernel in backend/cpu on Accelerate, or list the file in "
+            "_HOST_BUFFER_OWNERS with the reason",
+        )
+    ]
+
+
 def scan_file(path: Path, engine: Path = ENGINE) -> list[Violation]:
-    """Scan a single C++/ObjC++ file under ``engine`` for all 11 invariants."""
+    """Scan a single C++/ObjC++ file under ``engine`` for all 12 invariants."""
     rel_posix = path.resolve().relative_to(engine.resolve()).as_posix()
     raw = path.read_text(encoding="utf-8", errors="replace")
     code = strip_code(raw)
@@ -730,6 +795,7 @@ def scan_file(path: Path, engine: Path = ENGINE) -> list[Violation]:
     violations.extend(_check_tls_setters(rel_posix, code))
     violations.extend(_check_backend_framework(rel_posix, raw, code))
     violations.extend(_check_hand_built_result(rel_posix, code))
+    violations.extend(_check_host_buffer(rel_posix, code))
     return violations
 
 
@@ -814,7 +880,7 @@ def check(
 
     print(
         f"[check_cpp_layers] all C++ layer rules OK "
-        f"(11 invariants checked, {len(allowed_hits)} legacy site(s) on _ALLOWLIST)"
+        f"(12 invariants checked, {len(allowed_hits)} listed site(s) on _ALLOWLIST)"
     )
     return 0
 

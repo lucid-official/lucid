@@ -3,7 +3,7 @@
 Verifies that:
 1. The current ``lucid/_C/`` tree passes with 0 new violations and 0 stale
    ``_ALLOWLIST`` entries.
-2. Injecting each of the 11 violation classes (upward ``#include``, unauthorized
+2. Injecting each of the 12 violation classes (upward ``#include``, unauthorized
    ``extern ... _op(``, ``cblas_`` outside ``Blas.cpp``, LAPACK symbol outside
    ``Lapack.cpp``, ``cpu::lapack_`` in ``backend/gpu``, ``goto``, a hand-built
    wanted-gradient mask, an MLX ``compile`` outside ``ShapelessFused.h``, and
@@ -268,6 +268,25 @@ def test_real_engine_tree_passes() -> None:
             "auto* t = new ::lucid::TensorImpl(s, shape, dt, dev, false);\n",
             "hand-built-result",
             "TensorImpl",
+        ),
+        # 12. Rule H3 read forwards: host compute above the backends
+        (
+            "ops/ufunc/BadLoop.cpp",
+            "void f(std::byte* p) { reinterpret_cast<float*>(p)[0] = 0; }\n",
+            "host-buffer",
+            "reinterpret_cast",
+        ),
+        (
+            "kernel/BadTemplate.h",
+            "template <typename T> T g(const void* p) { return *reinterpret_cast<const T*>(p); }\n",
+            "host-buffer",
+            "reinterpret_cast",
+        ),
+        (
+            "nn/BadComplex.cpp",
+            "auto* z(void* p) { return reinterpret_cast<std::complex<double>*>(p); }\n",
+            "host-buffer",
+            "reinterpret_cast",
         ),
     ],
 )

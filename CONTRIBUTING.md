@@ -261,6 +261,8 @@ import lucid._C.engine as _ce
 
 Never mix backends. The two permitted exceptions are `lucid.linalg` (MLX on CPU stream) and ops with data-dependent output shapes (CPU round-trip). Every other case must use the canonical backend for its stream.
 
+A CPU kernel lives in `lucid/_C/backend/cpu`. A file above the backends that reads a host buffer as elements (`reinterpret_cast<const T*>`) needs an entry with its reason in `_HOST_BUFFER_OWNERS` (`tools/check_cpp_layers.py`).
+
 ### H4 — No external library imports inside Lucid internals
 
 Lucid is a standalone framework. The only dependencies permitted inside `lucid/` are the C++ engine and the Python standard library. **`numpy`, `scipy`, and any other third-party package are forbidden** in all compute paths:
