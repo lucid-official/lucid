@@ -197,6 +197,174 @@ nodes = [
     "lucid/test/unit/test_check_cpp_layers.py::test_canonical_owner_files_and_downward_includes_are_allowed",
 ]
 
+# The DAG and the forward declarations that would hide a way around it.
+[[rule]]
+id = "E-LAYERS"
+statement = """
+C++ follows the layer DAG: no #include from a higher or peer layer, none between the two
+backends, and no forward-declared *_op outside autograd/GraphOps.h."""
+why = "An upward call ties layers into one unit that cannot be built, read or tested apart."
+scope = ["lucid/_C/**"]
+doc = "engine"
+gap = """
+It reads #include lines and declarations as text. A call through a function pointer, a registry \
+or a macro passes, as does an include path that resolves to no file of the engine."""
+enforce = [
+    { level = "commit", check = "cpp-layers" },
+    { level = "push", check = "cpp-layers" },
+    { level = "test", check = "test-cpp-layers" },
+]
+allowlist = { source = "tools.check_cpp_layers:_ALLOWLIST", ceiling = 23 }
+
+[[rule.control]]
+kind = "seed"
+check = ["cpp-layers"]
+tree = ["lucid/_C"]
+path = "lucid/_C/core/_Seed.cpp"
+clean = "#include \"../api.h\"\n"
+text = "#include \"../ops/bfunc/Add.h\"\n"
+expect = '_Seed\.cpp:1: \[upward-include\]'
+
+[[rule.control]]
+kind = "seed"
+check = ["cpp-layers"]
+tree = ["lucid/_C"]
+path = "lucid/_C/ops/_Seed.cpp"
+clean = "TensorImplPtr f_op(const TensorImplPtr& a);\n"
+text = "extern TensorImplPtr f_op(const TensorImplPtr& a);\n"
+expect = '_Seed\.cpp:1: \[extern-op\]'
+
+[[rule.control]]
+kind = "pytest"
+check = ["test-cpp-layers"]
+nodes = [
+    "lucid/test/unit/test_check_cpp_layers.py::test_injected_violation_is_reported",
+    "lucid/test/unit/test_check_cpp_layers.py::test_canonical_owner_files_and_downward_includes_are_allowed",
+]
+
+# One file per Accelerate library, and no LAPACK on the GPU side.
+[[rule]]
+id = "E-BLAS-OWNER"
+statement = """
+cblas_ is called in backend/cpu/Blas.cpp only and LAPACK symbols in backend/cpu/Lapack.cpp only;
+backend/gpu reaches linear algebra through the CPU dispatcher, not cpu::lapack_."""
+why = "Index width, layout and error handling of each library are settled in one place."
+scope = ["lucid/_C/**"]
+doc = "engine"
+gap = """
+A list of names: a LAPACK routine outside the families the pattern spells, or one reached \
+through a macro or a function pointer, passes."""
+enforce = [
+    { level = "commit", check = "cpp-layers" },
+    { level = "push", check = "cpp-layers" },
+    { level = "test", check = "test-cpp-layers" },
+]
+
+[[rule.control]]
+kind = "seed"
+check = ["cpp-layers"]
+tree = ["lucid/_C"]
+path = "lucid/_C/backend/cpu/_Seed.cpp"
+clean = "void f() {} /* cblas_sgemm */\n"
+text = "void f() { cblas_sscal(1, 2.0f, nullptr, 1); }\n"
+expect = '_Seed\.cpp:1: \[cblas-outside-blas\]'
+
+[[rule.control]]
+kind = "seed"
+check = ["cpp-layers"]
+tree = ["lucid/_C"]
+path = "lucid/_C/ops/_Seed.cpp"
+clean = "void f() {} /* sgetrf_ */\n"
+text = "void f() { sgetrf_(0, 0, 0, 0, 0, 0); }\n"
+expect = '_Seed\.cpp:1: \[lapack-outside-lapack\]'
+
+[[rule.control]]
+kind = "seed"
+check = ["cpp-layers"]
+tree = ["lucid/_C"]
+path = "lucid/_C/backend/gpu/_Seed.cpp"
+clean = "void f() {} /* cpu::lapack_inv_f32 */\n"
+text = "void f() { cpu::lapack_inv_f32(); }\n"
+expect = '_Seed\.cpp:1: \[gpu-cpu-lapack\]'
+
+[[rule.control]]
+kind = "pytest"
+check = ["test-cpp-layers"]
+nodes = [
+    "lucid/test/unit/test_check_cpp_layers.py::test_injected_violation_is_reported",
+    "lucid/test/unit/test_check_cpp_layers.py::test_canonical_owner_files_and_downward_includes_are_allowed",
+]
+
+# LCD-1062: MLX's shapeless trace gives an empty broadcast one element.
+[[rule]]
+id = "E-MLX-COMPILE"
+statement = """
+MLX's compile is called in backend/gpu/ShapelessFused.h only; a fused composite is built through
+gpu::ShapelessFused."""
+why = "A shapeless trace gives an empty broadcast one element, so a result that should be empty is not."
+scope = ["lucid/_C/**"]
+doc = "engine"
+gap = """
+A name-based scan: compile taken as a function pointer under another name, or a call written by \
+a macro, passes."""
+enforce = [
+    { level = "commit", check = "cpp-layers" },
+    { level = "push", check = "cpp-layers" },
+    { level = "test", check = "test-cpp-layers" },
+]
+
+[[rule.control]]
+kind = "seed"
+check = ["cpp-layers"]
+tree = ["lucid/_C"]
+path = "lucid/_C/backend/gpu/_Seed.cpp"
+clean = "void f() { x.compile(1); } /* mx::compile */\n"
+text = "void f() { auto g = mlx::core::compile(h, true); }\n"
+expect = '_Seed\.cpp:1: \[mlx-compile\]'
+
+[[rule.control]]
+kind = "pytest"
+check = ["test-cpp-layers"]
+nodes = [
+    "lucid/test/unit/test_check_cpp_layers.py::test_injected_violation_is_reported",
+    "lucid/test/unit/test_check_cpp_layers.py::test_canonical_owner_files_and_downward_includes_are_allowed",
+]
+
+# LCD-1042, LCD-1045, LCD-1126: a manual save and restore is skipped by a throw.
+[[rule]]
+id = "E-TLS-GUARD"
+statement = """
+Thread-local mode (grad, inference, tracer, phantom) is set by its owner file, a guard or a
+binding, never by a bare setter elsewhere."""
+why = "A throw between the set and the restore leaves the thread in the wrong mode for good."
+scope = ["lucid/_C/**"]
+doc = "engine"
+gap = """
+Four setters by name. A new thread-local state is not seen until it is added, and bindings/ is \
+not read at all."""
+enforce = [
+    { level = "commit", check = "cpp-layers" },
+    { level = "push", check = "cpp-layers" },
+    { level = "test", check = "test-cpp-layers" },
+]
+
+[[rule.control]]
+kind = "seed"
+check = ["cpp-layers"]
+tree = ["lucid/_C"]
+path = "lucid/_C/core/_Seed.cpp"
+clean = "void f() { NoGradGuard guard; }\n"
+text = "void f() { GradMode::set_enabled(false); }\n"
+expect = '_Seed\.cpp:1: \[tls-setter\]'
+
+[[rule.control]]
+kind = "pytest"
+check = ["test-cpp-layers"]
+nodes = [
+    "lucid/test/unit/test_check_cpp_layers.py::test_injected_violation_is_reported",
+    "lucid/test/unit/test_check_cpp_layers.py::test_canonical_owner_files_and_downward_includes_are_allowed",
+]
+
 # 578247379 put five virtuals on Node at ABI 40 and reached main; ABI 41 and 42 came as
 # follow-ups.  The backtest is in tools/README.md, "C++ at push".
 [[rule]]
