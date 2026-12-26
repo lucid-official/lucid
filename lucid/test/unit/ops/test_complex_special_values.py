@@ -288,6 +288,29 @@ def test_complex_op_matches_the_reference_at_every_special_pair(
     _assert_same(_numpy(got), _numpy(want), name)
 
 
+@pytest.mark.parity
+@pytest.mark.parametrize(("device", "dtype"), _PLACEMENTS)
+def test_complex_mean_is_the_quotient_of_the_sum_by_the_count(
+    ref: ModuleType, device: str, dtype: lucid.dtype
+) -> None:
+    """Every ordered pair averaged, and every value alone (0-d): an infinite sum is divided by
+    ``count + 0j``, which makes the other lane NaN."""
+    name = str(dtype).removeprefix("lucid.")
+    pairs = np.stack([_LEFT, _RIGHT], axis=1)
+
+    def means(lib: ModuleType) -> np.ndarray:
+        return _numpy(_tensor(lib, pairs, name, device).mean(dim=1))
+
+    _assert_same(means(lucid), means(ref), name)
+    for value in _VALUES:
+        one = np.array(value)
+        _assert_same(
+            _numpy(_tensor(lucid, one, name, device).mean()),
+            _numpy(_tensor(ref, one, name, device).mean()),
+            name,
+        )
+
+
 def _plain_outer(x: np.ndarray, y: np.ndarray, name: str) -> np.ndarray:
     """``x_i * y_j`` by the plain formula (no recovery), from operands rounded to the dtype."""
     xr, yr = x.astype(name), y.astype(name)

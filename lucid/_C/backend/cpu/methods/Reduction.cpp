@@ -18,7 +18,28 @@ CpuBackend::reduce_mean(const Storage& a, const Shape& in_shape, const ReduceOpt
     // operands travel through untouched.  See detail::widen_half.
     if (detail::is_half_like(dt))
         return detail::back_to_f16(reduce_mean(detail::as_f32(a), in_shape, opts, Dtype::F32), dt);
-    return reduce_axes(a, in_shape, opts, dt, ReduceOp::Mean);
+    if (!is_complex(dt))
+        return reduce_axes(a, in_shape, opts, dt, ReduceOp::Mean);
+    // The reference's complex mean is the quotient of the sum by ``count + 0j``, not a division
+    // of each lane: an infinite sum makes the other lane NaN.
+    Storage sum = reduce_axes(a, in_shape, opts, dt, ReduceOp::Sum);
+    std::size_t count = opts.axes.empty() ? shape_numel(in_shape) : 1;
+    for (const int axis : opts.axes) {
+        const int ax = axis < 0 ? axis + static_cast<int>(in_shape.size()) : axis;
+        count *= static_cast<std::size_t>(in_shape[static_cast<std::size_t>(ax)]);
+    }
+    auto& cs = std::get<CpuStorage>(sum);
+    const auto divide = [&]<typename T>() {
+        auto* z = reinterpret_cast<std::complex<T>*>(cs.ptr.get());
+        const std::complex<T> w(static_cast<T>(count), T(0));
+        for (std::size_t i = 0; i < cs.nbytes / sizeof(std::complex<T>); ++i)
+            z[i] = cpu::complex_div(z[i], w);
+    };
+    if (dt == Dtype::C64)
+        divide.template operator()<float>();
+    else
+        divide.template operator()<double>();
+    return sum;
 }
 
 Storage
