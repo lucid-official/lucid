@@ -20,7 +20,7 @@ import warnings
 from abc import abstractmethod
 from collections.abc import Callable, Mapping
 from types import MappingProxyType
-from typing import ClassVar, Final, NamedTuple, override
+from typing import ClassVar, Final, Literal, NamedTuple, override
 
 import lucid.nn as nn
 import lucid.nn.init as init
@@ -961,6 +961,37 @@ class Linear(_Factored[nn.Linear], base_type=nn.Linear):
             place.linear(self.in_features, r),
             place.linear(r, self.out_features, bias=place.bias),
         )
+
+    # ── a vocabulary resize (a head adapted) ──────────────────────────────
+
+    def _lucid_vocab_linears(self) -> list[tuple[nn.Module, str, Literal["base", "update"]]]:
+        """The base linear and each adapter's ``B`` factor, which have a row per token.
+
+        Raises
+        ------
+        NotImplementedError
+            A subclass, a base that is not a plain ``nn.Linear`` (quantized, or another
+            tuner's layer), a merged adapter, or a variant with a table of its own (DoRA,
+            Arrow).
+        """
+        base = self.base_layer
+        plain = all(spec.variant == "lora" for spec in self._specs.values())
+        if type(self) is not Linear or not isinstance(base, nn.Linear) or not plain:
+            raise NotImplementedError(
+                f"resize_token_embeddings: a {type(self).__name__} output head with "
+                f"{sorted({spec.variant for spec in self._specs.values()})} adapters on a "
+                f"{type(base).__name__} cannot be resized; merge or unload it first"
+            )
+        if self.merged_adapters:
+            raise NotImplementedError(
+                "resize_token_embeddings: the output head has merged adapters; unmerge() first"
+            )
+        updates = [(self.lora_B, name, "update") for name in self.lora_B]
+        return [(self, "base_layer", "base"), *updates]
+
+    def _lucid_fit_vocab(self, num_tokens: int) -> None:
+        """Record the width the base and the ``B`` factors now have."""
+        self.out_features = num_tokens
 
     @override
     def supports_lora_conversion(self, adapter_name: str = "default") -> bool:

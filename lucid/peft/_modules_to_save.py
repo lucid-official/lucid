@@ -10,7 +10,7 @@ module's own key names.
 
 import copy
 from collections.abc import Sequence
-from typing import override
+from typing import Literal, override
 
 import lucid.nn as nn
 from lucid.nn.parameter import Parameter
@@ -72,6 +72,17 @@ class ModulesToSaveWrapper(_ForwardsAttributes):
         """Give ``adapter_name`` a trained copy of the original, if it has none yet."""
         if adapter_name not in self.modules_to_save:
             self.modules_to_save[adapter_name] = copy.deepcopy(self.original_module)
+
+    # ── a vocabulary resize (a head trained in full) ───────────────────────
+
+    def _lucid_vocab_linears(self) -> list[tuple[nn.Module, str, Literal["base", "copy"]]]:
+        """The original, which a tied table is bound to, and each adapter's trained copy of it."""
+        copies = [(self.modules_to_save, name, "copy") for name in self.modules_to_save]
+        return [(self, "original_module", "base"), *copies]
+
+    def _lucid_fit_vocab(self, num_tokens: int) -> None:
+        """Nothing to record: a width is read from the module that runs."""
+        del num_tokens
 
     def get_base_layer(self) -> nn.Module:
         """Return the original module, the one the base model had."""

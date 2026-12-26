@@ -552,8 +552,9 @@ class TransformerForSeq2SeqLM(LanguageModelingModel):
         # target table -- the source table too only when ``share_embeddings``
         # is set.
         weight = self.transformer.tgt_tok_emb.weight
-        self.lm_head.weight = weight
-        self.lm_head.out_features = int(weight.shape[0])
+        head = self._tied_projection()
+        head.weight = weight
+        head.out_features = int(weight.shape[0])
 
     @override
     def forward(

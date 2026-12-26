@@ -688,8 +688,9 @@ class T5ForSeq2SeqLM(LanguageModelingModel):
     @override
     def _tie_word_embeddings(self) -> None:
         weight = self.t5.shared.weight
-        self.lm_head.weight = weight
-        self.lm_head.out_features = int(weight.shape[0])
+        head = self._tied_projection()
+        head.weight = weight
+        head.out_features = int(weight.shape[0])
 
     def get_encoder(self) -> nn.Module:
         """The trunk's encoder stack."""

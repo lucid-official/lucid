@@ -253,7 +253,7 @@ def test_resize_moves_several_end_ids() -> None:
         model.resize_token_embeddings(10)
     assert model.config.eos_token_id == (5, 20)
     # The annotation is ``int | None`` (in ``_base.py``); the call takes several ids.
-    model.resize_token_embeddings(10, eos_token_id=(5, 9))  # type: ignore[arg-type]
+    model.resize_token_embeddings(10, eos_token_id=(5, 9))
     assert model.config.eos_token_id == (5, 9)
 
 

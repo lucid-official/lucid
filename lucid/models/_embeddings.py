@@ -12,7 +12,8 @@ that is the config's to say, and the caller passes it in.
 """
 
 from collections.abc import Callable
-from typing import Final, Protocol, TypeGuard, runtime_checkable
+from dataclasses import dataclass
+from typing import Final, Literal, Protocol, TypeGuard, runtime_checkable
 
 import lucid
 import lucid.nn as nn
@@ -20,8 +21,12 @@ from lucid._tensor.tensor import Tensor
 from lucid.nn.functional._index_checks import _padding_row
 
 __all__ = [
+    "VocabLinear",
     "VocabSized",
+    "WrappedProjection",
     "fit_vocab_bias",
+    "projection_linears",
+    "resized_adapter_update",
     "resized_embedding",
     "resized_projection",
     "resized_vocab_size",
@@ -47,6 +52,101 @@ class VocabSized(Protocol):
     """
 
     def fit_vocab(self, vocab: int, *, mean_resizing: bool = False) -> None: ...
+
+
+#: What a linear of the vocabulary's width is to the head: the ``"base"`` projection (the one a
+#: tied table is bound to), a trained ``"copy"`` of it, or an adapter's low-rank ``"update"`` of it.
+type VocabRole = Literal["base", "copy", "update"]
+
+
+@dataclass(frozen=True, slots=True)
+class VocabLinear:
+    """One linear of the vocabulary's width: the child ``name`` of ``holder``.
+
+    Parameters
+    ----------
+    holder : nn.Module
+        The module (or ``ModuleDict``) that holds it.
+    name : str
+        Its key there.
+    role : {"base", "copy", "update"}
+        What it is to the head.
+    """
+
+    holder: nn.Module
+    name: str
+    role: VocabRole
+
+    @property
+    def linear(self) -> nn.Linear:
+        """The module there now."""
+        found = self.holder._modules.get(self.name)
+        if not isinstance(found, nn.Linear):
+            raise NotImplementedError(
+                f"resize_token_embeddings: {type(found).__name__} in the output head is not an "
+                f"nn.Linear and cannot be resized"
+            )
+        return found
+
+
+@runtime_checkable
+class WrappedProjection(Protocol):
+    """A module that stands where the output projection was and holds its linears.
+
+    An adapter's layer says here which of its parts have a row per token, so
+    they can be resized with the table; ``lucid.peft`` implements it.
+    """
+
+    def _lucid_vocab_linears(self) -> list[tuple[nn.Module, str, VocabRole]]:
+        """``(holder, name, role)`` of each part; ``NotImplementedError`` if it cannot resize."""
+        ...
+
+    def _lucid_fit_vocab(self, num_tokens: int) -> None:
+        """Record the width the parts now have."""
+        ...
+
+
+def projection_linears(root: nn.Module, path: str) -> list[VocabLinear]:
+    """The linears of the output head at ``path`` in ``root``: the head itself, or those it wraps.
+
+    Parameters
+    ----------
+    root : nn.Module
+        The model that holds the head.
+    path : str
+        The head's dotted path under ``root``.
+
+    Returns
+    -------
+    list of VocabLinear
+        The head alone, or the parts its wrapper names.
+
+    Raises
+    ------
+    NotImplementedError
+        The head, or a module above it, is wrapped in something that does not say which
+        of its parts follow the vocabulary.  Nothing is changed.
+    """
+    *parents, name = path.split(".")
+    holder = root
+    for part in parents:
+        child = holder._modules.get(part)
+        if child is None:
+            break
+        holder = child
+    head = holder._modules.get(name)
+    if isinstance(head, nn.Linear):
+        return [VocabLinear(holder, name, "base")]
+    if isinstance(head, WrappedProjection):
+        parts = [VocabLinear(*part) for part in head._lucid_vocab_linears()]
+        for part in parts:
+            _ = part.linear  # refuses what is not a linear before anything changes
+        return parts
+    raise NotImplementedError(
+        f"the output head {path!r} of {type(root).__name__} is behind "
+        f"{type(holder if head is None else head).__name__}, which cannot be resized; "
+        f"unload or merge the adapter first"
+    )
 
 
 def _parameter_pairs(
@@ -317,6 +417,35 @@ def resized_projection(
     if mean_resizing:
         _draw_added(new, old)
     return new
+
+
+def _zero_table(table: nn.Embedding | nn.Linear) -> None:
+    """Zero the weight, and the bias if there is one."""
+    with lucid.no_grad():
+        table.weight.zero_()
+        if isinstance(table, nn.Linear) and table.bias is not None:
+            table.bias.zero_()
+
+
+def resized_adapter_update(old: nn.Linear, num_tokens: int) -> nn.Linear:
+    """An adapter's output factor at ``num_tokens`` rows: the rows it has, and zero for new ones.
+
+    A zero row adds nothing, so a new token is scored by the base projection alone, as an
+    adapter starts out.
+
+    Parameters
+    ----------
+    old : nn.Linear
+        The factor to replace; it is not modified.
+    num_tokens : int
+        Output width of the new factor.
+
+    Returns
+    -------
+    nn.Linear
+        The new factor, on ``old``'s device and dtype, with its ``requires_grad``.
+    """
+    return resized_projection(old, num_tokens, _zero_table)
 
 
 def fit_vocab_bias(bias: Tensor, vocab: int, *, mean_resizing: bool = False) -> Tensor:

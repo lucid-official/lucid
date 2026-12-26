@@ -380,8 +380,9 @@ class GPTLMHeadModel(LanguageModelingModel, CausalLMMixin):
         # follows it, so a swapped-in table of another size is reported
         # truthfully (the quantized converters build from it).
         weight = self.transformer.tokens_embed.weight
-        self.lm_head.weight = weight
-        self.lm_head.out_features = int(weight.shape[0])
+        head = self._tied_projection()
+        head.weight = weight
+        head.out_features = int(weight.shape[0])
 
     @override
     def forward(
@@ -673,8 +674,9 @@ class GPTDoubleHeadsModel(LanguageModelingModel):
     @override
     def _tie_word_embeddings(self) -> None:
         weight = self.transformer.tokens_embed.weight
-        self.lm_head.weight = weight
-        self.lm_head.out_features = int(weight.shape[0])
+        head = self._tied_projection()
+        head.weight = weight
+        head.out_features = int(weight.shape[0])
 
     @override
     def forward(

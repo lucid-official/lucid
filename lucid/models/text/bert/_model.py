@@ -649,15 +649,15 @@ class _BERTLMPredictionHead(nn.Module):
         """Fit the bias to ``vocab`` output tokens: entries carry over, new ones are zero or drawn."""
         self.bias = fit_vocab_bias(self.bias, vocab, mean_resizing=mean_resizing)
 
-    def tie_to(self, weight: nn.Parameter) -> None:
-        """Decode with ``weight`` (shared, not copied) and fit the bias to it.
+    def tie_to(self, decoder: nn.Linear, weight: nn.Parameter) -> None:
+        """Decode through ``decoder`` with ``weight`` (shared, not copied) and fit the bias to it.
 
         The bias holds one entry per output token, so a table with another
         number of rows needs one of matching length.
         """
-        self.decoder.weight = weight
+        decoder.weight = weight
         vocab = int(weight.shape[0])
-        self.decoder.out_features = vocab
+        decoder.out_features = vocab
         self.fit_vocab(vocab)
 
     @override
@@ -753,7 +753,7 @@ class BERTForMaskedLM(LanguageModelingModel, MaskedLMMixin):
     def _tie_word_embeddings(self) -> None:
         # Bind the decoder weight to the input embedding matrix so the two
         # share storage and gradients.  HF does the same thing.
-        self.cls.predictions.tie_to(self.bert.embeddings.word_embeddings.weight)
+        self.cls.predictions.tie_to(self._tied_projection(), self.bert.embeddings.word_embeddings.weight)
 
     @override
     def forward(
@@ -1189,7 +1189,7 @@ class BERTForPreTraining(SequenceClassificationModel, MaskedLMMixin):
 
     @override
     def _tie_word_embeddings(self) -> None:
-        self.cls.predictions.tie_to(self.bert.embeddings.word_embeddings.weight)
+        self.cls.predictions.tie_to(self._tied_projection(), self.bert.embeddings.word_embeddings.weight)
 
     @override
     def forward(
@@ -1388,7 +1388,7 @@ class BERTForCausalLM(LanguageModelingModel):
 
     @override
     def _tie_word_embeddings(self) -> None:
-        self.cls.predictions.tie_to(self.bert.embeddings.word_embeddings.weight)
+        self.cls.predictions.tie_to(self._tied_projection(), self.bert.embeddings.word_embeddings.weight)
 
     def _causal_attention_mask(
         self, attention_mask: Tensor | None, B: int, T: int, device: str
