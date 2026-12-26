@@ -34,7 +34,12 @@ from lucid.peft._refusals import (
     refuse_method,
     refuse_value,
 )
-from lucid.peft._status import TunerLayerStatus, TunerModelStatus, _parameter_counts
+from lucid.peft._status import (
+    TunerLayerStatus,
+    TunerModelStatus,
+    _parameter_counts,
+    _ReportsParameters,
+)
 from lucid.peft._state_dict import get_peft_model_state_dict, set_peft_model_state_dict
 from lucid.peft._targeting import _config_for_model, _with_heads
 from lucid.peft.tuners._host import _AdapterHost, _tuner_for
@@ -47,7 +52,7 @@ _WEIGHTS_NAME: Final = "adapter_model.safetensors"
 _PICKLE_WEIGHTS_NAME: Final = "adapter_model.bin"
 
 
-class _AdaptedModel(_ForwardsAttributes, ABC):
+class _AdaptedModel(_ReportsParameters, _ForwardsAttributes, ABC):
     """A module that wraps the host holding a model's adapters: what ``PeftModel`` and ``PeftMixedModel`` share.
 
     The flows both wrappers run (reading an adapter from a directory, filling a model from
@@ -198,12 +203,6 @@ def _saved_module_names(configs: Iterable[PeftConfig]) -> set[str] | None:
     for config in configs:
         names.update(getattr(config, "modules_to_save", None) or ())
     return names or None
-
-
-def _print_parameter_share(trainable: int, total: int) -> None:
-    """Print ``trainable`` of ``total`` parameter elements, and their share."""
-    share = 100 * trainable / total if total else 0.0
-    print(f"trainable params: {trainable:,d} || all params: {total:,d} || trainable%: {share:.4f}")
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -884,16 +883,6 @@ class PeftModel(_AdaptedModel):
         with routed, self._tasked(task_ids):
             return generate(*args, **kwargs)
 
-    def get_nb_trainable_parameters(self) -> tuple[int, int]:
-        """Return ``(trainable, total)`` parameter counts, each shared parameter once.
-
-        Returns
-        -------
-        tuple of int
-            Elements in parameters that require grad, and in all of them.
-        """
-        return _parameter_counts(self)
-
     def get_layer_status(self) -> list[TunerLayerStatus]:
         """The state of each adapter layer: see :func:`~lucid.peft.get_layer_status`."""
         return get_layer_status(self)
@@ -901,20 +890,6 @@ class PeftModel(_AdaptedModel):
     def get_model_status(self) -> TunerModelStatus:
         """The state of the model's adapters as a whole: see :func:`~lucid.peft.get_model_status`."""
         return get_model_status(self)
-
-    def print_trainable_parameters(self) -> None:
-        """Print the trainable / total parameter counts and their ratio.
-
-        Examples
-        --------
-        >>> import lucid.nn as nn
-        >>> from lucid.peft import LoraConfig, get_peft_model
-        >>> peft = get_peft_model(nn.Sequential(nn.Linear(8, 8)),
-        ...                       LoraConfig(r=2, target_modules=["0"]))
-        >>> peft.print_trainable_parameters()
-        trainable params: 32 || all params: 104 || trainable%: 30.7692
-        """
-        _print_parameter_share(*self.get_nb_trainable_parameters())
 
     def disable_adapter(self) -> AbstractContextManager[None]:
         """Run the base model alone inside the ``with`` block.

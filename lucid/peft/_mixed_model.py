@@ -16,7 +16,6 @@ from lucid.peft._peft_model import (
     _DisabledAdapter,
     _load_adapter,
     _names_or_none,
-    _print_parameter_share,
     _read_converted,
     _ReadOptions,
     _saved_module_names,
@@ -30,7 +29,6 @@ from lucid.peft._refusals import (
     reject_unexpected,
 )
 from lucid.peft._slots import _as_names
-from lucid.peft._status import _parameter_counts
 from lucid.peft._targeting import _config_for_model, _module_names_matching
 from lucid.peft.tuners._layer import _tuner_layers
 from lucid.peft.tuners._mixed import MixedModel
@@ -199,30 +197,6 @@ class PeftMixedModel(_AdaptedModel):
     def modules_to_save(self) -> set[str] | None:
         """The names of the modules trained in full beside the adapters, over every adapter; ``None`` if there are none."""
         return _saved_module_names(self.peft_config.values())
-
-    def get_nb_trainable_parameters(self) -> tuple[int, int]:
-        """Return ``(trainable, total)`` parameter counts, each shared parameter once.
-
-        Returns
-        -------
-        tuple of int
-            Elements in parameters that require grad, and in all of them.
-        """
-        return _parameter_counts(self)
-
-    def print_trainable_parameters(self) -> None:
-        """Print the trainable / total parameter counts and their ratio.
-
-        Examples
-        --------
-        >>> import lucid.nn as nn
-        >>> from lucid.peft import LoraConfig, PeftMixedModel
-        >>> mixed = PeftMixedModel(nn.Sequential(nn.Linear(8, 8)),
-        ...                        LoraConfig(r=2, target_modules=["0"]))
-        >>> mixed.print_trainable_parameters()
-        trainable params: 32 || all params: 104 || trainable%: 30.7692
-        """
-        _print_parameter_share(*self.get_nb_trainable_parameters())
 
     @override
     def forward(self, *args: object, **kwargs: object) -> object:

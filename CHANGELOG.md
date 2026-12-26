@@ -848,6 +848,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - never divide by a zero norm in DoRA, OFT and CPT (LCD-1263)
 
+- count the prompt encoder in num_parameters (LCD-1263)
+
 ### Added
 
 - `lucid.diffeq.RightHandSide` and `lucid.diffeq.State`, the types of a solver's `f` and `y` (LCD-1262).

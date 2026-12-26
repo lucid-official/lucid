@@ -51,6 +51,64 @@ def _parameter_counts(module: nn.Module) -> tuple[int, int]:
     return trainable, total
 
 
+class _ReportsParameters(nn.Module):
+    """The parameter counts ``PeftModel`` and ``PeftMixedModel`` report: the adapters' included."""
+
+    def get_nb_trainable_parameters(self) -> tuple[int, int]:
+        """Return ``(trainable, total)`` parameter counts, each shared parameter once.
+
+        Returns
+        -------
+        tuple of int
+            Elements in parameters that require grad, and in all of them.
+        """
+        return _parameter_counts(self)
+
+    def num_parameters(self, *, only_trainable: bool = False) -> int:
+        """Return the number of parameter elements of this model, the adapters' included.
+
+        Parameters
+        ----------
+        only_trainable : bool, optional, keyword-only, default=False
+            Count only the parameters that require grad.
+
+        Returns
+        -------
+        int
+            The elements selected, each shared parameter once.
+
+        Examples
+        --------
+        >>> import lucid.nn as nn
+        >>> from lucid.peft import LoraConfig, get_peft_model
+        >>> peft = get_peft_model(nn.Sequential(nn.Linear(8, 8)),
+        ...                       LoraConfig(r=2, target_modules=["0"]))
+        >>> peft.num_parameters(), peft.num_parameters(only_trainable=True)
+        (104, 32)
+        """
+        # Defined here: the model's own method, forwarded, would not see a prompt encoder.
+        trainable, total = _parameter_counts(self)
+        return trainable if only_trainable else total
+
+    def print_trainable_parameters(self) -> None:
+        """Print the trainable / total parameter counts and their ratio.
+
+        Examples
+        --------
+        >>> import lucid.nn as nn
+        >>> from lucid.peft import LoraConfig, get_peft_model
+        >>> peft = get_peft_model(nn.Sequential(nn.Linear(8, 8)),
+        ...                       LoraConfig(r=2, target_modules=["0"]))
+        >>> peft.print_trainable_parameters()
+        trainable params: 32 || all params: 104 || trainable%: 30.7692
+        """
+        trainable, total = _parameter_counts(self)
+        share = 100 * trainable / total if total else 0.0
+        print(
+            f"trainable params: {trainable:,d} || all params: {total:,d} || trainable%: {share:.4f}"
+        )
+
+
 @dataclass(frozen=True, slots=True)
 class TunerLayerStatus:
     """The state of one adapter layer.
