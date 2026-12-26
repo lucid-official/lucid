@@ -40,6 +40,7 @@ from lucid.models._output import (
     TokenClassificationOutput,
     ModelOutput,
 )
+from lucid.models._utils._attention_mask import attention_bias
 from lucid.models._utils._text import (
     compute_qa_loss,
     extended_attention_mask,
@@ -1400,16 +1401,14 @@ class BERTForCausalLM(LanguageModelingModel):
         self, attention_mask: Tensor | None, B: int, T: int, device: str
     ) -> Tensor:
         """Combine a ``(B, T)`` padding mask with a lower-triangular causal
-        mask, returning the additive ``(B, 1, T, T)`` form.
+        mask, returning the additive ``(B, 1, T, T)`` form.  A query whose
+        causal keys are all padding (a left pad slot) attends to those.
         """
-        causal = lucid.tril(lucid.ones((T, T), device=device))  # (T, T)
-        causal_add = (1.0 - causal) * -1e4  # 0 / -1e4
-        causal_add = causal_add.reshape(1, 1, T, T)
+        causal = lucid.tril(lucid.ones((T, T), dtype=lucid.bool_, device=device))
         if attention_mask is None:
-            return causal_add
-        pad_add = (1.0 - attention_mask.float()) * -1e4  # (B, T)
-        pad_add = pad_add.reshape(B, 1, 1, T)
-        return causal_add + pad_add
+            return attention_bias(causal).reshape(1, 1, T, T)
+        keep = (attention_mask.float() > 0.5).reshape(B, 1, 1, T)
+        return attention_bias(keep, within=causal)
 
     @override
     def forward(

@@ -215,14 +215,35 @@ def test_left_padded_row_generates_as_it_does_alone(
 
 
 @pytest.mark.parametrize("dtype", _DTYPES)
-def test_a_row_of_padding_still_answers(dtype: lucid.dtype, device: str) -> None:
+@pytest.mark.parametrize("build", _CAUSAL + _ENCODERS + [_SEQ2SEQ[0]])
+def test_a_row_of_padding_attends_as_if_it_had_none(
+    build: Callable[[], nn.Module], dtype: lucid.dtype, device: str
+) -> None:
     lucid.manual_seed(0)
-    model = _bert_mlm().to(device).eval().to(dtype)
-    mask = lucid.zeros(1, len(_ROW), device=device)
+    model = _sharpen(build(), device, dtype)
+    batch = lucid.tensor([_ROW, _ROW], device=device).long()
+    mask = lucid.tensor([[1] * len(_ROW), [0] * len(_ROW)], device=device)
+    target = {}
+    if _is_seq2seq(model):
+        target = {"decoder_input_ids": lucid.tensor([[1, 8], [1, 8]], device=device).long()}
     with lucid.no_grad():
-        nothing = model(_tokens(_ROW, device), attention_mask=mask).logits
-        everything = model(_tokens(_ROW, device)).logits
+        nothing = model(batch, attention_mask=mask, **target).logits
+        everything = model(batch, **target).logits
     _close(nothing, everything, dtype)
+
+
+@pytest.mark.parametrize("dtype", _DTYPES)
+def test_a_row_of_padding_of_the_stock_transformer_is_finite(
+    dtype: lucid.dtype, device: str
+) -> None:
+    """``nn.Transformer`` hides padding itself, and answers zeros for an empty row."""
+    lucid.manual_seed(0)
+    model = _sharpen(_transformer(), device, dtype)
+    batch = lucid.tensor([_ROW, _ROW], device=device).long()
+    mask = lucid.tensor([[1] * len(_ROW), [0] * len(_ROW)], device=device)
+    with lucid.no_grad():
+        logits = model(batch, decoder_input_ids=batch[:, :2], attention_mask=mask).logits
+    assert bool(lucid.isfinite(logits).all().item())
 
 
 def test_bias_is_zero_or_minus_infinity(device: str) -> None:

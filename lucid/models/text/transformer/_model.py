@@ -45,6 +45,7 @@ from lucid.models._output import (
 )
 from lucid.models.text._common._seq2seq import seq2seq_entry, seq2seq_generate
 from lucid.models.text.transformer._config import _LAYER_ACTIVATIONS, TransformerConfig
+from lucid.models._utils._attention_mask import attention_bias
 from lucid.models._utils._classification import classification_loss
 from lucid.utils.cache import EncoderDecoderCache, StaticCache
 
@@ -54,13 +55,12 @@ from lucid.utils.cache import EncoderDecoderCache, StaticCache
 
 
 def _causal_mask(T: int, device: str) -> Tensor:
-    """``(T, T)`` additive mask: ``0`` on / below the diagonal, ``-1e4`` above.
+    """``(T, T)`` additive mask: ``0`` on / below the diagonal, ``-inf`` above.
 
     Plugs into :class:`lucid.nn.Transformer` as ``tgt_mask`` so the decoder
     cannot attend to future positions during training.
     """
-    base = lucid.tril(lucid.ones((T, T), device=device))
-    return (1.0 - base) * -1e4
+    return attention_bias(lucid.tril(lucid.ones((T, T), dtype=lucid.bool_, device=device)))
 
 
 def _key_padding_to_kpm(mask: Tensor | None) -> Tensor | None:

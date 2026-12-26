@@ -35,6 +35,7 @@ from lucid.models._base import PretrainedModel
 from lucid.models._mixins import _added_cache_rows
 from lucid.models._output import ModelOutput, Seq2SeqLMOutput
 from lucid.models._tasks import LanguageModelingModel
+from lucid.models._utils._attention_mask import attention_bias
 from lucid.models._utils._text import extended_attention_mask, text_activation
 from lucid.models.text._common._seq2seq import seq2seq_entry, seq2seq_generate
 from lucid.models.text.t5._config import T5Config
@@ -83,19 +84,16 @@ def _bucket_table(
     )
 
 
-def _causal_bias(query_length: int, key_length: int, past_length: int, like: Tensor) -> Tensor:
-    """``(1, 1, T_q, T_k)`` additive mask hiding keys after each query.
+def _causal_keep(query_length: int, key_length: int, past_length: int, device: str) -> Tensor:
+    """``(1, 1, T_q, T_k)`` boolean mask, ``False`` on the keys after each query.
 
     Query ``i`` sits at absolute position ``past_length + i``, so with a
     cache the mask covers the whole history the new tokens attend over.
-    Built on ``like``'s device and in its dtype: a float32 mask added to a
-    float16 bias would widen every attention score after it to float32.
     """
-    device = like.device.type
     queries = lucid.arange(query_length, device=device).long() + past_length
     keys = lucid.arange(key_length, device=device).long()
-    future = keys.reshape(1, key_length) > queries.reshape(query_length, 1)
-    return (future.to(like.dtype) * -1e4).reshape(1, 1, query_length, key_length)
+    seen = keys.reshape(1, key_length) <= queries.reshape(query_length, 1)
+    return seen.reshape(1, 1, query_length, key_length)
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -285,10 +283,10 @@ class _T5Stack(nn.Module):
         ids = buckets.index_select(0, index.reshape(-1)).reshape(query_length, key_length)
         return self.relative_attention_bias(ids).permute(2, 0, 1).unsqueeze(0)
 
-    def _static_position_and_causal_bias(
+    def _static_position_bias_and_causal_keep(
         self, length: int, keys: int, max_len: int, cache_position: Tensor, dtype: lucid.dtype
-    ) -> Tensor:
-        """Position + causal bias gathered at runtime ``cache_position``."""
+    ) -> tuple[Tensor, Tensor | None]:
+        """Position bias and causal keep-mask at runtime ``cache_position``."""
         from lucid._engine_scope import untraced
 
         device = self.relative_attention_bias.weight.device.type
@@ -303,13 +301,12 @@ class _T5Stack(nn.Module):
             all_ids = buckets.index_select(0, (k_all - q_all - lowest).reshape(-1)).reshape(
                 max_len, keys
             )
-            all_causal = (k_all > q_all).to(dtype) * -1e4 if self.is_decoder else None
         pos = cache_position.reshape(-1)
         ids = all_ids.index_select(0, pos)
         bias = self.relative_attention_bias(ids).permute(2, 0, 1).unsqueeze(0).to(dtype)
-        if all_causal is not None:
-            bias = bias + all_causal.index_select(0, pos).reshape(1, 1, length, keys)
-        return bias
+        if not self.is_decoder:
+            return bias, None
+        return bias, (k_all <= pos.reshape(length, 1)).reshape(1, 1, length, keys)
 
     @override
     def forward(
@@ -334,22 +331,28 @@ class _T5Stack(nn.Module):
                 cache_position = lucid.arange(
                     past, past + length, device=embeddings.device.type
                 ).long()
-            bias = self._static_position_and_causal_bias(
+            bias, causal = self._static_position_bias_and_causal_keep(
                 length, keys, max_len, cache_position, embeddings.dtype
             )
         else:
             keys = past + length
-            # Every bias in the activations' dtype — the padding masks come back
-            # float32 whatever the model computes in.
+            # Every bias in the activations' dtype: a float32 mask would widen
+            # every attention score after it.
             bias = self.position_bias(length, keys, past).to(embeddings.dtype)
-            if self.is_decoder:
-                bias = bias + _causal_bias(length, keys, past, bias)
+            causal = (
+                _causal_keep(length, keys, past, embeddings.device.type)
+                if self.is_decoder
+                else None
+            )
         padding = extended_attention_mask(attention_mask, (batch, length), keys)
         if padding is not None:
             pad_len = int(padding.shape[-1])
             if pad_len < keys:
                 padding = F.pad(padding, (0, keys - pad_len))
-            bias = bias + padding.to(bias.dtype)
+            # One mask of both: a left pad slot keeps its causal keys.
+            bias = bias + attention_bias(padding == 0.0, within=causal, dtype=bias.dtype)
+        elif causal is not None:
+            bias = bias + attention_bias(causal, dtype=bias.dtype)
         cross_bias = None
         if memory is not None:
             cross_bias = extended_attention_mask(memory_mask, (batch, int(memory.shape[1])))
