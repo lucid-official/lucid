@@ -91,6 +91,33 @@ Examples
 tensor([1, 1, 2, 2, 3, 3], dtype=lucid.int64)
 >>> x.repeat_interleave(lucid.tensor([0, 1, 2]))
 tensor([2, 3, 3], dtype=lucid.int64)""",
+    "Tensor.view": r"""Return ``self``'s storage under a new shape or element type.
+
+Called as ``x.view(*size)`` or ``x.view(dtype)``.  Never copies: the
+result reads the same buffer as ``self``, so an in-place write to one
+reaches the other.  See :func:`lucid.view` for the rules and refusals.
+
+Parameters
+----------
+size : int or sequence of int, optional
+    Target shape, also as separate integers.  Exactly one entry may be
+    ``-1`` (auto-inferred).
+dtype : lucid.dtype, optional
+    Element type to read the storage as.
+
+Returns
+-------
+Tensor
+    A view of ``self``.  A ``dtype`` view carries no gradient.
+
+Examples
+--------
+>>> import lucid
+>>> x = lucid.tensor([1.0, -2.0])
+>>> x.view(2, 1).shape
+(2, 1)
+>>> x.view(lucid.int32)
+tensor([1065353216, -1073741824], dtype=lucid.int32)""",
     "Tensor.split": r"""Cut ``self`` into pieces along one dimension.
 
 Parameters

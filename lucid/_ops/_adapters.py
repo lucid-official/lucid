@@ -583,7 +583,7 @@ def _int_list(value: int | Sequence[int] | None, name: str = "op", what: str = "
 
 
 def _view_adapter(
-    a_impl: _Impl, size: int | Sequence[int] | _DType | None = None, *, dtype: _DType | None = None
+    a_impl: _Impl, size: int | Sequence[int] | _DType | None = None, dtype: _DType | None = None
 ) -> _Impl:
     """view(input, size) / view(input, dtype) — ``x.view(2, 3)`` is ``x.view((2, 3))``."""
     if dtype is None:

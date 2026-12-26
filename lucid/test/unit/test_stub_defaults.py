@@ -179,6 +179,7 @@ _REQUIRED_DIFFERS = {
     **dict.fromkeys(
         ("Tensor.new_zeros", "Tensor.new_ones", "Tensor.new_empty", "Tensor.sum_to_size"), _NO_SIZE
     ),
+    "Tensor.view": "size or dtype: the signature shows both as optional; neither is refused",
     "lucid.randint": "randint(high, size) is accepted; the signature shows the (low, high, size) form",
     "lucid.randint_like": "low has a default; the body refuses a call with no bound",
     "nn.functional.multi_head_attention_forward": (
