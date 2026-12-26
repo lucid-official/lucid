@@ -17,6 +17,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `lucid.peft` follows release 0.22.0 of the reference adapter library: PaCA (`PacaConfig`), the `"astra"` and `"nora"` LoRA initialisations, `PeftModel.healthcheck`, `print_healthcheck`, `merge_adapter` and `unmerge_adapter`, `create_dummy_lora_config` in `lucid.peft.helpers`, and `strict_adapter_check` on `from_pretrained` and `load_adapter` (LCD-1266).
+
 - `Tensor.view(dtype)` and `lucid.view(x, dtype)` read the same memory as another dtype, on the CPU and on Metal. The last dimension is rescaled when the element sizes differ. The result carries no gradient, and `lucid.compile` runs such a call eagerly (LCD-1207).
 
 - `linalg.ldl_factor`, `ldl_factor_ex` and `ldl_solve` accept `hermitian=True` for complex matrices (LCD-1131).
@@ -107,21 +109,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Set `LUCID_STRICT_INDEX=1` to make an out-of-range index raise `IndexError` on Metal as it does on the CPU, including in the Python-side index checks; compiled calls that index run eagerly under it. The default behaviour on Metal is unchanged (LCD-892, LCD-991).
 
-- warn on unfit adapter keys, add strict_adapter_check
-
-- add PaCA, the change of a few input columns
-
-- add the astra and nora LoRA initialisations
-
-- add PeftModel.healthcheck and print_healthcheck
-
-- add create_dummy_lora_config in lucid.peft.helpers
-
-- add PeftModel.merge_adapter and the rest of the 0.22 calls
-
-- record peft_version and migrate older attention adapters
-
 ### Changed
+
+- **Behaviour change:** unexpected keys in an adapter file warn, as missing ones did; pass `strict_adapter_check="error"` to raise. `PeftModel.set_adapter` takes one name; for several use `peft_model.base_model.set_adapter([...])` (LCD-1266).
+
+- **Behaviour change:** `prepare_model_for_kbit_training` takes `activation_checkpointing_kwargs` as its third argument, and `LoraConfig` and `AdaLoraConfig` have a new field `astra_config` before `lora_ga_config`. `gradient_checkpointing_kwargs=` still works and warns (LCD-1266).
+
+- **Behaviour change:** a model wrapped with a classification `task_type` trains and saves its `pre_classifier` too, if it has one. Adapters saved without it load as they did (LCD-1266).
+
+- **Behaviour change:** `pissa`, `olora` and `lora_ga` refuse a weight tied to another module; they used to change that module as well (LCD-1266).
+
+- **Behaviour change:** an `nn.MultiheadAttention` `out_proj` adapter from a reference release older than 0.22.0 loads with `lora_B` doubled and a warning, because its scale was wrong there. Saved adapters record `peft_version` (LCD-1266).
 
 - **Behaviour change:** the MeanFlow package moved from `lucid.models.generative.mean_flow` to `lucid.models.generative.meanflow`, and its registry `family` is `"meanflow"`. The factories (`mean_flow_base_2` and the others), `model_type` and the weight names are unchanged, so saved configurations and weights still load.
 
@@ -457,6 +455,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Behaviour change:** the engine extension no longer exposes `engine.transpose` or the unused `compile_fused_training_step`, `OptimizerSpec`, `OptimizerKind` and `use_manual_vjp*` bindings. The public Python API is unchanged (LCD-1189).
 
 ### Fixed
+
+- Training in float16 or bfloat16 with a drop path or drop block rate no longer raises a dtype error; every zoo family with such a rate was affected (LCD-1274).
+
+- Attention in Swin, DDPM, Flow Matching, DIAMOND and Rectified Flow no longer overflows in float16 when an unscaled score passes 65504 (LCD-1274).
 
 - `linalg.vector_norm` with `ord=2` no longer gives a NaN second derivative for a subnormal slice on the CPU (LCD-1270).
 
@@ -907,20 +909,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Core ML export of a model that keeps part of its work in float16 no longer fails in a FLOAT32 package, and `x ** c`, a half `var` and `amax` / `amin` of a bool value now export (LCD-1273).
 
 - A custom backward that is compiled into the graph keeps the rounding of a cancelling sum, as eager does (LCD-1272).
-
-- keep the input dtype under drop path and drop block (LCD-1274)
-
-- check AstraConfig flags; follow the 0.22.0 targets and file
-
-- read every AstraConfig flag
-
-- load adapters of 3.16.4 to the outputs they were saved with
-
-- refuse to rewrite a tied weight; clearer astra refusals
-
-- only leave out pre_classifier when the loaded file lacks it
-
-- keep a stacked head on load; refuse astra beside an adapter (LCD-1266)
 
 ### Performance
 
