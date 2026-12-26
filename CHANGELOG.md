@@ -468,6 +468,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `lucid.compile(..., dynamic=True)` no longer ends the process or returns a result of the wrong size when a function pads, unsqueezes or otherwise moves the batch axis; it compiles such a function for each shape (LCD-1283).
+
+- A function compiled with `dynamic=True` and first called with batch 1 no longer fails at a later batch size with "feed slot 0 expects shape" (LCD-1283).
+
 - `lucid.roll` along an axis that is not the batch no longer returns wrong values under `lucid.compile(..., dynamic=True)` (LCD-1283).
 
 - Complex `cumprod` on Metal follows the CPU at infinities and NaN; `cosh`, `sinh` and `cos` keep the right result beside a subnormal part; `tan` and `tanh` on the CPU keep their digits near a pole, and `log2` near the unit circle (LCD-1281).
@@ -961,8 +965,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Core ML export of a model that keeps part of its work in float16 no longer fails in a FLOAT32 package, and `x ** c`, a half `var` and `amax` / `amin` of a bool value now export (LCD-1273).
 
 - A custom backward that is compiled into the graph keeps the rounding of a cancelling sum, as eager does (LCD-1272).
-
-- keep a dynamic result on the batch it follows (LCD-1283)
 
 ### Performance
 
