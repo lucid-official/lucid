@@ -26,7 +26,7 @@ if TYPE_CHECKING:
     from lucid.coreml._build import Builder, _BuildCtx
     from lucid.coreml._emit import EmitResult, TracedOp
 
-__all__ = ["alias", "holding_width", "kept", "narrow_power", "narrow_products"]
+__all__ = ["alias", "holding_width", "invert", "kept", "narrow_power", "narrow_products"]
 
 #: Lucid dtype name, as the trace spells it, to the width MIL does not keep.
 _WIDTHS = {"I8": 8, "I16": 16}
@@ -66,6 +66,8 @@ _KEEPS_WIDTH = frozenset(
         "floor",
         "fmod",
         "full",
+        # ``-1 - x`` of a value inside the width stays inside it.
+        "invert",
         "masked_fill",
         "max",
         "maximum",
@@ -175,6 +177,42 @@ def kept(b: Builder, value: str) -> EmitResult:
     if b.dtype_of(value) == _spec.INT32:
         return "add", [("x", value), ("y", b.const_int(0))]
     return "identity", [("x", value)]
+
+
+def invert(b: Builder, op: TracedOp, ins: list[str]) -> EmitResult:
+    """``~x``: ``logical_not`` for booleans, ``-1 - x`` for signed integers.
+
+    MIL has nothing at the bit level, and in two's complement ``~x`` is
+    ``-1 - x``, which stays within the width of ``x`` and within ``+-2**24``
+    when ``x`` does.
+
+    Parameters
+    ----------
+    b : Builder
+        Builder minting the constant.
+    op : TracedOp
+        The traced inversion; its result type decides.
+    ins : list of str
+        The operand.
+
+    Returns
+    -------
+    EmitResult
+        The operation, for the caller to append and declare.
+
+    Raises
+    ------
+    UnsupportedOp
+        The result is neither a boolean nor an integer.
+    """
+    kind = b.result_mil_dtype(op)
+    if kind == _spec.BOOL:
+        return "logical_not", [("x", ins[0])]
+    if kind != _spec.INT32:
+        from lucid.coreml._build import UnsupportedOp
+
+        raise UnsupportedOp(op.name, "``~`` is exportable over booleans and integers")
+    return "sub", [("x", b.const_int(-1)), ("y", ins[0])]
 
 
 def alias(ctx: _BuildCtx, value: str, name: str, kind: tuple[int, list[int]]) -> None:

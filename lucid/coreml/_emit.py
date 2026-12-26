@@ -34,7 +34,7 @@ from lucid.coreml._convert import (
     scatter_along_axis,
     widened,
 )
-from lucid.coreml._width import kept, narrow_products
+from lucid.coreml._width import invert, kept, narrow_products
 from lucid.coreml._linear import fused_linear_gelu, fused_linear_relu, linear, matmul
 
 if TYPE_CHECKING:
@@ -1840,9 +1840,7 @@ def _repeat(b: Builder, op: TracedOp, ins: list[str]) -> EmitResult:
     return "reshape", [("x", tiled), ("shape", target)]
 
 
-@_emitter("invert")
-def _invert(_b: Builder, _op: TracedOp, ins: list[str]) -> EmitResult:
-    return "logical_not", [("x", ins[0])]
+_emitter("invert")(invert)
 
 
 @_emitter("hard_sigmoid")
