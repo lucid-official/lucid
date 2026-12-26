@@ -440,25 +440,33 @@ inline NSArray<NSNumber*>* shape_to_nsarray(const Shape& shape) {
 // view is alias-only, the copy then runs at rank 4, and the host wraps the
 // buffer at the logical shape it already records (``output_shapes`` is
 // untouched; ``run_executable`` binds the result at the target's own shape).
-// The gate is :func:`rank_canon_wants`.
-inline MPSGraphTensor* canonical_output(MPSGraph* g, MPSGraphTensor* t) {
+// The gate is :func:`rank_canon_wants`.  A symbolic batch (a negative axis 0) stays an
+// axis of its own and the axes behind it merge; ``run_executable`` puts the call's batch
+// size in its place.  ``keep_static`` leaves a result without one as it is.
+inline MPSGraphTensor* canonical_output(MPSGraph* g, MPSGraphTensor* t, bool keep_static) {
     if (t == nil || t.shape == nil)
         return t;
     Shape natural;
     natural.reserve(t.shape.count);
     for (NSNumber* d in t.shape) {
         const std::int64_t v = d.longLongValue;
-        if (v <= 0)
-            return t;  // symbolic or empty: nothing to merge safely
+        // Empty, or symbolic past the batch: nothing to merge safely.
+        if (v == 0 || (v < 0 && !natural.empty()))
+            return t;
         natural.push_back(v);
     }
-    if (!rank_canon_wants(natural))
+    const bool symbolic = !natural.empty() && natural[0] < 0;
+    if (!rank_canon_wants(natural) || (keep_static && !symbolic))
         return t;
-    const std::size_t merged = natural.size() - 3;
+    const std::size_t first = symbolic ? 1 : 0;
+    const std::size_t end = natural.size() - (symbolic ? 2 : 3);
     std::int64_t lead = 1;
-    for (std::size_t i = 0; i < merged; ++i)
+    for (std::size_t i = first; i < end; ++i)
         lead *= natural[i];
-    const Shape canonical{lead, natural[merged], natural[merged + 1], natural[merged + 2]};
+    Shape canonical(natural.begin(), natural.begin() + static_cast<std::ptrdiff_t>(first));
+    canonical.push_back(lead);
+    canonical.insert(canonical.end(), natural.begin() + static_cast<std::ptrdiff_t>(end),
+                     natural.end());
     return [g reshapeTensor:t withShape:shape_to_nsarray(canonical) name:nil];
 }
 
@@ -526,9 +534,7 @@ inline std::vector<Shape> feed_target_shapes(const std::vector<Shape>& logical,
     return any ? targets : std::vector<Shape>{};
 }
 
-// A symbolic batch substitutes the leading axis of a result at run time, which a
-// merged leading axis cannot follow, so its executable keeps every target as it
-// is.  The feeds say which: a symbolic batch is a negative dim on a feed.
+// Whether the graph has a symbolic batch: a negative dim on a feed.
 inline bool feeds_are_symbolic(NSDictionary<MPSGraphTensor*, MPSGraphShapedType*>* feeds) {
     for (MPSGraphShapedType* type in feeds.allValues)
         for (NSNumber* d in type.shape)
@@ -701,13 +707,13 @@ MPSGraphExecutable* compile_graph(MPSGraph* graph,
                                   NSArray<MPSGraphOperation*>* target_ops,
                                   bool half_precision,
                                   std::vector<EmittedOperation>* emitted = nullptr) {
-    if (!feeds_are_symbolic(feeds)) {
-        NSMutableArray<MPSGraphTensor*>* canonical =
-            [NSMutableArray arrayWithCapacity:targets.count];
-        for (MPSGraphTensor* t in targets)
-            [canonical addObject:canonical_output(graph, t)];
-        targets = canonical;
-    }
+    // Under a symbolic batch only the results that carry it are renamed: the call path
+    // substitutes the batch size into those, and binds the others as they are.
+    const bool symbolic = feeds_are_symbolic(feeds);
+    NSMutableArray<MPSGraphTensor*>* canonical = [NSMutableArray arrayWithCapacity:targets.count];
+    for (MPSGraphTensor* t in targets)
+        [canonical addObject:canonical_output(graph, t, symbolic)];
+    targets = canonical;
     const CloneWalkGraph walk = reachable_ops(targets, target_ops);
     if (emitted != nullptr)
         *emitted = describe_operations(walk);

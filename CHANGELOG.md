@@ -997,6 +997,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Mask R-CNN training runs the mask head on positive RoIs only; a 64x64 training step peaks at 0.24 GB instead of about 6 GB. With `targets`, background rows of `pred_masks` are now zero (LCD-1203).
 - run linear, losses and argmax at rank 4 (LCD-1267)
 - stage a flip or roll over separated axes (LCD-1267)
+- name a dynamic-batch output at rank 4 (LCD-1267)
 
 ---
 

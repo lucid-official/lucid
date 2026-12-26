@@ -563,27 +563,50 @@ inline NSArray<NSArray<NSNumber*>*>* executable_target_shapes(CompiledExecutable
 // other than its target's forces an MPSNDArrayIdentity reshape that asserts
 // under F16 (or reads the buffer wrongly), so the ``MPSGraphTensorData`` is
 // always created at this shape and only the host wrap uses the logical one.
-// Nil when the target shapes are unknown, symbolic (a dynamic batch keeps its
-// targets as they are) or disagree with the logical numel: the caller then
+// A symbolic batch axis reads as the traced batch size.  Nil when the target shapes
+// are unknown, symbolic elsewhere or disagree with the logical numel: the caller then
 // binds every result at its logical shape.
 inline NSArray<NSArray<NSNumber*>*>* natural_result_shapes(CompiledExecutable* exe) {
     NSArray<NSArray<NSNumber*>*>* shapes = executable_target_shapes(exe);
     if (shapes == nil)
         return nil;
+    NSMutableArray<NSArray<NSNumber*>*>* bound = [NSMutableArray arrayWithCapacity:shapes.count];
     for (std::size_t j = 0; j < shapes.count; ++j) {
+        const Shape& logical = exe->output_shapes[j];
+        NSMutableArray<NSNumber*>* shape = [NSMutableArray arrayWithArray:shapes[j]];
         std::int64_t natural_numel = 1;
-        for (NSNumber* d in shapes[j]) {
-            if (d.longLongValue < 0)
-                return nil;
-            natural_numel *= d.longLongValue;
+        for (NSUInteger a = 0; a < shape.count; ++a) {
+            if (shape[a].longLongValue < 0) {
+                if (a != 0 || logical.empty())
+                    return nil;
+                shape[a] = [NSNumber numberWithLongLong:logical[0]];
+            }
+            natural_numel *= shape[a].longLongValue;
         }
         std::int64_t logical_numel = 1;
-        for (std::int64_t d : exe->output_shapes[j])
+        for (std::int64_t d : logical)
             logical_numel *= d;
         if (natural_numel != logical_numel)
             return nil;
+        [bound addObject:shape];
     }
-    return shapes;
+    return bound;
+}
+
+// The shape one call binds result ``j`` at: ``traced`` (:func:`natural_result_shapes`)
+// when the call's shape is the traced one.  At another batch size a result named at a
+// merged rank keeps that rank, with the call's batch size for its leading axis.
+inline NSArray<NSNumber*>*
+bound_result_shape(NSArray<NSNumber*>* traced, const Shape& logical, const Shape& realized) {
+    if (realized == logical)
+        return traced;
+    if (traced.count < realized.size() && traced.count > 0 && !logical.empty() &&
+        traced[0].longLongValue == logical[0]) {
+        NSMutableArray<NSNumber*>* shape = [NSMutableArray arrayWithArray:traced];
+        shape[0] = [NSNumber numberWithLongLong:realized[0]];
+        return shape;
+    }
+    return shape_to_nsarray(realized);
 }
 
 // The leading axis of the first entry of ``shapes`` that is not a parameter, or -1.
@@ -785,10 +808,8 @@ LUCID_API std::vector<TensorImplPtr> run_executable(CompiledExecutable* exe,
                 throw std::runtime_error("run_executable: MTLBuffer allocation for output failed");
             out_bufs.push_back(out_buf);
 
-            NSArray<NSNumber*>* ns_shape =
-                (realized_output_shapes[j] == exe->output_shapes[j])
-                    ? exe->cached_output_ns_shapes[j]
-                    : detail::shape_to_nsarray(realized_output_shapes[j]);
+            NSArray<NSNumber*>* ns_shape = detail::bound_result_shape(
+                exe->cached_output_ns_shapes[j], exe->output_shapes[j], realized_output_shapes[j]);
             MPSDataType ns_dt = mps_dtype_or_throw(exe->output_dtypes[j]);
             MPSGraphTensorData* td = [[MPSGraphTensorData alloc] initWithMTLBuffer:out_buf
                                                                              shape:ns_shape

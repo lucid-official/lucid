@@ -1912,7 +1912,7 @@
     "lucid/_C/bindings/bind_tensor.cpp": 205,
     "lucid/_C/bindings/bind_ufunc.cpp": 42,
     "lucid/_C/bindings/bind_utils.cpp": 46,
-    "lucid/_C/compile/CompiledExecutable.mm": 126,
+    "lucid/_C/compile/CompiledExecutable.mm": 124,
     "lucid/_C/compile/MpsBuilder.mm": 1118,
     "lucid/_C/compile/OpEmitters/nn/Attention.mm": 55,
     "lucid/_C/compile/OpEmitters/nn/Norm.mm": 48,
