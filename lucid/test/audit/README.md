@@ -187,15 +187,16 @@ the harness itself broke or the command line contradicted itself.
 
 What a run covers is one thing: a set of **packages**. `lucid-audit
 --list-packages` prints them — every `SUBSYSTEMS` key in `_surface.py`, plus
-`models`, the zoo — and the command line is generated from that registry
+`models`, the zoo, and `rules`, the development rules — and the command line is generated from that registry
 (`_packages.py`), so a package added to `SUBSYSTEMS` has its flags the moment
 it is declared.
 
 | you write | the run covers |
 |---|---|
-| nothing | every package, the zoo included |
+| nothing | every package, the zoo included; not `rules` |
 | `--nn --linalg` | exactly those, and what they contain |
 | `--no-models` | every package except the zoo |
+| `--rules` | the rule audit alone |
 | `--no-nn` | every package except `nn` and what it contains |
 | `--nn --no-nn.functional` | `nn` without `nn.functional` |
 
@@ -224,6 +225,13 @@ filter for it, because the sweep never contained the zoo. On a zoo-only run
 (`--models` alone) an option for a stage that does not run — `--cpu-only`,
 `--json`, `--select`, `--quick`, `--fail-fast`, `--update-*` and the rest —
 exits `2` rather than being accepted and ignored.
+
+**`--rules` is opt-in.** It runs `python -m tools.rules audit` over the
+checkout (about three minutes), and no other command line does. Exit status is
+`1` when the audit has a finding and `2` when a control could not run.
+`tools/` is not part of an installed wheel, so `--rules` needs a source
+checkout. Like `--models`, it is a stage of its own: with a stage flag it exits
+`2`.
 
 CI passes `--no-models` on every call, so its scope and duration are what
 they were (a test, `test_audit_packages.py`, reads the command lines out of

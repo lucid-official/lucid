@@ -5,13 +5,14 @@ function: *what* (the packages — :mod:`~lucid.test.audit._packages`) and
 *which questions to ask of it* (the stages).  They stay orthogonal here:
 
 ``--audit-only`` / ``--tests-only`` / ``--doctests-only``
-    select those stages and **exclude the zoo stage**.  The zoo is the
-    slowest thing the audit does; running it must be something a command
-    line says, not something a stage flag happens to leave in.
-``--models``
-    is the zoo stage, and only that unless other packages are named too.
-    Combining it with a stage flag contradicts itself — a stage flag
-    narrows to the sweep or the suite, ``--models`` asks for neither.
+    select those stages and **exclude the packages' own stages** (the model
+    zoo, the rules).  The zoo is the slowest thing the audit does; running it
+    must be something a command line says, not something a stage flag happens
+    to leave in.
+``--models`` / ``--rules``
+    is that package's own stage, and only that unless other packages are
+    named too.  Combining it with a stage flag contradicts itself — a stage
+    flag narrows to the sweep or the suite, these ask for neither.
 
 Contradictions are a :class:`PlanError` and the exit status is ``2``: the
 command line was wrong, which is not the framework failing (``1``).
@@ -23,7 +24,6 @@ from pathlib import Path
 
 from lucid.test.audit._packages import (
     DEFAULT_SUITE_PATH,
-    MODELS,
     PACKAGES,
     PackageRegistry,
     PackageSelectionError,
@@ -47,6 +47,7 @@ class RunPlan:
     suite: bool
     doctests: bool
     zoo: bool
+    rules: bool
 
     @classmethod
     def from_args(cls, args: argparse.Namespace, registry: PackageRegistry = PACKAGES) -> RunPlan:
@@ -61,10 +62,11 @@ class RunPlan:
             selection = registry.select(args)
         except PackageSelectionError as exc:
             raise PlanError(str(exc)) from exc
-        if any(stage_only) and getattr(args, registry[MODELS].dest):
+        own = [p.flag for p in registry if p.own_stage and getattr(args, p.dest)]
+        if any(stage_only) and own:
             raise PlanError(
-                "--models is the model-zoo stage; --audit-only, --tests-only and "
-                "--doctests-only select other stages. Pass one or the other"
+                f"{' and '.join(own)}: a stage apart from those --audit-only, --tests-only "
+                "and --doctests-only select. Pass one or the other"
             )
 
         # Both stages by default: a gate that has to be invoked twice is a gate
@@ -83,6 +85,7 @@ class RunPlan:
             and selection.has_code
             and not args.no_doctests,
             zoo=not any(stage_only) and selection.runs_zoo,
+            rules=not any(stage_only) and selection.runs_rules,
         )
         _require_whole_run(args, plan)
         _reject_stray_zoo_options(args, plan)
@@ -155,12 +158,12 @@ def _reject_stray_zoo_options(args: argparse.Namespace, plan: RunPlan) -> None:
 
 
 def _reject_ignored_options(args: argparse.Namespace, plan: RunPlan) -> None:
-    """On a zoo-only run, an option for a stage that does not run is a mistake, not a no-op.
+    """With only own stages planned, an option for a stage that does not run is a mistake.
 
     ``lucid-audit --models --json report.json`` writing no report, or ``--models
     --cpu-only`` quietly changing nothing, are options that look accepted.
     """
-    if not plan.zoo or plan.sweep or plan.suite or plan.doctests:
+    if not (plan.zoo or plan.rules) or plan.sweep or plan.suite or plan.doctests:
         return
     sweep = (
         ("--axis", args.axis.strip() not in ("all", "")),
@@ -172,6 +175,7 @@ def _reject_ignored_options(args: argparse.Namespace, plan: RunPlan) -> None:
         ("--no-self-check", args.no_self_check),
         ("--update-coverage", args.update_coverage),
         ("--update-known", args.update_known),
+        ("--limit", args.limit and not plan.zoo),
     )
     suite = (
         ("--suite-path", args.suite_path != DEFAULT_SUITE_PATH),
@@ -185,8 +189,8 @@ def _reject_ignored_options(args: argparse.Namespace, plan: RunPlan) -> None:
         asked = [flag for flag, given in options if given]
         if asked:
             raise PlanError(
-                f"{', '.join(asked)} configure the {stage} stage, which a zoo-only run skips; "
-                "name the packages they are for, or drop them"
+                f"{', '.join(asked)} configure the {stage} stage, which a run of only the "
+                "zoo or the rules skips; name the packages they are for, or drop them"
             )
 
 

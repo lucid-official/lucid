@@ -13,7 +13,9 @@ sweep       the ``SUBSYSTEMS`` keys whose symbols the probe sweep walks
 suite       the test subtrees pytest runs, and the source files the
             line-coverage floor is read from
 doctests    the module prefix its docstring examples live under
-zoo         the model zoo is the one package a family-by-family stage covers
+own stage   a package the three above do not carry brings one of its own:
+            the model zoo, verified family by family, and the development
+            rules, whose audit is ``tools.rules``
 ==========  =================================================================
 
 The command line is *generated* from the registry — ``--<key>`` selects a
@@ -24,7 +26,8 @@ because a ``.`` in a key is a containment claim, not a naming accident.
 
 Selection is deliberately small:
 
-* no package flag selects every package;
+* no package flag selects every package but the opt-in ones (``rules``),
+  which run only when a flag names them;
 * positive flags select exactly those (and their children);
 * ``--no-*`` flags subtract;
 * asking for a package and excluding it — or something that contains it — is
@@ -44,6 +47,9 @@ if TYPE_CHECKING:
 
 #: The key of the one package the family-by-family zoo stage verifies.
 MODELS = "models"
+
+#: The key of the development rules, audited by ``tools.rules``.
+RULES = "rules"
 
 #: What ``--suite-path`` defaults to, and so what "the whole tree" means.
 DEFAULT_SUITE_PATH = "lucid/test"
@@ -74,6 +80,16 @@ class AuditPackage(ABC):
     @property
     def negated_dest(self) -> str:
         return "no_" + self.dest
+
+    @property
+    def own_stage(self) -> str | None:
+        """The stage only this package has; ``None`` for one the sweep and suite carry."""
+        return None
+
+    @property
+    def opt_in(self) -> bool:
+        """Whether a run takes it only when a flag names it."""
+        return False
 
     @property
     @abstractmethod
@@ -152,8 +168,13 @@ class ModelZooPackage(AuditPackage):
 
     @property
     @override
+    def own_stage(self) -> str:
+        return "zoo"
+
+    @property
+    @override
     def stages(self) -> tuple[str, ...]:
-        return ("zoo",)
+        return (self.own_stage,)
 
     @override
     def summary(self) -> str:
@@ -174,6 +195,52 @@ class ModelZooPackage(AuditPackage):
     @override
     def module_prefix(self) -> str:
         return "lucid.models"
+
+
+@dataclass(frozen=True)
+class RulesPackage(AuditPackage):
+    """The development rules: no symbols and no lucid sources, a stage of its own.
+
+    The stage is :mod:`~lucid.test.audit._rules_stage`.  It takes minutes and
+    judges the checkout rather than the framework, so only ``--rules`` runs it.
+    """
+
+    key: str = RULES
+
+    @property
+    @override
+    def own_stage(self) -> str:
+        return "rules"
+
+    @property
+    @override
+    def opt_in(self) -> bool:
+        return True
+
+    @property
+    @override
+    def stages(self) -> tuple[str, ...]:
+        return (self.own_stage,)
+
+    @override
+    def summary(self) -> str:
+        return "the development rules (opt-in: tools.rules audit)"
+
+    @override
+    def symbol_keys(self) -> tuple[str, ...]:
+        return ()
+
+    @override
+    def test_trees(self, root: Path) -> tuple[str, ...]:
+        return ()
+
+    @override
+    def file_prefixes(self) -> tuple[str, ...]:
+        return ()
+
+    @override
+    def module_prefix(self) -> str:
+        return "tools.rules"
 
 
 @dataclass(frozen=True)
@@ -212,8 +279,9 @@ class PackageRegistry:
 
     @classmethod
     def default(cls) -> PackageRegistry:
-        """One :class:`SubsystemPackage` per ``SUBSYSTEMS`` key, then the zoo."""
-        return cls([*(SubsystemPackage(key) for key in _surface.SUBSYSTEMS), ModelZooPackage()])
+        """One :class:`SubsystemPackage` per ``SUBSYSTEMS`` key, then the zoo and the rules."""
+        subsystems = (SubsystemPackage(key) for key in _surface.SUBSYSTEMS)
+        return cls([*subsystems, ModelZooPackage(), RulesPackage()])
 
     def _check_dests(self) -> None:
         dests = [d for p in self for d in (p.dest, p.negated_dest)]
@@ -244,8 +312,12 @@ class PackageRegistry:
         return frozenset(k for k in self._packages if k == key or k.startswith(key + "."))
 
     def code_keys(self) -> frozenset[str]:
-        """The packages the sweep, suite and doctests carry: everything but the zoo."""
-        return frozenset(k for k in self._packages if k != MODELS)
+        """The packages the sweep, suite and doctests carry: those with no stage of their own."""
+        return frozenset(p.key for p in self if p.own_stage is None)
+
+    def default_keys(self) -> frozenset[str]:
+        """What a command line that names no package runs."""
+        return frozenset(p.key for p in self if not p.opt_in)
 
     # ── the command line ─────────────────────────────────────────────────────
 
@@ -259,7 +331,8 @@ class PackageRegistry:
         group = parser.add_argument_group(
             "packages",
             "--<package> runs only those packages, --no-<package> leaves one out; "
-            "with neither, every package runs, the model zoo included.  "
+            "with neither, every package runs, the model zoo included; "
+            "--rules is opt-in.  "
             "A package takes its children (--nn is nn.functional, nn.init, ...).  "
             "--list-packages names them all.",
         )
@@ -285,7 +358,8 @@ class PackageRegistry:
                         f"{self[ask].flag} asks for a package that {self[drop].negated_flag} "
                         "leaves out; pass one or the other"
                     )
-        chosen = {k for key in wanted for k in self.subtree(key)} if wanted else set(self._packages)
+        named = {k for key in wanted for k in self.subtree(key)}
+        chosen = named if wanted else set(self.default_keys())
         chosen -= {k for key in unwanted for k in self.subtree(key)}
         if not chosen:
             raise PackageSelectionError("the package flags leave nothing to run")
@@ -337,6 +411,10 @@ class Selection:
         return MODELS in self.keys
 
     @property
+    def runs_rules(self) -> bool:
+        return RULES in self.keys
+
+    @property
     def code_keys(self) -> frozenset[str]:
         """The selected packages the sweep, suite and doctests carry."""
         return self.keys & self.registry.code_keys()
@@ -352,10 +430,11 @@ class Selection:
 
     def describe(self) -> str:
         """A phrase for the banner and the transcript."""
-        if len(self.keys) == len(self.registry):
+        default = self.registry.default_keys()
+        if self.keys == default:
             return "every package"
         if not self.explicit:
-            left_out = [k for k in self.registry.keys() if k not in self.keys]
+            left_out = [k for k in self.registry.keys() if k in default - self.keys]
             return "every package except " + ", ".join(left_out)
         shown = [k for k in self.registry.keys() if k in self.keys]
         return ", ".join(shown[:6]) + (f" and {len(shown) - 6} more" if len(shown) > 6 else "")
@@ -437,10 +516,12 @@ __all__ = [
     "DEFAULT_SUITE_PATH",
     "MODELS",
     "PACKAGES",
+    "RULES",
     "AuditPackage",
     "ModelZooPackage",
     "PackageRegistry",
     "PackageSelectionError",
+    "RulesPackage",
     "Selection",
     "SubsystemPackage",
     "SuitePlan",

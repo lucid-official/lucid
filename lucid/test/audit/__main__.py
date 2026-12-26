@@ -11,6 +11,7 @@ Examples
     lucid-audit --models                 # the model zoo, family by family, on Metal then CPU
     lucid-audit --nn --linalg            # just those packages (and their children)
     lucid-audit --no-models              # every package except the model zoo
+    lucid-audit --rules                  # the development rules alone (opt-in, minutes)
     lucid-audit --coverage               # reach and depth, running nothing
     lucid-audit --quick                  # fewer domains, smaller probes
     lucid-audit --axis grad,nonfinite
@@ -20,7 +21,8 @@ Examples
     lucid-audit --list-uncovered         # what the harness cannot reach
 
 Exit status is ``0`` when no defect survived, ``1`` when one did, ``2``
-when the harness itself broke.  ``--list-uncovered`` is not decoration:
+when the harness itself broke (``--rules``: when a control could not run).
+``--list-uncovered`` is not decoration:
 a census that cannot say what it missed is not a census, and that list is
 the work queue for extending :mod:`~lucid.test.audit._specs`.
 """
@@ -36,7 +38,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from lucid.test.audit import _axes, _console_rich, _probe, _suite, _surface, _zoo
+from lucid.test.audit import _axes, _console_rich, _probe, _rules_stage, _suite, _surface, _zoo
 from lucid.test.audit._console import Console, Suppress, Timer, fmt_duration
 from lucid.test.audit._packages import MODELS, PACKAGES
 from lucid.test.audit._plan import PlanError, RunPlan
@@ -62,7 +64,8 @@ def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="python -m lucid.test.audit",
         description="Exhaustive correctness diagnosis of Lucid: the symbol sweep, the "
-        "test suite, the docstring examples and the model zoo.",
+        "test suite, the docstring examples, the model zoo and, on request, the "
+        "development rules.",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         # Package flags are generated, and an abbreviation of one of ~75 option
         # strings is a guess about which the caller meant.
@@ -1200,8 +1203,11 @@ def _verdict(
 
 def _run_stages(
     plan: RunPlan, args: argparse.Namespace, console: Console, command: str
-) -> tuple[dict[str, int], dict[str, int]]:
-    """Run the planned stages in order; ``(problems, reduced)``, each ``label -> count``.
+) -> tuple[dict[str, int], dict[str, int], bool]:
+    """Run the planned stages in order; ``(problems, reduced, unmeasured)``.
+
+    The first two are ``label -> count``.  ``unmeasured`` says a stage could not
+    reach a verdict, which is the exit status ``2`` whatever else was found.
 
     The self-check runs *first*, on a clean interpreter.  Ordering is
     load-bearing, not cosmetic: run after the sweep, four mutants stopped being
@@ -1225,11 +1231,16 @@ def _run_stages(
         tallies["line coverage regressions"] = line_regressions
     if plan.doctests:
         tallies["docstring regressions"] = _run_doctest_stage(args, console, plan)
+    unmeasured = False
+    if plan.rules:
+        audited = _rules_stage.run_rules_stage(console, _ROOT)
+        tallies["rule audit findings"] = audited.findings
+        unmeasured = audited.unmeasured
     if plan.zoo:
         report = _zoo.run_zoo_stage(args, console, _ROOT, command)
         tallies["model zoo failing stages"] = report.failures
         reduced["zoo group(s) passed reduced"] = len(report.reduced)
-    return tallies, reduced
+    return tallies, reduced, unmeasured
 
 
 def _run_information_mode(args: argparse.Namespace, console: Console) -> int | None:
@@ -1281,6 +1292,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         plan = RunPlan.from_args(args)
         if plan.zoo:
             _zoo.validate_options(_ROOT, args)
+        if plan.rules and (why := _rules_stage.validate(_ROOT)):
+            raise PlanError(why)
     except PlanError as exc:
         console.always(console.paint(f"  {exc}", "red"))
         return 2
@@ -1291,7 +1304,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     command = " ".join(["lucid-audit", *(sys.argv[1:] if argv is None else argv)])
     try:
-        tallies, reduced = _run_stages(plan, args, console, command)
+        tallies, reduced, unmeasured = _run_stages(plan, args, console, command)
     except KeyboardInterrupt:
         console.always("")
         console.always(console.paint("  interrupted — no report written", "yellow"))
@@ -1303,7 +1316,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         console.always(console.paint(f"  the audit harness failed: {exc!r}", "red", "bold"))
         return 2
 
-    return _verdict(console, tallies, reduced)
+    status = _verdict(console, tallies, reduced)
+    return 2 if unmeasured else status
 
 
 if __name__ == "__main__":

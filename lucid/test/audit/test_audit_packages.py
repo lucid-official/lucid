@@ -9,6 +9,8 @@ audit at all.  These tests hold the one spelling that replaced them:
 * a parent takes its children, ``--no-*`` subtracts, and a contradiction is
   exit ``2`` rather than a silent winner;
 * stage flags stay orthogonal and exclude the zoo stage;
+* ``--rules`` is opt-in, runs only its own stage, and passes the rule audit's
+  verdict on as the exit status;
 * no generated flag shadows a declared one (``--no-metal`` did, once);
 * CI's command lines cannot select the model zoo, whatever else changes.
 """
@@ -20,12 +22,14 @@ from pathlib import Path
 
 import pytest
 
-from lucid.test.audit import _surface
+from lucid.test.audit import __main__ as entry
+from lucid.test.audit import _rules_stage, _surface
 from lucid.test.audit.__main__ import _verdict, build_parser, main
 from lucid.test.audit._console import Console
 from lucid.test.audit._packages import (
     MODELS,
     PACKAGES,
+    RULES,
     PackageRegistry,
     PackageSelectionError,
     SubsystemPackage,
@@ -47,8 +51,9 @@ def _keys(*argv: str) -> frozenset[str]:
 # ── the flags are generated from the registry ────────────────────────────────
 
 
-def test_every_subsystem_key_and_the_zoo_is_a_package() -> None:
-    assert set(PACKAGES.keys()) == {*_surface.SUBSYSTEMS, MODELS}
+def test_every_subsystem_key_the_zoo_and_the_rules_are_packages() -> None:
+    assert set(PACKAGES.keys()) == {*_surface.SUBSYSTEMS, MODELS, RULES}
+    assert PACKAGES.code_keys() == set(_surface.SUBSYSTEMS)
 
 
 def test_every_package_gets_a_flag_and_its_negation_with_dots_kept() -> None:
@@ -83,10 +88,11 @@ def test_a_parent_includes_its_children() -> None:
     assert _keys("--lucid") == {"lucid"}
 
 
-def test_the_default_is_every_package_including_the_zoo() -> None:
+def test_the_default_is_every_package_including_the_zoo_but_not_the_rules() -> None:
     selection = PACKAGES.select(_args())
-    assert selection.keys == frozenset(PACKAGES.keys())
-    assert selection.runs_zoo and not selection.explicit
+    assert selection.keys == frozenset(PACKAGES.keys()) - {RULES}
+    assert selection.runs_zoo and not selection.runs_rules and not selection.explicit
+    assert selection.describe() == "every package"
 
 
 def test_flags_are_exact_so_an_abbreviation_cannot_pick_a_package() -> None:
@@ -103,7 +109,7 @@ def test_an_unknown_package_fails_as_argparse_does() -> None:
 
 # ── selection semantics ──────────────────────────────────────────────────────
 
-_ALL = frozenset(PACKAGES.keys())
+_ALL = frozenset(PACKAGES.keys()) - {RULES}
 _NN = PACKAGES.subtree("nn")
 
 
@@ -113,6 +119,9 @@ _NN = PACKAGES.subtree("nn")
         ([], _ALL),
         (["--no-models"], _ALL - {MODELS}),
         (["--models"], {MODELS}),
+        (["--rules"], {RULES}),
+        (["--no-rules"], _ALL),
+        (["--rules", "--nn"], _NN | {RULES}),
         (["--nn"], _NN),
         (["--nn", "--linalg"], _NN | {"linalg"}),
         (["--nn", "--models"], _NN | {MODELS}),
@@ -132,6 +141,7 @@ def test_selection_semantics(argv: list[str], expected: set[str]) -> None:
         ["--models", "--no-models"],
         ["--nn", "--no-nn"],
         ["--nn.functional", "--no-nn"],  # excluding what contains what you asked for
+        ["--rules", "--no-rules"],
         [f"--no-{key}" for key in PACKAGES.keys()],  # nothing left
     ],
 )
@@ -148,6 +158,12 @@ def test_contradictions_are_selection_errors(argv: list[str]) -> None:
         ["--models", "--audit-only"],
         ["--models", "--tests-only"],
         ["--models", "--doctests-only"],
+        ["--rules", "--audit-only"],
+        ["--rules", "--tests-only"],
+        ["--rules", "--doctests-only"],
+        ["--rules", "--cpu-only"],
+        ["--rules", "--limit", "3"],
+        ["--rules", "--family", "lenet"],
         ["--audit-only", "--tests-only"],
         ["--audit-only", "--family", "lenet"],
         ["--no-models", "--fresh"],
@@ -185,6 +201,8 @@ def _plan(*argv: str) -> RunPlan:
         ([], {"self_check", "sweep", "suite", "doctests", "zoo"}),
         (["--no-models"], {"self_check", "sweep", "suite", "doctests"}),
         (["--models"], {"zoo"}),
+        (["--rules"], {"rules"}),
+        (["--rules", "--models"], {"rules", "zoo"}),
         (["--models", "--nn"], {"self_check", "sweep", "suite", "doctests", "zoo"}),
         (["--audit-only"], {"self_check", "sweep"}),
         (["--tests-only"], {"suite", "doctests"}),
@@ -196,9 +214,8 @@ def _plan(*argv: str) -> RunPlan:
 )
 def test_the_stages_a_command_line_runs(argv: list[str], stages: set[str]) -> None:
     plan = _plan(*argv)
-    ran = {
-        name for name in ("self_check", "sweep", "suite", "doctests", "zoo") if getattr(plan, name)
-    }
+    names = ("self_check", "sweep", "suite", "doctests", "zoo", "rules")
+    ran = {name for name in names if getattr(plan, name)}
     assert ran == stages
 
 
@@ -465,3 +482,56 @@ def test_a_subsystem_package_describes_itself_from_the_surface_table() -> None:
     assert package.module_prefix() == "lucid.nn.functional"
     assert package.symbol_keys() == ("nn.functional",)
     assert package.file_prefixes() == ("lucid/nn/functional/", "lucid/nn/functional.py")
+
+
+# ── the rules stage ──────────────────────────────────────────────────────────
+# A stand-in takes the place of ``python -m tools.rules audit``, which takes minutes.
+
+
+_GREEN = "print('  controls   2/2 proven')\n"
+# A check that cannot go red: its control is disabled, and the audit says so.
+_DISABLED = (
+    "print('  controls   1/2 proven')\n"
+    "print('  VIOLATION  H4: numpy-h4 control: stayed green with lucid/nn/_seed.py seeded')\n"
+    "sys.exit(1)\n"
+)
+_NOT_RUN = "print('  UNMEASURED H4: numpy-h4 control: could not run seeded')\nsys.exit(2)\n"
+_CRASHED = "raise KeyError('boom')\n"
+
+
+@pytest.mark.parametrize(
+    ("body", "status", "said"),
+    [
+        (_GREEN, 0, "clean on every stage that ran"),
+        (_DISABLED, 1, "stayed green with lucid/nn/_seed.py seeded"),
+        (_NOT_RUN, 2, "could not run seeded"),
+        (_CRASHED, 2, "KeyError"),
+    ],
+    ids=["green", "disabled-control", "not-run", "crashed"],
+)
+def test_the_rules_stage_passes_the_audit_s_verdict_on(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    body: str,
+    status: int,
+    said: str,
+) -> None:
+    monkeypatch.setattr(_rules_stage, "_COMMAND", ("-c", "import sys\n" + body))
+    assert main(["--rules", "--no-log", "--no-color"]) == status
+    out = capsys.readouterr().out
+    assert said in out and "rule audit findings" in out
+    assert "model zoo" not in out and "Suite" not in out and "defect" not in out
+
+
+def test_rules_in_a_tree_without_tools_exits_2_by_name(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(entry, "_ROOT", tmp_path)
+    assert main(["--rules", "--no-log", "--no-color"]) == 2
+    out = capsys.readouterr().out
+    assert "--rules" in out and "tools/rules" in out and "wheel" in out
+
+
+def test_the_rules_stage_runs_the_audit_of_this_checkout() -> None:
+    assert _rules_stage.validate(ROOT) is None
+    assert _rules_stage._COMMAND == ("-m", "tools.rules", "audit")
