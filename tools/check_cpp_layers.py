@@ -73,6 +73,14 @@ Enforces the C++ architecture invariants documented in ``obsidian/DEVELOPMENT.md
     CPU stream, data-dependent output through the host) need no entry here:
     both are reached through MLX or the dispatcher, from neither's sources.
 
+11. ``hand-built-result``:
+    :func:`helpers::fresh` (``core/Helpers.h``) is where a result's storage is
+    held to its shape (LCD-1072), so a ``TensorImpl`` is built by hand
+    (``make_shared<TensorImpl>``, ``new TensorImpl``) only where the storage is
+    not a forward's result.  Every such file is in ``_HAND_BUILT`` with its
+    number of sites and the reason; one more site, or one fewer, fails
+    (LCD-1077).  ``test/`` is not read.
+
 Existing legacy violations are recorded in ``_ALLOWLIST`` with a date and issue
 citation. The allow-list is a strict ratchet: any new violation OR any stale
 allow-list entry whose violation has been resolved causes the check to fail.
@@ -82,6 +90,7 @@ import argparse
 import posixpath
 import re
 import sys
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -117,6 +126,7 @@ SHAPELESS_OWNER = "backend/gpu/ShapelessFused.h"
 GRAD_MODE_OWNERS = frozenset({"core/GradMode.h", "core/GradMode.cpp"})
 TRACER_OWNERS = frozenset({"compile/Tracer.h", "compile/Tracer.cpp"})
 PHANTOM_MODE_OWNERS = frozenset({"core/PhantomMode.h"})
+RESULT_OWNER = "core/Helpers.h"
 
 # Dated allow-list of legacy violations:
 #   (rel_path, rule, target) -> (date_added, issue_and_reason)
@@ -219,6 +229,62 @@ _ALLOWLIST: dict[tuple[str, str, str], tuple[str, str]] = {
 }
 
 
+# Why a file may build a TensorImpl without ``helpers::fresh``.
+_BACKWARD = "a backward wraps a saved value or a gradient buffer as an operand of its own ops"
+_ENGINE_GRADS = "the autograd engine wraps a seed, a hook's or a leaf's gradient buffer"
+_STORAGE = "tensor storage's own code: ingest, device transfer, views, gradient slots, dense copies"
+_INGEST = "a factory or an import adopts a buffer that came from outside the engine"
+_RELABEL = "the storage of an existing tensor, or a copy of it, under a new tensor"
+_OPERAND = "a constant operand the op builds for its next op call, not its result"
+_REPLAY = "compile feed replay of a random draw; the result goes back into the program"
+
+# rel_path -> (sites, reason).  A ratchet: fewer sites than listed is as stale as a file gone.
+_HAND_BUILT: dict[str, tuple[int, str]] = {
+    "autograd/AutogradNode.h": (3, _BACKWARD),
+    "kernel/UnaryKernel.h": (1, _BACKWARD),
+    "kernel/VariadicKernel.h": (1, _BACKWARD),
+    "nn/Attention.cpp": (1, _BACKWARD),
+    "nn/Dropout.cpp": (1, _BACKWARD),
+    "nn/Embedding.cpp": (6, _BACKWARD),
+    "nn/NormExt.cpp": (2, _BACKWARD),
+    "nn/PoolNd.cpp": (1, _BACKWARD),
+    "ops/complex/Complex.cpp": (1, _BACKWARD),
+    "ops/complex/Real.cpp": (1, _BACKWARD),
+    "ops/composite/Indexing.cpp": (1, _BACKWARD),
+    "ops/gfunc/Gfunc.cpp": (6, _BACKWARD),
+    "ops/quantized/QuantizedMatmul.cpp": (3, _BACKWARD),
+    "ops/ufunc/Arith.cpp": (2, _BACKWARD),
+    "ops/ufunc/Reductions.cpp": (2, _BACKWARD),
+    "ops/ufunc/Scan.cpp": (2, _BACKWARD),
+    "ops/ufunc/Softmax.cpp": (2, _BACKWARD),
+    "ops/utils/InplaceGraph.cpp": (4, _BACKWARD),
+    "ops/utils/Nextafter.cpp": (2, _BACKWARD),
+    "ops/utils/Select.cpp": (3, _BACKWARD),
+    "ops/utils/Sort.cpp": (1, _BACKWARD),
+    "ops/utils/View.cpp": (1, _BACKWARD),
+    "autograd/AccumulateGrad.cpp": (1, _ENGINE_GRADS),
+    "autograd/CustomFunction.cpp": (3, _ENGINE_GRADS),
+    "autograd/Engine.cpp": (4, _ENGINE_GRADS),
+    "autograd/Helpers.cpp": (2, _ENGINE_GRADS),
+    "autograd/ModuleHookNode.cpp": (2, _ENGINE_GRADS),
+    "autograd/TensorHooks.cpp": (5, _ENGINE_GRADS),
+    "core/ElementWrite.h": (2, _STORAGE),
+    "core/TensorImpl.cpp": (26, _STORAGE),
+    "bindings/bind_tensor.cpp": (5, _INGEST),
+    "coreml/CoreMLRuntime.mm": (1, _INGEST),
+    "interop/Dlpack.cpp": (1, _INGEST),
+    "bindings/bind_compile.cpp": (1, _RELABEL),
+    "compile/Tracer.cpp": (1, _RELABEL),
+    "ops/ufunc/ToDevice.cpp": (1, _RELABEL),
+    "ops/utils/InplaceGraph.h": (1, _RELABEL),
+    "optim/Optimizer.cpp": (2, _RELABEL),
+    "nn/Interpolate.cpp": (1, _OPERAND),
+    "compile/RngFeeds.cpp": (1, _REPLAY),
+}
+# One entry per site, the size the rule registry holds to its ceiling.
+_HAND_BUILT_SITES = tuple(path for path, (sites, _) in _HAND_BUILT.items() for _ in range(sites))
+
+
 @dataclass(frozen=True)
 class Violation:
     path: str
@@ -299,6 +365,10 @@ _ACCELERATE_NAME = re.compile(
     r"|BNNS\w+|bnns_\w+|vImage\w+|catlas_\w+)"
 )
 _ACCELERATE_HEADERS = ("Accelerate/", "vecLib/", "vDSP", "vForce", "BNNS")
+_HAND_BUILT_RESULT = re.compile(
+    r"\b(?:make_shared|allocate_shared|make_unique)\s*<\s*(?:(?:::)?lucid::)?TensorImpl\s*>"
+    r"|\bnew\s+(?:(?:::)?lucid::)?TensorImpl\b"
+)
 
 
 def _blank_match(m: re.Match[str]) -> str:
@@ -620,8 +690,24 @@ def _check_backend_framework(rel_posix: str, raw: str, code: str) -> list[Violat
     ]
 
 
+def _check_hand_built_result(rel_posix: str, code: str) -> list[Violation]:
+    if rel_posix == RESULT_OWNER or _layer_of(rel_posix) == "test":
+        return []
+    return [
+        Violation(
+            rel_posix,
+            _line_of(code, m.start()),
+            "hand-built-result",
+            "TensorImpl",
+            "a TensorImpl built by hand skips the extent check: build a result with "
+            "helpers::fresh (core/Helpers.h), or list the file's sites and reason in _HAND_BUILT",
+        )
+        for m in _HAND_BUILT_RESULT.finditer(code)
+    ]
+
+
 def scan_file(path: Path, engine: Path = ENGINE) -> list[Violation]:
-    """Scan a single C++/ObjC++ file under ``engine`` for all 10 invariants."""
+    """Scan a single C++/ObjC++ file under ``engine`` for all 11 invariants."""
     rel_posix = path.resolve().relative_to(engine.resolve()).as_posix()
     raw = path.read_text(encoding="utf-8", errors="replace")
     code = strip_code(raw)
@@ -636,14 +722,27 @@ def scan_file(path: Path, engine: Path = ENGINE) -> list[Violation]:
     violations.extend(_check_mlx_compile(rel_posix, code))
     violations.extend(_check_tls_setters(rel_posix, code))
     violations.extend(_check_backend_framework(rel_posix, raw, code))
+    violations.extend(_check_hand_built_result(rel_posix, code))
     return violations
 
 
 def scan_engine(
-    engine: Path = ENGINE, allowlist: dict[tuple[str, str, str], tuple[str, str]] | None = None
+    engine: Path = ENGINE,
+    allowlist: dict[tuple[str, str, str], tuple[str, str]] | None = None,
+    hand_built: Mapping[str, tuple[int, str]] | None = None,
 ) -> tuple[list[Violation], list[tuple[str, str, str]], list[Violation]]:
-    """Scan ``engine`` and partition findings into ``(new_violations, stale_allowlist, allowed_hits)``."""
+    """Scan ``engine`` and partition findings into ``(new_violations, stale_allowlist, allowed_hits)``.
+
+    ``hand_built`` left ``None`` is ``_HAND_BUILT`` with the default ``allowlist`` and empty with
+    a given one: both describe the real tree.
+    """
     table = _ALLOWLIST if allowlist is None else allowlist
+    if hand_built is None:
+        hand_built = _HAND_BUILT if allowlist is None else {}
+    expected = {key: 1 for key in table}
+    expected |= {
+        (path, "hand-built-result", "TensorImpl"): sites for path, (sites, _) in hand_built.items()
+    }
     files = sorted(p for p in engine.rglob("*") if p.is_file() and p.suffix in SUFFIXES)
 
     by_key: dict[tuple[str, str, str], list[Violation]] = {}
@@ -654,14 +753,16 @@ def scan_engine(
     new_violations: list[Violation] = []
     allowed_hits: list[Violation] = []
     for key, hits in sorted(by_key.items(), key=lambda kv: (kv[0][0], kv[1][0].line)):
-        if key in table and len(hits) == 1:
+        if len(hits) == expected.get(key):
             allowed_hits.extend(hits)
         else:
             new_violations.extend(hits)
 
     checked_files = {f.resolve().relative_to(engine.resolve()).as_posix() for f in files}
     stale: list[tuple[str, str, str]] = [
-        key for key in sorted(table) if key[0] not in checked_files or key not in by_key
+        key
+        for key, sites in sorted(expected.items())
+        if key[0] not in checked_files or len(by_key.get(key, ())) < sites
     ]
     return new_violations, stale, allowed_hits
 
@@ -669,17 +770,23 @@ def scan_engine(
 def check(
     engine: Path = ENGINE,
     allowlist: dict[tuple[str, str, str], tuple[str, str]] | None = None,
+    hand_built: Mapping[str, tuple[int, str]] | None = None,
     *,
     list_allowed: bool = False,
 ) -> int:
     """Run all C++ layer checks on ``engine``. Returns 0 if clean, 1 on violation."""
     table = _ALLOWLIST if allowlist is None else allowlist
-    new_violations, stale, allowed_hits = scan_engine(engine, table)
+    if hand_built is None:
+        hand_built = _HAND_BUILT if allowlist is None else {}
+    new_violations, stale, allowed_hits = scan_engine(engine, table, hand_built)
 
     if list_allowed:
         for v in allowed_hits:
-            date_added, reason = table[(v.path, v.rule, v.target)]
-            print(f"  allowed [{date_added}] {v.path}:{v.line} [{v.rule}] {v.target} — {reason}")
+            if v.rule == "hand-built-result":
+                label, reason = "hand", hand_built[v.path][1]
+            else:
+                label, reason = table[(v.path, v.rule, v.target)]
+            print(f"  allowed [{label}] {v.path}:{v.line} [{v.rule}] {v.target} — {reason}")
 
     if new_violations:
         print("[check_cpp_layers] C++ layer / boundary violations found:")
@@ -687,7 +794,7 @@ def check(
             print(f"  {v.path}:{v.line}: [{v.rule}] {v.detail}")
 
     if stale:
-        print("[check_cpp_layers] Stale _ALLOWLIST entries (resolved — remove from _ALLOWLIST):")
+        print("[check_cpp_layers] Stale allow-list entries (resolved: remove, or lower the count):")
         for path, rule, target in stale:
             print(f"  {path} [{rule}] {target}")
 
@@ -700,7 +807,7 @@ def check(
 
     print(
         f"[check_cpp_layers] all C++ layer rules OK "
-        f"(10 invariants checked, {len(allowed_hits)} legacy site(s) on _ALLOWLIST)"
+        f"(11 invariants checked, {len(allowed_hits)} legacy site(s) on _ALLOWLIST)"
     )
     return 0
 

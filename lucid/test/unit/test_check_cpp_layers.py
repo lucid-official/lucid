@@ -3,13 +3,14 @@
 Verifies that:
 1. The current ``lucid/_C/`` tree passes with 0 new violations and 0 stale
    ``_ALLOWLIST`` entries.
-2. Injecting each of the 10 violation classes (upward ``#include``, unauthorized
+2. Injecting each of the 11 violation classes (upward ``#include``, unauthorized
    ``extern ... _op(``, ``cblas_`` outside ``Blas.cpp``, LAPACK symbol outside
    ``Lapack.cpp``, ``cpu::lapack_`` in ``backend/gpu``, ``goto``, a hand-built
    wanted-gradient mask, an MLX ``compile`` outside ``ShapelessFused.h``, and
    a bare TLS setter outside its owner / ``bindings/``) into a tree causes
    ``check_cpp_layers`` to report the violation and return 1; the tenth is a
-   backend naming the other backend's framework (H3).
+   backend naming the other backend's framework (H3), the eleventh a
+   ``TensorImpl`` built by hand outside ``helpers::fresh``.
 3. Canonical owner files (``autograd/GraphOps.h``, ``backend/cpu/Blas.cpp``,
    ``backend/cpu/Lapack.cpp``) and downward ``#include``s are permitted.
 4. Resolving a listed violation triggers the stale ``_ALLOWLIST`` ratchet.
@@ -39,7 +40,8 @@ def test_real_engine_tree_passes() -> None:
     new_violations, stale, allowed_hits = check_cpp_layers.scan_engine()
     assert new_violations == []
     assert stale == []
-    assert len(allowed_hits) == len(check_cpp_layers._ALLOWLIST)
+    listed = len(check_cpp_layers._ALLOWLIST) + len(check_cpp_layers._HAND_BUILT_SITES)
+    assert len(allowed_hits) == listed
     assert check_cpp_layers.check() == 0
     assert check_layers.check() == 0
 
@@ -236,6 +238,25 @@ def test_real_engine_tree_passes() -> None:
             "backend-framework",
             "Accelerate/Accelerate.h",
         ),
+        # 11. LCD-1077: a TensorImpl built past the extent check
+        (
+            "nn/BadForward.cpp",
+            "auto out = std::make_shared<TensorImpl>(std::move(s), shape, dt, device, false);\n",
+            "hand-built-result",
+            "TensorImpl",
+        ),
+        (
+            "compile/BadOutput.mm",
+            "outputs.push_back(std::make_shared<\n    lucid::TensorImpl>(s, shape, dt, dev));\n",
+            "hand-built-result",
+            "TensorImpl",
+        ),
+        (
+            "bindings/bad_bind.cpp",
+            "auto* t = new ::lucid::TensorImpl(s, shape, dt, dev, false);\n",
+            "hand-built-result",
+            "TensorImpl",
+        ),
     ],
 )
 def test_injected_violation_is_reported(
@@ -339,6 +360,19 @@ def test_canonical_owner_files_and_downward_includes_are_allowed(tmp_path: Path)
     _write(engine, "nn/Linear.cpp", '#include "../ops/bfunc/Add.h"\n')
     _write(
         engine,
+        "core/Helpers.h",
+        "auto f() { return std::make_shared<TensorImpl>(s, shape, dt, device, false); }\n",
+    )
+    _write(engine, "test/core/test_x.cpp", "auto t = std::make_shared<TensorImpl>(s, shape);\n")
+    _write(
+        engine,
+        "nn/Fresh.cpp",
+        "// make_shared<TensorImpl> in a comment is ignored\n"
+        "auto out = helpers::fresh(std::move(s), shape, dt, device);\n"
+        "auto n = std::make_shared<TensorImplNode>(); std::weak_ptr<TensorImpl> w;\n",
+    )
+    _write(
+        engine,
         "bindings/bind_ops.cpp",
         '#include "../nn/Linear.cpp"\n'
         "void bind() { GradMode::set_enabled(true); set_inference_enabled(false); "
@@ -369,3 +403,20 @@ def test_allowlist_ratchet_detects_stale_and_duplicate_entries(tmp_path: Path) -
     assert len(allowed_hits) == 1
     assert stale == [("autograd/Engine.cpp", "upward-include", "../ops/gfunc/Gfunc.h")]
     assert check_cpp_layers.check(engine, allowlist=allowlist) == 1
+
+
+def test_hand_built_allow_list_counts_sites(tmp_path: Path) -> None:
+    engine = tmp_path / "lucid" / "_C"
+    site = "auto t = std::make_shared<TensorImpl>(s, shape, dt, device, false);\n"
+    _write(engine, "autograd/Node.cpp", site * 2)
+    key = ("autograd/Node.cpp", "hand-built-result", "TensorImpl")
+
+    def scan(sites: int) -> tuple[int, list[tuple[str, str, str]], int]:
+        new, stale, allowed = check_cpp_layers.scan_engine(
+            engine, allowlist={}, hand_built={"autograd/Node.cpp": (sites, "why")}
+        )
+        return len(new), stale, len(allowed)
+
+    assert scan(2) == (0, [], 2)
+    assert scan(1) == (2, [], 0)  # one more site than listed fails
+    assert scan(3) == (2, [key], 0)  # one fewer is stale: lower the count

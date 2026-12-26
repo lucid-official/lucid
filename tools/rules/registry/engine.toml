@@ -365,6 +365,43 @@ nodes = [
     "lucid/test/unit/test_check_cpp_layers.py::test_canonical_owner_files_and_downward_includes_are_allowed",
 ]
 
+# LCD-1072 put the extent check in helpers::fresh; a result built around it is not checked.
+[[rule]]
+id = "E-RESULT-BUILD"
+statement = """
+A forward's result is built through helpers::fresh; a TensorImpl is built by hand only in a
+listed file, with its number of sites and the reason."""
+why = "A result built by hand can carry storage of another extent than its shape, unnoticed."
+scope = ["lucid/_C/**"]
+doc = "engine"
+gap = """
+It counts sites per file: a listed file that trades a backward's operand for a hand-built result \
+passes, and so does a construction written by a macro. The listed sites are read by a person, \
+not proven. test/ is not read, and fresh compares GPU storage only."""
+enforce = [
+    { level = "commit", check = "cpp-layers" },
+    { level = "push", check = "cpp-layers" },
+    { level = "test", check = "test-cpp-layers" },
+]
+allowlist = { source = "tools.check_cpp_layers:_HAND_BUILT_SITES", ceiling = 107 }
+
+[[rule.control]]
+kind = "seed"
+check = ["cpp-layers"]
+tree = ["lucid/_C"]
+path = "lucid/_C/nn/_Seed.cpp"
+clean = "auto f() { return helpers::fresh(s, shape, dt, device); }\n"
+text = "auto f() { return std::make_shared<TensorImpl>(s, shape, dt, device, false); }\n"
+expect = '_Seed\.cpp:1: \[hand-built-result\]'
+
+[[rule.control]]
+kind = "pytest"
+check = ["test-cpp-layers"]
+nodes = [
+    "lucid/test/unit/test_check_cpp_layers.py::test_injected_violation_is_reported",
+    "lucid/test/unit/test_check_cpp_layers.py::test_hand_built_allow_list_counts_sites",
+]
+
 # 578247379 put five virtuals on Node at ABI 40 and reached main; ABI 41 and 42 came as
 # follow-ups.  The backtest is in tools/README.md, "C++ at push".
 [[rule]]
