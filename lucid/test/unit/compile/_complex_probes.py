@@ -132,9 +132,12 @@ PROOFS: dict[str, tuple[Fn, list[list[complex]]]] = {
         name: (fn, _ACCUMULATED)
         for name, fn in {
             "sum": lambda x, y: x.sum(),
+            "mean": lambda x, y: x.mean(),
             "prod": lambda x, y: x.prod(dim=0),
+            "matmul": lambda x, y: _mat(x) @ y.reshape(4, 2),
             "dot": lambda x, y: lucid.linalg.dot(x, y),
             "inner": lambda x, y: lucid.linalg.inner(x, y),
+            "outer": lambda x, y: lucid.linalg.outer(x, y),
             "trace": lambda x, y: lucid.trace(_mat(x)),
         }.items()
     },
@@ -156,9 +159,15 @@ REFUSED: dict[str, tuple[Fn, list[complex]]] = {
     ),
     # Compiled, and answered something else.
     "clamp": (lambda x, y: x.clamp(0, 1), _MODERATE),
-    "mean": (lambda x, y: x.mean(), [complex(_INF, 0), 1 + 0j]),
-    "matmul": (lambda x, y: _mat(x) @ y.reshape(4, 2), [complex(_INF, _INF), 1j]),
-    "outer": (lambda x, y: lucid.linalg.outer(x, y), [complex(_INF, _INF), 1j]),
+    # A vector-shaped product takes another eager kernel (_ComplexProduct.h).
+    "matmul": (
+        lambda x, y: _mat(x) @ y.reshape(8, 1),
+        [complex(_INF, _INF), 1j],
+    ),
+    "outer": (
+        lambda x, y: lucid.linalg.outer(x[:1], y),
+        [complex(_INF, _INF), 1j],
+    ),
     "arcsin": (lambda x, y: lucid.arcsin(x), _MODERATE),
     "arccos": (lambda x, y: lucid.arccos(x), _MODERATE),
     "arctan": (lambda x, y: lucid.arctan(x), _LARGE),

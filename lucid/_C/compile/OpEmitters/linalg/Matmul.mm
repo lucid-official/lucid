@@ -14,11 +14,17 @@
 #include <string_view>
 
 #include "../OpEmitter.h"
+#include "../_ComplexProduct.h"
 #include "../_SignedZero.h"
 
 namespace lucid::compile {
 
 namespace {
+
+// Whether both operands are of a floating (or complex) dtype.
+bool both_floating(MPSGraphTensor* a, MPSGraphTensor* b) {
+    return (a.dataType & MPSDataTypeFloatBit) && (b.dataType & MPSDataTypeFloatBit);
+}
 
 class MatmulEmitter final : public OpEmitter {
 public:
@@ -39,7 +45,7 @@ public:
         // them, it aborts the process ("'mps.matmul' op operand #0 must be
         // tensor of floating point values").  ``matrix_power`` on an integer
         // matrix traces as exactly this.
-        if (!(a_t.dataType & MPSDataTypeFloatBit) || !(b_t.dataType & MPSDataTypeFloatBit))
+        if (!both_floating(a_t, b_t))
             return false;
 
         // Attention value-projection workaround.  A matmul whose operand is a
@@ -77,9 +83,9 @@ public:
         a_t = materialize_matmul_splat(graph, a_t, is_const_splat(ctx, a_id));
         b_t = materialize_matmul_splat(graph, b_t, is_const_splat(ctx, b_id));
 
-        MPSGraphTensor* y = [graph matrixMultiplicationWithPrimaryTensor:a_t
-                                                         secondaryTensor:b_t
-                                                                    name:@"matmul"];
+        MPSGraphTensor* y = matmul_of(graph, a_t, b_t);
+        if (y == nil)
+            return false;
         ctx.bind(node.outputs[0].id, (__bridge void*)y);
         return true;
     }

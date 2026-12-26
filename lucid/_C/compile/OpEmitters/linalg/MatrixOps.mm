@@ -29,6 +29,7 @@
 #include <vector>
 
 #include "../_AttrHelpers.h"
+#include "../_ComplexProduct.h"
 #include "Decompositions.h"
 
 namespace lucid::compile {
@@ -403,9 +404,17 @@ public:
         if (a.shape.count != 1 || b.shape.count != 1) return false;
         MPSGraphTensor* a2 = [g reshapeTensor:a withShape:@[a.shape[0], @1] name:nil];
         MPSGraphTensor* b2 = [g reshapeTensor:b withShape:@[@1, b.shape[0]] name:nil];
-        ctx.bind(node.outputs[0].id, (__bridge void*)([g multiplicationWithPrimaryTensor:a2
-                                                   secondaryTensor:b2
-                                                              name:@"outer"]));
+        MPSGraphTensor* out = nil;
+        if (a.dataType == MPSDataTypeComplexFloat32 || b.dataType == MPSDataTypeComplexFloat32) {
+            // Eager's complex outer is its matrix product of a column by a row.
+            if (a.dataType != b.dataType ||
+                !complex_product_is_proven(a.shape[0].longLongValue, b.shape[0].longLongValue))
+                return false;
+            out = complex_matrix_product(g, a2, b2);
+        } else {
+            out = [g multiplicationWithPrimaryTensor:a2 secondaryTensor:b2 name:@"outer"];
+        }
+        ctx.bind(node.outputs[0].id, (__bridge void*)out);
         return true;
     }
 };

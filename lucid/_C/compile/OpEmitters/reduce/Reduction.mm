@@ -26,6 +26,7 @@
 
 #include "../OpEmitter.h"
 #include "../_AttrHelpers.h"
+#include "../_ComplexProduct.h"
 #include "../_ReduceCanon.h"
 #include "../_ScaledPNorm.h"
 #include "../_SignedZero.h"
@@ -181,9 +182,55 @@ public:
 };
 
 class MeanEmitter final : public OpEmitter {
+    // The sum's lowering, then eager's quotient by the number of elements summed.
+    bool emit_complex_mean(BuilderContext& ctx, const OpNode& node, MPSGraphTensor* x) {
+        const auto dims_it = node.attrs.find("dims");
+        if (dims_it == node.attrs.end() || node.outputs.empty())
+            return false;
+        const auto* dims = std::get_if<std::vector<std::int64_t>>(&dims_it->second);
+        if (dims == nullptr)
+            return false;
+        const std::int64_t rank = static_cast<std::int64_t>(x.shape.count);
+        std::vector<bool> reduced(static_cast<std::size_t>(rank), dims->empty());
+        for (const std::int64_t d : *dims) {
+            const std::int64_t axis = d < 0 ? d + rank : d;
+            if (axis < 0 || axis >= rank)
+                return false;
+            reduced[static_cast<std::size_t>(axis)] = true;
+        }
+        double count = 1.0;
+        for (std::int64_t i = 0; i < rank; ++i) {
+            if (!reduced[static_cast<std::size_t>(i)])
+                continue;
+            const std::int64_t extent = x.shape[static_cast<NSUInteger>(i)].longLongValue;
+            if (extent < 0)  // a symbolic batch: the count is not known here
+                return false;
+            count *= static_cast<double>(extent);
+        }
+        const bool summed = emit_reduce(
+            ctx, node,
+            [](MPSGraph* g, MPSGraphTensor* v, NSArray<NSNumber*>* axes) {
+                return [g reductionSumWithTensor:v axes:axes name:@"complex_mean_sum"];
+            },
+            Composes::Yes);
+        if (!summed)
+            return false;
+        MPSGraph* graph = (__bridge MPSGraph*)ctx.graph();
+        auto* total = (__bridge MPSGraphTensor*)ctx.resolve(node.outputs[0].id);
+        if (graph == nil || total == nil)
+            return false;
+        ctx.bind(node.outputs[0].id, (__bridge void*)complex_sum_over_count(graph, total, count));
+        return true;
+    }
+
 public:
     std::string_view op_name() const override { return "mean"; }
     bool emit(BuilderContext& ctx, const OpNode& node) override {
+        if (!node.inputs.empty()) {
+            auto* x = (__bridge MPSGraphTensor*)ctx.resolve(node.inputs[0]);
+            if (x != nil && x.dataType == MPSDataTypeComplexFloat32)
+                return emit_complex_mean(ctx, node, x);
+        }
         return emit_reduce(ctx, node, [](MPSGraph* g, MPSGraphTensor* x,
                                           NSArray<NSNumber*>* axes) {
             MPSGraphTensor* m = [g meanOfTensor:x axes:axes name:@"mean"];

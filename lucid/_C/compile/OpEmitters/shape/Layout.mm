@@ -23,6 +23,7 @@
 #include <vector>
 
 #include "../_AttrHelpers.h"
+#include "../_DataMovement.h"
 
 namespace lucid::compile {
 
@@ -197,13 +198,35 @@ private:
     std::string name_;
 };
 
+// Entry ``i * M + i`` of the last two axes (``N`` x ``M``) of ``x`` read as one: every value
+// arrives as it is, where summing a ``bandPart`` turned a -0.0 on the diagonal into +0.0.  nil
+// for an empty diagonal and for positions past int32.
+MPSGraphTensor*
+gather_main_diagonal(MPSGraph* g, MPSGraphTensor* x, std::int64_t N, std::int64_t M) {
+    const std::int64_t K = N < M ? N : M;
+    if (K <= 0 || N * M > 0x7fffffff)
+        return nil;
+    NSArray<NSNumber*>* sh = x.shape;
+    const NSUInteger rank = sh.count;
+    NSMutableArray<NSNumber*>* flat_shape = [NSMutableArray arrayWithCapacity:rank - 1];
+    for (NSUInteger i = 0; i + 2 < rank; ++i)
+        [flat_shape addObject:sh[i]];
+    [flat_shape addObject:[NSNumber numberWithLongLong:N * M]];
+    std::vector<std::int32_t> picks(static_cast<std::size_t>(K));
+    for (std::int64_t i = 0; i < K; ++i)
+        picks[static_cast<std::size_t>(i)] = static_cast<std::int32_t>(i * M + i);
+    NSData* bytes = [NSData dataWithBytes:picks.data()
+                                   length:picks.size() * sizeof(std::int32_t)];
+    MPSGraphTensor* index = [g constantWithData:bytes
+                                          shape:@[ [NSNumber numberWithLongLong:K] ]
+                                       dataType:MPSDataTypeInt32];
+    MPSGraphTensor* flat = [g reshapeTensor:x withShape:flat_shape name:nil];
+    return graph_gather(g, flat, index, rank - 2, @"diagonal");
+}
+
 // ── diagonal — main diagonal of the trailing two axes, at any rank.
 //
-// ``bandPart`` zeroes everything off the main diagonal of the last two
-// dimensions whatever the rank, so the leading axes come along for free:
-// reduce the shorter of the two away and what is left is the diagonal
-// per batch element.  Only the trailing pair, and only ``offset == 0`` —
-// an off-diagonal is not a band ``bandPart`` can select.
+// Only the trailing pair, and only ``offset == 0``.
 class DiagonalEmitter final : public OpEmitter {
 public:
     std::string_view op_name() const override { return "diagonal"; }
@@ -228,21 +251,10 @@ public:
 
         const std::int64_t N = sh[rank - 2].longLongValue;
         const std::int64_t M = sh[rank - 1].longLongValue;
-        const std::int64_t K = N < M ? N : M;
-
-        MPSGraphTensor* band = [g bandPartWithTensor:x numLower:0 numUpper:0 name:nil];
-        NSArray<NSNumber*>* reduce_axes =
-            (N >= M) ? @[ @(rank - 2) ] : @[ @(rank - 1) ];
-        MPSGraphTensor* r = [g reductionSumWithTensor:band axes:reduce_axes name:nil];
-
-        // The reduction keeps the axis at size 1; the result is the
-        // leading axes with the diagonal's length after them.
-        NSMutableArray<NSNumber*>* out_shape = [NSMutableArray arrayWithCapacity:rank - 1];
-        for (std::int64_t i = 0; i < rank - 2; ++i)
-            [out_shape addObject:sh[i]];
-        [out_shape addObject:[NSNumber numberWithLongLong:K]];
-        ctx.bind(node.outputs[0].id,
-                 (__bridge void*)([g reshapeTensor:r withShape:out_shape name:@"diagonal"]));
+        MPSGraphTensor* out = gather_main_diagonal(g, x, N, M);
+        if (out == nil)
+            return false;
+        ctx.bind(node.outputs[0].id, (__bridge void*)out);
         return true;
     }
 };
