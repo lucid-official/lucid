@@ -1,6 +1,6 @@
 ---
 title: Fine-Tune with LoRA
-description: A runnable tutorial for lucid.peft — adapt a zoo model with LoRA, train only the adapter, generate, save and reload the adapter alone, switch it off, merge it for deployment, pick the target modules for each model family, hold several adapters in one model, export to Core ML, load adapters written by the reference adapter library, find the other forty-four methods of the package, and mix several of them in one model.
+description: A runnable tutorial for lucid.peft — adapt a zoo model with LoRA, train only the adapter, generate, save and reload the adapter alone, switch it off, merge it for deployment, pick the target modules for each model family, hold several adapters in one model, export to Core ML, load adapters written by the reference adapter library, find the other forty-five methods of the package, and mix several of them in one model.
 category: Tutorials
 order: 5
 ---
@@ -13,7 +13,7 @@ $$
 
 where $W$ is the frozen weight and the rank $r$ is small. $B$ starts at zero, so the adapted model begins exactly as the base model. Only $A$ and $B$ train, and only they are saved: a fine-tune becomes a few megabytes you can train, store and swap.
 
-[`lucid.peft`](/api/lucid.peft) implements this with the reference adapter library's API and adapter file format — the same names, the same defaults, the same two files on disk — so a script written for that library reads the same here, and an adapter directory moves between the two. LoRA is one of [forty-five methods](/api/lucid.peft.tuners) behind that one entry point; *The other methods* is a map of the rest. This tutorial adapts a small GPT-2 from the zoo end to end, then covers the target modules for each model family, several adapters in one model, shipping to Core ML, and the other methods.
+[`lucid.peft`](/api/lucid.peft) implements this with the reference adapter library's API and adapter file format — the same names, the same defaults, the same two files on disk — so a script written for that library reads the same here, and an adapter directory moves between the two. LoRA is one of [forty-six methods](/api/lucid.peft.tuners) behind that one entry point; *The other methods* is a map of the rest. This tutorial adapts a small GPT-2 from the zoo end to end, then covers the target modules for each model family, several adapters in one model, shipping to Core ML, and the other methods.
 
 Run the blocks in order as one script; it takes a few seconds on the CPU or on Metal.
 
@@ -381,7 +381,7 @@ Where the zoo's layout differs from that library's, `from_pretrained` converts a
 
 ## The other methods
 
-LoRA is one of forty-five methods in `lucid.peft`, and the rest are used the same way: a config for the method, `get_peft_model`, then train, save, load, merge. What changes is what the adapter learns, and so how many parameters it has and whether it can be merged.
+LoRA is one of forty-six methods in `lucid.peft`, and the rest are used the same way: a config for the method, `get_peft_model`, then train, save, load, merge. What changes is what the adapter learns, and so how many parameters it has and whether it can be merged.
 
 ```python
 from lucid.peft import IA3Config, PromptTuningConfig, VeraConfig
@@ -402,7 +402,7 @@ The methods are grouped on [the tuners page](/api/lucid.peft.tuners); each has i
 | [LyCORIS family](/api/lucid.peft.tuners#section-lycoris-family) | [LoHa](/api/lucid.peft.tuners.loha), [LoKr](/api/lucid.peft.tuners.lokr) | A weight-shaped update built as a Hadamard or Kronecker product. |
 | [Prompt learning](/api/lucid.peft.tuners#section-prompt-learning) | [Prompt Tuning](/api/lucid.peft.tuners.prompt_tuning), [Prefix Tuning](/api/lucid.peft.tuners.prefix_tuning), [P-Tuning](/api/lucid.peft.tuners.p_tuning), [Multitask Prompt Tuning](/api/lucid.peft.tuners.multitask_prompt_tuning), [CPT](/api/lucid.peft.tuners.cpt), [Cartridge](/api/lucid.peft.tuners.cartridge) | An input, not a weight: virtual tokens that no layer of the model changes. CPT tunes a prompt of in-context examples; a Cartridge is a trained key-value cache that stands in for a long document. Nothing to merge. |
 | [Shared-table tuners](/api/lucid.peft.tuners#section-shared-table-tuners) | [VeRA](/api/lucid.peft.tuners.vera), [RandLoRA](/api/lucid.peft.tuners.randlora), [VB-LoRA](/api/lucid.peft.tuners.vblora), [Uni-LoRA](/api/lucid.peft.tuners.unilora), [PVeRA](/api/lucid.peft.tuners.pvera), [TinyLoRA](/api/lucid.peft.tuners.tinylora), [Lily](/api/lucid.peft.tuners.lily) | A few parameters per layer over tensors the whole model shares, such as random projections or a vector bank, held once by the tuner. |
-| [Structured and sparse updates](/api/lucid.peft.tuners#section-structured-and-sparse-updates) | [FourierFT](/api/lucid.peft.tuners.fourierft), [C3A](/api/lucid.peft.tuners.c3a), [MiSS](/api/lucid.peft.tuners.miss), [Bone](/api/lucid.peft.tuners.bone), [SHiRA](/api/lucid.peft.tuners.shira), [Super-Tuning](/api/lucid.peft.tuners.supertuning), [WaveFT](/api/lucid.peft.tuners.waveft) | An update with a fixed structure other than low rank: a few frequency coefficients (FourierFT), block-circulant blocks (C3A), shared shards (MiSS, and Bone, the method it replaced), a sparse subset of the weight (SHiRA), its entries of largest magnitude (Super-Tuning) or a few inverse-wavelet coefficients (WaveFT). |
+| [Structured and sparse updates](/api/lucid.peft.tuners#section-structured-and-sparse-updates) | [FourierFT](/api/lucid.peft.tuners.fourierft), [C3A](/api/lucid.peft.tuners.c3a), [MiSS](/api/lucid.peft.tuners.miss), [Bone](/api/lucid.peft.tuners.bone), [SHiRA](/api/lucid.peft.tuners.shira), [PaCA](/api/lucid.peft.tuners.paca), [Super-Tuning](/api/lucid.peft.tuners.supertuning), [WaveFT](/api/lucid.peft.tuners.waveft) | An update with a fixed structure other than low rank: a few frequency coefficients (FourierFT), block-circulant blocks (C3A), shared shards (MiSS, and Bone, the method it replaced), a sparse subset of the weight (SHiRA), a few of its input columns (PaCA), its entries of largest magnitude (Super-Tuning) or a few inverse-wavelet coefficients (WaveFT). |
 | [Routing and mixing](/api/lucid.peft.tuners#section-routing-and-mixing) | [Poly](/api/lucid.peft.tuners.poly), [X-LoRA](/api/lucid.peft.tuners.xlora) | Several low-rank adapters combined per task or per token: skills mixed by a learned per-task router (Poly), or trained LoRA experts weighed per token by a classifier on the hidden states (X-LoRA). |
 | [Adaption prompts](/api/lucid.peft.tuners#section-adaption-prompts) | [Adaption Prompt](/api/lucid.peft.tuners.adaption_prompt) | Learned prompts the top attention layers of a decoder attend to through a gate that starts at zero (LLaMA-Adapter). |
 | [Scaling and selective tuning](/api/lucid.peft.tuners#section-scaling-and-selective-tuning) | [IA3](/api/lucid.peft.tuners.ia3), [LN Tuning](/api/lucid.peft.tuners.ln_tuning), [Trainable Tokens](/api/lucid.peft.tuners.trainable_tokens), [BEFT](/api/lucid.peft.tuners.beft) | A rescaling vector per layer, a copy of each chosen normalisation layer, a few rows of an embedding table, or one bias added to the value projections (BEFT). |
@@ -423,11 +423,11 @@ print(mixed.generate(prompt, max_new_tokens=6).tolist())
 
 ## What `lucid.peft` still refuses
 
-`lucid.peft` knows 46 methods by `PeftType`, and 45 of them build an adapter. It refuses what it cannot do rather than doing less than you asked, with a `NotImplementedError` that names the option unless an item says otherwise.
+`lucid.peft` knows 47 methods by `PeftType`, and 46 of them build an adapter. It refuses what it cannot do rather than doing less than you asked, with a `NotImplementedError` that names the option unless an item says otherwise.
 
 - **Local directories only.** A hub id is not resolved: it is read as a path and fails with a `FileNotFoundError`, and the options of a hub download (`token`, `revision` …) are refused. `safe_serialization=False` is refused: adapters are SafeTensors.
 - **ShadowPEFT.** It needs the base model's decoder loop and a second backbone beside it, so `get_peft_model` and `PeftModel.from_pretrained` refuse it; `ShadowConfig` still reads and writes `adapter_config.json`. An adapter file that names a method `PeftType` does not know is refused as well.
-- **LoRA's extensions.** A `LoraConfig` that sets Arrow routing, block-diagonal LoRA, KaSA, MonteCLoRA or VeLoRA is refused.
+- **LoRA's extensions.** A `LoraConfig` that sets block-diagonal LoRA, KaSA, MonteCLoRA or VeLoRA is refused.
 - **`add_weighted_adapter` over anything but `nn.Linear` layers.**
 - **Saving a mixed model.** `PeftMixedModel.save_pretrained` is refused: write each adapter from a `PeftModel` of its own method.
 

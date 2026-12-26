@@ -249,6 +249,11 @@
             "citation": "Bhardwaj, Kartikeya, et al. \"Sparse High Rank Adapters.\" arXiv:2406.13175, 2024."
           },
           {
+            "slug": "lucid.peft.tuners.paca",
+            "label": "PaCA",
+            "citation": "Woo, Sunghyeon, et al. \"PaCA: Partial Connection Adaptation for Efficient Fine-Tuning.\" ICLR, 2025."
+          },
+          {
             "slug": "lucid.peft.tuners.supertuning",
             "label": "Super-Tuning",
             "citation": "Ilin, Ivan, et al. \"Super-Tuning: From Activation-Aware Pruning to Sparse Fine-Tuning.\" arXiv:2607.09287, 2026."
