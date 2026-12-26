@@ -18,6 +18,7 @@ Architecture (CvT-13, image=224):
   Head   : LN → mean-pool → FC(384, num_classes)
 """
 
+from collections.abc import Mapping
 from typing import ClassVar, final, override
 
 import lucid
@@ -449,6 +450,8 @@ class CvT(PretrainedModel, BackboneMixin):
 
     config_class: ClassVar[type[CvTConfig]] = CvTConfig
     base_model_prefix: ClassVar[str] = "cvt"
+    #: The classifier's name for the trunk LayerNorm (published weights keep it).
+    _checkpoint_aliases: ClassVar[Mapping[str, str]] = {"head_norm.": "norm."}
 
     def __init__(self, config: CvTConfig) -> None:
         super().__init__(config)
@@ -549,6 +552,7 @@ class CvTForImageClassification(ImageClassificationModel, ClassificationHeadMixi
 
     config_class: ClassVar[type[CvTConfig]] = CvTConfig
     base_model_prefix: ClassVar[str] = "cvt"
+    _checkpoint_aliases: ClassVar[Mapping[str, str]] = {"norm.": "head_norm."}
 
     def __init__(self, config: CvTConfig) -> None:
         super().__init__(config)

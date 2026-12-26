@@ -437,6 +437,23 @@ class _Alignment:
         self.saved_as = saved_as or {}
         self.left_out = tuple(left_out)
 
+    def rename(self, aliases: Mapping[str, str], own: Mapping[str, Tensor]) -> None:
+        """Offer each weight under the model's name for a layer it calls differently.
+
+        ``aliases`` maps a checkpoint prefix onto the model's, as the model
+        declares in ``_checkpoint_aliases``.  A name the model has as it is stays.
+        """
+        state: dict[str, Tensor] = {}
+        saved_as: dict[str, str] = {}
+        for key, value in self.state.items():
+            name = key
+            for old, new in aliases.items():
+                if key.startswith(old) and key not in own:
+                    name = new + key.removeprefix(old)
+            state[name] = value
+            saved_as[name] = self.saved_as.get(key, key)
+        self.state, self.saved_as = state, saved_as
+
     def head_missing(self, missing: Sequence[str]) -> frozenset[str]:
         """The ``missing`` names that belong to a head the checkpoint never had."""
         del missing  # none here: only a backbone's checkpoint lacks a head
@@ -678,7 +695,8 @@ def load_state_dict_checked(
     one warning.
 
     A backbone's checkpoint loads into a task model of its family, and the reverse:
-    names are mapped through ``base_model_prefix``.  Between the two, ``strict``
+    names are mapped through ``base_model_prefix``, and through the model's
+    ``_checkpoint_aliases`` where the two call one layer by two names.  Between the two, ``strict``
     lets the head be absent (task model) or unused (backbone), with the warning;
     every weight of the backbone must still match.  A checkpoint none of whose names
     is the model's is an error whatever ``strict`` says.
@@ -706,6 +724,7 @@ def load_state_dict_checked(
     """
     aligned = _Alignment.of(model, state_dict, architectures)
     own = model.state_dict()
+    aligned.rename(getattr(model, "_checkpoint_aliases", {}), own)
     mismatched = _shape_mismatches(own, aligned.state)
     if mismatched and not ignore_mismatched_sizes:
         raise RuntimeError(

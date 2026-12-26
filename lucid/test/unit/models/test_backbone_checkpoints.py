@@ -128,6 +128,16 @@ def _equal(a: lucid.Tensor, b: lucid.Tensor) -> bool:
     return a.shape == b.shape and a.dtype == b.dtype and lucid.equal(a, b)
 
 
+def _as_named_by(cls: type, saved: dict[str, lucid.Tensor]) -> dict[str, lucid.Tensor]:
+    """``saved`` under the names ``cls`` declares for the layers called two things."""
+    aliases: dict[str, str] = getattr(cls, "_checkpoint_aliases", {})
+    renamed = dict(saved)
+    for old, new in aliases.items():
+        for key in [k for k in renamed if k.startswith(old)]:
+            renamed[new + key.removeprefix(old)] = renamed.pop(key)
+    return renamed
+
+
 def _naming(model: PretrainedModel) -> str:
     """What the task model puts in front of a backbone weight's name."""
     backbone = Family.of(model.config.model_type).backbone
@@ -160,7 +170,7 @@ def test_a_task_folder_loads_into_its_backbone(
     backbone_cls = Family.of(source.config.model_type).backbone
     assert backbone_cls is not None
     inside = _naming(source)
-    saved = source.state_dict()
+    saved = _as_named_by(backbone_cls, source.state_dict())
     source.save_pretrained(str(tmp_path), safe_serialization=safe)
 
     names = set(backbone_cls(source.config).state_dict())
@@ -192,7 +202,7 @@ def test_a_backbone_folder_loads_into_its_task_model(
     assert backbone_cls is not None
     lucid.manual_seed(3)
     source = backbone_cls(model.config)
-    saved = source.state_dict()
+    saved = _as_named_by(type(model), source.state_dict())
     source.save_pretrained(str(tmp_path), safe_serialization=safe)
     inside = _naming(model)
     own = set(model.state_dict())
@@ -349,3 +359,26 @@ def test_auto_model_still_refuses_an_unknown_architecture(tmp_path: Path) -> Non
     path.write_text(json.dumps(document))
     with pytest.raises(ValueError, match="NoSuchHead"):
         AutoModel.from_pretrained(str(tmp_path))
+
+
+@pytest.mark.parametrize("safe", [False, True], ids=["lucid", "safetensors"])
+def test_cvt_transfers_its_last_norm_both_ways(safe: bool, tmp_path: Path) -> None:
+    """The classifier calls it ``head_norm``, as the published weights do (LCD-1260)."""
+    lucid.manual_seed(4)
+    classifier = _task_model("cvt_13_cls")
+    classifier.save_pretrained(str(tmp_path), safe_serialization=safe)
+    with _caught() as messages:
+        backbone = AutoModel.from_pretrained(str(tmp_path))
+    assert not any("newly initialised" in m for m in messages)
+    saved, state = classifier.state_dict(), backbone.state_dict()
+    assert all(_equal(state[f"norm.{n}"], saved[f"head_norm.{n}"]) for n in ("weight", "bias"))
+
+    lucid.manual_seed(5)
+    trunk = type(backbone)(classifier.config)
+    trunk.save_pretrained(str(tmp_path), safe_serialization=safe)
+    with _caught() as messages:
+        loaded = type(classifier).from_pretrained(str(tmp_path))
+    assert len(messages) == 1 and "head_norm" not in messages[0]
+    state = loaded.state_dict()
+    saved = trunk.state_dict()
+    assert all(_equal(state[f"head_norm.{n}"], saved[f"norm.{n}"]) for n in ("weight", "bias"))
