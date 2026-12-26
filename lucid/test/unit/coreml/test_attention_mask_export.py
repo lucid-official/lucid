@@ -16,6 +16,7 @@ import lucid.coreml as cml
 import lucid.nn as nn
 import lucid.nn.functional as F
 from lucid._C import engine as _C_engine
+from lucid.test._helpers.compare import assert_close
 
 pytestmark = pytest.mark.skipif(
     not hasattr(_C_engine, "coreml"), reason="the engine was built without the Core ML writer"
@@ -134,3 +135,28 @@ def test_a_triangle_of_any_dtype_exports(tmp_path: Path) -> None:
     assert isinstance(answer, dict)
     for got, want in zip(answer.values(), model(x), strict=True):
         assert got.tolist() == want.tolist()
+
+
+class _SelfAttend(nn.Module):
+    """Unmasked attention of the input over itself."""
+
+    def forward(self, x: lucid.Tensor) -> lucid.Tensor:
+        return F.scaled_dot_product_attention(x, x, x + 1.0)
+
+
+@pytest.mark.parametrize(
+    "units",
+    [cml.ComputeUnits.CPU_ONLY, cml.ComputeUnits.CPU_AND_GPU, cml.ComputeUnits.ALL],
+    ids=str,
+)
+@pytest.mark.parametrize("dtype", [lucid.float32, lucid.float16], ids=str)
+def test_scores_past_the_half_range_stay_finite(
+    dtype: lucid.dtype, units: cml.ComputeUnits, tmp_path: Path
+) -> None:
+    """``q @ k`` is 102400 here, infinite in float16; scaled by ``1/16`` it fits."""
+    x = lucid.full((1, 4, 256), 20.0, dtype=dtype)
+    model, path = _SelfAttend().eval(), tmp_path / "m.mlpackage"
+    with cml.export(
+        model, x, path, precision=cml.Precision.FLOAT16, compute_units=units
+    ) as package:
+        assert_close(package.predict(x), model(x), atol=2e-2)

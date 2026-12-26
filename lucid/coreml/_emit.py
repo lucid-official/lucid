@@ -745,7 +745,7 @@ def _sdpa(b: Builder, op: TracedOp, ins: list[str]) -> EmitResult:
 
     The fused operation exists only in a newer opset than the one this
     writer emits, and the decomposition is what Core ML's own converter
-    produces for older targets: scores, scale, softmax, weighted sum.
+    produces for older targets: scaled scores, softmax, weighted sum.
     """
     attrs = op.attrs
     if attrs.get("has_mask") and len(ins) < 4:
@@ -754,9 +754,12 @@ def _sdpa(b: Builder, op: TracedOp, ins: list[str]) -> EmitResult:
             "trace carries no mask operand"
         )
     query, key, value = ins[0], ins[1], ins[2]
-    scores_shape = b.shape_of(query).declared()[:-1] + [b.shape_of(key).declared()[-2]]
+    key_shape = b.shape_of(key).declared()
+    scores_shape = b.shape_of(query).declared()[:-1] + [key_shape[-2]]
 
-    scores = b.emit(
+    # Not the scores: past 65504 a FLOAT16 one is infinite.  Scaling the query costs a ViT 7 %.
+    key = b.emit("mul", [("x", key), ("y", b.const_float(_as_float(attrs["scale"])))], key_shape)
+    scaled = b.emit(
         "matmul",
         [
             ("x", query),
@@ -765,9 +768,6 @@ def _sdpa(b: Builder, op: TracedOp, ins: list[str]) -> EmitResult:
             ("transpose_y", b.const_bool(True)),
         ],
         scores_shape,
-    )
-    scaled = b.emit(
-        "mul", [("x", scores), ("y", b.const_float(_as_float(attrs["scale"])))], scores_shape
     )
     if attrs.get("has_mask"):
         # The mask is already an additive float tensor in the trace — it
