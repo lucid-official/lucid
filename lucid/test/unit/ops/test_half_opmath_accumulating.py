@@ -387,8 +387,8 @@ def test_float32_and_float64_take_the_engine_ops_as_before(dtype: str, device: s
         == (bias * 0.7 + lucid.matmul(m1, m2) * 300.7).tolist()
     )
     a, b, c = make(9), make(9), make(9)
-    assert lucid.addcmul(a, b, c, value=0.3).tolist() == (a + (b * c) * 0.3).tolist()
-    assert lucid.addcdiv(a, b, c, value=0.3).tolist() == (a + (b / c) * 0.3).tolist()
+    assert lucid.addcmul(a, b, c, value=0.3).tolist() == (a + 0.3 * b * c).tolist()
+    assert lucid.addcdiv(a, b, c, value=0.3).tolist() == (a + 0.3 * b / c).tolist()
     assert lucid.lerp(a, b, 0.3).tolist() == (a + (b - a) * 0.3).tolist()
 
 

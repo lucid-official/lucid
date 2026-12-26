@@ -432,7 +432,12 @@ def addr(
     real_vectors = impls[1].dtype not in _COMPLEX and impls[2].dtype not in _COMPLEX
     input_impl, vec1_impl, vec2_impl = _promote_impls(impls, tiers=_promotion.Tiers.DIMENSIONED)
     if not (real_vectors and input_impl.dtype in _COMPLEX):
-        prod = lucid.linalg.outer(_wrap(vec1_impl), _wrap(vec2_impl))
+        left = _wrap(vec1_impl)
+        if not _promotion.is_integral(vec1_impl.dtype):
+            # ``(alpha * vec1) * vec2``: the order decides what overflows.
+            alpha = cast_scalar(vec1_impl.dtype, alpha, by_type=True)
+            left, alpha = _scaled(left, alpha, "alpha", ScalarRead.STORAGE), 1
+        prod = lucid.linalg.outer(left, _wrap(vec2_impl))
         return _scaled_add(_wrap(input_impl), beta, prod, alpha, by_type=True)
     # Real vectors beside a complex accumulator: their product is real, and the engine's
     # ``outer`` has no complex kernel.  Form it at the real dtype of the accumulator's
@@ -591,7 +596,7 @@ def addcmul(
     .. math::
 
         \text{out}_i =
-        \text{input}_i + \text{value} \cdot (t_{1,i} \cdot t_{2,i}).
+        \text{input}_i + (\text{value} \cdot t_{1,i}) \cdot t_{2,i}.
 
     Sister op of :func:`addcdiv` (``input + value * t1 / t2``).  Common
     in optimisers (e.g. running-mean / running-variance updates) where a
@@ -624,7 +629,8 @@ def addcmul(
         t2,
     ):
         input, tensor1, tensor2 = _wrap(inp), _wrap(t1), _wrap(t2)
-        return input + (tensor1 * tensor2) * cast_scalar(common, value, read=ScalarRead.OP_MATH)
+        # The scalar meets ``tensor1`` first, which decides what overflows.
+        return input + cast_scalar(common, value, read=ScalarRead.OP_MATH) * tensor1 * tensor2
 
 
 @scale_factors("value")
@@ -660,7 +666,7 @@ def addcdiv(
     .. math::
 
         \text{out}_i = \text{input}_i
-        + \text{value} \cdot \frac{(t_1)_i}{(t_2)_i}.
+        + \frac{\text{value} \cdot (t_1)_i}{(t_2)_i}.
 
     Division by zero follows standard IEEE 754 rules — no clamping is
     applied. Gradients flow through all three tensor operands.  A float16 or
@@ -692,7 +698,7 @@ def addcdiv(
         t2,
     ):
         input, tensor1, tensor2 = _wrap(inp), _wrap(t1), _wrap(t2)
-        return input + (tensor1 / tensor2) * cast_scalar(common, value, read=ScalarRead.OP_MATH)
+        return input + cast_scalar(common, value, read=ScalarRead.OP_MATH) * tensor1 / tensor2
 
 
 @_amp_op("mv")

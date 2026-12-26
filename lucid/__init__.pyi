@@ -9870,7 +9870,7 @@ def addcdiv(input: Tensor, tensor1: Tensor, tensor2: Tensor, *, value: _float | 
     .. math::
 
         \text{out}_i = \text{input}_i
-        + \text{value} \cdot \frac{(t_1)_i}{(t_2)_i}.
+        + \frac{\text{value} \cdot (t_1)_i}{(t_2)_i}.
 
     Division by zero follows standard IEEE 754 rules — no clamping is
     applied. Gradients flow through all three tensor operands.  A float16 or
@@ -9922,7 +9922,7 @@ def addcmul(input: Tensor, tensor1: Tensor, tensor2: Tensor, *, value: _float | 
     .. math::
 
         \text{out}_i =
-        \text{input}_i + \text{value} \cdot (t_{1,i} \cdot t_{2,i}).
+        \text{input}_i + (\text{value} \cdot t_{1,i}) \cdot t_{2,i}.
 
     Sister op of :func:`addcdiv` (``input + value * t1 / t2``).  Common
     in optimisers (e.g. running-mean / running-variance updates) where a
