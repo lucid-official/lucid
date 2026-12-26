@@ -15,14 +15,18 @@ back after every run.
   stayed at their initial values and the counter at 0 (LCD-719).
 * No key saw the autocast region: a model compiled outside it answered
   float32 inside a float16 region.
+* The keys then asked for the autocast region of no device in particular, so a
+  ``cpu`` region and a ``metal`` region of one dtype shared an executable
+  (LCD-1259); and no key saw the default dtype or device a factory in the
+  forward builds with.
 
 So every entry point is held to eager after each kind of change made once it
 has traced, and over three training steps of a BatchNorm and the evaluation
 that follows them.
 """
 
-from collections.abc import Callable
-from contextlib import AbstractContextManager, nullcontext
+from collections.abc import Callable, Iterator
+from contextlib import AbstractContextManager, ExitStack, contextmanager, nullcontext
 from dataclasses import dataclass
 from typing import override
 
@@ -32,6 +36,7 @@ import lucid
 import lucid.nn as nn
 from lucid.amp import autocast
 from lucid.compile import compiled_step, fused_step, make_step
+from lucid.compile._core.signature import signature_of
 from lucid.compile._entry.decode_step import compiled_decode_step
 from lucid.utils.cache import StaticCache
 
@@ -322,3 +327,143 @@ def test_a_decode_step_follows_the_state_of_the_modules_it_reaches(change: str) 
     model = _Decoder().to(COMPILE_DEVICE).eval()
     got = _decode(model, compiled=True, change=mutate)
     _assert_close(got, want, 1e-4, f"decode after {change}")
+
+
+# ── autocast is a state per device ────────────────────────────────
+
+# A region is the scopes entered, outermost first: ``(device, dtype)``, or
+# ``(device, None)`` for ``enabled=False``.
+type _Region = tuple[tuple[str, lucid.dtype | None], ...]
+
+_CPU_BF16: _Region = (("cpu", lucid.bfloat16),)
+_METAL_BF16: _Region = (("metal", lucid.bfloat16),)
+_CPU_F16: _Region = (("cpu", lucid.float16),)
+_METAL_F16: _Region = (("metal", lucid.float16),)
+
+# One member per state a call can be in: the two devices' dtypes.
+_STATES: dict[str, _Region] = {
+    "none": (),
+    "cpu bf16": _CPU_BF16,
+    "metal bf16": _METAL_BF16,
+    "cpu f16": _CPU_F16,
+    "metal f16": _METAL_F16,
+    "both bf16": _METAL_BF16 + _CPU_BF16,
+    "cpu f16, metal bf16": _CPU_F16 + _METAL_BF16,
+    "cpu bf16, metal f16": _CPU_BF16 + _METAL_F16,
+}
+
+
+@contextmanager
+def _inside(region: _Region) -> Iterator[None]:
+    with ExitStack() as scopes:
+        for device, dtype in region:
+            scopes.enter_context(
+                autocast(device, enabled=False) if dtype is None else autocast(device, dtype=dtype)
+            )
+        yield
+
+
+def _key(model: nn.Module) -> object:
+    return signature_of(model, (_batch(),), {}, dynamic=False)
+
+
+def test_the_key_tells_the_autocast_states_of_both_devices_apart() -> None:
+    """The one key builder every entry point uses (``ParamFingerprint.key_of``)."""
+    model = _net()
+    keys = {}
+    for name, region in _STATES.items():
+        with _inside(region):
+            keys[name] = _key(model)
+    assert len(set(keys.values())) == len(keys)
+    # One state reached two ways is one key.
+    same: list[tuple[_Region, str]] = [
+        (_CPU_BF16 + _METAL_BF16, "both bf16"),
+        (_METAL_BF16 + (("cpu", None),), "metal bf16"),
+        (_CPU_BF16 + (("metal", None),), "cpu bf16"),
+        (_METAL_BF16 + (("metal", None),), "none"),
+        (_METAL_F16 + _METAL_BF16, "metal bf16"),
+    ]
+    for region, name in same:
+        with _inside(region):
+            assert _key(model) == keys[name], f"{region} is the state {name!r}"
+
+
+_TRANSITIONS: dict[str, tuple[_Region, _Region]] = {
+    "cpu to metal bf16": (_CPU_BF16, _METAL_BF16),
+    "metal to cpu bf16": (_METAL_BF16, _CPU_BF16),
+    "cpu to metal f16": (_CPU_F16, _METAL_F16),
+    "metal to cpu f16": (_METAL_F16, _CPU_F16),
+    "none to cpu": ((), _CPU_BF16),
+    "none to metal": ((), _METAL_BF16),
+    "metal f16 to bf16": (_METAL_F16, _METAL_BF16),
+    "cpu in metal to cpu": (_METAL_BF16 + _CPU_BF16, _CPU_BF16),
+    "metal in cpu to cpu": (_CPU_BF16 + _METAL_BF16, _CPU_BF16),
+    "metal to metal disabled": (_METAL_BF16, _METAL_BF16 + (("metal", None),)),
+    "cpu, metal disabled, to metal": (_CPU_BF16 + (("metal", None),), _METAL_BF16),
+}
+
+
+@pytest.mark.parametrize("entry", list(ENTRIES))
+@pytest.mark.parametrize("transition", list(_TRANSITIONS))
+def test_a_call_in_another_autocast_state_is_followed(entry: str, transition: str) -> None:
+    point = ENTRIES[entry]
+    traced, called = _TRANSITIONS[transition]
+    model, ref = _net().eval(), _net().eval()
+    run = point.build(model)
+    x = _batch()
+    with _inside(traced):
+        run(x)
+    with _inside(called):
+        got = run(x)
+        want = point.eager(ref, x)
+    _assert_close(got, want, 5e-3, f"{entry}, {transition}")
+
+
+# ── the factory defaults a forward builds with ────────────────────
+
+
+@contextmanager
+def _default_dtype(dtype: lucid.dtype) -> Iterator[None]:
+    before = lucid.get_default_dtype()
+    lucid.set_default_dtype(dtype)
+    try:
+        yield
+    finally:
+        lucid.set_default_dtype(before)
+
+
+@contextmanager
+def _default_device(device: str) -> Iterator[None]:
+    before = lucid.get_default_device()
+    lucid.set_default_device(device)
+    try:
+        yield
+    finally:
+        lucid.set_default_device(before)
+
+
+def test_a_new_default_dtype_reaches_a_factory_in_a_compiled_forward() -> None:
+    def scaled(x: lucid.Tensor) -> lucid.Tensor:
+        return x.half() * lucid.ones(3, device=COMPILE_DEVICE)
+
+    compiled = lucid.compile(scaled)
+    x = lucid.ones(3, device=COMPILE_DEVICE)
+    with lucid.no_grad():
+        compiled(x)
+        with _default_dtype(lucid.float16):
+            got, want = compiled(x), scaled(x)
+    _assert_close(got, want, 1e-4, "default dtype float16")
+
+
+def test_a_new_default_device_reaches_a_factory_in_a_compiled_forward() -> None:
+    def shifted(x: lucid.Tensor) -> lucid.Tensor:
+        return x + lucid.ones(3)
+
+    compiled = lucid.compile(shifted)
+    x = lucid.ones(3, device=COMPILE_DEVICE)
+    with lucid.no_grad():
+        with _default_device(COMPILE_DEVICE):
+            compiled(x)
+        # Eager refuses the CPU operand the factory now builds.
+        with pytest.raises(RuntimeError, match="DeviceMismatch"):
+            compiled(x)

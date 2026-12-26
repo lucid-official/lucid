@@ -13,7 +13,8 @@ same executable iff their keys compare equal:
     ``eval()`` flip forces a recompile — BN / Dropout differ), and the
     same state on every module of its tree: each one's ``training`` and
     the attributes a forward can branch on (:class:`StateContract`).
-  * Same grad mode and autocast region at the call site.
+  * Same grad mode, autocast region on each device, and default dtype and
+    device at the call site.
   * Same ``dynamic`` flag at compile time (the symbolic-batch knob,
     Phase 1.6).
   * Same parameter dtype (so ``.half()`` / ``.float()`` triggers a
@@ -42,6 +43,7 @@ from types import BuiltinFunctionType, CodeType, FunctionType, MethodType
 from typing import TYPE_CHECKING, final, override
 
 from lucid._C import engine as _C_engine
+from lucid.compile._core.ambient_state import _autocast_state, _factory_defaults
 from lucid.compile._core.callable_slots import callable_slots, cell_value, global_names, read_slot
 from lucid.compile._core.fallback import _fallback_notice
 from lucid.compile._core.hook_contract import HookContract, HookSite
@@ -210,15 +212,16 @@ class CacheKey:
         and a tensor it reads requires grad.  Such a call runs eagerly, so
         its key never names an executable; it is its own key so that the
         verdict never falls on the same call made under ``no_grad``.
-    autocast : tuple of (bool, object)
-        Whether the call is made inside an ``autocast`` region, and its
-        dtype.  A trace records the region's casts: one traced outside it
-        answered float32 inside a float16 region, and the other way round.
-    policy : tuple of int
-        The environment settings read at each compile: the engine's (``compile_policy``:
-        the rank-canonical lead gate, the manual-VJP switches), then ``LUCID_STRICT_INDEX``.
-        They decide what a compile emits, or whether it compiles, so an executable built
-        under one setting must not answer a call made under another (LCD-922, LCD-991).
+    autocast : tuple of (Dtype or None, Dtype or None)
+        The autocast dtype on the CPU and on Metal at the call site.  A trace
+        records the region's casts: one traced outside it answered float32
+        inside a float16 region, and the other way round.
+    policy : tuple
+        The settings read at each compile: the engine's (``compile_policy``: the
+        rank-canonical lead gate, the manual-VJP switches), the default dtype and
+        device, then ``LUCID_STRICT_INDEX`` last.  They decide what a compile emits,
+        or whether it compiles, so an executable built under one setting must not
+        answer a call made under another (LCD-922, LCD-991).
 
     Examples
     --------
@@ -262,15 +265,9 @@ class CacheKey:
     # The call needs gradients and runs eagerly; see ``grad`` above.
     grad: bool = False
     # The autocast region the call is made in; see ``autocast`` above.
-    autocast: tuple[bool, object] = (False, None)
-    # The engine's compile settings; see ``policy`` above.
-    policy: tuple[int, ...] = ()
-
-
-def _autocast_state() -> tuple[bool, object]:
-    """``(active, dtype)`` of the autocast region the caller is in."""
-    active = bool(_C_engine.amp_is_active())
-    return (active, _C_engine.amp_active_dtype() if active else None)
+    autocast: tuple[object, object] = (None, None)
+    # The compile and factory settings; see ``policy`` above.
+    policy: tuple[object, ...] = ()
 
 
 def _wrapped_callable(model: object) -> object | None:
@@ -1495,5 +1492,5 @@ def signature_of(
         module_state=module_state,
         grad_mode=bool(_C_engine.grad_enabled()),
         autocast=_autocast_state(),
-        policy=(*_C_engine.compile.compile_policy(), _strict_index()),
+        policy=(*_C_engine.compile.compile_policy(), *_factory_defaults(), _strict_index()),
     )
