@@ -22,6 +22,7 @@ from lucid.peft._config import (
     _require_config,
 )
 from lucid.peft._convert import ConvertMode
+from lucid.peft._heads import _offered
 from lucid.peft._healthcheck import _format_healthcheck, _run_healthcheck, _Statuses
 from lucid.peft._loading import (
     StrictAdapterCheck,
@@ -166,7 +167,7 @@ class PeftModel(_AdaptedModel):
         """``config`` as this class stores it for ``model``: the task's heads in ``modules_to_save``."""
         if not cls._head_names or not isinstance(model, nn.Module):
             return config
-        return _with_heads(model, config, cls._head_names)
+        return _with_heads(model, config, _offered(cls._head_names))
 
     def __init__(
         self,

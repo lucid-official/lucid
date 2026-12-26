@@ -914,6 +914,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - read every AstraConfig flag
 
+- load adapters of 3.16.4 to the outputs they were saved with
+
 ### Performance
 
 - `asinh`, `acosh` and `atanh` compute their values in one native kernel each instead of a chain of ops (LCD-1057).

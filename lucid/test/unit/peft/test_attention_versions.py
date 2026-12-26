@@ -9,7 +9,7 @@ import pytest
 import lucid
 import lucid.nn as nn
 from lucid.peft import LoraConfig, PeftModel, get_peft_model
-from lucid.serialization import load_safetensors
+from lucid.serialization import load_safetensors, save_safetensors
 from lucid.test.unit.peft._parity import adapter_library
 
 _OUTPUT_B = "base_model.model.attn.base_layer.out_proj.lora_B.weight"
@@ -33,8 +33,24 @@ def _config() -> LoraConfig:
     return LoraConfig(r=2, target_modules=["attn"], init_lora_weights=False)
 
 
-def _saved(directory: Path, version: str | None) -> tuple[lucid.Tensor, lucid.Tensor]:
-    """An adapter saved to ``directory`` as recording ``version``: an input and the output."""
+def _as_the_reference_writes(path: Path) -> None:
+    """Move ``__metadata__`` to the front of the header, where the reference's writer puts it."""
+    data = path.read_bytes()
+    end = 8 + int.from_bytes(data[:8], "little")
+    header = json.loads(data[8:end])
+    moved = {"__metadata__": header.pop("__metadata__"), **header}
+    text = json.dumps(moved, separators=(",", ":")).encode()
+    text += b" " * (-len(text) % 8)
+    path.write_bytes(len(text).to_bytes(8, "little") + text + data[end:])
+
+
+def _saved(
+    directory: Path, version: str | None, *, by_reference: bool = True
+) -> tuple[lucid.Tensor, lucid.Tensor]:
+    """An adapter saved to ``directory`` as recording ``version``: an input and the output.
+
+    ``by_reference`` lays the weight file out as the reference's writer does.
+    """
     peft = get_peft_model(_base(), _config())
     x = lucid.randn(2, 3, 8)
     output = peft.eval()(x)
@@ -45,6 +61,9 @@ def _saved(directory: Path, version: str | None) -> tuple[lucid.Tensor, lucid.Te
         del fields["peft_version"]
     else:
         fields["peft_version"] = version
+    if by_reference:
+        fields["auto_mapping"] = None
+        _as_the_reference_writes(directory / "adapter_model.safetensors")
     path.write_text(json.dumps(fields))
     return x, output
 
@@ -96,15 +115,31 @@ def test_load_adapter_doubles_into_an_adapter_the_model_holds(tmp_path: Path) ->
     assert lucid.allclose(_output_b(peft), _written_b(tmp_path) * 2)
 
 
-def test_a_file_that_records_no_release_is_left_as_it_is_with_one_warning(tmp_path: Path) -> None:
-    x, output = _saved(tmp_path, None)
-    with warnings.catch_warnings(record=True) as caught:
-        warnings.simplefilter("always")
+def test_a_reference_file_that_records_no_release_is_doubled(tmp_path: Path) -> None:
+    _saved(tmp_path, None)
+    with pytest.warns(UserWarning, match="saved with PEFT < 0.22.0"):
         loaded = PeftModel.from_pretrained(_base(), tmp_path)
-    messages = [str(w.message) for w in caught]
-    assert len(messages) == 1
-    assert "records no peft_version" in messages[0] and "by 2" in messages[0]
+    assert lucid.allclose(_output_b(loaded), _written_b(tmp_path) * 2)
+
+
+@pytest.mark.parametrize("version", ["0.18.0", None])
+def test_a_file_this_library_wrote_is_never_doubled(tmp_path: Path, version: str | None) -> None:
+    x, output = _saved(tmp_path, version, by_reference=False)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        loaded = PeftModel.from_pretrained(_base(), tmp_path)
     assert lucid.allclose(loaded(x), output, atol=1e-5)
+
+
+def test_a_file_that_does_not_say_who_wrote_it_is_refused(tmp_path: Path) -> None:
+    _saved(tmp_path, "0.21.2", by_reference=False)
+    weights = tmp_path / "adapter_model.safetensors"
+    save_safetensors(load_safetensors(str(weights)), str(weights))
+    fields = json.loads((tmp_path / "adapter_config.json").read_text())
+    fields["auto_mapping"] = None
+    (tmp_path / "adapter_config.json").write_text(json.dumps(fields))
+    with pytest.raises(ValueError, match="which library wrote it.*by 2"):
+        PeftModel.from_pretrained(_base(), tmp_path)
 
 
 def test_a_version_that_is_not_a_number_is_refused(tmp_path: Path) -> None:
