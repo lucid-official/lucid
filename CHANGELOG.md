@@ -111,6 +111,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Behaviour change:** VQ-VAE `codebook_loss` and `commitment_loss` are summed over the code dimensions and averaged over the latents, as in the paper, so they are `embedding_dim` times larger; `recon_loss` and `nn.VectorQuantizer` are unchanged. For the old commitment weight set `commitment_cost = 0.25 / embedding_dim` (LCD-1277).
+
+- **Behaviour change:** a model config refuses a float or `bool` in an integer field with a `TypeError` that names the field (LCD-1277).
+
+- **Behaviour change:** loading a checkpoint or `config.json` of another model family raises a `TypeError` that names both `model_type`s, with `strict=False` too (LCD-1277).
+
 - **Behaviour change:** unexpected keys in an adapter file warn, as missing ones did; pass `strict_adapter_check="error"` to raise. `PeftModel.set_adapter` takes one name; for several use `peft_model.base_model.set_adapter([...])` (LCD-1266).
 
 - **Behaviour change:** `prepare_model_for_kbit_training` takes `activation_checkpointing_kwargs` as its third argument, and `LoraConfig` and `AdaLoraConfig` have a new field `astra_config` before `lora_ga_config`. `gradient_checkpointing_kwargs=` still works and warns (LCD-1266).
@@ -455,6 +461,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Behaviour change:** the engine extension no longer exposes `engine.transpose` or the unused `compile_fused_training_step`, `OptimizerSpec`, `OptimizerKind` and `use_manual_vjp*` bindings. The public Python API is unchanged (LCD-1189).
 
 ### Fixed
+
+- Mask R-CNN mask targets average the mask under each output bin, as the reference does; a fine pattern could be off by a factor of two (LCD-1277).
 
 - Compiled `nan_to_num` replaces infinities in float16 and bfloat16, honours `posinf` and `neginf` there, and leaves integers unchanged. Eager `nan_to_num(posinf=-inf)` on Metal no longer replaces the replacement (LCD-1275).
 
@@ -921,10 +929,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Core ML export of a model that keeps part of its work in float16 no longer fails in a FLOAT32 package, and `x ** c`, a half `var` and `amax` / `amin` of a bool value now export (LCD-1273).
 
 - A custom backward that is compiled into the graph keeps the rounding of a cancelling sum, as eager does (LCD-1272).
-
-- check config types and family, mask and vq loss (LCD-1277)
-
-- load files of renamed families, read hints lazily (LCD-1277)
 
 ### Performance
 
