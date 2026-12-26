@@ -931,8 +931,8 @@ ValueError
 
 Notes
 -----
-A ``dtype`` view has no traced form: inside a compiled function it
-raises ``NotImplementedError``.
+A ``dtype`` view has no traced form: a compiled function that takes one
+runs eagerly, with a ``CompileFallbackWarning``.
 
 Examples
 --------

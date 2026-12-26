@@ -8143,40 +8143,36 @@ class Tensor:
     @overload
     def view(self, size: Sequence[_int]) -> Tensor: ...
     @overload
-    def view(self, *size: _int) -> Tensor:
-        r"""Return ``input`` with a different shape.
+    def view(self, *size: _int) -> Tensor: ...
+    @overload
+    def view(self, dtype: _dtype_cls) -> Tensor:
+        r"""Return ``self``'s storage under a new shape or element type.
 
-        Method form: ``x.view(...)`` is ``lucid.view(x, ...)``, so ``self`` is its ``input``.  ``size`` may also be given as separate integers.
-
-        The total number of elements must be preserved.
-
-        On the CPU a dense ``input`` is viewed, not copied: the result reads
-        the same buffer, so an in-place write to either reaches the other.
-        On metal the result is a copy.
+        Called as ``x.view(*size)`` or ``x.view(dtype)``.  Never copies: the
+        result reads the same buffer as ``self``, so an in-place write to one
+        reaches the other.  See :func:`lucid.view` for the rules and refusals.
 
         Parameters
         ----------
-        size : int or sequence of int
-            Target shape.  Exactly one entry may be ``-1`` (auto-inferred).
+        size : int or sequence of int, optional
+            Target shape, also as separate integers.  Exactly one entry may be
+            ``-1`` (auto-inferred).
+        dtype : lucid.dtype, optional
+            Element type to read the storage as.
 
         Returns
         -------
         Tensor
-            ``input`` under the new shape — a view on the CPU, a copy on metal.
-
-        Notes
-        -----
-        :func:`view` and :func:`reshape` behave the same, and neither ever
-        refuses a layout: a CPU input that is not contiguous — a transpose, a
-        column slice — is copied, unless the new shape only adds or drops
-        size-1 axes.
+            A view of ``self``.  A ``dtype`` view carries no gradient.
 
         Examples
         --------
         >>> import lucid
-        >>> x = lucid.arange(12)
-        >>> lucid.view(x, (3, 4)).shape
-        (3, 4)
+        >>> x = lucid.tensor([1.0, -2.0])
+        >>> x.view(2, 1).shape
+        (2, 1)
+        >>> x.view(lucid.int32)
+        tensor([1065353216, -1073741824], dtype=lucid.int32)
         """
         ...
     def narrow(self, dim: _int, start: _int, length: _int) -> Tensor:

@@ -8,6 +8,7 @@ import pytest
 import lucid
 from lucid._dispatch import _unwrap
 from lucid._tensor.tensor import Tensor
+from lucid.compile._core.fallback import CompileFallbackWarning
 
 _PAIRS = [
     ("float32", "int32"),
@@ -192,12 +193,11 @@ def test_a_compiled_call_does_not_drop_the_view(device: str) -> None:
         return x.view(lucid.int32) + 1
 
     x = lucid.tensor([1.0, -2.0], device=device)
-    try:
-        out = lucid.compile.compile(bits)(x)
-    except (NotImplementedError, RuntimeError) as exc:
-        assert "view(dtype)" in str(exc)
-    else:
-        assert out.tolist() == [1065353217, -1073741823]
+    compiled = lucid.compile.compile(bits)
+    with pytest.warns(CompileFallbackWarning, match=r"view\(dtype\)"):
+        out = compiled(x)
+    assert out.tolist() == [1065353217, -1073741823]
+    assert compiled(x * 2).tolist() == bits(x * 2).tolist()
 
 
 @pytest.mark.parity

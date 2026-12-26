@@ -327,11 +327,12 @@ TensorImplPtr view_op(const TensorImplPtr& a, const std::vector<std::int64_t>& n
 
 // ``view(dtype)``: the same bytes read as ``dtype``.  Always a view, in ``a``'s
 // ViewFamily, and no autograd follows it (the reference's result has no
-// gradient, and writes through it are untracked).
+// gradient, and writes through it and its views are untracked).
 TensorImplPtr view_dtype_op(const TensorImplPtr& a, Dtype dtype) {
     Validator::input(a, "view.a").non_null();
-    if (compile::current_tracer() != nullptr)
-        ErrorBuilder("view").not_implemented("view(dtype) has no traced form");
+    // No executable can stand for the view, so a compiled call runs eagerly.
+    if (auto* trc = compile::current_tracer())
+        trc->mark_unsupported("view(dtype) has no traced form");
     if (a->device() == Device::GPU)
         static_cast<void>(gpu::to_mlx_dtype(dtype));  // refuses what Metal does not hold
     Shape shape = a->shape();

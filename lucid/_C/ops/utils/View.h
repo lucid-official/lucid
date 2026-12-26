@@ -163,7 +163,7 @@ LUCID_API TensorImplPtr view_op(const TensorImplPtr& a, const std::vector<std::i
 // Raises
 // ------
 // LucidError
-//     The layout cannot be read as ``dtype``, or the call is being traced.
+//     The layout cannot be read as ``dtype``.
 LUCID_API TensorImplPtr view_dtype_op(const TensorImplPtr& a, Dtype dtype);
 
 // Remove a single size-1 dimension.

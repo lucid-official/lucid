@@ -894,6 +894,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - give Tensor.view its own text and one dtype slot (LCD-1207)
 
+- run view(dtype) eagerly instead of raising (LCD-1207)
+
 ### Performance
 
 - compiled `sort`, `argsort`, `topk`, `unbind`, `unfold`, `detach`, `contiguous`, `nan_to_num` and `normalize` on tensors of rank 5 or more run at the speed of their rank-4 forms, 25 to 2700 ms down to 0.3 to 2 ms on an M4 Max (LCD-920).
