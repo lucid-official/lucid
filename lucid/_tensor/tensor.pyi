@@ -11199,6 +11199,12 @@ class Tensor:
         Tensor
             Element-wise ``x ** y`` evaluated in ``float64``.
 
+        Raises
+        ------
+        NotImplementedError
+            If a tensor operand is on Metal, which holds neither ``float64`` nor
+            ``complex128``.
+
         Notes
         -----
         Mathematical definition:

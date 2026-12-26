@@ -15,9 +15,7 @@ refused, every dtype outside it is held — so the filter cannot drift from
 what Metal actually does.
 
 The refusal is the engine's ``NotImplementedError``, which subclasses
-``LucidError`` -> ``RuntimeError`` and not the builtin of that name, so
-``except NotImplementedError`` does not catch it.  That trap is pinned in
-``lucid/test/unit/ops/test_shape_composites.py``.
+``LucidError`` and the builtin of that name.
 """
 
 from collections.abc import Callable
@@ -63,6 +61,22 @@ def test_a_refused_dtype_is_refused_at_every_way_in(dtype: lucid.dtype, way: str
     message = str(info.value)
     assert f"{str(dtype).removeprefix('lucid.')} is not supported on GPU" in message
     assert _ADVICE[dtype] in message
+
+
+# The calls that name no dtype, or take it from the op, and still need float64.
+_DOUBLE_CALLS: dict[str, Callable[[lucid.Tensor], lucid.Tensor]] = {
+    "double": lambda x: x.double(),
+    "cdouble": lambda x: x.cdouble(),
+    "float_power": lambda x: lucid.float_power(x, 2.0),
+    "to-float64": lambda x: x.to(lucid.float64),
+}
+
+
+@pytest.mark.parametrize("call", list(_DOUBLE_CALLS))
+def test_a_call_that_needs_double_is_refused_on_metal(call: str) -> None:
+    with pytest.raises(_C_engine.NotImplementedError, match="not supported on GPU") as info:
+        _DOUBLE_CALLS[call](lucid.ones(2, device="metal"))
+    assert isinstance(info.value, NotImplementedError)
 
 
 @pytest.mark.parametrize("way", list(_WAYS_ONTO_METAL))
