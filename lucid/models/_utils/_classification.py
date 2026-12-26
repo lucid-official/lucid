@@ -141,6 +141,32 @@ class LayerScale(nn.Module):
         return x * g
 
 
+def drop_path(x: Tensor, drop_prob: float) -> Tensor:
+    """Zero whole samples of a residual branch, scaling the rest by ``1 / keep``.
+
+    The one place that draws the mask: it takes ``x``'s dtype, so a half-precision
+    branch stays half.
+
+    Parameters
+    ----------
+    x : Tensor
+        Output of the residual branch, batch first.
+    drop_prob : float
+        Probability of dropping a sample; 0 returns ``x`` and draws nothing.
+
+    Returns
+    -------
+    Tensor
+        The branch, in ``x``'s shape and dtype.
+    """
+    if drop_prob == 0.0:
+        return x
+    keep_prob = 1.0 - drop_prob
+    shape = (int(x.shape[0]),) + (1,) * (x.ndim - 1)
+    kept = lucid.rand(shape, device=x.device.type) < keep_prob
+    return x * kept.to(x.dtype) / keep_prob
+
+
 class DropPath(nn.Module):
     """Stochastic depth per sample (Huang et al., 2016 "Deep Networks with
     Stochastic Depth").
@@ -185,14 +211,7 @@ class DropPath(nn.Module):
 
     @override
     def forward(self, x: Tensor) -> Tensor:
-        if not self.training or self.drop_prob == 0.0:
-            return x
-        keep_prob = 1.0 - self.drop_prob
-        # Per-sample binary mask, broadcast across all non-batch dims.
-        shape = (int(x.shape[0]),) + (1,) * (x.ndim - 1)
-        random_tensor = lucid.rand(shape, device=x.device.type)
-        binary_mask = (random_tensor < keep_prob).float()
-        return x * binary_mask / keep_prob
+        return drop_path(x, self.drop_prob) if self.training else x
 
 
 class BasicConvBnReLU2d(nn.Module):

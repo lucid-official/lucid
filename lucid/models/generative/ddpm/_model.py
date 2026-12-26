@@ -99,7 +99,7 @@ class _AttentionBlock(nn.Module):
         q: Tensor = qkv[0]  # (B, H, N, D)
         k: Tensor = qkv[1]
         v: Tensor = qkv[2]
-        scores = q @ k.permute(0, 1, 3, 2) * self.scale  # (B, H, N, N)
+        scores = (q * self.scale) @ k.permute(0, 1, 3, 2)  # (B, H, N, N)
         attn = F.softmax(scores, dim=-1)
         out: Tensor = attn @ v  # (B, H, N, D)
         out = out.permute(0, 1, 3, 2).reshape(B, C, H, W)

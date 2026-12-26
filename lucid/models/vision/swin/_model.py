@@ -181,7 +181,7 @@ class _WindowAttention(nn.Module):
         qkv = qkv.permute(2, 0, 3, 1, 4)
         q, k, v = qkv[0], qkv[1], qkv[2]
 
-        attn = (q @ k.permute(0, 1, 3, 2)) * self.scale
+        attn = (q * self.scale) @ k.permute(0, 1, 3, 2)
 
         # Relative position bias.  When the feature map is smaller than the
         # configured window the block clamps down to it, so derive the index

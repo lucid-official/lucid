@@ -166,7 +166,7 @@ class _SelfAttention2d(nn.Module):
         key = qkv[:, 1].permute(0, 1, 3, 2)
         value = qkv[:, 2].permute(0, 1, 3, 2)
         scale = float(channels // self.heads) ** -0.5
-        scores = lucid.softmax(query @ key.permute(0, 1, 3, 2) * scale, dim=-1)
+        scores = lucid.softmax((query * scale) @ key.permute(0, 1, 3, 2), dim=-1)
         out = (scores @ value).permute(0, 1, 3, 2)
         out = out.reshape(batch, channels, height, width)
         return normed + self.out_proj(out)

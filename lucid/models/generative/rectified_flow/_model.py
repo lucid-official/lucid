@@ -352,7 +352,7 @@ class _AttnBlock(nn.Module):
         q = self.query(h).reshape(batch, channels, n)
         k = self.key(h).reshape(batch, channels, n)
         v = self.value(h).reshape(batch, channels, n)
-        scores = q.mT @ k * self.scale
+        scores = (q * self.scale).mT @ k
         out: Tensor = v @ F.softmax(scores, dim=-1).mT
         out = self.proj(out.reshape(batch, channels, height, width))
         result = x + out

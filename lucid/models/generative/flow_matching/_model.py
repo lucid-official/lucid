@@ -167,7 +167,7 @@ class _AttentionBlock(nn.Module):
         qkv = self.qkv(h).reshape(b, 3, self.num_heads, self.head_dim, n)
         qkv = qkv.permute(1, 0, 2, 4, 3)  # (3, B, heads, N, D)
         q, k, v = qkv[0], qkv[1], qkv[2]
-        scores = q @ k.permute(0, 1, 3, 2) * self.scale
+        scores = (q * self.scale) @ k.permute(0, 1, 3, 2)
         out: Tensor = F.softmax(scores, dim=-1) @ v
         out = out.permute(0, 1, 3, 2).reshape(b, c, h_dim, w_dim)
         return x + self.proj(out)

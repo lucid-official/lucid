@@ -195,8 +195,8 @@ class _DropBlock2d(nn.Module):
         keep = 1.0 - mask
         # Renormalise so the expected activation magnitude is unchanged.
         n_elems = float(math.prod(int(v) for v in keep.shape))
-        scale = n_elems / keep.sum().clip(min=1.0)
-        return x * keep * scale
+        scale = n_elems / keep.sum().clip(min=1.0)  # float32: the count passes 65504
+        return x * keep.to(x.dtype) * scale.to(x.dtype)
 
 
 @final
