@@ -156,6 +156,19 @@ def test_fused_rule_never_overflows(shape: tuple[int, int, int], mask: str) -> N
     assert _rel(got, want) <= 2e-3
 
 
+# MLX also fuses two unequal pairs of q and v widths.
+@pytest.mark.parametrize("lq", [4, 12])
+@pytest.mark.parametrize("dq, dv", [(96, 64), (64, 96), (192, 128), (32, 200)])
+def test_unequal_widths_never_overflow(lq: int, dq: int, dv: int) -> None:
+    q = _randn((1, 2, lq, dq), 1, _LARGE, "float16")
+    k = _randn((1, 2, 16, dq), 2, _LARGE, "float16")
+    v = _randn((1, 2, 16, dv), 3, 1.0, "float16")
+    want = F.scaled_dot_product_attention(q, k, v)
+    got = F.scaled_dot_product_attention(*(t.to("metal").to(lucid.float16) for t in (q, k, v)))
+    assert bool(lucid.isfinite(got).all().item())
+    assert _rel(got, want) <= 2e-3
+
+
 def _extra_peak(lq: int, lk: int, causal: bool) -> int:
     """Bytes the forward holds above its float16 operands, at its peak."""
     q, k, v = (lucid.randn(1, 8, n, 256, device="metal").to(lucid.float16) for n in (lq, lk, lk))
