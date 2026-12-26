@@ -111,6 +111,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Behaviour change:** While autograd records, writing in place to a view made under `no_grad()` of a computed tensor raises, as in the reference; the gradient of the overwritten part used to become 0. A custom `Function` that returns a view of its input, such as `a.view(-1)`, gives such a view. Call `clone()` on the view first, or write under `no_grad()` (LCD-1269).
+
 - **Behaviour change:** VQ-VAE `codebook_loss` and `commitment_loss` are summed over the code dimensions and averaged over the latents, as in the paper, so they are `embedding_dim` times larger; `recon_loss` and `nn.VectorQuantizer` are unchanged. For the old commitment weight set `commitment_cost = 0.25 / embedding_dim` (LCD-1277).
 
 - **Behaviour change:** a model config refuses a float or `bool` in an integer field with a `TypeError` that names the field (LCD-1277).
@@ -461,6 +463,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Behaviour change:** the engine extension no longer exposes `engine.transpose` or the unused `compile_fused_training_step`, `OptimizerSpec`, `OptimizerKind` and `use_manual_vjp*` bindings. The public Python API is unchanged (LCD-1189).
 
 ### Fixed
+
+- A view of `x.detach()` or `x.data` no longer joins the autograd graph of `x`; writing through it gave wrong gradients (LCD-1269).
+
+- Under `lucid.compile`, a write that another alias of the same memory reads through its own graph runs eagerly; the compiled gradient was wrong (LCD-1269).
 
 - Complex `asin`, `acos` and `atan` are accurate over the whole plane on the CPU and Metal; `acos(-1e4)` in complex64 returned `-inf j`. Finite results now differ from the reference where the reference is inaccurate: `asin(100j)` is 5.298342j, not 5.298867j (LCD-1152).
 
@@ -937,12 +943,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Core ML export of a model that keeps part of its work in float16 no longer fails in a FLOAT32 package, and `x ** c`, a half `var` and `amax` / `amin` of a bool value now export (LCD-1273).
 
 - A custom backward that is compiled into the graph keeps the rounding of a cancelling sum, as eager does (LCD-1272).
-
-- give a detached alias its own autograd group (LCD-1269)
-
-- refuse a write another alias group reads (LCD-1269)
-
-- refuse a write that moves a view its base left (LCD-1269)
 
 ### Performance
 

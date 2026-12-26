@@ -159,6 +159,15 @@ No entry is filed under autograd alone. These affect it:
 
 - A tensor that requires grad and is overwritten in place (`copy_`, `fill_`, `zero_` of a constant, in-place comparisons) stays in the graph instead of becoming a leaf that does not require grad. `fill_` with a value tensor of one or more dimensions raises (LCD-1130).
 - Ops now raise for a tensor requiring grad where they used to drop its gradient (LCD-1174, above).
+- Writing in place to a view made under `no_grad()` of a computed tensor raises while autograd records (LCD-1269). The gradient of the overwritten part used to become 0 without an error. A custom `Function` that returns a view of its input, such as `a.view(-1)`, gives such a view. Clone it first, or write under `no_grad()`:
+
+  ```python
+  h = w * 2
+  with lucid.no_grad():
+      v = h[0:2].clone()   # was: v = h[0:2]
+  v.mul_(3)
+  ```
+- A view of `x.detach()` or `x.data` no longer joins the graph of `x` (LCD-1269). A write through it leaves the gradients of `x` as they were, and its `requires_grad` stays `False`.
 - Many gradients that were NaN, zero or infinite are now finite and correct. Training curves can differ.
 
 ## lucid.compile
@@ -256,7 +265,7 @@ model.postprocess(out, image_sizes=[(height, width)] * batch)
 
 ## C++ extensions
 
-The engine ABI goes from 46 in 3.16.4 to 65. Rebuild every extension compiled against Lucid's C++ headers; a stale build fails to import.
+The engine ABI goes from 46 in 3.16.4 to 66. Rebuild every extension compiled against Lucid's C++ headers; a stale build fails to import.
 
 The engine module no longer exposes `engine.transpose`, `compile_fused_training_step`, `OptimizerSpec`, `OptimizerKind` or `use_manual_vjp*` (LCD-1189). The public Python API is unchanged.
 
