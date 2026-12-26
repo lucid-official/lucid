@@ -12,6 +12,7 @@ import dataclasses
 import hashlib
 import json
 from pathlib import Path
+from types import ModuleType
 
 import pytest
 
@@ -27,6 +28,7 @@ from lucid.peft import (
 )
 from lucid.peft.tuners.lora._inits import _Init, _Pissa
 from lucid.serialization import save_safetensors
+from lucid.test.unit.peft._parity import adapter_library
 
 _FACTORISING = ["pissa", "pissa_niter_2", "olora"]
 
@@ -198,8 +200,11 @@ class TestConversionRoundTrip:
 class TestMultipleAdapters:
     def _two(self, device: str, tmp_path: Path) -> tuple[PeftModel, lucid.Tensor, nn.Module]:
         pristine = _pristine(device)
-        peft = get_peft_model(_pristine(device), _config(False), adapter_name="plain")
-        peft.add_adapter("pissa", _config("pissa", r=3, lora_alpha=6))
+        # PiSSA rewrites the base weights, so it has to be the first adapter.
+        peft = get_peft_model(
+            _pristine(device), _config("pissa", r=3, lora_alpha=6), adapter_name="pissa"
+        )
+        peft.add_adapter("plain", _config(False))
         peft.save_pretrained(tmp_path / "init", selected_adapters=["pissa"])
         peft.set_adapter("pissa")
         x = lucid.randn(12, 8, device=device)
@@ -336,3 +341,36 @@ class TestInitsThatLeftTheBaseAlone:
         converting = {s for s in _Init._strategies.values() if s.factorises}
         assert {s.spelling for s in converting} == {"astra", "lora_ga", "olora", "pissa"}
         assert isinstance(_Init.of("pissa_niter_3"), _Pissa)
+
+
+@pytest.mark.parametrize("init", ["pissa", "olora", "lora_ga"])
+def test_an_initialisation_that_rewrites_the_base_is_not_added_beside_an_adapter(
+    init: str, device: str
+) -> None:
+    peft = get_peft_model(_pristine(device), _config(False), adapter_name="plain")
+    x = lucid.randn(12, 8, device=device)
+    before = peft(x)
+    state = {k: v.detach().clone() for k, v in peft.state_dict().items()}
+    with pytest.raises(ValueError, match="cannot start an adapter beside another"):
+        peft.add_adapter("second", _config(init))
+    assert lucid.equal(peft(x), before)
+    assert list(peft.peft_config) == ["plain"]
+    assert all(lucid.equal(peft.state_dict()[k], v) for k, v in state.items())
+
+
+@pytest.mark.parity
+@pytest.mark.parametrize("init", ["pissa", "olora"])
+def test_the_reference_changes_the_first_adapter_which_is_why_it_is_refused(
+    ref: ModuleType, init: str
+) -> None:
+    library = adapter_library()
+    ref.manual_seed(0)
+    net = ref.nn.Sequential(ref.nn.Linear(8, 8))
+    peft = library.get_peft_model(net, library.LoraConfig(r=2, target_modules=["0"]))
+    x = ref.randn(4, 8)
+    before = peft(x).detach().clone()
+    peft.add_adapter(
+        "second", library.LoraConfig(r=2, target_modules=["0"], init_lora_weights=init)
+    )
+    peft.set_adapter("default")
+    assert float((peft(x) - before).abs().max()) > 1e-2

@@ -111,6 +111,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - merge lora_bias in add_weighted_adapter (LCD-1279)
 
+- refuse a base-rewriting init beside an adapter
+
 ### Changed
 
 - **Behaviour change:** While autograd records, writing in place to a view made under `no_grad()` of a computed tensor raises, as in the reference; the gradient of the overwritten part used to become 0. A custom `Function` that returns a view of its input, such as `a.view(-1)`, gives such a view. Call `clone()` on the view first, or write under `no_grad()` (LCD-1269).

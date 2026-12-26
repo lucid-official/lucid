@@ -287,20 +287,15 @@ _WRITING = {
 def test_an_initialisation_that_writes_the_base_is_refused_where_adapters_are_folded_in(
     init: str, device: str, tmp_path: Path
 ) -> None:
-    """A rewrite of the base has no single meaning beside a fold, so nothing is changed and the model is told what to do."""
+    """A rewrite of the base changes what the adapters held compute, so nothing is changed."""
     recipe = RECIPES[PeftType.LORA]
     model = _first(recipe, device, tmp_path, merged=True)
     weights, folded = _base_weights(model), _folded(model)
-    with pytest.raises(ValueError, match=r"rewrites the base weights.*unmerge_adapter\(\)"):
+    with pytest.raises(ValueError, match="cannot start an adapter beside another"):
         model.add_adapter("b", _WRITING[init]())
     assert sorted(model.peft_config) == ["default"]
     assert _folded(model) == folded
     assert all(same(p, weights[n]) for n, p in model.named_parameters() if n in weights)
-
-    model.base_model.unmerge_adapter()
-    if init != "lora_ga":  # LoRA-GA needs gradients it is given elsewhere
-        model.add_adapter("b", _WRITING[init]())
-        assert sorted(model.peft_config) == ["b", "default"]
 
 
 # ── a stack: the layers are taken apart highest first ────────────────────────────────────────────

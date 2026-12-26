@@ -517,13 +517,6 @@ class _Astra(_Factorising, init="astra"):
     def apply(self, layer: LoraLayer, adapter: str) -> None:
         stored = layer.get_base_layer().__dict__
         vectors = stored.get(_ASTRA_VECTORS)
-        if len(layer._adapter_names()) > 1:
-            raise ValueError(
-                "init_lora_weights='astra' cannot start an adapter beside another one: "
-                "preprocess_astra reads the model before it is adapted, and the initialisation "
-                "rewrites the base weight the others use; give this adapter another "
-                "init_lora_weights"
-            )
         if vectors is None:
             raise ValueError(
                 "no eigenvectors for this layer: please run `preprocess_astra` first, with the "

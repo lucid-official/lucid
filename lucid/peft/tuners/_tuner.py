@@ -433,15 +433,11 @@ class _BaseTuner[C: _TargetedConfig = _TargetedConfig](_AdapterHost, ABC):
         model = self.model
         stored = self._prepare_config(config, model)
         self._check_new_adapter_config(stored)
+        if self._rewrites_base(stored):
+            self._refuse_beside_others(adapter_name)
         targets = self._plan_targets(model, stored)
         saved = _plan_modules_to_save(model, stored)
         merged = _merged_layers(model, (target.key for target in targets))
-        if merged and self._rewrites_base(stored):
-            raise ValueError(
-                f"cannot add adapter {adapter_name!r}: its initialisation rewrites the base "
-                f"weights, which {[key for key, _ in merged]} hold merged adapters in; call "
-                "unmerge_adapter() first"
-            )
         with _unmerged([layer for _, layer in merged]):
             return self._build(adapter_name, stored, targets, saved)
 
@@ -487,6 +483,17 @@ class _BaseTuner[C: _TargetedConfig = _TargetedConfig](_AdapterHost, ABC):
             if target.full_name not in names:
                 names.append(target.full_name)
         return injected
+
+    def _refuse_beside_others(self, adapter_name: str) -> None:
+        """Refuse to rewrite base weights in a model that holds adapters, whose outputs would change."""
+        held = sorted(_held_names(self.model) | set(self.peft_config))
+        if held:
+            raise ValueError(
+                f"cannot add adapter {adapter_name!r}: it cannot start an adapter beside another "
+                f"one, since its initialisation rewrites the base weights that {held} and the "
+                "base model compute with; make it the first adapter, on a model that holds none, "
+                "or give it another init_lora_weights"
+            )
 
     def _refuse_shared_weights(self, targets: list[_Target]) -> None:
         """Refuse to rewrite a weight another module uses: the change would reach that one too."""
@@ -607,8 +614,8 @@ class _BaseTuner[C: _TargetedConfig = _TargetedConfig](_AdapterHost, ABC):
         Layers that hold merged adapters stay merged, bit for bit, and the
         adapter starts from the weights as they were before the merge, as it
         would on the unmerged model.  An initialisation that writes the base
-        weights (PiSSA, OLoRA, LoRA-GA) cannot be applied where adapters are
-        merged: ``unmerge_adapter`` first.
+        weights (PiSSA, OLoRA, LoRA-GA, Astra) is refused here: it would change
+        what the adapters held compute, so it can only be the first adapter.
 
         Parameters
         ----------
@@ -623,8 +630,7 @@ class _BaseTuner[C: _TargetedConfig = _TargetedConfig](_AdapterHost, ABC):
             The name is taken or malformed, the config is another
             method's, no module matches it, it cannot sit beside the
             adapters held (two adapters training biases), or its
-            initialisation writes the base weights of a layer that holds
-            merged adapters.
+            initialisation writes the base weights.
         TypeError
             ``config`` is not an adapter config.
         """

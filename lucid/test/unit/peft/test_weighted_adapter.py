@@ -119,7 +119,9 @@ def test_the_combined_adapter_is_the_references(
 def test_the_reference_refuses_dora(ref: ModuleType) -> None:
     library = adapter_library()
     peft = library.get_peft_model(
-        _twin(ref, _net()), library.LoraConfig(r=2, target_modules=["0"], use_dora=True), adapter_name="a"
+        _twin(ref, _net()),
+        library.LoraConfig(r=2, target_modules=["0"], use_dora=True),
+        adapter_name="a",
     )
     peft.add_adapter("b", library.LoraConfig(r=2, target_modules=["2"]))
     with pytest.raises(ValueError, match="does not support DoRA"):
