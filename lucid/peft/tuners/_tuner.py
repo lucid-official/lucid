@@ -11,6 +11,7 @@ that parametrises it (``class LoraModel(_BaseTuner[LoraConfig], ...)``) has
 ``_config_class`` itself, and sees the base's ``_TargetedConfig`` in its hooks.
 """
 
+import re
 import warnings
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Mapping, Sequence
@@ -443,6 +444,7 @@ class _BaseTuner[C: _TargetedConfig = _TargetedConfig](_AdapterHost, ABC):
             self._refuse_beside_others(adapter_name)
         targets = self._plan_targets(model, stored)
         saved = _plan_modules_to_save(model, stored)
+        _warn_unused_patterns(stored, [target.full_name for target in targets])
         merged = _merged_layers(model, (target.key for target in targets))
         with _unmerged([layer for _, layer in merged]):
             return self._build(adapter_name, stored, targets, saved)
@@ -1052,8 +1054,8 @@ class _BaseTuner[C: _TargetedConfig = _TargetedConfig](_AdapterHost, ABC):
 
         Each adapter layer is replaced by its merged base module — the base
         model's own module, holding its own ``Parameter`` objects — and each
-        ``modules_to_save`` entry by the active adapter's trained copy (the
-        original when that adapter has none).  Adapters not merged are
+        ``modules_to_save`` entry by the trained copy of the adapter named (the
+        active one by default; the original when it has none).  Adapters not merged are
         dropped with their layers.  Every base parameter gets back the
         ``requires_grad`` it had before injection.
 
@@ -1077,10 +1079,22 @@ class _BaseTuner[C: _TargetedConfig = _TargetedConfig](_AdapterHost, ABC):
             A base weight is shared with another module, or a
             ``modules_to_save`` module shared one (its trained copy would
             break the tie).
+        ValueError
+            Two of ``adapter_names`` train the same ``modules_to_save`` module.
         """
         del progressbar  # the reference's signature; nothing to report progress on
         self._refuse_untying()
+        # ``adapter_names`` also says whose trained copy each ``modules_to_save`` module keeps.
+        saved = (
+            []
+            if adapter_names is None
+            else [s for _, s in _adapter_slots(self.model) if isinstance(s, ModulesToSaveWrapper)]
+        )
+        for wrapper in saved:  # two of them holding copies is refused before anything is merged
+            wrapper._check_activation(adapter_names or [])
         self._merge(adapter_names, safe_merge, keeps_layers=False)
+        for wrapper in saved:
+            wrapper._activate(adapter_names or [])
         return self._unload(keep_trained=True)
 
     def _refuse_untying(self) -> None:
@@ -1133,6 +1147,22 @@ class _BaseTuner[C: _TargetedConfig = _TargetedConfig](_AdapterHost, ABC):
             for module in self.modules()
             if isinstance(module, _BaseTunerLayer)
         )
+
+
+def _warn_unused_patterns(config: PeftConfig, names: list[str]) -> None:
+    """Warn, as the reference does, of ``rank_pattern`` / ``alpha_pattern`` keys that reach nothing."""
+    for field in ("rank_pattern", "alpha_pattern"):
+        patterns: Mapping[str, object] = getattr(config, field, None) or {}
+        unused = sorted(
+            key for key in patterns if not any(re.match(rf"(.*\.)?({key})$", n) for n in names)
+        )
+        if unused:
+            warnings.warn(
+                f"The following {field} keys did not match any targeted module or parameter and "
+                f"were ignored: {unused}.",
+                RuntimeWarning,
+                stacklevel=4,
+            )
 
 
 def _held_names(model: nn.Module) -> set[str]:

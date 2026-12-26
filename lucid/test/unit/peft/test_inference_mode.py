@@ -76,7 +76,6 @@ def test_an_adapter_added_for_inference_starts_in_eval_mode() -> None:
 def test_switching_a_merged_model_unmerges_it_with_a_warning() -> None:
     peft = get_peft_model(_net(), _config(init_lora_weights=False))
     peft.add_adapter("other", _config(init_lora_weights=False))
-    x = lucid.randn(8, 6)
     peft.eval()
     weight = peft.base_model.model[0].base_layer.weight.detach().clone()
     peft.merge_adapter()
