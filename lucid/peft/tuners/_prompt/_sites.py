@@ -87,6 +87,8 @@ class _Applied:
 class _Prompting(Protocol):
     """What a site asks of the tuner that installed it."""
 
+    def _word_embeddings(self) -> nn.Module | None: ...
+
     def _applying(self) -> _Applied | None: ...
 
     def _model_dtype(self) -> lucid.dtype: ...
@@ -232,13 +234,12 @@ class _RequestSite(_Site):
 
 
 class _EmbeddingsSite(_RowSite):
-    """On the trunk: input ids become embeddings with the prompt rows in front."""
+    """On the trunk: input ids become embeddings with the prompt rows in front.
 
-    __slots__ = ("_table",)
+    The table is the model's at the time of the call, so a swapped or resized one is read.
+    """
 
-    def __init__(self, tuner: _Prompting, table: nn.Module) -> None:
-        super().__init__(tuner)
-        self._table = table
+    __slots__ = ()
 
     @override
     def rewrite(self, applied: _Applied, call: _Call) -> None:
@@ -251,7 +252,9 @@ class _EmbeddingsSite(_RowSite):
                 raise ValueError("a prompt-learning adapter needs input_ids or inputs_embeds")
             if not isinstance(ids, Tensor):
                 raise TypeError(f"input_ids must be a Tensor, got {type(ids).__name__}")
-            embeds = self._table(ids)
+            table = self._tuner._word_embeddings()
+            assert table is not None  # the layout refused a model without one
+            embeds = table(ids)
         call.pop("input_ids", None)
         prompt = applied.embeddings(int(embeds.shape[0]), embeds.dtype)
         call["inputs_embeds"] = lucid.cat([prompt, embeds], dim=1)

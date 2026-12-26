@@ -97,7 +97,7 @@ class _SingleStackLayout(_Layout, task_types=(None, TaskType.SEQ_CLS, TaskType.F
                     "of the input embeddings needs"
                 )
             request = _RequestSite(tuner, cls.pads_labels)
-            return [(model, request), (trunk, _EmbeddingsSite(tuner, table))]
+            return [(model, request), (trunk, _EmbeddingsSite(tuner))]
         if not _takes(trunk, "past_key_values"):
             raise NotImplementedError(
                 f"{type(trunk).__name__} cannot take cached keys and values, which prefix "

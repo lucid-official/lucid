@@ -32,23 +32,39 @@ def _is_quantized_model(model: nn.Module) -> bool:
     return any(isinstance(m, _QUANTIZED_MODULE_TYPES) for m in model.modules())
 
 
+def _make_inputs_require_grad(
+    _module: object, _args: tuple[Tensor, ...], output: Tensor | tuple[Tensor, ...]
+) -> None:
+    """Forward hook of an embedding table: its float output requires a gradient."""
+    if isinstance(output, Tensor) and output.is_floating_point():
+        output.requires_grad_(True)
+
+
+def _hook_input_embeddings(model: nn.Module) -> bool:
+    """Put :func:`_make_inputs_require_grad` on ``model``'s input embeddings; ``False`` if it has none."""
+    get_emb = getattr(model, "get_input_embeddings", None)
+    emb = get_emb() if callable(get_emb) else None
+    if not isinstance(emb, nn.Module):
+        return False
+    if _make_inputs_require_grad not in emb._forward_hooks.values():
+        emb.register_forward_hook(_make_inputs_require_grad)
+    return True
+
+
+def _follow_input_embeddings(model: nn.Module, _args: tuple[object, ...]) -> None:
+    """Forward pre-hook of ``model``: a table swapped in since (``resize_token_embeddings``) is hooked too."""
+    _hook_input_embeddings(model)
+
+
 def _enable_input_require_grads(model: nn.Module) -> None:
     """Ensure the model's embedding output (or first floating-point input) requires gradients for checkpointing."""
     enable = getattr(model, "enable_input_require_grads", None)
     if callable(enable):
         enable()
         return
-    get_emb = getattr(model, "get_input_embeddings", None)
-    emb = get_emb() if callable(get_emb) else None
-    if isinstance(emb, nn.Module):
-
-        def _make_inputs_require_grad(
-            _module: object, _args: tuple[Tensor, ...], output: Tensor | tuple[Tensor, ...]
-        ) -> None:
-            if isinstance(output, Tensor) and output.is_floating_point():
-                output.requires_grad_(True)
-
-        emb.register_forward_hook(_make_inputs_require_grad)
+    if _hook_input_embeddings(model):
+        if _follow_input_embeddings not in model._forward_pre_hooks.values():
+            model.register_forward_pre_hook(_follow_input_embeddings)
         return
 
     def _require_grad_pre_hook(_module: object, args: tuple[Tensor, ...]) -> None:
