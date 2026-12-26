@@ -130,3 +130,37 @@ def test_instance_boxes_of_a_half_segmenter_are_float32(
     assert boxes.dtype == lucid.float32
     assert result[0]["scores"].dtype == half
     assert boxes.tolist() == [[515.0, 30.0, 2051.0, 200.0]] * 2
+
+
+@pytest.mark.parametrize("min_size", [1.0, 1000.0], ids=["kept", "none-left"])
+def test_the_shared_rpn_returns_float32_proposals(
+    min_size: float, half: lucid.dtype, device: str
+) -> None:
+    lucid.manual_seed(0)
+    rpn = _detection.RPN(8, 3, min_size=min_size).eval().to(device=device).to(half)
+    features = [lucid.randn(1, 8, 4, 4, device=device).to(half)]
+    anchors = [lucid.tensor([[600.0, 600.0, 640.0, 640.0]] * 48, device=device)]
+    with lucid.no_grad():
+        proposals, _ = rpn(features, anchors, (800, 800))
+    assert proposals[0].dtype == lucid.float32
+
+
+def test_an_image_without_proposals_answers_in_float32(half: lucid.dtype) -> None:
+    model = create_model("fast_rcnn", num_classes=3).eval().to(half)
+    with lucid.no_grad():
+        output = model(lucid.randn(1, 3, 64, 64).to(half), proposals=[lucid.zeros(0, 4)])
+    assert output.pred_boxes.shape == (0, 3, 4)
+    assert output.pred_boxes.dtype == lucid.float32
+
+
+def test_detr_auxiliary_losses_follow_the_targets(half: lucid.dtype, device: str) -> None:
+    lucid.manual_seed(0)
+    model = create_model("detr_resnet50", **_CASES["detr_resnet50"][0], aux_loss=True)
+    model = model.to(device=device).to(half).train()
+    target = {
+        "boxes": lucid.tensor([[0.1, 0.1, 0.6, 0.7]], device=device).to(half),
+        "labels": lucid.tensor([1], device=device).long(),
+    }
+    images = lucid.randn(1, 3, 64, 64, device=device).to(half)
+    loss = model(images, targets=[target]).loss
+    assert loss.dtype == half
