@@ -727,8 +727,8 @@ def _ciou_delta(pred: Tensor, truth: Tensor) -> Tensor:
     buffer before weighting.  It is not the exact derivative of CIoU: the
     enclosing-diagonal part of the centre rows has the opposite sign, the IoU
     part of the width and height rows is twice the derivative, and the
-    aspect-ratio term omits ``1 / (w^2 + h^2)``.  All three are kept, as the
-    released weights were trained with them.  One departure: without overlap
+    aspect-ratio term omits ``1 / (w^2 + h^2)``.  All three are kept, so a
+    box gets the gradient darknet gives it.  One departure: without overlap
     the trade-off ``alpha`` uses IoU 0, where darknet multiplies two negative
     extents into a positive intersection.
     """
