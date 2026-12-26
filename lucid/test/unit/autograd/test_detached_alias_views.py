@@ -242,6 +242,24 @@ def _base_detached(device: str) -> Tensor:
     return h[0:2] - 1.0
 
 
+def _parameter_detached(device: str) -> Tensor:
+    w = lucid.ones(4, device=device, requires_grad=True)
+    p = lucid.nn.Parameter(w, requires_grad=False)
+    p.detach_()
+    p.add_(1.0)
+    return p
+
+
+def _data_swapped_then_detached(device: str) -> Tensor:
+    w = lucid.ones(4, device=device, requires_grad=True)
+    o = lucid.zeros(4, device=device)
+    with lucid.no_grad():
+        o.data = w
+    o.detach_()
+    o.add_(1.0)
+    return o
+
+
 @pytest.mark.parametrize(
     "case",
     [
@@ -251,6 +269,8 @@ def _base_detached(device: str) -> Tensor:
         _parameter_then_frozen,
         _data_swapped,
         _base_detached,
+        _parameter_detached,
+        _data_swapped_then_detached,
     ],
     ids=lambda c: c.__name__.lstrip("_"),
 )

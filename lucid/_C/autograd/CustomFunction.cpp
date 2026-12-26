@@ -56,12 +56,10 @@ namespace {
 std::shared_ptr<TensorImpl> make_saved_output_alias(const std::shared_ptr<TensorImpl>& t) {
     if (!t->is_dense()) {
         auto alias = TensorImpl::make_view(t, t->shape(), t->stride(), 0, /*join_family=*/false);
-        alias->set_detached_alias(true);
         return alias;
     }
     Storage split = t->saved_output_storage();
     auto alias = TensorImpl::make_view(t, t->shape(), t->stride(), 0, /*join_family=*/false);
-    alias->set_detached_alias(true);
     if (auto* a_cpu = std::get_if<CpuStorage>(&const_cast<Storage&>(alias->raw_storage()));
         a_cpu && a_cpu->ptr && std::holds_alternative<CpuStorage>(split)) {
         a_cpu->ptr =

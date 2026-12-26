@@ -346,16 +346,6 @@ public:
     //     ``true`` while at least one other member of the family is alive.
     bool is_aliased() const noexcept { return family_ && family_.use_count() > 1; }
 
-    // Predicate: is this what ``.data``, ``detach``, ``detach_`` or
-    // ``view(dtype)`` handed out itself (not a view made of it)?  The
-    // compile tracer refuses a write through one that a compiled backward
-    // cannot follow.  What autograd re-derives after a write is decided by
-    // :func:`alias_group`, not by this.
-    bool is_detached_alias() const noexcept { return detached_alias_; }
-
-    // Marks this tensor as a detached alias; see :func:`is_detached_alias`.
-    void set_detached_alias(bool v) noexcept { detached_alias_ = v; }
-
     // Which autograd graph this member of a view family belongs to.  An
     // alias that leaves its source's graph (``.data``, ``detach``, ``detach_``,
     // ``view(dtype)``, an unchanged result of an unrecorded ``Function``) is a
@@ -383,15 +373,11 @@ public:
     // A view of a leaf that requires grad is views_grad_leaf()'s case.
     bool is_no_grad_view() const noexcept { return no_grad_view_; }
 
-    // ``requires_grad_`` from the user.  A tensor that asks for gradients
-    // again is an ordinary leaf, not the untracked alias ``detach_`` / ``.data``
-    // left, so its views refuse in-place writes like any such leaf (LCD-650).
+    // ``requires_grad_`` from the user.
     void request_grad(bool v) {
         if (v && inference_)
             check_inference_requires_grad();
         set_requires_grad(v);
-        if (v)
-            detached_alias_ = false;
     }
 
     // Predicate: was this tensor created inside an ``inference_mode(True)``
@@ -1318,8 +1304,6 @@ private:
     // unused — its values live in the family's root — and is an empty
     // placeholder once the family is first written.
     std::shared_ptr<ViewFamily> family_;
-    // See is_detached_alias().
-    bool detached_alias_ = false;
     // Set on a tensor made as a view of another; ``detach_`` on one has to
     // leave its base's alias group.
     bool is_view_ = false;

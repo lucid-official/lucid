@@ -338,11 +338,20 @@ void Tracer::on_rng_feed(std::string_view name, const TensorImplPtr& output) {
     external_feeds_[fresh] = output;
 }
 
+namespace {
+
+constexpr const char* kUntrackedWrite =
+    "a write autograd does not track (under no_grad, or through an alias such as .data, "
+    ".detach() or Parameter()) reached a tensor a gradient flows through, or copied one in, "
+    "and a compiled backward has one value there";
+
+}  // namespace
+
 void Tracer::on_inplace_write(const TensorImplPtr& target, const TensorImplPtr& value) {
     if (!target || !value || target.get() == value.get())
         return;
     refuse_hooked_write(target);
-    if (differentiated_ && (!GradMode::is_enabled() || target->is_detached_alias()))
+    if (differentiated_ && !GradMode::is_enabled())
         refuse_untracked_write(target, value);
     // Copying ``value`` in reads it.
     refuse_stale(value.get());
@@ -387,9 +396,18 @@ void Tracer::refuse_untracked_write(const TensorImplPtr& target, const TensorImp
     if (value->requires_grad() || target->requires_grad() ||
         std::any_of(members.begin(), members.end(),
                     [](const TensorImplPtr& member) { return member->requires_grad(); }))
-        mark_unsupported("a write autograd does not track (under no_grad, or through .data or "
-                         ".detach()) reached a tensor a gradient flows through, or copied one "
-                         "in, and a compiled backward has one value there");
+        mark_unsupported(kUntrackedWrite);
+}
+
+void Tracer::refuse_write_across_groups(const TensorImpl& writer, const TensorImpl& value) {
+    if (!differentiated_)
+        return;
+    const auto members = writer.live_views();
+    if (std::any_of(members.begin(), members.end(), [&](const TensorImplPtr& member) {
+            return member->alias_group() != writer.alias_group() &&
+                   (value.requires_grad() || member->requires_grad() || member->grad_fn());
+        }))
+        mark_unsupported(kUntrackedWrite);
 }
 
 void Tracer::note_prior(const TensorImplPtr& target, TensorId was, TensorId now, bool in_made) {

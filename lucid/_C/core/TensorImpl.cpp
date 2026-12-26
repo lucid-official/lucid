@@ -442,6 +442,7 @@ void note_inplace_write(TensorImpl& dst, const TensorImpl& src) {
     auto from = std::const_pointer_cast<TensorImpl>(src.weak_from_this().lock());
     if (!d || !from)
         return;
+    trc->refuse_write_across_groups(dst, src);
     trc->on_inplace_write(d, from);
     if (dst.family_key() == nullptr)
         mark_stale_views(dst);
@@ -2842,7 +2843,6 @@ void merge_grad_impl(std::shared_ptr<TensorImpl>& cur, const std::shared_ptr<Ten
 std::shared_ptr<TensorImpl> TensorImpl::data_alias() {
     auto self = shared_from_this();
     auto alias = make_view(self, shape(), stride(), 0);
-    alias->set_detached_alias(true);
     alias->start_alias_group();
     return compile::traced_derive("detach", self, std::move(alias));
 }
@@ -2878,13 +2878,15 @@ void TensorImpl::detach_inplace() {
         autograd_->requires_grad = false;
         autograd_->is_leaf = true;
     }
-    detached_alias_ = true;
     // Views made of this tensor stay its views; one that is itself a view
     // leaves its base behind.
     if (is_view_) {
         start_alias_group();
         return;
     }
+    // An alias (``Parameter``, ``.data =``) stops counting as a view of what it
+    // was made of.
+    view_lineage_.reset();
     for (const auto& m : live_views())
         if (m->alias_group_ == alias_group_) {
             m->stranded_ = true;
@@ -2899,7 +2901,6 @@ std::shared_ptr<TensorImpl> TensorImpl::custom_function_view(bool tracked) {
     if (tracked) {
         alias->set_custom_function_output(true);
     } else {
-        alias->set_detached_alias(true);
         alias->start_alias_group();
     }
     compile::traced_derive("reshape", self, alias);

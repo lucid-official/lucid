@@ -337,6 +337,13 @@ public:
     // bytes.
     void on_inplace_write(const TensorImplPtr& target, const TensorImplPtr& value);
 
+    // Called once per in-place write, with the tensor the user wrote.  Autograd
+    // follows the write in ``writer``'s alias group only.  The other members of
+    // its family read the new bytes with the graph they had, while the trace
+    // has one value for each: if one of them is in a graph, or the value copied
+    // in is, the trace is unsupported.
+    void refuse_write_across_groups(const TensorImpl& writer, const TensorImpl& value);
+
     // ``view`` reads the buffer :meth:`on_inplace_write` was just told of,
     // and the recording does not carry the write to it: eager reads the new
     // values through the shared buffer, while the id the trace holds for
