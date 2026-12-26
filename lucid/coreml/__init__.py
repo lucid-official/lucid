@@ -40,7 +40,8 @@ or bools is exact while its partial sums stay within ``+-2**24``.
 outside int32.  Inside the
 program int64 values are held as int32: keep intermediate integers within
 it.  int8 and int16 results are wrapped, or saturated from a float, as eager
-does; their dot products are refused past 131072 and 512 terms.
+does; their dot products are refused past 131072 and 512 terms, and an
+int16 power needs a constant exponent.
 
 **Smaller packages.**  ``weights=`` stores the weights compressed —
 :class:`WeightPrecision` for eight bits with a scale per output channel,

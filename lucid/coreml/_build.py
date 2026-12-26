@@ -816,11 +816,11 @@ class Builder:
         # The same set keyed by traced value id, for an emitter asking
         # about its own result rather than about an operand.
         self.thinned: set[int] = set()
-        # Value name -> MIL element type. Core ML does not promote: an
-        # elementwise operation whose two operands differ in dtype is
-        # refused when the package is parsed, naming an internal value
-        # and nothing else. Recorded so an emitter can insert the cast.
+        # Value name -> MIL element type. Core ML does not promote operands of
+        # two dtypes and names only an internal value when it refuses them,
+        # so this is recorded for an emitter to insert the cast.
         self.dtypes: dict[str, int] = {}
+        self.exponent: int | None = None  # the current power's, if constant
         # Which axes of which traced values a flexible export leaves open,
         # so an emitter that writes a shape into a constant can leave them
         # open too rather than baking the default.

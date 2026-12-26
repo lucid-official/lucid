@@ -50,7 +50,11 @@ _OPERATIONS: dict[str, _Tensors] = {
     "floordiv-minus-one": lambda a, b: a // -1,
     "remainder": lambda a, b: a % b,
     "fmod": lambda a, b: lucid.fmod(a, b),
+    "pow-zero": lambda a, b: a**0,
     "pow-two": lambda a, b: a**2,
+    "pow-three": lambda a, b: a**3,
+    "pow-constant-tensor": lambda a, b: a ** lucid.tensor([2, 0, 5, 3], dtype=a.dtype),
+    "pow-negative-constant": lambda a, b: a ** lucid.tensor([-1, 2, -3, 0], dtype=a.dtype),
     "pow-five": lambda a, b: a**5,
     "pow-tensor": lambda a, b: a ** b.abs().clamp(0, 100),
     "pow-base-scalar": lambda a, b: 3 ** b.abs().clamp(0, 100),
@@ -108,15 +112,21 @@ def _assert_eager(
     assert answer.tolist() == want.tolist()
 
 
+#: Powers by a tensor: int8 only.
+_TENSOR_POWERS = ("pow-tensor", "pow-base-scalar")
+
+
 @pytest.mark.parametrize("dtype", _NARROW, ids=["int8", "int16"])
 @pytest.mark.parametrize("name", list(_OPERATIONS))
 def test_a_narrow_result_is_eagers(name: str, dtype: lucid.dtype, tmp_path: Path) -> None:
+    if dtype == lucid.int16 and name in _TENSOR_POWERS:
+        pytest.skip("refused: see test_an_int16_tensor_exponent_is_refused")
     model = _Narrow(dtype, _OPERATIONS[name])
     _assert_eager(model, _operands(dtype), tmp_path / "m.mlpackage")
 
 
 @pytest.mark.parametrize("units", list(cml.ComputeUnits), ids=lambda u: u.name)
-@pytest.mark.parametrize("name", ["mul", "pow-tensor"])
+@pytest.mark.parametrize("name", ["mul", "pow-five"])
 def test_every_compute_unit_wraps(name: str, units: cml.ComputeUnits, tmp_path: Path) -> None:
     model = _Narrow(lucid.int16, _OPERATIONS[name])
     _assert_eager(model, _operands(lucid.int16), tmp_path / "m.mlpackage", units)
@@ -124,10 +134,23 @@ def test_every_compute_unit_wraps(name: str, units: cml.ComputeUnits, tmp_path: 
 
 @pytest.mark.parametrize("dtype", _NARROW, ids=["int8", "int16"])
 def test_a_negative_exponent_at_a_narrow_width(dtype: lucid.dtype, tmp_path: Path) -> None:
-    model = _Narrow(dtype, lambda a, b: a**b)
+    powers = [-2, -3, -2, 3, 0]
+    model = _Of(lambda x: (x.to(dtype) ** lucid.tensor(powers, dtype=dtype)).to(lucid.int32))
     x = lucid.tensor([1, -1, -1, 2, 5], dtype=lucid.int32)
-    y = lucid.tensor([-2, -3, -2, 3, 0], dtype=lucid.int32)
-    _assert_eager(model, (x, y), tmp_path / "m.mlpackage")
+    _assert_eager(model, x, tmp_path / "m.mlpackage")
+
+
+@pytest.mark.parametrize("name", _TENSOR_POWERS)
+@pytest.mark.parametrize("open_axis", [False, True], ids=["fixed", "open"])
+def test_an_int16_tensor_exponent_is_refused(name: str, open_axis: bool, tmp_path: Path) -> None:
+    fn = _OPERATIONS[name]
+    model = _Of(lambda x: fn(x.to(lucid.int16), x.to(lucid.int16)).to(lucid.int32)).eval()
+    path = tmp_path / "m.mlpackage"
+    x, _ = _operands(lucid.int16)
+    bounds = {1: (2, 8)} if open_axis else None
+    with pytest.raises(cml.UnsupportedOp, match=r"constant exponent.*x\.int\(\)"):
+        cml.export(model, x, str(path), shape_range=bounds)
+    assert not path.exists()
 
 
 @pytest.mark.parametrize("dtype", _NARROW, ids=["int8", "int16"])
@@ -252,6 +275,7 @@ _OVER_AN_OPEN_AXIS = [
     "floordiv",
     "remainder",
     "pow-two",
+    "pow-three",
     "pow-tensor",
     "addcmul",
     "sum-a-wrap",
@@ -264,6 +288,8 @@ _OVER_AN_OPEN_AXIS = [
 @pytest.mark.parametrize("dtype", _NARROW, ids=["int8", "int16"])
 @pytest.mark.parametrize("name", _OVER_AN_OPEN_AXIS)
 def test_a_narrow_result_over_an_open_axis(name: str, dtype: lucid.dtype, tmp_path: Path) -> None:
+    if dtype == lucid.int16 and name in _TENSOR_POWERS:
+        pytest.skip("refused: see test_an_int16_tensor_exponent_is_refused")
     fn = _OPERATIONS[name]
 
     class Open(nn.Module):

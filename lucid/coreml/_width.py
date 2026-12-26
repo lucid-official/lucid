@@ -18,6 +18,7 @@ from the bytes of one operand instead.
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
+from lucid._dispatch import _wrap
 from lucid.coreml import _flex, _spec
 
 if TYPE_CHECKING:
@@ -195,6 +196,26 @@ def alias(ctx: _BuildCtx, value: str, name: str, kind: tuple[int, list[int]]) ->
     ctx.program.add_op(mil_type, operands, name, kind)
 
 
+def _constant_exponent(ctx: _BuildCtx, op: _C_engine.compile.OpNode) -> int | None:
+    """The largest exponent of a power, or ``None`` if it follows the input."""
+    if op.name == "pow_scalar":
+        scalar = op.attrs["exp"]
+        return int(scalar) if isinstance(scalar, (int, float)) else None
+    made = {out.id: node for node in ctx.graph.ops for out in node.outputs}
+    tid = op.inputs[1]
+    while tid in made and made[tid].name in ("broadcast_to", "reshape"):
+        tid = made[tid].inputs[0]
+    node = made.get(tid)
+    if node is not None and node.name == "full":
+        fill = node.attrs["fill_value"]
+        return int(fill) if isinstance(fill, (int, float)) else None
+    if tid in ctx.precomputed:
+        return int(_wrap(ctx.traced_values[tid]).amax().item())
+    if tid in ctx.feeds and tid not in ctx.input_ids:
+        return int(_wrap(ctx.feeds[tid]).amax().item())
+    return None
+
+
 def holding_width(
     ctx: _BuildCtx,
     op: _C_engine.compile.OpNode,
@@ -214,10 +235,12 @@ def holding_width(
     if op.name in ("mul", "square", "outer") and _bits(op.outputs[0].dtype) == 16:
         _emit_product(ctx, op)
         return
+    b = ctx.builder
+    if op.name in ("pow", "pow_scalar"):
+        b.exponent = _constant_exponent(ctx, op)
     emit(ctx, op)
     if op.name in _KEEPS_WIDTH:
         return
-    b = ctx.builder
     bring = _wrapped
     if op.name == "astype":
         source = b.dtype_of(ctx.names[op.inputs[0]])
@@ -239,7 +262,8 @@ def narrow_power(b: Builder, op: TracedOp, base: str, exponent: str) -> str | No
     """``base ** exponent`` at a narrow width, for a non-negative exponent.
 
     Core ML's ``pow`` rounds past ``2**24`` on some chips, and ``127**4`` is
-    past it, so the power is built by squaring, wrapping at every step.
+    past it, so the power is built by squaring, wrapping at every step.  A
+    constant exponent gets only the rounds its highest set bit needs.
 
     Parameters
     ----------
@@ -254,10 +278,28 @@ def narrow_power(b: Builder, op: TracedOp, base: str, exponent: str) -> str | No
     -------
     str or None
         The result, or ``None`` when the result is not a narrow integer.
+
+    Raises
+    ------
+    UnsupportedOp
+        An int16 power whose exponent is not a constant: its fifteen rounds
+        over an open axis never returned from ``predict`` on an M4 Max's GPU.
     """
     bits = _bits(op.outputs[0].dtype)
     if bits is None:
         return None
+    most = b.exponent
+    if most is None and bits == 16:
+        from lucid.coreml._build import UnsupportedOp
+
+        raise UnsupportedOp(
+            op.name,
+            "an int16 power needs a constant exponent: with a tensor exponent "
+            "Core ML's predict can hang on some chips. Cast the operands first, "
+            "e.g. x.int() or x.float()",
+        )
+    # A non-negative narrow exponent has one bit fewer than its type.
+    rounds = bits - 1 if most is None else min(bits - 1, max(most, 0).bit_length())
     dims = b.result_dims(op).declared()
     x_shape, y_shape = b.shape_of(base).declared(), b.shape_of(exponent).declared()
     zero, one, two = b.const_int(0), b.const_int(1), b.const_int(2)
@@ -269,8 +311,7 @@ def narrow_power(b: Builder, op: TracedOp, base: str, exponent: str) -> str | No
         dims,
     )
     result = _int32(b, "add", nothing, one, dims)
-    # A non-negative narrow exponent has one bit fewer than its type.
-    for k in range(bits - 1):
+    for k in range(rounds):
         digit = _int32(b, "floor_div", exponent, b.const_int(1 << k), y_shape)
         digit = _int32(b, "mod", digit, two, y_shape)
         # ``base`` where the bit is set and 1 where it is not.
@@ -278,7 +319,7 @@ def narrow_power(b: Builder, op: TracedOp, base: str, exponent: str) -> str | No
         factor = _int32(b, "mul", digit, less_one, dims)
         factor = _int32(b, "add", factor, one, dims)
         result = _product(b, result, factor, bits, dims)
-        if k < bits - 2:
+        if k < rounds - 1:
             base = _product(b, base, base, bits, x_shape)
     return result
 
