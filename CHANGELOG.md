@@ -17,6 +17,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `from_pretrained` loads the backbone's weights when a task checkpoint goes into its backbone or a backbone checkpoint into a task model. With `strict=False` it used to load nothing and say nothing (LCD-1247).
+
 - `eos_token_id` takes a list, tuple, set or 1-D integer tensor in `generate` and in the text configs, and a row stops at any of them. A list used to be ignored, so generation never stopped (LCD-1250).
 
 - `static` and `compiled` caches accept every length `dynamic` does, and the Transformer refuses a cache longer than its position table (LCD-1252).
@@ -826,10 +828,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Per-class suppression of detections keeps classes apart when a box has negative coordinates; before, such a box could remove one of another class. (LCD-1219)
 
-- load weights between a backbone and its task models
-
-- only a head may be left out of a task checkpoint (LCD-1247)
-
 ### Added
 
 - `F.conv_transpose1d`, `F.conv_transpose2d` and `F.conv_transpose3d` take int64 operands on CPU and Metal, wrapping at 64 bits. int8, int16 and int32 still raise `NotImplementedError` (LCD-1059).
@@ -1095,6 +1093,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The zoo's accept-side config guard (`test_the_zoo_matrix_shrunken_config_is_not_refused`) replays the compile-matrix shrink over every registered default in every domain, not only vision (LCD-1113).
 
 ### Changed
+
+- **Behaviour change:** across that pair the default `strict=True` accepts an absent or unused head and warns, `AutoModel.from_pretrained` returns the backbone of a task folder, and a checkpoint in which no weight name matches the model raises (LCD-1247).
 
 - **Behaviour change:** `generate` without a `pad_token_id` pads finished rows with the first end token, as the reference does, and warns for a batch without `attention_mask`. GPT-2 rows now end in 50256, not 0 (LCD-1250).
 
