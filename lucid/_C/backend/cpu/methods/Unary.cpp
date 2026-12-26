@@ -487,7 +487,9 @@ Storage CpuBackend::tan(const Storage& a, const Shape& shape, Dtype dt) {
 
 Storage CpuBackend::asin(const Storage& a, const Shape& shape, Dtype dt) {
     if (is_complex(dt))
-        return detail::map_complex(a, shape, dt, [](const auto& z) { return std::asin(z); });
+        return detail::map_complex(a, shape, dt, [](const auto& z) {
+            return cpu::is_finite(z) ? cpu::complex_asin(z) : std::asin(z);
+        });
     return unary_op(a, shape, dt, cpu::vasin_f32, cpu::vasin_f64,
                     [](const std::int32_t* ip, std::int32_t* op, std::size_t n) {
                         for (std::size_t i = 0; i < n; ++i)
@@ -497,7 +499,9 @@ Storage CpuBackend::asin(const Storage& a, const Shape& shape, Dtype dt) {
 
 Storage CpuBackend::acos(const Storage& a, const Shape& shape, Dtype dt) {
     if (is_complex(dt))
-        return detail::map_complex(a, shape, dt, [](const auto& z) { return std::acos(z); });
+        return detail::map_complex(a, shape, dt, [](const auto& z) {
+            return cpu::is_finite(z) ? cpu::complex_acos(z) : std::acos(z);
+        });
     return unary_op(a, shape, dt, cpu::vacos_f32, cpu::vacos_f64,
                     [](const std::int32_t* ip, std::int32_t* op, std::size_t n) {
                         for (std::size_t i = 0; i < n; ++i)
@@ -507,7 +511,9 @@ Storage CpuBackend::acos(const Storage& a, const Shape& shape, Dtype dt) {
 
 Storage CpuBackend::atan(const Storage& a, const Shape& shape, Dtype dt) {
     if (is_complex(dt))
-        return detail::map_complex(a, shape, dt, [](const auto& z) { return std::atan(z); });
+        return detail::map_complex(a, shape, dt, [](const auto& z) {
+            return cpu::is_finite(z) ? cpu::complex_atan(z) : std::atan(z);
+        });
     return unary_op(a, shape, dt, cpu::vatan_f32, cpu::vatan_f64,
                     [](const std::int32_t* ip, std::int32_t* op, std::size_t n) {
                         for (std::size_t i = 0; i < n; ++i)

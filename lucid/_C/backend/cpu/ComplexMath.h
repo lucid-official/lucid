@@ -16,6 +16,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <numbers>
 
 #include "ComplexArith.h"
 #include "Parallel.h"
@@ -105,6 +106,82 @@ template <typename T>
     }
     const T t = std::sqrt((x + magnitude) * T(0.5));
     return std::complex<T>(t, y / t * T(0.5));
+}
+
+// ``asin``, ``acos`` and ``atan`` at a finite operand (a NaN or infinite part is ``std::``'s,
+// and the caller's), in Kahan's forms, because libc++'s ``log(z + sqrt(z^2 +- 1))`` cancels to zero over much of
+// the plane (``acos(-1e4)`` in complex64 is ``-inf j``).  The Metal stream has the same three
+// (``backend/gpu/ComplexLibm.h``).  Past ``1 / eps`` the leading term of the series is exact.
+template <typename T>
+inline constexpr T kArcLarge = T(1) / std::numeric_limits<T>::epsilon();
+
+template <typename T>
+[[nodiscard]] inline bool is_finite(const std::complex<T>& z) noexcept {
+    return std::isfinite(z.real()) && std::isfinite(z.imag());
+}
+
+template <typename T>
+[[nodiscard]] inline bool arc_is_large(T x, T y) noexcept {
+    return std::max(std::abs(x), std::abs(y)) > kArcLarge<T>;
+}
+
+// ``log |2 z|`` without overflow.
+template <typename T>
+[[nodiscard]] inline T log_twice_abs(T x, T y) noexcept {
+    // asinh(h) is log(2 h) to working precision at the sizes this is called for
+    return std::asinh(std::hypot(x * T(0.5), y * T(0.5))) + std::numbers::ln2_v<T>;
+}
+
+template <typename T>
+[[nodiscard]] inline std::complex<T> complex_asin(const std::complex<T>& z) noexcept {
+    const T x = z.real();
+    const T y = z.imag();
+    if (arc_is_large(x, y))
+        return {std::atan2(x, std::abs(y)), std::copysign(log_twice_abs(x, y), y)};
+    const std::complex<T> a = complex_sqrt(std::complex<T>(T(1) - x, -y));
+    const std::complex<T> b = complex_sqrt(std::complex<T>(T(1) + x, y));
+    return {std::atan2(x, a.real() * b.real() - a.imag() * b.imag()),
+            std::asinh(a.real() * b.imag() - a.imag() * b.real())};
+}
+
+template <typename T>
+[[nodiscard]] inline std::complex<T> complex_acos(const std::complex<T>& z) noexcept {
+    const T x = z.real();
+    const T y = z.imag();
+    if (arc_is_large(x, y))
+        return {std::atan2(std::abs(y), x), std::copysign(log_twice_abs(x, y), -y)};
+    const std::complex<T> a = complex_sqrt(std::complex<T>(T(1) - x, -y));
+    const std::complex<T> b = complex_sqrt(std::complex<T>(T(1) + x, y));
+    return {T(2) * std::atan2(a.real(), b.real()),
+            std::asinh(b.real() * a.imag() - b.imag() * a.real())};
+}
+
+template <typename T>
+[[nodiscard]] inline std::complex<T> complex_atanh(const std::complex<T>& z) noexcept {
+    const T x = z.real();
+    const T y = z.imag();
+    const T ax = std::abs(x);
+    const T half_pi = std::numbers::pi_v<T> / T(2);
+    if (arc_is_large(x, y)) {
+        const T big = std::max(ax, std::abs(y));
+        const T rx = x / big;
+        const T ry = y / big;
+        return {rx / (rx * rx + ry * ry) / big, std::copysign(half_pi, y)};
+    }
+    const T gap = T(1) - ax;
+    // At the poles y^2 underflows
+    const T re = gap == T(0) && std::abs(y) < std::sqrt(std::numeric_limits<T>::min())
+                     ? T(0.5) * std::asinh(T(1) / std::abs(y))  // log(2 / |y|) / 2
+                     : T(0.25) * std::log1p(T(4) * ax / (gap * gap + y * y));
+    const T im = T(0.5) * std::atan2(T(2) * y, gap * (T(1) + ax) - y * y);
+    return {std::copysign(re, x), im};
+}
+
+// ``atan(z) = -i atanh(i z)``.
+template <typename T>
+[[nodiscard]] inline std::complex<T> complex_atan(const std::complex<T>& z) noexcept {
+    const std::complex<T> w = complex_atanh(std::complex<T>(-z.imag(), z.real()));
+    return {w.imag(), -w.real()};
 }
 
 // ``out[i] = fn(in[i])`` over interleaved complex values, ``fn`` taking and returning a

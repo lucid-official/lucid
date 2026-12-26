@@ -140,8 +140,8 @@ inline complex64_t lucid_cpow(complex64_t x, complex64_t y) {
 }
 )";
 
-// libc++'s trigonometric, hyperbolic and arc functions.  ``sin(z)`` is
-// ``-i sinh(iz)``, ``tan`` and ``atan`` likewise from ``tanh`` and ``atanh``.
+// The trigonometric, hyperbolic and arc functions.  ``sin(z)`` is ``-i sinh(iz)``, ``tan``
+// and ``atan`` likewise from ``tanh`` and ``atanh``.  Special values are libc++'s.
 inline constexpr const char* kFunctionSrc = R"(
 inline complex64_t lucid_csinh(complex64_t z) {
     const float re = z.real;
@@ -186,9 +186,14 @@ inline complex64_t lucid_ctanh(complex64_t z) {
     // cosh(2 re) + cos(2 im) = 2 (sinh^2 re + cos^2 im), which does not cancel near a pole.
     const float sine = metal::precise::sin(im);
     const float cosine = metal::precise::cos(im);
-    if (metal::fabs(re) > 20.0f)
-        return complex64_t(metal::copysign(1.0f, re),
-                           4.0f * sine * cosine * metal::precise::exp(-2.0f * metal::fabs(re)));
+    const float ar = metal::fabs(re);
+    if (ar > 20.0f && !lucid_is_nan(im) && !lucid_is_inf(im)) {
+        // Past log(FLT_MAX) / 2 cosh(2 re) is infinite, and libc++ signs the zero by im
+        const float lane = ar > 44.36142f
+                               ? (im > 0.0f ? 0.0f : -0.0f)
+                               : 4.0f * sine * cosine * metal::precise::exp(-2.0f * ar);
+        return complex64_t(metal::copysign(1.0f, re), lane);
+    }
     const float sh = metal::precise::sinh(re);
     const float d = sh * sh + cosine * cosine;
     return complex64_t(sh * metal::precise::cosh(re) / d, sine * cosine / d);
@@ -253,41 +258,81 @@ inline complex64_t lucid_cacos_special(complex64_t z) {
     return complex64_t(quiet_nan, quiet_nan);
 }
 
-// The same three at a finite operand, ``log(z + sqrt(z^2 +- 1))`` and
-// ``log((1 + z) / (1 - z)) / 2`` with the signs libc++ gives each lane.
-inline complex64_t lucid_casinh_finite(complex64_t z) {
-    const complex64_t q = lucid_cmul(z, z);
-    const complex64_t root = lucid_complex_sqrt(complex64_t(q.real + 1.0f, q.imag));
-    const complex64_t w = lucid_clog(complex64_t(z.real + root.real, z.imag + root.imag));
-    return complex64_t(metal::copysign(w.real, z.real), metal::copysign(w.imag, z.imag));
+// ``asin``, ``acos`` and ``atanh`` at a finite operand, in Kahan's forms: libc++'s
+// ``log(z + sqrt(z^2 +- 1))`` cancels to zero over much of the plane.  The CPU stream has the
+// same three (``backend/cpu/ComplexMath.h``); past ``1 / eps`` the leading term is exact.
+constant float kArcLarge = 8388608.0f;
+
+inline float lucid_clog_twice(float x, float y) {
+    return metal::precise::log(lucid_cdiv_hypot(0.5f * x, 0.5f * y)) + 1.38629436f;
 }
 
-inline complex64_t lucid_catanh_finite(complex64_t z) {
-    if (metal::fabs(z.real) == 1.0f && z.imag == 0.0f)
-        return complex64_t(metal::copysign(as_type<float>(0x7f800000u), z.real),
-                           metal::copysign(0.0f, z.imag));
-    const complex64_t q = lucid_complex_div(complex64_t(1.0f + z.real, z.imag),
-                                            complex64_t(1.0f - z.real, -z.imag));
-    const complex64_t w = lucid_clog(q);
-    return complex64_t(metal::copysign(0.5f * w.real, z.real),
-                       metal::copysign(0.5f * w.imag, z.imag));
+inline complex64_t lucid_casin_finite(complex64_t z) {
+    const float x = z.real;
+    const float y = z.imag;
+    if (metal::max(metal::fabs(x), metal::fabs(y)) > kArcLarge)
+        return complex64_t(lucid_catan2(x, metal::fabs(y)),
+                           metal::copysign(lucid_clog_twice(x, y), y));
+    const complex64_t a = lucid_complex_sqrt(complex64_t(1.0f - x, -y));
+    const complex64_t b = lucid_complex_sqrt(complex64_t(1.0f + x, y));
+    return complex64_t(lucid_catan2(x, a.real * b.real - a.imag * b.imag),
+                       metal::precise::asinh(a.real * b.imag - a.imag * b.real));
 }
 
 inline complex64_t lucid_cacos_finite(complex64_t z) {
-    if (z.real == 0.0f && z.imag == 0.0f)
-        return complex64_t(1.57079637f, -z.imag);
-    const complex64_t q = lucid_cmul(z, z);
-    const complex64_t root = lucid_complex_sqrt(complex64_t(q.real - 1.0f, q.imag));
-    const complex64_t w = lucid_clog(complex64_t(z.real + root.real, z.imag + root.imag));
-    const bool im_neg = (as_type<uint>(z.imag) >> 31) != 0u;
-    return complex64_t(metal::fabs(w.imag),
-                       im_neg ? metal::fabs(w.real) : -metal::fabs(w.real));
+    const float x = z.real;
+    const float y = z.imag;
+    if (metal::max(metal::fabs(x), metal::fabs(y)) > kArcLarge)
+        return complex64_t(lucid_catan2(metal::fabs(y), x),
+                           metal::copysign(lucid_clog_twice(x, y), -y));
+    const complex64_t a = lucid_complex_sqrt(complex64_t(1.0f - x, -y));
+    const complex64_t b = lucid_complex_sqrt(complex64_t(1.0f + x, y));
+    return complex64_t(2.0f * lucid_catan2(a.real, b.real),
+                       metal::precise::asinh(b.real * a.imag - b.imag * a.real));
+}
+
+inline float lucid_log1p(float x) {
+    const float u = 1.0f + x;
+    if (u == 1.0f)
+        return x;
+    if (lucid_is_inf(u))
+        return u;
+    return metal::precise::log(u) * (x / (u - 1.0f));
+}
+
+inline complex64_t lucid_catanh_finite(complex64_t z) {
+    const float x = z.real;
+    const float y = z.imag;
+    const float ax = metal::fabs(x);
+    const float big = metal::max(ax, metal::fabs(y));
+    if (big > kArcLarge) {
+        const float rx = x / big;
+        const float ry = y / big;
+        return complex64_t(rx / (rx * rx + ry * ry) / big, metal::copysign(1.57079637f, y));
+    }
+    const float gap = 1.0f - ax;
+    // At the poles y^2 underflows
+    const float re = gap == 0.0f && metal::fabs(y) < 1e-18f
+                         ? 0.5f * metal::precise::log(2.0f / metal::fabs(y))
+                         : 0.25f * lucid_log1p(4.0f * ax / (gap * gap + y * y));
+    const float im = 0.5f * lucid_catan2(2.0f * y, gap * (1.0f + ax) - y * y);
+    return complex64_t(metal::copysign(re, x), im);
+}
+
+// ``log z``, the real part by ``log1p(|z|^2 - 1) / 2`` near the unit circle, where the
+// logarithm of the rounded magnitude keeps few digits.
+inline complex64_t lucid_clog_near_one(complex64_t z) {
+    const complex64_t w = lucid_clog(z);
+    const float m = metal::max(metal::fabs(z.real), metal::fabs(z.imag));
+    const float n = metal::min(metal::fabs(z.real), metal::fabs(z.imag));
+    const float s = (m - 1.0f) * (m + 1.0f) + n * n;
+    return metal::fabs(s) < 0.5f ? complex64_t(0.5f * lucid_log1p(s), w.imag) : w;
 }
 
 // ``op`` (ComplexLibmOp) of ``z``.
 inline complex64_t lucid_complex_libm(complex64_t z, int op) {
     if (op == 0)
-        return lucid_complex_div(lucid_clog(z), complex64_t(0.693147182f, 0.0f));
+        return lucid_complex_div(lucid_clog_near_one(z), complex64_t(0.693147182f, 0.0f));
     if (op == 4)
         return lucid_csinh(z);
     if (op == 5)
@@ -296,6 +341,8 @@ inline complex64_t lucid_complex_libm(complex64_t z, int op) {
         return lucid_ctanh(z);
     if (op == 8)
         return lucid_cfinite(z) ? lucid_cacos_finite(z) : lucid_cacos_special(z);
+    if (op == 7 && lucid_cfinite(z))
+        return lucid_casin_finite(z);
     // sin, cos, tan, asin and atan are their hyperbolic partners at ``i z``.
     const complex64_t iz = complex64_t(-z.imag, z.real);
     if (op == 2)
@@ -306,7 +353,7 @@ inline complex64_t lucid_complex_libm(complex64_t z, int op) {
     else if (op == 3)
         w = lucid_ctanh(iz);
     else if (op == 7)
-        w = lucid_cfinite(z) ? lucid_casinh_finite(iz) : lucid_casinh_special(iz);
+        w = lucid_casinh_special(iz);
     else
         w = lucid_cfinite(z) ? lucid_catanh_finite(iz) : lucid_catanh_special(iz);
     return complex64_t(w.imag, -w.real);
