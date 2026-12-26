@@ -986,8 +986,11 @@ class Linear(_Factored[nn.Linear], base_type=nn.Linear):
             raise NotImplementedError(
                 "resize_token_embeddings: the output head has merged adapters; unmerge() first"
             )
-        updates = [(self.lora_B, name, "update") for name in self.lora_B]
-        return [(self, "base_layer", "base"), *updates]
+        parts: list[tuple[nn.Module, str, Literal["base", "update"]]] = [
+            (self, "base_layer", "base")
+        ]
+        parts.extend((self.lora_B, name, "update") for name in self.lora_B)
+        return parts
 
     def _lucid_fit_vocab(self, num_tokens: int) -> None:
         """Record the width the base and the ``B`` factors now have."""

@@ -846,6 +846,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - resize an adapted output head with the table (LCD-1255)
 
+- type the zoo declarations for mypy
+
 ### Added
 
 - `F.conv_transpose1d`, `F.conv_transpose2d` and `F.conv_transpose3d` take int64 operands on CPU and Metal, wrapping at 64 bits. int8, int16 and int32 still raise `NotImplementedError` (LCD-1059).

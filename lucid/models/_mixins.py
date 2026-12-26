@@ -649,12 +649,8 @@ def _added_cache_rows(model: nn.Module) -> int:
     Asked on every generation: the answer follows the adapter in use (0 for a plain
     model, or with adapters off).
     """
-    return sum(
-        hook._lucid_added_cache_rows()
-        for module in model.modules()
-        for hook in module._forward_pre_hooks.values()
-        if isinstance(hook, _CacheRowAdder)
-    )
+    hooks: list[object] = [h for m in model.modules() for h in m._forward_pre_hooks.values()]
+    return sum(h._lucid_added_cache_rows() for h in hooks if isinstance(h, _CacheRowAdder))
 
 
 def _validate_static_cache_bounds(

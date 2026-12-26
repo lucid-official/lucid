@@ -77,8 +77,11 @@ class ModulesToSaveWrapper(_ForwardsAttributes):
 
     def _lucid_vocab_linears(self) -> list[tuple[nn.Module, str, Literal["base", "copy"]]]:
         """The original, which a tied table is bound to, and each adapter's trained copy of it."""
-        copies = [(self.modules_to_save, name, "copy") for name in self.modules_to_save]
-        return [(self, "original_module", "base"), *copies]
+        parts: list[tuple[nn.Module, str, Literal["base", "copy"]]] = [
+            (self, "original_module", "base")
+        ]
+        parts.extend((self.modules_to_save, name, "copy") for name in self.modules_to_save)
+        return parts
 
     def _lucid_fit_vocab(self, num_tokens: int) -> None:
         """Nothing to record: a width is read from the module that runs."""

@@ -51,8 +51,9 @@ def _hook_input_embeddings(model: nn.Module) -> bool:
     return True
 
 
-def _follow_input_embeddings(model: nn.Module, _args: tuple[object, ...]) -> None:
+def _follow_input_embeddings(model: object, _args: tuple[Tensor, ...]) -> None:
     """Forward pre-hook of ``model``: a table swapped in since (``resize_token_embeddings``) is hooked too."""
+    assert isinstance(model, nn.Module)  # a hook is called by its module
     _hook_input_embeddings(model)
 
 
