@@ -146,8 +146,10 @@ class YOLOV3Config(ModelConfig):
                        coarse (P3, P4, P5 for the full model).
         score_thresh:  Minimum objectness × class score to keep a detection.
         nms_thresh:    IoU threshold for per-class NMS.
-        lambda_coord:  Box regression loss weight.
-        lambda_noobj:  Objectness loss weight for negative anchors.
+        lambda_coord:  Weight of the box regression loss, on top of the
+                       ``2 - w*h`` size scale (``yolov3.cfg`` has none: 1).
+        lambda_noobj:  Objectness loss weight for negative anchors
+                       (``yolov3.cfg`` has none: 1).
         anchor_masks:  Indices into ``anchors`` predicted at each scale, in
                        ``strides`` order — the cfg's ``mask =`` per ``[yolo]``
                        layer.  Must hold one mask per stride.
@@ -186,8 +188,8 @@ class YOLOV3Config(ModelConfig):
     strides: tuple[int, ...] = (8, 16, 32)
     score_thresh: float = 0.5
     nms_thresh: float = 0.5
-    lambda_coord: float = 5.0
-    lambda_noobj: float = 0.5
+    lambda_coord: float = 1.0
+    lambda_noobj: float = 1.0
     # Appended last: the released constructor binds the fields above by
     # position.
     anchor_masks: tuple[tuple[int, ...], ...] = ((0, 1, 2), (3, 4, 5), (6, 7, 8))
@@ -648,6 +650,18 @@ def _wide_sum(terms: Tensor) -> Tensor:
     return terms.to(_float32_or_wider(terms.dtype)).sum()
 
 
+def _centre_term(logit: Tensor, target: Tensor, weight: Tensor) -> Tensor:
+    """Half the squared error of ``sigmoid(logit)``, with darknet's gradient.
+
+    ``yolo_layer.c`` takes ``weight * (target - sigmoid(logit))`` as the delta
+    of the logit itself, with no sigmoid derivative.  The value is the squared
+    error; the carrier, zero in value, puts minus that delta on the logit.
+    """
+    error = F.sigmoid(logit.detach()) - target
+    carrier = weight * error * logit
+    return 0.5 * weight * error**2 + carrier - carrier.detach()
+
+
 def _yolov3_loss(
     raw_preds: list[Tensor], targets: list[dict[str, Tensor]], config: YOLOV3Config
 ) -> Tensor:
@@ -662,7 +676,10 @@ def _yolov3_loss(
 
     Returns:
         Scalar loss tensor: the box, objectness and class terms summed over
-        anchors and divided by the batch size only.
+        anchors and divided by the batch size only.  The box term is half the
+        squared error.  When several GTs share a prior and a cell, the last
+        one's box is the target and the classes of all of them are, as in
+        ``yolo_layer.c``.
     """
     B = int(raw_preds[0].shape[0])
     C = config.num_classes
@@ -799,13 +816,11 @@ def _yolov3_loss(
             pred_tc = pred_b[..., 4]
             pred_cls_logits = pred_b[..., 5:]  # (nA, fH, fW, C)
 
-            # Box MSE loss (positive anchors only)
-            _cw = obj_mask * coord_scale
-            box_loss_sx = ((F.sigmoid(pred_tx) - tgt_tx) ** 2) * _cw
-            box_loss_sy = ((F.sigmoid(pred_ty) - tgt_ty) ** 2) * _cw
-            box_loss_w = ((pred_tw - tgt_tw) ** 2) * _cw
-            box_loss_h = ((pred_th - tgt_th) ** 2) * _cw
-            box_loss = _wide_sum(box_loss_sx + box_loss_sy + box_loss_w + box_loss_h)
+            # Box squared error (positive anchors only)
+            _cw = obj_mask * coord_scale * config.lambda_coord
+            box_loss_xy = _centre_term(pred_tx, tgt_tx, _cw) + _centre_term(pred_ty, tgt_ty, _cw)
+            box_loss_wh = 0.5 * _cw * ((pred_tw - tgt_tw) ** 2 + (pred_th - tgt_th) ** 2)
+            box_loss = _wide_sum(box_loss_xy + box_loss_wh)
 
             # Objectness BCE
             obj_bce = F.binary_cross_entropy_with_logits(pred_tc, tgt_obj, reduction="none")
@@ -816,9 +831,7 @@ def _yolov3_loss(
             # as background, and with ~10k anchors that term dominates.
             ignore = _ignore_mask(pred_boxes[b], gt_boxes, _IGNORE_IOU_THRESH).reshape(nA, fH, fW)
             noobj_mask = (1.0 - obj_mask) * (1.0 - ignore)
-            # v3 drops v1's lambda weighting — "we use sum of squared error
-            # loss" — and lets the ignore mask do the negative balancing.
-            obj_loss = _wide_sum(obj_bce * obj_mask + obj_bce * noobj_mask)
+            obj_loss = _wide_sum(obj_bce * obj_mask + obj_bce * noobj_mask * config.lambda_noobj)
 
             # Class BCE (positive anchors only)
             cls_bce = F.binary_cross_entropy_with_logits(pred_cls_logits, tgt_cls, reduction="none")
@@ -1029,6 +1042,12 @@ class YOLOV3ForObjectDetection(_YOLODetector):
     enabling multi-label predictions where a single object can belong
     to multiple categories (e.g. "Woman" + "Person").
 
+    The box loss is half the squared error of :math:`\sigma(t_x)`,
+    :math:`\sigma(t_y)`, :math:`t_w` and :math:`t_h`, scaled by
+    :math:`2 - w h`.  Its gradient on :math:`t_x, t_y` is **not** the
+    derivative of that value: as in the paper and darknet it is prediction
+    minus target, without the sigmoid derivative.
+
     Examples
     --------
     >>> import lucid
@@ -1171,6 +1190,9 @@ class YOLOV3TinyForObjectDetection(_YOLODetector):
     See Redmon & Farhadi, "YOLOv3: An Incremental Improvement", 2018
     (arXiv:1804.02767).  Tiny is the variant released alongside the full
     model for real-time and embedded inference.
+
+    The loss is :class:`YOLOV3ForObjectDetection`'s, so the gradient on the
+    two centre channels is likewise not the derivative of the returned value.
 
     Examples
     --------

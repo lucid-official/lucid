@@ -144,7 +144,7 @@ def _ref_v2(raw: Tensor, targets: list[dict], cfg: YOLOV2Config, hw) -> float:
     fH, fW = int(raw.shape[2]), int(raw.shape[3])
     sh, sw = H / fH, W / fW
     data = raw.tolist()
-    loc_sum, obj_sum, n_objects = 0.0, 0.0, 0
+    total = 0.0
     for bi, tgt in enumerate(targets):
         gts = _gt_px(tgt, hw)
         assigned: dict[tuple[int, int, int], list] = {}
@@ -158,8 +158,7 @@ def _ref_v2(raw: Tensor, targets: list[dict], cfg: YOLOV2Config, hw) -> float:
                 v = inter / max(w * h + aw * ah - inter, 1e-6)
                 if v > best:
                     best, best_a = v, a
-            assigned.setdefault((row, col, best_a), []).append((cx, cy, w, h, c))
-        xy = wh = co = cn = cl = 0.0
+            assigned.setdefault((row, col, best_a), []).append((x1, y1, x2, y2, c))
         for row in range(fH):
             for col in range(fW):
                 for a in range(A):
@@ -168,28 +167,24 @@ def _ref_v2(raw: Tensor, targets: list[dict], cfg: YOLOV2Config, hw) -> float:
                     bw = cfg.anchors[a][0] * sw * math.exp(p[2])
                     bh = cfg.anchors[a][1] * sh * math.exp(p[3])
                     box = (bx - bw / 2, by - bh / 2, bx + bw / 2, by + bh / 2)
-                    best = max((_iou(box, g[:4]) for g in gts), default=0.0)
                     if (row, col, a) not in assigned:
+                        best = max((_iou(box, g[:4]) for g in gts), default=0.0)
                         if best <= 0.6:
-                            cn += _sig(p[4]) ** 2
+                            total += 0.5 * cfg.lambda_noobj * _sig(p[4]) ** 2
                         continue
-                    for cx, cy, w, h, c in assigned[(row, col, a)]:
+                    for x1, y1, x2, y2, c in assigned[(row, col, a)]:
+                        cx, cy, w, h = (x1 + x2) / 2, (y1 + y2) / 2, x2 - x1, y2 - y1
                         tx = max(1e-6, min(1 - 1e-6, cx / sw - col))
                         ty = max(1e-6, min(1 - 1e-6, cy / sh - row))
-                        xy += (_sig(p[0]) - tx) ** 2 + (_sig(p[1]) - ty) ** 2
                         aw, ah = cfg.anchors[a][0] * sw, cfg.anchors[a][1] * sh
-                        wh += (p[2] - math.log(max(w, 1e-6) / aw)) ** 2
-                        wh += (p[3] - math.log(max(h, 1e-6) / ah)) ** 2
-                        co += (_sig(p[4]) - best) ** 2
-                        z = sum(math.exp(v) for v in p[5:])
-                        cl += sum(
-                            (math.exp(v) / z - (1.0 if k == c else 0.0)) ** 2
-                            for k, v in enumerate(p[5:])
-                        )
-        n_objects += len(gts)
-        loc_sum += cfg.lambda_coord * (xy + wh) + cl
-        obj_sum += co + cfg.lambda_noobj * cn
-    return loc_sum / max(1, n_objects) + obj_sum / (len(targets) * fH * fW * A)
+                        box_sq = (_sig(p[0]) - tx) ** 2 + (_sig(p[1]) - ty) ** 2
+                        box_sq += (p[2] - math.log(max(w, 1e-6) / aw)) ** 2
+                        box_sq += (p[3] - math.log(max(h, 1e-6) / ah)) ** 2
+                        conf_sq = (_sig(p[4]) - _iou(box, (x1, y1, x2, y2))) ** 2
+                        # yolov2.cfg: coord_scale 1, object_scale 5, class_scale 1.
+                        total += 0.5 * (cfg.lambda_coord * box_sq + 5.0 * conf_sq)
+                        total += math.log(sum(math.exp(v) for v in p[5:])) - p[5 + c]
+    return total / len(targets)
 
 
 def test_v2_loss_matches_the_scalar_reference() -> None:
@@ -386,3 +381,41 @@ def test_the_helper_check_can_fail() -> None:
     )
     assert _hand_built_results(src) == [2, 4]
     assert _hand_built_results(_RESULT_OWNER.read_text())  # the owner does build one
+
+
+def test_v2_box_gradient_of_an_object_is_divided_by_the_images_alone() -> None:
+    """LCD-1240: the batch's object count no longer divides the box terms."""
+    cfg = YOLOV2Config(num_classes=3)
+    stub = _stub(YOLOV2ForObjectDetection, cfg)
+    lucid.manual_seed(1)
+    raw = lucid.randn(2, cfg.num_anchors * 8, 4, 4) * 0.3
+    one = [[0.1, 0.1, 0.3, 0.3]]
+    three = [[0.5, 0.5, 0.9, 0.9], [0.1, 0.6, 0.2, 0.9], [0.6, 0.1, 0.8, 0.2]]
+    targets = [
+        {"boxes": lucid.tensor(b), "labels": lucid.tensor([0] * len(b))} for b in (one, three)
+    ]
+
+    def grad(n: int) -> Tensor:
+        x = raw[:n].detach().requires_grad_(True)
+        YOLOV2ForObjectDetection._compute_loss(stub, x, targets[:n], (128, 128)).backward()
+        return x.grad
+
+    alone, batched = grad(1), grad(2)
+    assert lucid.allclose(batched[0], alone[0] / 2.0, atol=1e-6)
+    assert float(alone[0].abs().max().item()) > 0.0
+
+
+def test_v2_half_head_sums_a_large_batch_without_overflow() -> None:
+    cfg = YOLOV2Config(num_classes=3)
+    stub = _stub(YOLOV2ForObjectDetection, cfg)
+    # Saturated confidences cost 0.5 a predictor: 405 * 0.5 * 400 images > 65504.
+    raw = lucid.full((400, cfg.num_anchors * 8, 9, 9), 8.0)
+    raw[:, 2::8] = 0.0
+    raw[:, 3::8] = 0.0
+    targets = [{"boxes": lucid.tensor([[0.1, 0.1, 0.3, 0.3]]), "labels": lucid.tensor([0])}] * 400
+    loss = YOLOV2ForObjectDetection._compute_loss
+    exact = float(loss(stub, raw, targets, (288, 288)).item())
+    half = loss(stub, raw.to(lucid.float16), targets, (288, 288))
+    assert half.dtype is lucid.float16
+    assert exact * 400 > 65504.0
+    assert float(half.item()) == pytest.approx(exact, rel=5e-3)

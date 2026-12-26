@@ -794,6 +794,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Per-class suppression of detections keeps classes apart when a box has negative coordinates; before, such a box could remove one of another class. (LCD-1219)
 
+- weigh the YOLOv2/v3 losses as darknet's cfgs do
+
 ### Added
 
 - `F.linear` and `F.bilinear` take int8, int16, int32 and int64 operands on CPU and Metal, wrapping at the operand width. Compiled code runs them eagerly (LCD-1059).

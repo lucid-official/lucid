@@ -293,3 +293,108 @@ def test_half_heads_sum_a_large_batch_without_overflow(cfg: object) -> None:
     assert half.dtype is lucid.float16
     assert float(exact.item()) * batch > 65504.0
     assert float(half.item()) == pytest.approx(float(exact.item()), rel=5e-3)
+
+
+_PRIORS_V3 = YOLOV3Config().anchors
+
+
+def _darknet_v3_deltas(
+    head: int, raw: list, gts: list[tuple[Box, int]]
+) -> dict[tuple[int, int, int, int], float]:
+    """``yolo_layer.c`` of pjreddie/darknet (777b098232) under ``yolov3.cfg``.
+
+    Deltas are assigned, so the last GT of a prior and cell owns the box;
+    ``delta_yolo_class`` only raises a class on a cell already claimed.  The
+    ignore threshold is the paper's 0.5.
+    """
+    stride, mask = _STRIDES[head], _MASKS[head]
+    grid = _SIZE // stride
+    delta: dict[tuple[int, int, int, int], float] = {}
+
+    def at(a: int, k: int, j: int, i: int) -> float:
+        return raw[a * (5 + _C) + k][j][i]
+
+    truths = [
+        (((x1 + x2) / 2, (y1 + y2) / 2, x2 - x1, y2 - y1), cls)
+        for (x1, y1, x2, y2), cls in (([v / _SIZE for v in g], c) for g, c in gts)
+    ]
+    for j in range(grid):
+        for i in range(grid):
+            for a in range(3):
+                aw, ah = _PRIORS_V3[mask[a]]
+                box = (
+                    (i + _sig(at(a, 0, j, i))) / grid,
+                    (j + _sig(at(a, 1, j, i))) / grid,
+                    math.exp(at(a, 2, j, i)) * aw / _SIZE,
+                    math.exp(at(a, 3, j, i)) * ah / _SIZE,
+                )
+                best = max(_iou(_corners(box), _corners(t)) for t, _ in truths)
+                delta[a, 4, j, i] = 0.0 if best > 0.5 else -_sig(at(a, 4, j, i))
+
+    for truth, cls in truths:
+        shape = [
+            _iou(_corners((0, 0, truth[2], truth[3])), _corners((0, 0, pw / _SIZE, ph / _SIZE)))
+            for pw, ph in _PRIORS_V3
+        ]
+        best_n = shape.index(max(shape))
+        if best_n not in mask:
+            continue
+        a = mask.index(best_n)
+        i, j = int(truth[0] * grid), int(truth[1] * grid)
+        pw, ph = _PRIORS_V3[best_n]
+        size = 2 - truth[2] * truth[3]
+        target = (
+            truth[0] * grid - i,
+            truth[1] * grid - j,
+            math.log(truth[2] * _SIZE / pw),
+            math.log(truth[3] * _SIZE / ph),
+        )
+        for k in range(4):
+            now = at(a, k, j, i)
+            delta[a, k, j, i] = size * (target[k] - (_sig(now) if k < 2 else now))
+        delta[a, 4, j, i] = 1 - _sig(at(a, 4, j, i))
+        if delta.get((a, 5, j, i)):
+            delta[a, 5 + cls, j, i] = 1 - _sig(at(a, 5 + cls, j, i))
+        else:
+            for k in range(_C):
+                delta[a, 5 + k, j, i] = (k == cls) - _sig(at(a, 5 + k, j, i))
+    return delta
+
+
+def test_v3_gradient_is_minus_the_darknet_delta() -> None:
+    cfg = YOLOV3Config(num_classes=_C)
+    raws = _raws(2, 7)
+    images = [
+        # Two objects of different sizes on one prior and cell, under two
+        # classes, and a second object elsewhere.
+        [(_OBJECT, 0), ((7.0, 21.0, 45.0, 47.0), 1), (_OTHER, 2)],
+        [(_OTHER, 1)],
+    ]
+    grads = _grads(raws, _targets(*images), cfg)
+    for head, (raw, grad) in enumerate(zip(raws, grads, strict=True)):
+        for b, gts in enumerate(images):
+            want = _darknet_v3_deltas(head, raw[b].tolist(), gts)
+            got = grad[b].tolist()
+            for a in range(3):
+                for k in range(5 + _C):
+                    for j, row in enumerate(got[a * (5 + _C) + k]):
+                        for i, value in enumerate(row):
+                            expect = -want.get((a, k, j, i), 0.0) / len(images)
+                            assert value == pytest.approx(expect, abs=2e-5), (head, b, a, k, j, i)
+
+
+def test_v3_lambdas_weigh_the_box_and_background_terms() -> None:
+    raws = _raws(1, 11)
+    targets = _targets([(_OBJECT, 0)])
+    plain = _grads(raws, targets, YOLOV3Config(num_classes=_C))
+    weighted = _grads(raws, targets, YOLOV3Config(num_classes=_C, lambda_coord=3, lambda_noobj=2))
+    for one, two in zip(plain, weighted, strict=True):
+        for a in range(3):
+            base = a * (5 + _C)
+            box = one[0, base : base + 4]
+            assert lucid.allclose(two[0, base : base + 4], box * 3.0, atol=1e-6)
+            # A positive's objectness gradient is negative and keeps weight 1.
+            obj = one[0, base + 4]
+            want = lucid.where(obj > 0, obj * 2.0, obj)
+            assert lucid.allclose(two[0, base + 4], want, atol=1e-6)
+            assert lucid.allclose(two[0, base + 5 :][:_C], one[0, base + 5 :][:_C])

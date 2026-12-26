@@ -56,10 +56,14 @@ Requires ``targets`` — list of B dicts with:
   ``"boxes"``  : (M_i, 4) xyxy, normalised to [0, 1].
   ``"labels"`` : (M_i,)  integer foreground class ids (0-indexed).
 
-  L = λ_coord · L_xy  +  λ_coord · L_wh  +  L_conf_obj
-    +  λ_noobj · L_conf_noobj  +  L_cls
+  L = 1/(2B) · [ λ_coord · (L_xy + L_wh)  +  5 · L_conf_obj
+                 +  λ_noobj · L_conf_noobj ]  +  1/B · L_cls
 
-where the responsible anchor is the one with highest IoU vs GT.
+Every term is a sum over the batch's predictors, divided by the number of
+images ``B`` alone, as darknet's ``[region]`` layer steps.  ``L_xy``,
+``L_wh`` and the two confidence terms are squared errors, ``L_cls`` is the
+softmax cross-entropy, 5 is ``object_scale`` of ``yolov2.cfg``, and the
+responsible anchor is the one whose shape matches the GT best.
 """
 
 from dataclasses import dataclass, field
@@ -74,7 +78,7 @@ from lucid.models._meta import model_family_meta
 from lucid.models._output import ObjectDetectionOutput
 from lucid.models._registry import register_model
 from lucid.models._utils._detection import box_iou
-from lucid.models.vision.yolo._v3 import _YOLODetector
+from lucid.models.vision.yolo._v3 import _YOLODetector, _wide_sum
 from lucid.models.vision.yolo._weights import YOLOV2Weights
 from lucid.models._utils._common import apply_overrides, check_non_negative, check_positive
 from lucid.models.vision._common._yolo import check_yolo_head
@@ -92,6 +96,8 @@ if TYPE_CHECKING:
 # ground-truth box exceeds this is excluded from the no-object loss, so a
 # near-duplicate good box is not trained toward zero confidence.
 _NOOBJ_IOU_THRESH: float = 0.6
+# ``object_scale`` of yolov2.cfg's [region] layer.
+_OBJECT_SCALE = 5.0
 
 # Dimension-cluster anchors, in units of 32-pixel cells.
 #
@@ -169,8 +175,10 @@ class YOLOV2Config(ModelConfig):
                       Must have exactly ``num_anchors`` entries.
         score_thresh: Minimum objectness × class-prob score for inference.
         nms_thresh:   IoU threshold for NMS at inference.
-        lambda_coord: Up-weighting for box regression loss.
-        lambda_noobj: Down-weighting for no-object confidence loss.
+        lambda_coord: Weight of the box regression loss (``coord_scale`` of
+                      ``yolov2.cfg``, 1).
+        lambda_noobj: Weight of the no-object confidence loss
+                      (``noobject_scale`` of ``yolov2.cfg``, 1).
         darknet_reorg: Reproduce the original flat-index passthrough layout.
             Defaults to False for legacy user configurations; published
             pretrained weights select True automatically.
@@ -193,8 +201,8 @@ class YOLOV2Config(ModelConfig):
     anchors: tuple[tuple[float, float], ...] = field(default=_COCO_ANCHORS)
     score_thresh: float = 0.5
     nms_thresh: float = 0.5
-    lambda_coord: float = 5.0
-    lambda_noobj: float = 0.5
+    lambda_coord: float = 1.0
+    lambda_noobj: float = 1.0
     # False preserves configurations saved before original-weight parity was
     # established. The published-checkpoint factory explicitly enables this.
     darknet_reorg: bool = False
@@ -434,6 +442,15 @@ class YOLOV2ForObjectDetection(_YOLODetector):
     responsible cell — a stability win over YOLOv1's unbounded
     regression.
 
+    The training loss follows ``yolov2.cfg``'s ``[region]`` layer: half the
+    squared error of the box and confidence terms (scales 1 for boxes, 5 for
+    object confidence, 1 for background) and softmax cross-entropy for the
+    classes, summed over the batch and divided by its image count.  The
+    confidence target of a responsible predictor is its IoU with the object
+    it was assigned.  darknet additionally pulls every predictor towards its
+    prior during the first 12800 images; a loss without a training counter
+    does not.
+
     Examples
     --------
     >>> import lucid
@@ -618,13 +635,9 @@ class YOLOV2ForObjectDetection(_YOLODetector):
             self._image_loss(flat[bi], boxes[bi], targets[bi], image_size, (fH, fW))
             for bi in range(B_batch)
         ]
-        # Objects weigh the same however many share their image: the
-        # localisation terms divide by the batch's object count, the
-        # objectness terms by its predictor count.
-        n_objects = sum(int(t["boxes"].shape[0]) for t in targets)
-        localisation = lucid.cat([loc for loc, _ in parts]).sum() / float(max(n_objects, 1))
-        objectness = lucid.cat([obj for _, obj in parts]).sum() / float(B_batch * n_pred)
-        return localisation + objectness
+        # Sums over the batch, as darknet steps by deltas / batch: dividing by
+        # the object or predictor count would shrink each gradient with it.
+        return (_wide_sum(lucid.cat(parts)) / B_batch).to(raw.dtype)
 
     def _image_loss(
         self,
@@ -633,15 +646,14 @@ class YOLOV2ForObjectDetection(_YOLODetector):
         target: dict[str, Tensor],
         image_size: tuple[int, int],
         grid: tuple[int, int],
-    ) -> tuple[Tensor, Tensor]:
-        """One image's ``(localisation, objectness)`` sums over every predictor.
+    ) -> Tensor:
+        """One image's loss, summed over every predictor; shape ``(1,)``.
 
         ``pred`` is ``(P, 5+C)`` and ``pred_boxes`` its ``(P, 4)`` decoded
         boxes, both in ``(row, col, anchor)`` order.  Assignment, IoU
         targets and masks are tensor ops, so nothing is read to the host.
         """
         cfg = self.config
-        C = cfg.num_classes
         A = cfg.num_anchors
         H, W = image_size
         fH, fW = grid
@@ -661,9 +673,9 @@ class YOLOV2ForObjectDetection(_YOLODetector):
         # — otherwise a near-duplicate good box is trained as background.
         sig_conf = F.sigmoid(pred[:, 4])
         if M == 0:
-            background_loss = (sig_conf**2).sum()
-            return pred.new_zeros(1), (cfg.lambda_noobj * background_loss).reshape(1)
-        best_iou = box_iou(pred_boxes, gt_xyxy).max(dim=1).values  # (P,)
+            return (0.5 * cfg.lambda_noobj * _wide_sum(sig_conf**2)).reshape(1)
+        iou = box_iou(pred_boxes, gt_xyxy)  # (P, M)
+        best_iou = iou.max(dim=1).values  # (P,)
 
         gt_cx = (gt_xyxy[:, 0] + gt_xyxy[:, 2]) / 2.0
         gt_cy = (gt_xyxy[:, 1] + gt_xyxy[:, 3]) / 2.0
@@ -683,61 +695,47 @@ class YOLOV2ForObjectDetection(_YOLODetector):
         best_a = (inter / union.clamp(min=1e-6)).argmax(dim=1)  # (M,)
         idx = ((row * float(fW) + col) * float(A)).long() + best_a  # (M,)
 
-        # Every object that claims a predictor contributes; a dict keyed by
-        # (row, col, anchor) once erased all but the last claimant, and
-        # darknet accumulates deltas for all of them.
+        # Every object that claims a predictor contributes its own terms.
+        # darknet's region layer assigns its deltas, so there the last
+        # claimant alone is left.
         sel = pred[idx]  # (M, 5+C)
 
         # tx, ty targets: fractional cell offset (sigmoid space)
         tgt_tx = (gt_cx / stride_w - col).clamp(1e-6, 1.0 - 1e-6)
         tgt_ty = (gt_cy / stride_h - row).clamp(1e-6, 1.0 - 1e-6)
-        loss_xy = (
+        loss_xy = _wide_sum(
             (F.sigmoid(sel[:, 0]) - tgt_tx) ** 2 + (F.sigmoid(sel[:, 1]) - tgt_ty) ** 2
-        ).sum()
+        )
 
         # tw, th targets: log(gt / anchor)
         tgt_tw = lucid.log(gt_w.clamp(min=1e-6) / aw[best_a].clamp(min=1e-6))
         tgt_th = lucid.log(gt_h.clamp(min=1e-6) / ah[best_a].clamp(min=1e-6))
-        loss_wh = ((sel[:, 2] - tgt_tw) ** 2 + (sel[:, 3] - tgt_th) ** 2).sum()
+        loss_wh = _wide_sum((sel[:, 2] - tgt_tw) ** 2 + (sel[:, 3] - tgt_th) ** 2)
 
-        # Objectness regresses Pr(object) x IoU, which is what the paper
-        # defines sigma(t_o) to be and what ``rescore=1`` selects in darknet.
-        # A constant 1.0 target makes confidence uninformative for ranking.
-        loss_conf_o = ((sig_conf[idx] - best_iou[idx]) ** 2).sum()
+        # ``rescore=1``: the target of a responsible predictor's confidence is
+        # its IoU with the object it was assigned, not with the best of all.
+        own = F.one_hot(lucid.arange(M, device=dev).long(), M).to(dt)
+        own_iou = (iou[idx] * own).sum(dim=1)  # (M,)
+        loss_conf_o = _wide_sum((sig_conf[idx] - own_iou) ** 2)
 
-        # Class loss: MSE vs one-hot on the SOFTMAX probabilities — the same
-        # quantity postprocess thresholds.  Training the raw logits instead
-        # drives them to a one-hot *logit* row, whose softmax peak is only
-        # 1/(C-1+e) ≈ 0.03 for C=80, so a perfectly fitted model would emit
-        # no detections at all.  Darknet's region layer likewise takes the
-        # delta against the softmax.
-        one_hot = F.one_hot(target["labels"].to(dev).long(), C).to(dt)
-        loss_cls = ((F.softmax(sel[:, 5:], dim=-1) - one_hot) ** 2).sum()
+        # ``softmax=1``: darknet's class delta is one-hot minus softmax on the
+        # logits, which is the descent of the cross-entropy.
+        loss_cls = F.cross_entropy(sel[:, 5:], target["labels"].to(dev).long(), reduction="sum")
 
         # cfg [region] thresh = .6 — an unmatched predictor that already
         # overlaps a GT well is left alone.
         assigned = F.one_hot(idx, n_pred).to(dt).sum(dim=0).clamp(0.0, 1.0)
         background = (1.0 - assigned) * (best_iou <= _NOOBJ_IOU_THRESH).to(dt)
-        loss_conf_n = (sig_conf**2 * background).sum()
+        loss_conf_n = _wide_sum(sig_conf**2 * background)
 
-        # darknet's region layer is a SUM of squared errors over all cells and
-        # predictors, not a per-group mean: averaging each group separately
-        # renormalises the ~S²·B background terms against the handful of
-        # object terms, which is exactly what lambda_noobj exists to control.
-        #
-        # Two denominators, not five.  Giving each group its own divisor would
-        # set ``conf_noobj``'s to ~S²·A and ``conf_obj``'s to the object
-        # count, and the ratio between those two is precisely what
-        # ``lambda_noobj`` exists to set.  Dividing the pair by the *same*
-        # count leaves that ratio alone — as it does for ``lambda_coord``
-        # across the localisation terms — while removing the grid size from
-        # the total.  Without this the loss tracks the cell count almost
-        # exactly (69.9 at 320², 239.3 at 608² on a fixed batch), so no single
-        # learning rate serves the multi-scale schedule the paper trains with.
-        # This is what YOLOv3 does; v2 predates it.
-        localisation = cfg.lambda_coord * (loss_xy + loss_wh) + loss_cls
-        objectness = loss_conf_o + cfg.lambda_noobj * loss_conf_n
-        return localisation.reshape(1), objectness.reshape(1)
+        # Halved: darknet's deltas are (target - output) times the scale, the
+        # descent of half the squared error.
+        squared = (
+            cfg.lambda_coord * (loss_xy + loss_wh)
+            + _OBJECT_SCALE * loss_conf_o
+            + cfg.lambda_noobj * loss_conf_n
+        )
+        return (0.5 * squared + loss_cls.to(squared.dtype)).reshape(1)
 
     @override
     def _class_probabilities(self, logits: Tensor) -> Tensor:
@@ -810,8 +808,8 @@ _CFG_V2 = YOLOV2Config(
     anchors=_COCO_ANCHORS,
     score_thresh=0.5,
     nms_thresh=0.5,
-    lambda_coord=5.0,
-    lambda_noobj=0.5,
+    lambda_coord=1.0,
+    lambda_noobj=1.0,
 )
 
 
