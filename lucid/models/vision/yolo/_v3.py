@@ -36,11 +36,14 @@ Loss (training)
     "boxes"  : (M, 4) xyxy pixel coordinates
     "labels" : (M,)   integer class ids (0-indexed)
 
-  Assignment: for each GT box, the anchor with highest IoU at the matching
-  grid cell is made a positive. All other anchors are negatives.
-  L = lambda_coord * L_mse(box)   [positive anchors only]
-    + L_bce(obj)                  [positive=1, negative=lambda_noobj scaled]
-    + L_bce(cls)                  [positive anchors only]
+  Assignment: for each GT box, the prior with highest shape IoU among all
+  of them is made a positive at the matching grid cell.  Non-assigned
+  anchors are negatives, except those whose box overlaps a GT by more than
+  0.5, which are ignored.
+  L = (2 - w_gt*h_gt/(W*H)) * squared error(box)   [positive anchors only]
+    + BCE(obj)                                      [positives and negatives]
+    + BCE(cls)                                      [positive anchors only]
+  each summed, and the total divided by the batch size only.
 """
 
 import math
@@ -652,11 +655,10 @@ def _yolov3_loss(
                    the table the heads were built and decoded from.
 
     Returns:
-        Scalar loss tensor.
+        Scalar loss tensor: the box, objectness and class terms summed over
+        anchors and divided by the batch size only.
     """
     B = int(raw_preds[0].shape[0])
-    n_pos = 0.0
-    n_cells = 0.0
     C = config.num_classes
     anchors_all = config.anchors
     scales = _scale_priors(config.anchors, config.anchor_masks, config.strides)
@@ -681,7 +683,6 @@ def _yolov3_loss(
         for b in range(B):
             gt_boxes = targets[b]["boxes"]  # (M, 4) xyxy pixels
             M = int(gt_boxes.shape[0])
-            positives: set[tuple[int, int, int]] = set()
 
             # Target tensors for this image and scale, in the head's dtype
             tgt_tx = raw.new_zeros(nA, fH, fW)
@@ -764,7 +765,6 @@ def _yolov3_loss(
                     th_arr[best_a][row_idx][col_idx] = math.log(max(hg / ah_best, 1e-9))
                     obj_arr[best_a][row_idx][col_idx] = 1.0
                     mask_arr[best_a][row_idx][col_idx] = 1.0
-                    positives.add((best_a, row_idx, col_idx))
                     # darknet scales the coordinate delta by
                     # ``2 - w_gt*h_gt/(W*H)`` so a small box is not
                     # out-weighted by a large one sharing the loss.
@@ -818,22 +818,14 @@ def _yolov3_loss(
             cls_bce = F.binary_cross_entropy_with_logits(pred_cls_logits, tgt_cls, reduction="none")
             cls_loss = (cls_bce * obj_mask[..., None]).sum()
 
-            # The two families of term scale with different things, so they
-            # need different denominators.  Box and class regress only at
-            # positive anchors, and objectness is evaluated at *every* cell —
-            # summing both raw made the loss grow with resolution, batch size
-            # and object count at once, so one learning rate could not serve a
-            # 416 crop and a 608 one.
             localisation.append((box_loss + cls_loss).reshape(1))
             objectness.append(obj_loss.reshape(1))
-            n_pos += float(len(positives))
-            n_cells += float(nA * fH * fW)
 
     if not localisation:
         return raw_preds[0].new_zeros(1)
-    loc = lucid.cat(localisation).sum() / max(1.0, n_pos)
-    obj = lucid.cat(objectness).sum() / max(1.0, n_cells)
-    return loc + obj
+    # Sums over the batch, as darknet steps by deltas / batch: dividing by the
+    # positives would shrink each object's gradient as objects are added.
+    return (lucid.cat(localisation).sum() + lucid.cat(objectness).sum()) / B
 
 
 def _yolov3_output(

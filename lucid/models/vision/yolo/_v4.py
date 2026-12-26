@@ -41,10 +41,21 @@ Loss (training)
     "boxes"  : (M, 4) xyxy pixel coordinates
     "labels" : (M,)   integer class ids (0-indexed)
 
-  Anchor assignment: same as YOLOv3 (best-IoU per GT at matching grid cell).
-  L = L_ciou(box)   [positive anchors only]
-    + L_bce(obj)    [positive=1, negative=lambda_noobj scaled]
-    + L_bce(cls)    [positive anchors only]
+  As ``yolov4.cfg`` and darknet's ``yolo_layer.c`` train it: every term
+  is a sum over boxes (or anchors) divided by the batch size only, so an
+  object's gradient does not depend on how many objects share its image.
+
+  Assignment: each GT takes the prior of best shape IoU among all nine,
+  and also every other prior whose shape IoU exceeds 0.213
+  (``iou_thresh``), at the cell holding its centre.
+  L = 0.07 * sum (1 - CIoU)      [per assignment, ``iou_normalizer``]
+    + sum BCE(obj)               [positives, and lambda_noobj * negatives]
+    + sum BCE(cls)               [positives, one multi-hot target per anchor]
+  A negative is left out when its box overlaps a GT by more than 0.7
+  (``ignore_thresh``) and one of its class probabilities exceeds 0.25.
+
+  The box gradient is darknet's, not the derivative of the value above:
+  see :func:`_ciou_delta`.
 """
 
 import math
@@ -71,7 +82,14 @@ from lucid.models._utils._common import apply_overrides, check_positive
 from lucid.models.vision._common._yolo import check_yolo_head
 from lucid.models._utils._targets import check_box_targets
 
-_IGNORE_IOU_THRESH = 0.7
+# yolov4.cfg, the same on all three [yolo] layers.
+_IGNORE_IOU_THRESH = 0.7  # ignore_thresh
+_ASSIGN_IOU_THRESH = 0.213  # iou_thresh
+_IOU_NORMALIZER = 0.07  # iou_normalizer
+_MAX_DELTA = 5.0  # max_delta
+# darknet ignores an overlapping anchor only if it also predicts some class
+# above this (``compare_yolo_class``).
+_IGNORE_CLASS_PROB = 0.25
 
 # ---------------------------------------------------------------------------
 # Configuration
@@ -149,7 +167,9 @@ class YOLOV4Config(ModelConfig):
         strides:      Feature-map strides for P3, P4, P5.
         score_thresh: Minimum class score to keep a detection.
         nms_thresh:   IoU threshold for per-class NMS.
-        lambda_noobj: Objectness loss weight for negative anchors.
+        lambda_noobj: Objectness loss weight for negative anchors.  The
+                      default 1.0 is ``yolov4.cfg``, which down-weights no
+                      background term.
 
     Examples
     --------
@@ -186,13 +206,13 @@ class YOLOV4Config(ModelConfig):
     strides: tuple[int, int, int] = (8, 16, 32)
     score_thresh: float = 0.5
     nms_thresh: float = 0.5
-    lambda_noobj: float = 0.5
+    lambda_noobj: float = 1.0
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "anchors", tuple(tuple(a) for a in self.anchors))
         object.__setattr__(self, "strides", tuple(self.strides))
-        # v4 matches each GT against the priors of one scale at a time, so a
-        # prior outside the three masks would never be used — the count must
+        # The three [yolo] masks cover priors 0 to 8, so a
+        # prior outside them would never be used — the count must
         # be exactly nine, not merely enough.
         if len(self.anchors) != 9 or len(self.strides) != 3:
             raise ValueError(
@@ -656,7 +676,7 @@ def _ciou_loss(pred_boxes: Tensor, gt_boxes: Tensor) -> Tensor:
         gt_boxes:   (N, 4) xyxy ground-truth boxes.
 
     Returns:
-        Scalar mean CIoU loss.
+        Scalar CIoU loss summed over the pairs (zero when there are none).
     """
     N = int(pred_boxes.shape[0])
     if N == 0:
@@ -696,7 +716,64 @@ def _ciou_loss(pred_boxes: Tensor, gt_boxes: Tensor) -> Tensor:
     # detached exactly as in the reference CIoU implementation.
     alpha = (v / (1.0 - iou + v + 1e-9)).detach()
 
-    return (1.0 - (iou - d_sq / c_sq - alpha * v)).mean().to(out)
+    return (1.0 - (iou - d_sq / c_sq - alpha * v)).sum().to(out)
+
+
+def _ciou_delta(pred: Tensor, truth: Tensor) -> Tensor:
+    """darknet's ``dx_box_iou`` under ``iou_loss=ciou``, one row per pair.
+
+    ``pred`` and ``truth`` are ``(P, 4)`` ``(cx, cy, w, h)`` in image-size
+    units.  The result is the descent direction darknet puts in its delta
+    buffer before weighting.  It is not the exact derivative of CIoU: the
+    enclosing-diagonal part of the centre rows has the opposite sign, the IoU
+    part of the width and height rows is twice the derivative, and the
+    aspect-ratio term omits ``1 / (w^2 + h^2)``.  All three are kept, as the
+    released weights were trained with them.  One departure: without overlap
+    the trade-off ``alpha`` uses IoU 0, where darknet multiplies two negative
+    extents into a positive intersection.
+    """
+    x, y, w, h = (pred[:, i] for i in range(4))
+    tx, ty, tw, th = (truth[:, i] for i in range(4))
+    top, bot, left, right = y - h / 2.0, y + h / 2.0, x - w / 2.0, x + w / 2.0
+    t_top, t_bot = ty - th / 2.0, ty + th / 2.0
+    t_left, t_right = tx - tw / 2.0, tx + tw / 2.0
+    dt = pred.dtype
+    # Which side of the prediction bounds the enclosing box.
+    out_t, out_b = (top < t_top).to(dt), (bot > t_bot).to(dt)
+    out_l, out_r = (left < t_left).to(dt), (right > t_right).to(dt)
+
+    iw = lucid.minimum(right, t_right) - lucid.maximum(left, t_left)
+    ih = lucid.minimum(bot, t_bot) - lucid.maximum(top, t_top)
+    overlap = (iw > 0).to(dt) * (ih > 0).to(dt)
+    inter = iw * ih * overlap
+    union = w * h + tw * th - inter
+
+    def d_iou(d_area: Tensor, d_inter: Tensor) -> Tensor:
+        return (union * d_inter - inter * (d_area - d_inter)) / (union * union)
+
+    g_t = d_iou(-w, -iw * (top > t_top).to(dt))
+    g_b = d_iou(w, iw * (bot < t_bot).to(dt))
+    g_l = d_iou(-h, -ih * (left > t_left).to(dt))
+    g_r = d_iou(h, ih * (right < t_right).to(dt))
+
+    cw = lucid.maximum(right, t_right) - lucid.minimum(left, t_left)
+    ch = lucid.maximum(bot, t_bot) - lucid.minimum(top, t_top)
+    c_sq = cw * cw + ch * ch
+    d_sq = (x - tx) ** 2 + (y - ty) ** 2
+    scale = d_sq / (c_sq * c_sq)
+
+    angle = lucid.arctan(tw / th) - lucid.arctan(w / h)
+    v = (4.0 / math.pi**2) * angle * angle
+    alpha = v / (1.0 - inter / union + v + 1e-6)
+    aspect = alpha * (8.0 / math.pi**2) * angle
+
+    d_x = overlap * (g_l + g_r)
+    d_x = d_x + 2.0 * (tx - x) / c_sq - 2.0 * cw * (out_r - out_l) * scale
+    d_y = overlap * (g_t + g_b)
+    d_y = d_y + 2.0 * (ty - y) / c_sq - 2.0 * ch * (out_b - out_t) * scale
+    d_w = overlap * (g_r - g_l) + cw * (out_r + out_l) * scale + aspect * h
+    d_h = overlap * (g_b - g_t) + ch * (out_b + out_t) * scale - aspect * w
+    return lucid.stack([d_x, d_y, d_w, d_h], dim=1)
 
 
 # ---------------------------------------------------------------------------
@@ -715,10 +792,98 @@ def _v4_scales(
     return _scale_priors(config.anchors, _V4_ANCHOR_MASKS, config.strides)
 
 
+def _shape_iou(wg: float, hg: float, aw: float, ah: float) -> float:
+    """IoU of two boxes sharing a centre."""
+    inter = min(wg, aw) * min(hg, ah)
+    return inter / max(wg * hg + aw * ah - inter, 1e-12)
+
+
+def _assigned_priors(wg: float, hg: float, priors: tuple[tuple[float, float], ...]) -> list[int]:
+    """Indices (into all nine priors) that a ``wg x hg`` GT is positive on.
+
+    The best shape match, the first one on a tie, plus every other prior
+    above ``iou_thresh``.
+    """
+    ious = [_shape_iou(wg, hg, aw, ah) for aw, ah in priors]
+    best = ious.index(max(ious))
+    return [i for i, v in enumerate(ious) if i == best or v > _ASSIGN_IOU_THRESH]
+
+
+def _box_term(
+    pred_b: Tensor,
+    cells: list[tuple[int, int, int]],
+    anchors_wh: list[tuple[float, float]],
+    gt_xyxy: list[list[float]],
+    shares: list[float],
+    stride: int,
+) -> Tensor:
+    """One head's box loss for one image, over its ``P`` assignments.
+
+    The value is ``0.07 * sum (1 - CIoU)``.  The gradient on the four raw box
+    channels is minus darknet's delta: :func:`_ciou_delta` handed to the
+    logits as ``yolo_layer.c`` does it (no sigmoid, ``scale_x_y``, stride or
+    prior factor, only ``exp(t_w)``, ``exp(t_h)``), times ``iou_normalizer``,
+    clipped per assignment to ``max_delta``, then multiplied by ``shares``.
+    """
+    index = lucid.tensor(cells, device=pred_b.device).long()  # (P, 3): a, r, c
+    a_idx, rows, cols = index[:, 0], index[:, 1], index[:, 2]
+    raw_t = pred_b[a_idx, rows, cols][:, :4]  # (P, 4)
+    out = raw_t.dtype
+    work = _float32_or_wider(out)
+    t = raw_t.to(work)
+    dev = t.device
+    cell = index.to(work)
+    anc = lucid.tensor(anchors_wh, dtype=work, device=dev)
+    gt = lucid.tensor(gt_xyxy, dtype=work, device=dev)
+
+    grow = _SCALE_X_Y.get(stride, 1.0)
+    shift = 0.5 * (grow - 1.0)
+    fixed = t.detach()
+    px = (grow * F.sigmoid(fixed[:, 0]) - shift + cell[:, 2]) * float(stride)
+    py = (grow * F.sigmoid(fixed[:, 1]) - shift + cell[:, 1]) * float(stride)
+    growth = lucid.exp(fixed[:, 2:4])
+    pw, ph = growth[:, 0] * anc[:, 0], growth[:, 1] * anc[:, 1]
+    boxes = lucid.stack([px - pw / 2.0, py - ph / 2.0, px + pw / 2.0, py + ph / 2.0], dim=1)
+    value = _IOU_NORMALIZER * _ciou_loss(boxes, gt)
+
+    # pred_b is (nA, fH, fW, 5 + C).
+    img_w, img_h = float(int(pred_b.shape[2]) * stride), float(int(pred_b.shape[1]) * stride)
+    size = lucid.tensor([img_w, img_h, img_w, img_h], dtype=work, device=dev)
+    # darknet puts 1.0 where exp underflowed a width or height to zero.
+    sides = lucid.stack([pw, ph], dim=1) / size[2:4]
+    sides = lucid.where(sides == 0, lucid.ones_like(sides), sides)
+    centre = lucid.stack([px, py], dim=1) / size[:2]
+    truth = lucid.cat([(gt[:, :2] + gt[:, 2:]) / 2.0, gt[:, 2:] - gt[:, :2]], dim=1) / size
+    delta = _ciou_delta(lucid.cat([centre, sides], dim=1), truth)
+    delta = lucid.cat([delta[:, :2], delta[:, 2:] * growth], dim=1) * _IOU_NORMALIZER
+    delta = lucid.where(lucid.isfinite(delta), delta, lucid.zeros_like(delta))
+    delta = lucid.clip(delta, -_MAX_DELTA, _MAX_DELTA)
+    delta = delta * lucid.tensor(shares, dtype=work, device=dev)[:, None]
+
+    # Zero in value; its gradient on the raw channels is -delta.
+    carrier = -(delta * t).sum()
+    return (value + carrier - carrier.detach()).to(out)
+
+
 def _yolov4_loss(
     raw_preds: list[Tensor], targets: list[dict[str, Tensor]], config: YOLOV4Config
 ) -> Tensor:
-    """YOLOv4 multi-scale detection loss with CIoU box regression.
+    """YOLOv4 multi-scale detection loss, as ``yolov4.cfg`` trains it.
+
+    Every term is summed over its boxes or anchors and the total is divided
+    by the batch size only, so each object's gradient is independent of the
+    other objects.  Per head, a GT is positive on each of the head's priors
+    that :func:`_assigned_priors` picks from all nine.
+
+    The box term is :func:`_box_term`.  Objectness is BCE (positives weight 1,
+    negatives ``lambda_noobj``); a negative is dropped when its box overlaps a
+    GT by more than 0.7 and some class probability exceeds 0.25.  Classes are
+    BCE against one multi-hot target per positive anchor.  When several GTs
+    share an anchor their box deltas add, and are divided by the number of
+    distinct classes there (darknet's ``averages_yolo_deltas``).
+
+    ``obj_normalizer`` and ``cls_normalizer`` are 1 in the cfg and
+    ``truth_thresh = 1`` never adds a positive, so none of them appears.
 
     Args:
         raw_preds: 3 raw tensors (P5, P4, P3) each (B, nA*(5+C), H_l, W_l).
@@ -736,7 +901,7 @@ def _yolov4_loss(
 
     # Three heads, and the config holds exactly three strides — same length
     # by construction.
-    for raw, (_, anchors_wh, stride) in zip(raw_preds, _v4_scales(config), strict=True):
+    for raw, (mask, anchors_wh, stride) in zip(raw_preds, _v4_scales(config), strict=True):
         fH = int(raw.shape[2])
         fW = int(raw.shape[3])
 
@@ -747,108 +912,62 @@ def _yolov4_loss(
 
         for b in range(B):
             gt_boxes = targets[b]["boxes"]
-            M = int(gt_boxes.shape[0])
 
             # Build target arrays
             obj_arr: list[list[list[float]]] = [[[0.0] * fW for _ in range(fH)] for _ in range(nA)]
             cls_arr: list[list[list[list[float]]]] = [
                 [[[0.0] * C for _ in range(fW)] for _ in range(fH)] for _ in range(nA)
             ]
-            mask_arr: list[list[list[float]]] = [[[0.0] * fW for _ in range(fH)] for _ in range(nA)]
 
-            # Collect positive assignments for CIoU.  Only *indices* and the
-            # matched anchor sizes are recorded here — the predicted box itself
-            # is decoded from ``pred_b`` with tensor ops after the loop, so the
-            # box-regression channels stay connected to the loss.
+            # One entry per assignment.  Only *indices* and sizes are recorded
+            # here; the predicted box is decoded from ``pred_b`` afterwards.
             pos_cells: list[tuple[int, int, int]] = []
             pos_anchor_wh: list[tuple[float, float]] = []
             pos_gt_boxes: list[list[float]] = []
 
             pred_b = raw_r[b]  # (nA, fH, fW, 5+C)
 
-            if M > 0:
-                for (x1g, y1g, x2g, y2g), cls_id in _gt_rows(targets[b]):
-                    wg = x2g - x1g
-                    hg = y2g - y1g
-                    cxg = (x1g + x2g) / 2.0
-                    cyg = (y1g + y2g) / 2.0
-
-                    col_idx = max(0, min(int(cxg / stride), fW - 1))
-                    row_idx = max(0, min(int(cyg / stride), fH - 1))
-
-                    best_iou = -1.0
-                    best_a = 0
-                    for a_i, (aw, ah) in enumerate(anchors_wh):
-                        inter_w = min(wg, aw)
-                        inter_h = min(hg, ah)
-                        inter = inter_w * inter_h
-                        union = wg * hg + aw * ah - inter
-                        iou_val = inter / (union + 1e-6)
-                        if iou_val > best_iou:
-                            best_iou = iou_val
-                            best_a = a_i
-
-                    aw_best, ah_best = anchors_wh[best_a]
-
-                    obj_arr[best_a][row_idx][col_idx] = 1.0
-                    mask_arr[best_a][row_idx][col_idx] = 1.0
+            for (x1g, y1g, x2g, y2g), cls_id in _gt_rows(targets[b]):
+                col_idx = max(0, min(int((x1g + x2g) / 2.0 / stride), fW - 1))
+                row_idx = max(0, min(int((y1g + y2g) / 2.0 / stride), fH - 1))
+                chosen = _assigned_priors(x2g - x1g, y2g - y1g, config.anchors)
+                for a, prior in enumerate(mask):
+                    if prior not in chosen:
+                        continue
+                    obj_arr[a][row_idx][col_idx] = 1.0
                     if 0 <= cls_id < C:
-                        cls_arr[best_a][row_idx][col_idx][cls_id] = 1.0
-
-                    pos_cells.append((best_a, row_idx, col_idx))
-                    pos_anchor_wh.append((aw_best, ah_best))
+                        cls_arr[a][row_idx][col_idx][cls_id] = 1.0
+                    pos_cells.append((a, row_idx, col_idx))
+                    pos_anchor_wh.append(anchors_wh[a])
                     pos_gt_boxes.append([x1g, y1g, x2g, y2g])
 
             dt, dev = raw.dtype, raw.device  # targets in the head's dtype
             tgt_obj = lucid.tensor(obj_arr, dtype=dt, device=dev)
             tgt_cls = lucid.tensor(cls_arr, dtype=dt, device=dev)
-            obj_mask = lucid.tensor(mask_arr, dtype=dt, device=dev)
 
             pred_tc = pred_b[..., 4]  # (nA, fH, fW)
             pred_cls_logits = pred_b[..., 5:]  # (nA, fH, fW, C)
 
             # Objectness BCE
             obj_bce = F.binary_cross_entropy_with_logits(pred_tc, tgt_obj, reduction="none")
-            # yolov4.cfg sets ``ignore_thresh = .7`` on every [yolo] layer:
-            # a non-assigned anchor that already overlaps a GT well is excluded
-            # from the background term rather than pushed toward zero.
+            # A non-assigned anchor that already overlaps a GT well, and names
+            # some class, is excluded from the background term.
             ignore = _ignore_mask(pred_boxes[b], gt_boxes, _IGNORE_IOU_THRESH).reshape(nA, fH, fW)
-            noobj_mask = (1.0 - obj_mask) * (1.0 - ignore)
-            obj_loss = (obj_bce * obj_mask + obj_bce * noobj_mask * config.lambda_noobj).sum()
+            confident = F.sigmoid(pred_cls_logits.detach()).max(dim=-1).values
+            ignore = ignore * (confident > _IGNORE_CLASS_PROB).to(dt)
+            noobj_mask = (1.0 - tgt_obj) * (1.0 - ignore)
+            obj_loss = (obj_bce * tgt_obj + obj_bce * noobj_mask * config.lambda_noobj).sum()
 
             # Class BCE
             cls_bce = F.binary_cross_entropy_with_logits(pred_cls_logits, tgt_cls, reduction="none")
-            cls_loss = (cls_bce * obj_mask[..., None]).sum()
+            cls_loss = (cls_bce * tgt_obj[..., None]).sum()
 
-            # CIoU loss for positive anchors.  Decode σ(t_x)/σ(t_y)/exp(t_w)/
-            # exp(t_h) with tensor ops so the gradient reaches the box channels.
+            box_loss = raw.new_zeros(1)
             if pos_cells:
-                tx, ty, tw, th = [
-                    lucid.cat([pred_b[a, r, c, j].reshape(1) for (a, r, c) in pos_cells])
-                    for j in range(4)
-                ]
-                cells = lucid.tensor(pos_cells, dtype=dt, device=dev)  # (a, r, c)
-                rows, cols = cells[:, 1], cells[:, 2]
-                anc = lucid.tensor(pos_anchor_wh, dtype=dt, device=dev)
-                anc_w, anc_h = anc[:, 0], anc[:, 1]
+                shares = [1.0 / max(1.0, sum(cls_arr[a][r][c])) for a, r, c in pos_cells]
+                box_loss = _box_term(pred_b, pos_cells, pos_anchor_wh, pos_gt_boxes, shares, stride)
 
-                _sc = _SCALE_X_Y.get(stride, 1.0)
-                _bias = 0.5 * (_sc - 1.0)
-                pcx = (_sc * lucid.sigmoid(tx) - _bias + cols) * float(stride)
-                pcy = (_sc * lucid.sigmoid(ty) - _bias + rows) * float(stride)
-                p_w = lucid.exp(tw) * anc_w
-                p_h = lucid.exp(th) * anc_h
-
-                p_boxes = lucid.stack(
-                    [pcx - p_w / 2.0, pcy - p_h / 2.0, pcx + p_w / 2.0, pcy + p_h / 2.0], dim=1
-                )  # (P, 4)
-                g_boxes = lucid.tensor(pos_gt_boxes, dtype=dt, device=dev)  # (P, 4)
-                ciou_l = _ciou_loss(p_boxes, g_boxes)
-            else:
-                ciou_l = raw.new_zeros(1)
-
-            scale_loss = ciou_l.sum() + obj_loss + cls_loss
-            total_loss.append(scale_loss.reshape(1))
+            total_loss.append((box_loss.sum() + obj_loss + cls_loss).reshape(1))
 
     if not total_loss:
         return raw_preds[0].new_zeros(1)
@@ -905,6 +1024,12 @@ class YOLOV4ForObjectDetection(_YOLODetector):
 
     Notes
     -----
+    Training follows ``yolov4.cfg``: each object is assigned to its best of
+    the nine priors and to every other prior of shape IoU above 0.213; the
+    box (weight 0.07), objectness and class terms are summed, not averaged,
+    and divided by the batch size; box gradients are darknet's deltas,
+    clipped at 5.
+
     See Bochkovskiy et al., "YOLOv4: Optimal Speed and Accuracy of
     Object Detection", arXiv 2020 (arXiv:2004.10934).  Complete-IoU
     (CIoU) loss is defined as

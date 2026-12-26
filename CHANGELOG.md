@@ -780,6 +780,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - round interpolate weights and 3-D grid centres once (LCD-1177)
 
+- sum and assign the YOLOv3/v4 losses as darknet does
+
 ### Added
 
 - `lucid.models`: the JiT family (Li and He, arXiv:2511.13720), a plain pixel-space Transformer that predicts the clean image. Nine variants (`jit_base_16/32/64`, `jit_large_16/32`, `jit_huge_16/32`, `jit_giant_16/32`), each with a `_gen` model carrying the velocity-space loss and the Heun or Euler sampler with interval guidance. `pretrained=True` loads the authors' weights for the B, L and H models at 256 and 512 pixels (MIT, hosted under `lucid-dl`); no autoencoder is needed to get images (LCD-1234).
