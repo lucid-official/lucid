@@ -109,8 +109,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Set `LUCID_STRICT_INDEX=1` to make an out-of-range index raise `IndexError` on Metal as it does on the CPU, including in the Python-side index checks; compiled calls that index run eagerly under it. The default behaviour on Metal is unchanged (LCD-892, LCD-991).
 
-- add the Metal complex libm the reference's specials need
-
 ### Changed
 
 - **Behaviour change:** VQ-VAE `codebook_loss` and `commitment_loss` are summed over the code dimensions and averaged over the latents, as in the paper, so they are `embedding_dim` times larger; `recon_loss` and `nn.VectorQuantizer` are unchanged. For the old commitment weight set `commitment_cost = 0.25 / embedding_dim` (LCD-1277).
@@ -463,6 +461,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Behaviour change:** the engine extension no longer exposes `engine.transpose` or the unused `compile_fused_training_step`, `OptimizerSpec`, `OptimizerKind` and `use_manual_vjp*` bindings. The public Python API is unchanged (LCD-1189).
 
 ### Fixed
+
+- Complex `asin`, `acos` and `atan` are accurate over the whole plane on the CPU and Metal; `acos(-1e4)` in complex64 returned `-inf j`. Finite results now differ from the reference where the reference is inaccurate: `asin(100j)` is 5.298342j, not 5.298867j (LCD-1152).
+
+- Complex `log2`, `sin`, `cos`, `tan`, `sinh`, `cosh`, `tanh`, `asin`, `acos`, `atan` and `pow` on Metal answer infinities, NaN and signed zeros as the CPU does, and `tan`, `tanh` and `log2` keep more digits. Most of them take 20 to 50 % longer on large arrays (LCD-1152).
+
+- The complex `mean` on the CPU divides as the reference does when the sum is infinite or NaN (LCD-1152).
+
+- Under `lucid.compile`, complex `sin`, `cos`, `sinh`, `cosh`, `mean`, `matmul` and `outer` run eagerly, because the compiled results differed at infinities and NaN (LCD-1152).
 
 - Mask R-CNN mask targets average the mask under each output bin, as the reference does; a fine pattern could be off by a factor of two (LCD-1277).
 
@@ -931,18 +937,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Core ML export of a model that keeps part of its work in float16 no longer fails in a FLOAT32 package, and `x ** c`, a half `var` and `amax` / `amin` of a bool value now export (LCD-1273).
 
 - A custom backward that is compiled into the graph keeps the rounding of a cancelling sum, as eager does (LCD-1272).
-
-- take the CPU complex mean as a quotient by n+0j (LCD-1152)
-
-- answer non-finite Metal complex pow as std::pow (LCD-1152)
-
-- answer Metal complex libm specials as the reference (LCD-1152)
-
-- refuse compiled complex sin, cos, sinh and cosh (LCD-1152)
-
-- keep the digits of complex asin, acos and atan (LCD-1152)
-
-- refuse compiled complex mean, matmul and outer (LCD-1152)
 
 ### Performance
 
@@ -3448,7 +3442,6 @@ pixels given to an evaluation preset are treated as 8-bit.
 
 - attention over a long key cache runs eagerly, where it is faster
 
-
 ---
 
 ## [3.15.3] — 2026-09-27
@@ -3571,7 +3564,6 @@ previous one's public surface.
 
 - check_weight_fit builds in shadow and reads headers in parallel
 - broadcast in runs, and thread the loops Accelerate does not
-
 
 ---
 
@@ -3817,7 +3809,6 @@ checkpoint — 8.5e-5 on the encoder and 4.5e-5 on the predictor.
 - NumPy conversion avoids an unused byte cast and its lossy-conversion warnings; complex truth casts include both lanes and module dtype conversion includes complex128.
 - Compiled training advances BatchNorm batch counters for observed layers on every successful step.
 
-
 ### Added
 
 - diagonal and unfold are CPU views
@@ -4012,7 +4003,6 @@ way. 3.11.2 was never published; this follows 3.11.1 directly.
 - The engine ABI version is 10. `TensorImpl`, `SharedStorage` and the
   compile `CacheKey` changed layout, so an extension built against
   3.11.1's headers refuses to load instead of misreading them.
-
 
 ### Fixed
 
@@ -4445,7 +4435,6 @@ by parsing rather than grepping (#78).
 
 - `tools/convert_weights/diamond.py`, and the DIAMOND recipe registered with the conversion CLI.
 
-
 ---
 
 ## [3.9.0] — 2026-08-25
@@ -4797,7 +4786,6 @@ by parsing rather than grepping (#78).
 
 - drop the artefact fence now that nothing writes them
 
-
 ---
 
 ## [3.7.1] — 2026-07-27
@@ -4819,8 +4807,6 @@ dimensions; the last scale ends with four checkerboard couplings.  The
 logit preprocessing lives inside the model so its log-determinant is part
 of the reported bits/dim.  The flow infrastructure NICE introduced in
 3.7.0 carried this family with no additions.
-
-
 
 ### Added
 
@@ -4851,8 +4837,6 @@ carrying latent, log-determinant and exact log-probability.
 
 This release also collects the coverage-directed correctness sweep that
 landed on `main` since 3.6.0 — every entry below.
-
-
 
 ### Fixed
 
@@ -5579,7 +5563,6 @@ paper's box AP, not just an ImageNet backbone.
 
 The detection conversion infrastructure (task-aware model cards, the
 `Detection` preset wiring, `ObjectDetectionOutput`) is reused unchanged.
-
 
 ### Added — Pretrained weights: GoogLeNet + EfficientFormer (reference-faithful rebuilds)
 
