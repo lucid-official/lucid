@@ -165,7 +165,10 @@ def moved(
 
 
 def summed(b: Builder, value: str, dims: Sequence[int], keepdim: bool) -> EmitResult:
-    """``value`` summed over ``dims``, exactly when it holds integers or bools.
+    """``value`` summed over ``dims``; integers and bools go through a running sum.
+
+    The running sum is exact while its partial sums stay within ``+-2**24``,
+    the range Core ML integers are exact in on every chip.
 
     Parameters
     ----------

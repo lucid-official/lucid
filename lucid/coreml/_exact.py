@@ -1,21 +1,20 @@
-"""Refusing the integers Core ML would compute in floating point (LCD-1244).
+"""Refusing the integers small operands would push past exactness (LCD-1244).
 
-A MIL program declares these operations over int32 and Core ML runs them
-in float32: a sum that does not fit 24 bits comes back rounded, and one
-past int32 saturates, on every compute unit and with no error.  ``conv``
-refuses int32 only when the package is compiled, long after the export
-reported it written.
+A MIL program declares integers as int32, and some chips compute them in
+float32: an M4 Max rounds past ``2**24`` in almost every operation, on every
+compute unit and with no error, where an M1 Pro is exact.  A package runs on
+chips nobody measured, so the promise is the weaker one: exact within
+``+-2**24``, and past it the result depends on the chip.
 
-A sum has an exact form, so :func:`lucid.coreml._convert.summed` writes that
-instead: the running
-sum along each reduced axis, which Core ML computes in int32, and then its
-last element.  A product has none and is refused.
+A matmul, linear, convolution or product reaches past that range from small
+operands, so it is refused over integers (``conv`` refuses int32 anyway, only
+when the package is compiled).  A sum is written by
+:func:`lucid.coreml._convert.summed` as a running sum, which is within the
+promise whenever its partial sums are.
 
-:func:`checked` is asked about every operation on its way
-into the program, so an emitter states nothing about it.  Integer ``add``,
-``mul``, ``cumsum``, the extrema, the comparisons and the gathers were
-measured exact over int32 and are not listed.  ``reduce_sum`` stays listed,
-so a translation that reaches it with integers by another road is stopped.
+:func:`checked` is asked about every operation on its way into the program,
+so an emitter states nothing about it.  ``reduce_sum`` stays listed, so a
+translation that reaches it with integers by another road is stopped.
 """
 
 from collections.abc import Callable
@@ -79,7 +78,7 @@ def checked(
     raise UnsupportedOp(
         lucid_op,
         f"{lucid_op} on integers becomes MIL's {mil_type}, which Core ML computes "
-        "in float32: results past 2**24 are rounded and past int32 saturate, "
-        "with no error. Cast the operands to float before it, e.g. x.float(), "
+        "in float32 on some chips: results past 2**24 are rounded, with no "
+        "error. Cast the operands to float before it, e.g. x.float(), "
         "if float32 precision is enough",
     )

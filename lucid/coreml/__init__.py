@@ -26,14 +26,19 @@ models were measured to emit; anything else raises
 :class:`UnsupportedOp` naming the gap, because a package quietly missing a
 layer still loads and still returns plausible numbers.
 
-*Integers are int32, and nothing is computed with them in float.*  Core ML
-multiplies and sums int32 in float32, so ``linear``, ``matmul``, ``conv``,
-``bilinear`` and ``prod`` over integer operands raise
-:class:`UnsupportedOp`; cast to a float first if that precision is enough.
-``sum`` over integers or bools is written as a running sum, which is exact.
-An int64 input outside int32 is refused by ``predict``.  Inside the program
-int64 values are held as int32, and int8 / int16 are not wrapped at their
-own width: keep intermediate integers within both.
+*Integers are int32, and exact only within* ``+-2**24``.  Some chips
+compute int32 in float32: an M4 Max rounds values past ``2**24`` in almost
+every operation, on every compute unit, where an M1 Pro does not.  A
+package runs on chips nobody measured, so integer inputs, intermediates,
+partial sums and results are exact within ``+-2**24``, and past it the
+result depends on the chip, with no error.  ``linear``, ``matmul``,
+``conv``, ``bilinear`` and ``prod`` over integer operands raise
+:class:`UnsupportedOp`, because small operands reach past that range there;
+cast to a float first if float32 precision is enough.  ``sum`` over
+integers or bools is written as a running sum.  ``predict`` warns for an
+integer input past ``2**24`` and refuses one outside int32.  Inside the
+program int64 values are held as int32, and int8 / int16 are not wrapped at
+their own width: keep intermediate integers within both.
 
 **Smaller packages.**  ``weights=`` stores the weights compressed —
 :class:`WeightPrecision` for eight bits with a scale per output channel,

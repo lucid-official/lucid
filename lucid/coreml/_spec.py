@@ -688,6 +688,8 @@ BLOB_UINT8: int = _C_engine.coreml.BLOB_UINT8
 INT32: int = _C_engine.coreml.DTYPE_INT32
 #: The values an int32 constant or program-body integer can hold.
 INT32_MIN, INT32_MAX = -(2**31), 2**31 - 1
+#: The integers every chip computes exactly; past it some round in float32.
+EXACT_INTEGER_LIMIT = 2**24
 
 
 def as_int32(values: list[int], name: str) -> list[int]:

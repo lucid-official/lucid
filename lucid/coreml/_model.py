@@ -13,6 +13,7 @@ subsystem fails rather than what it does:
   operations, runs at CPU speed, and warns about nothing.
 """
 
+import warnings
 import weakref
 from typing import TYPE_CHECKING, NamedTuple, Self, override
 
@@ -99,19 +100,37 @@ def _palettized_units(units: ComputeUnits, palettized: bool) -> ComputeUnits:
     return ComputeUnits.CPU_AND_NE if units is ComputeUnits.ALL else units
 
 
-def _narrowed_input(name: str, tensor: Tensor) -> Tensor:
-    """An int64 input as int32, the widest integer a multi-array holds.
+def _narrowed_input(name: str, tensor: Tensor) -> tuple[Tensor, bool]:
+    """An integer input as int32, and whether some chips would round it.
 
-    Narrowing keeps the low 32 bits, so ``2**40`` would arrive as ``0``.
+    Narrowing int64 keeps the low 32 bits, so ``2**40`` would arrive as
+    ``0``; a value outside int32 is refused.
     """
+    low = high = 0
     if tensor.numel():
         low, high = int(tensor.amin().item()), int(tensor.amax().item())
-        if low < _spec.INT32_MIN or high > _spec.INT32_MAX:
-            raise ValueError(
-                f"lucid.coreml: input {name!r} holds values from {low} to {high}; "
-                "Core ML integers are int32, and a wider value would wrap"
-            )
-    return tensor.to(lucid.int32)
+    if low < _spec.INT32_MIN or high > _spec.INT32_MAX:
+        raise ValueError(
+            f"lucid.coreml: input {name!r} holds values from {low} to {high}; "
+            "Core ML integers are int32, and a wider value would wrap"
+        )
+    limit = _spec.EXACT_INTEGER_LIMIT
+    if tensor.dtype == lucid.int64:
+        tensor = tensor.to(lucid.int32)
+    return tensor, low < -limit or high > limit
+
+
+def _warn_rounded(names: list[str]) -> None:
+    """One warning naming the integer inputs some chips would round."""
+    if names:
+        warnings.warn(
+            f"lucid.coreml: integer input(s) {', '.join(map(repr, names))} "
+            "hold values past +-2**24, which some chips round in Core ML; "
+            "the result depends on the chip",
+            UserWarning,
+            # Past _feed and predict, to the caller's line.
+            stacklevel=4,
+        )
 
 
 class PlacementSummary:
@@ -522,6 +541,7 @@ class CoreMLModel:
 
         images = {image for image, _color in self._images()}
         fed: list[tuple[str, _C_TensorImpl]] = []
+        rounded: list[str] = []
         for name, tensor in given:
             if name not in self.input_names:
                 raise KeyError(
@@ -536,8 +556,9 @@ class CoreMLModel:
                 # Core ML's multi-array has int32 and no int64, so an
                 # integer input is narrowed here rather than at every call
                 # site. A wider value would wrap, so it is refused.
-                if tensor.dtype == lucid.int64:
-                    tensor = _narrowed_input(name, tensor)
+                tensor, wide = _narrowed_input(name, tensor)
+                if wide:
+                    rounded.append(name)
             elif (
                 tensor.dtype == lucid.float32
                 and self.io_precision == "FLOAT16"
@@ -549,6 +570,7 @@ class CoreMLModel:
                 # lifted draw is sampled at float32 and arrives this way.
                 tensor = tensor.half()
             fed.append((name, tensor._impl))
+        _warn_rounded(rounded)
         return fed
 
     @property
@@ -685,6 +707,12 @@ class CoreMLModel:
         ------
         ValueError
             An int64 input holds a value outside int32.
+
+        Warns
+        -----
+        UserWarning
+            An integer input holds a value past ``+-2**24``, which some
+            chips round.
         """
         if self.classifier is not None:
             raise TypeError(
