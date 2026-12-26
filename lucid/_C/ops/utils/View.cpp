@@ -341,6 +341,7 @@ TensorImplPtr view_dtype_op(const TensorImplPtr& a, Dtype dtype) {
     OpScopeFull scope{"view", a->device(), dtype, shape};
     TensorImplPtr out = TensorImpl::make_dtype_view(a, dtype, std::move(shape), std::move(stride));
     out->set_detached_alias(true);
+    out->start_alias_group();
     return out;
 }
 

@@ -565,13 +565,17 @@ SlotWrite gradient_slot_write(const Storage& storage, long members) {
 // A leaf's values are where its gradient accumulates.  A write through one
 // of its views moves them as surely as a write to the leaf itself, which
 // refuse_on_leaf refuses while autograd records (views_grad_leaf says which
-// tensors are such views).  The caller checks the writer itself — a
-// detached alias (``.data``) writes untracked — and the grad mode.
+// tensors are such views).  The caller checks the grad mode.
 void refuse_write_to_leaf_view(const TensorImpl& t, const char* name) {
     if (t.views_grad_leaf())
         ErrorBuilder(name).fail("a view of a leaf tensor that requires grad cannot be "
                                 "modified in place — wrap the call in no_grad, or use "
                                 "the out-of-place form");
+    if (t.is_no_grad_view())
+        ErrorBuilder(name).fail(
+            "a view made under no_grad of a computed tensor — such as one a custom "
+            "Function's forward returns of its input, like a.view(-1) — cannot be modified "
+            "in place while autograd records; clone() it first");
 }
 
 void refuse_custom_function_output_write(const TensorImpl& t, const char* name) {
@@ -867,7 +871,7 @@ void check_cpu_write_through_target(const TensorImpl& dst,
     refuse_ambiguous_write(dst, name);
     if (gradient_slot_write(dst_storage, members) == SlotWrite::kRefused)
         refuse_shared_gradient_write(name);
-    if (GradMode::is_enabled() && !dst.is_detached_alias())
+    if (GradMode::is_enabled())
         refuse_write_to_leaf_view(dst, name);
 }
 
@@ -1163,9 +1167,8 @@ void TensorImpl::write_gpu_member(const TensorImpl& src, const char* name, bool 
                              std::string(device_name(src.device())), name);
     refuse_ambiguous_write(*this, name);
     const bool graph = src.requires_grad() || src.grad_fn();
-    if (!raw && GradMode::is_enabled() && !is_detached_alias()) {
+    if (!raw && GradMode::is_enabled())
         refuse_write_to_leaf_view(*this, name);
-    }
     const auto& value = std::get<GpuStorage>(src.readable());
     auto& root = std::get<GpuStorage>(*family_->root);
     if (!value.arr || !root.arr)
@@ -1210,6 +1213,9 @@ void TensorImpl::leave_family() {
     }
     family_.reset();
     view_lineage_.reset();
+    is_view_ = false;
+    stranded_ = false;
+    no_grad_view_ = false;
     // The family's counter folds into this tensor's own, so version() does
     // not move backwards (drop_shared does the same).
     if (carried > 0)
@@ -2522,31 +2528,22 @@ void TensorImpl::assign_from(const TensorImpl& other, const char* name) {
                                 "wrap the call in no_grad, or build a new tensor");
     refuse_custom_function_output_write(*this, name);
     refuse_graphless_source_for_tracked(*this, other, name);
-    // A write through a detached alias (``.data``) is untracked by design:
-    // the values change and autograd is not told, as with the reference's
-    // ``.data`` — refused only when the source carries a graph, which such
-    // an alias cannot take on.  Anywhere else the copy moves the values of
-    // every view, while the graph bookkeeping below moves only this tensor;
-    // re-deriving the views belongs to the in-place ops
-    // (inplace::rebase_views), which this layer cannot reach.  While
-    // autograd records, refuse rather than leave them sending their gradient
-    // to values the write replaced.
+    // The copy moves the values of every view, while the graph bookkeeping
+    // below moves only this tensor; re-deriving the views of its alias group
+    // belongs to the in-place ops (inplace::rebase_views), which this layer
+    // cannot reach.  While autograd records, refuse rather than leave them
+    // sending their gradient to values the write replaced.
     if (GradMode::is_enabled() && is_aliased()) {
-        const bool source_graph = other.grad_fn() || other.requires_grad();
-        bool refuse = source_graph;
-        if (!is_detached_alias()) {
-            refuse_write_to_leaf_view(*this, name);
-            bool involved = source_graph || requires_grad() || grad_fn();
-            bool views = false;
-            for (const auto& m : live_views()) {
-                if (!m->rederived_by_family_writes())
-                    continue;
-                views = true;
-                involved = involved || m->requires_grad() || m->grad_fn();
-            }
-            refuse = views && involved;
+        refuse_write_to_leaf_view(*this, name);
+        bool involved = other.grad_fn() || other.requires_grad() || requires_grad() || grad_fn();
+        bool views = false;
+        for (const auto& m : live_views()) {
+            if (m->alias_group_ != alias_group_ || !m->rederived_by_family_writes())
+                continue;
+            views = true;
+            involved = involved || m->requires_grad() || m->grad_fn();
         }
-        if (refuse)
+        if (views && involved)
             ErrorBuilder(name).not_implemented(
                 "assigning into a tensor that shares storage with a live view is not supported "
                 "while autograd records it — clone() first, or assign under no_grad()");
@@ -2665,24 +2662,26 @@ void TensorImpl::add_to_family(const std::shared_ptr<TensorImpl>& base,
                                const std::shared_ptr<TensorImpl>& view) {
     init_family_base(base, base->family_, base->autograd_, base->storage_);
     view->family_ = base->family_;
+    view->alias_group_ = base->alias_group_;
+    view->is_view_ = true;
+    view->stranded_ = base->stranded_;
+    view->no_grad_view_ = base->no_grad_view_ || (!GradMode::is_enabled() && !base->is_leaf() &&
+                                                  (base->requires_grad() || base->grad_fn()));
     // Every leaf-eligible base on the way, not just this one: the views in
     // between are often temporaries (``w[0:2][0]``), and the leaf behind them
     // still takes the write.  Share the parent chain instead of copying a
     // vector so an n-view chain takes O(1) time and memory per view.
-    if (!base->is_detached_alias()) {
-        auto parent = base->view_lineage_;
-        while (parent) {
-            const auto m = parent->self.lock();
-            if (m && !m->is_detached_alias() && m->is_leaf())
-                break;
-            parent = parent->parent;
-        }
-        if (base->is_leaf()) {
-            view->view_lineage_ =
-                std::make_shared<ViewLineage>(ViewLineage{base, std::move(parent)});
-        } else {
-            view->view_lineage_ = std::move(parent);
-        }
+    auto parent = base->view_lineage_;
+    while (parent) {
+        const auto m = parent->self.lock();
+        if (m && m->is_leaf())
+            break;
+        parent = parent->parent;
+    }
+    if (base->is_leaf()) {
+        view->view_lineage_ = std::make_shared<ViewLineage>(ViewLineage{base, std::move(parent)});
+    } else {
+        view->view_lineage_ = std::move(parent);
     }
     std::lock_guard<std::mutex> lock(view->family_->mu);
     auto& members = view->family_->members;
@@ -2696,12 +2695,21 @@ void TensorImpl::add_to_family(const std::shared_ptr<TensorImpl>& base,
     members.push_back(view);
 }
 
+void TensorImpl::start_alias_group() noexcept {
+    static std::atomic<std::uint32_t> last{0};
+    alias_group_ = last.fetch_add(1, std::memory_order_relaxed) + 1;
+    view_lineage_.reset();
+    is_view_ = false;
+    stranded_ = false;
+    no_grad_view_ = false;
+}
+
 // is_leaf(), not a missing grad_fn: a leaf used in a graph holds an
 // AccumulateGrad.
 bool TensorImpl::views_grad_leaf() const {
     for (auto cur = view_lineage_; cur; cur = cur->parent) {
         const auto m = cur->self.lock();
-        if (m && !m->is_detached_alias() && m->requires_grad() && m->is_leaf())
+        if (m && m->requires_grad() && m->is_leaf())
             return true;
     }
     return false;
@@ -2835,6 +2843,7 @@ std::shared_ptr<TensorImpl> TensorImpl::data_alias() {
     auto self = shared_from_this();
     auto alias = make_view(self, shape(), stride(), 0);
     alias->set_detached_alias(true);
+    alias->start_alias_group();
     return compile::traced_derive("detach", self, std::move(alias));
 }
 
@@ -2845,6 +2854,13 @@ std::shared_ptr<TensorImpl> TensorImpl::clone_with_grad(bool requires_grad) {
     auto alias = make_view(self, shape(), stride(), 0);
     if (requires_grad)
         alias->set_requires_grad(true);
+    // What a factory, ``Parameter``, ``Buffer`` and ``.data =`` take: the
+    // source's values without its graph, so a base of its own.  What made
+    // ``this`` unsafe to write (a leaf it views, no_grad) holds for the alias.
+    auto lineage = alias->view_lineage_;
+    alias->start_alias_group();
+    alias->view_lineage_ = std::move(lineage);
+    alias->no_grad_view_ = no_grad_view_;
     return compile::traced_derive("detach", self, std::move(alias));
 }
 
@@ -2863,6 +2879,18 @@ void TensorImpl::detach_inplace() {
         autograd_->is_leaf = true;
     }
     detached_alias_ = true;
+    // Views made of this tensor stay its views; one that is itself a view
+    // leaves its base behind.
+    if (is_view_) {
+        start_alias_group();
+        return;
+    }
+    for (const auto& m : live_views())
+        if (m->alias_group_ == alias_group_) {
+            m->stranded_ = true;
+            // Its base has no graph left for a write through it to lose.
+            m->no_grad_view_ = false;
+        }
 }
 
 std::shared_ptr<TensorImpl> TensorImpl::custom_function_view(bool tracked) {
@@ -2872,6 +2900,7 @@ std::shared_ptr<TensorImpl> TensorImpl::custom_function_view(bool tracked) {
         alias->set_custom_function_output(true);
     } else {
         alias->set_detached_alias(true);
+        alias->start_alias_group();
     }
     compile::traced_derive("reshape", self, alias);
     if (auto* trc = compile::current_tracer()) {

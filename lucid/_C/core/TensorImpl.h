@@ -346,19 +346,42 @@ public:
     //     ``true`` while at least one other member of the family is alive.
     bool is_aliased() const noexcept { return family_ && family_.use_count() > 1; }
 
-    // Predicate: is this a detached alias — what ``.data`` hands out — rather
-    // than a view autograd follows?  Other clone_with_grad aliases are not
-    // detached: a factory's ``requires_grad=True`` tensor is one, and it has
-    // to stay an ordinary member once the temporary it aliased is gone.
-    //
-    // It reads the same buffer as the rest of its family and shares their
-    // version counter, but a write through it is untracked by design: the
-    // values change and no graph is re-derived, as with the reference's
-    // ``.data``.  Reshape-family views are not detached.
+    // Predicate: is this what ``.data``, ``detach``, ``detach_`` or
+    // ``view(dtype)`` handed out itself (not a view made of it)?  The
+    // compile tracer refuses a write through one that a compiled backward
+    // cannot follow.  What autograd re-derives after a write is decided by
+    // :func:`alias_group`, not by this.
     bool is_detached_alias() const noexcept { return detached_alias_; }
 
     // Marks this tensor as a detached alias; see :func:`is_detached_alias`.
     void set_detached_alias(bool v) noexcept { detached_alias_ = v; }
+
+    // Which autograd graph this member of a view family belongs to.  An
+    // alias that leaves its source's graph (``.data``, ``detach``, ``detach_``,
+    // ``view(dtype)``, an unchanged result of an unrecorded ``Function``) is a
+    // new base with a group of its own, and a view takes its base's.  Every
+    // group shares the buffer and the version counter; a write re-derives the
+    // members of the writer's group only (inplace::rebase_views).
+    std::uint32_t alias_group() const noexcept { return alias_group_; }
+
+    // Makes this tensor the base of a new alias group: it views nothing as far
+    // as autograd is concerned.
+    void start_alias_group() noexcept;
+
+    // Predicate: was this view made of a tensor that has since left its graph
+    // in place (``detach_``)?  It keeps that graph until autograd re-derives
+    // the family for a write (inplace::rebase_views): a recorded one through
+    // another alias group, or one in its own group that reaches it.
+    bool is_stranded() const noexcept { return stranded_; }
+
+    // A same-group write re-derived this view from its base again.
+    void clear_stranded() noexcept { stranded_ = false; }
+
+    // Predicate: was this view made under ``no_grad`` of a computed tensor
+    // with a graph, or of such a view?  It carries none, so a write through it
+    // while autograd records would lose its base's gradient, and is refused.
+    // A view of a leaf that requires grad is views_grad_leaf()'s case.
+    bool is_no_grad_view() const noexcept { return no_grad_view_; }
 
     // ``requires_grad_`` from the user.  A tensor that asks for gradients
     // again is an ordinary leaf, not the untracked alias ``detach_`` / ``.data``
@@ -399,19 +422,16 @@ public:
     // A write through such a view moves the leaf's values, so autograd
     // refuses it as it refuses a write to the leaf itself.  Only the bases
     // the chain passes through count, as in the reference: writing the
-    // leaf's own base, or a view made beside the leaf, is allowed.  A
-    // detached alias ends the chain, since its writes are untracked.
+    // leaf's own base, or a view made beside the leaf, is allowed.  The base
+    // of an alias group ends the chain.
     bool views_grad_leaf() const;
 
-    // Predicate: does a write into this tensor's family re-derive this
+    // Predicate: does a write into this tensor's alias group re-derive this
     // member's graph (inplace::rebase_views)?
     //
-    // Not for a detached alias, which autograd does not follow, and not for
-    // a leaf that requires grad: gradient accumulates there, so the leaf
-    // keeps its place and only its values move.
-    bool rederived_by_family_writes() const noexcept {
-        return !detached_alias_ && !(is_leaf() && requires_grad());
-    }
+    // Not for a leaf that requires grad: gradient accumulates there, so the
+    // leaf keeps its place and only its values move.
+    bool rederived_by_family_writes() const noexcept { return !(is_leaf() && requires_grad()); }
 
     // The other live members of this tensor's view family.
     //
@@ -803,8 +823,8 @@ public:
         }
     }
 
-    // Returns the alias ``.data`` hands out: a member of this tensor's view
-    // family with ``detached_alias_`` set so writes through it are untracked.
+    // Returns the alias ``.data`` and ``detach`` hand out: a member of this
+    // tensor's view family that is the base of a new alias group.
     std::shared_ptr<TensorImpl> data_alias();
 
     // Returns a new TensorImpl sharing the same storage and view family with
@@ -1298,18 +1318,24 @@ private:
     // unused — its values live in the family's root — and is an empty
     // placeholder once the family is first written.
     std::shared_ptr<ViewFamily> family_;
-    // Set on what ``.data`` hands out (the data_alias binding): a member of
-    // the family whose writes autograd does not follow.  See
-    // is_detached_alias().
+    // See is_detached_alias().
     bool detached_alias_ = false;
+    // Set on a tensor made as a view of another; ``detach_`` on one has to
+    // leave its base's alias group.
+    bool is_view_ = false;
+    // See is_stranded() and is_no_grad_view().
+    bool stranded_ = false;
+    bool no_grad_view_ = false;
+    // See alias_group().  Zero until something leaves a graph.
+    std::uint32_t alias_group_ = 0;
     // Set on a view returned by a tracked custom ``Function``.
     bool custom_function_output_ = false;
     // Set when constructed under ``GradMode::inference_enabled()`` or as a view
     // of an inference tensor.
     bool inference_ = false;
     // The leaf-eligible bases this view was made from, linked through a shared
-    // parent chain; null for a tensor that is no view or a view of a detached
-    // alias.  See views_grad_leaf().
+    // parent chain; null for a tensor that is no view or the base of an alias
+    // group.  See views_grad_leaf().
     std::shared_ptr<const ViewLineage> view_lineage_;
 
     // Writes ``src``'s values into the shared buffer.  False when this

@@ -1841,11 +1841,11 @@ class Tensor:
         r"""The tensor's underlying data, detached from gradient tracking.
 
         Returns a tensor over the same storage as ``self``, with
-        ``requires_grad=False`` and no ``grad_fn``.  On the CPU it is one of
-        ``self``'s views, so an in-place write through it reaches ``self``
-        without autograd recording it.  Outside ``no_grad`` a write through
-        the ``.data`` of a leaf that requires grad is refused, as a write to
-        the leaf itself would be.
+        ``requires_grad=False`` and no ``grad_fn``.  It reads the same buffer,
+        so an in-place write through it, or through a view of it, reaches
+        ``self`` while ``self``'s gradient takes no account of it — also when
+        ``self`` is a leaf that requires grad.  The result and its views are a
+        graph of their own, as with :meth:`detach`.
 
         ``t.data = value`` gives ``t`` the storage, shape, dtype and device of
         the Tensor ``value``, uncopied.  ``t`` stays the same object — a

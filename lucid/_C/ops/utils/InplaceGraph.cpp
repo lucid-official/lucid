@@ -484,6 +484,9 @@ void finish_rebased_member(const TensorImplPtr& m,
                            bool same,
                            bool differentiable,
                            std::shared_ptr<CopySlicesBackward> node) {
+    // A stranded view has no old graph to keep for what was not written.
+    covered = covered || m->is_stranded();
+    m->clear_stranded();
     if (m->is_custom_function_output()) {
         m->set_grad_fn(std::make_shared<InvalidatedCustomViewNode>());
         m->set_grad_output_nr(0);
@@ -514,13 +517,25 @@ void finish_rebased_member(const TensorImplPtr& m,
         retain_grad(m);
 }
 
+// Whether the write to ``a`` re-derives ``m`` from it.
+bool takes_write(const TensorImplPtr& m, const TensorImplPtr& a) {
+    // A leaf keeps its place: it is where gradient accumulates, and its
+    // AccumulateGrad is a grad_fn this must not cut.
+    if (!m->rederived_by_family_writes())
+        return false;
+    if (m->alias_group() == a->alias_group())
+        return true;
+    // Another alias group is another graph, which this write is no part of —
+    // except for a view its base has left: the written values are no longer
+    // the ones its old graph made.
+    if (m->is_stranded())
+        cut(m);
+    return false;
+}
+
 }  // namespace
 
 void rebase_views(const TensorImplPtr& a) {
-    // A write through a detached alias (``.data``) is untracked by design,
-    // and a detached member takes no part in autograd either way.
-    if (a->is_detached_alias())
-        return;
     const Footprint fa = footprint(*a);
     if (!fa.first)
         return;
@@ -546,9 +561,7 @@ void rebase_views(const TensorImplPtr& a) {
     };
 
     for (const auto& m : a->live_views()) {
-        // A leaf keeps its place: it is where gradient accumulates, and its
-        // AccumulateGrad is a grad_fn this must not cut.
-        if (!m->rederived_by_family_writes())
+        if (!takes_write(m, a))
             continue;
         const Footprint fm = footprint(*m);
         if (!fm.first || fm.n == 0)
