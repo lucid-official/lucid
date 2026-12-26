@@ -18,7 +18,7 @@ import lucid.nn as nn
 from lucid._tensor.tensor import Tensor
 from lucid._types import DTypeLike
 from lucid.nn.parameter import Parameter
-from lucid.peft._slots import _as_names, _SlotState
+from lucid.peft._slots import _as_names, _SlotState, _set_training
 
 _HALF: Final = (lucid.float16, lucid.bfloat16)
 #: What an unmerge that divides warns, as the reference does; a layer taken apart and put back
@@ -309,7 +309,9 @@ class _BaseTunerLayer(nn.Module, ABC):
 
         The names this layer holds nothing for are skipped by the forward
         pass.  A merged layer is unmerged first, since the active adapters
-        are no longer the merged ones.
+        are no longer the merged ones.  The activated adapters' own modules
+        (their dropout among them) go to eval mode under ``inference_mode``,
+        and otherwise follow the layer.
 
         Parameters
         ----------
@@ -327,6 +329,7 @@ class _BaseTunerLayer(nn.Module, ABC):
         wanted = _as_names(adapter_names)
         for held in self._adapter_names():
             self.set_requires_grad(held, held in wanted and not inference_mode)
+        _set_training(self, wanted, self.training and not inference_mode)
         self._activate(adapter_names)
 
     def set_requires_grad(

@@ -15,7 +15,7 @@ from typing import Literal, override
 import lucid.nn as nn
 from lucid.nn.parameter import Parameter
 from lucid.peft._forwarding import _ForwardsAttributes
-from lucid.peft._slots import _as_names, _SlotState
+from lucid.peft._slots import _as_names, _SlotState, _set_training
 
 
 class ModulesToSaveWrapper(_ForwardsAttributes):
@@ -139,6 +139,7 @@ class ModulesToSaveWrapper(_ForwardsAttributes):
         active = self.active_adapter
         for held in self._adapter_names():
             self.set_requires_grad(held, held == active and not inference_mode)
+        _set_training(self, self._held(adapter_names), self.training and not inference_mode)
 
     def set_requires_grad(
         self, adapter_names: str | Sequence[str], requires_grad: bool = True

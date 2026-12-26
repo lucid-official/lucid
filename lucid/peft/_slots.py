@@ -28,6 +28,19 @@ class _SlotState(NamedTuple):
     merged: list[str]
 
 
+def _set_training(slot: nn.Module, adapter_names: list[str], training: bool) -> None:
+    """Put the modules ``slot`` keeps for ``adapter_names`` in training or eval mode.
+
+    Those are the entries of its per-adapter ``ModuleDict``\\ s (factors, dropout, a trained
+    copy); the slot and the module it stands on keep their own mode.
+    """
+    for table in slot.children():
+        if isinstance(table, nn.ModuleDict):
+            for name in adapter_names:
+                if name in table:
+                    table[name].train(training)
+
+
 @runtime_checkable
 class _AdapterSlot(Protocol):
     """A module standing in for a base module, holding a set of parameters per adapter.

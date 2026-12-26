@@ -950,6 +950,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - A custom backward that is compiled into the graph keeps the rounding of a cancelling sum, as eager does (LCD-1272).
 
+- eval-mode adapter modules under inference_mode
+
 ### Performance
 
 - Under `lucid.compile(..., dynamic=True)`, results of rank 5 and above no longer run a slice loop: `t * 2` on (2048, 4, 4, 4, 4) takes 1.1 ms instead of 14 ms on an M1 Pro. A small rank-5 result takes about 0.1 ms longer (LCD-1267).

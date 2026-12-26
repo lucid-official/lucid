@@ -24,7 +24,13 @@ from lucid._tensor.tensor import Tensor
 from lucid.peft._config import PeftConfig, PeftType, _TargetedConfig
 from lucid.peft._modules_to_save import ModulesToSaveWrapper
 from lucid.peft._refusals import NO_STATE_DICT_MATCHING, refuse_build_options, refuse_value
-from lucid.peft._slots import _adapter_slots, _AdapterSlot, _as_names, _outermost_slots
+from lucid.peft._slots import (
+    _adapter_slots,
+    _AdapterSlot,
+    _as_names,
+    _outermost_slots,
+    _set_training,
+)
 from lucid.peft._target_defaults import DEFAULT_LORA_TARGET_MODULES, DEFAULT_LORA_TARGET_PARAMETERS
 from lucid.peft._targeting import _parameter_paths, _shared_outside
 from lucid.peft.tuners._host import _AdapterHost, _TakeBack
@@ -471,6 +477,7 @@ class _BaseTuner[C: _TargetedConfig = _TargetedConfig](_AdapterHost, ABC):
             # method cannot leave half precision on a half-precision base by accident.
             for _, layer in _tuner_layers(model):
                 layer._widen_adapter(adapter_name)
+                _set_training(layer, [adapter_name], not stored.inference_mode)
         except BaseException:
             self._rollback(adapter_name, injected)
             raise
