@@ -514,7 +514,11 @@ def resolve_causal_positions(
 
 
 def resolve_generation_length(
-    max_length: int, max_new_tokens: int | None, prompt_length: int
+    max_length: int,
+    max_new_tokens: int | None,
+    prompt_length: int,
+    *,
+    prompt_name: str = "input_ids",
 ) -> int:
     """The total length a generation stops at, ``prompt_length`` included.
 
@@ -530,6 +534,8 @@ def resolve_generation_length(
         Cap on the new tokens alone; ``None`` leaves ``max_length`` in force.
     prompt_length : int
         Tokens the generation starts from.
+    prompt_name : str, optional, keyword-only
+        What those tokens are, for the message.
 
     Returns
     -------
@@ -539,7 +545,8 @@ def resolve_generation_length(
     Raises
     ------
     ValueError
-        ``max_new_tokens`` is negative.
+        ``max_new_tokens`` is negative, or it is ``None`` and the prompt already
+        fills ``max_length``, so nothing could be generated.
 
     Examples
     --------
@@ -550,6 +557,11 @@ def resolve_generation_length(
     9
     """
     if max_new_tokens is None:
+        if prompt_length >= int(max_length):
+            raise ValueError(
+                f"generate(): input length of {prompt_name} is {prompt_length}, but "
+                f"max_length is set to {max_length}; raise max_length or pass max_new_tokens"
+            )
         return int(max_length)
     if int(max_new_tokens) < 0:
         raise ValueError(f"max_new_tokens must be >= 0, got {max_new_tokens}")

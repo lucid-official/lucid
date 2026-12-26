@@ -16,8 +16,8 @@ ops and (only when an EOS id is set) a single all-finished reduction per step,
 not ``B`` ``.item()`` syncs.  This matters most for batched generation, where the
 old per-row ``.item()`` loop drained the GPU ``B`` times every token.
 
-The module also owns the argument checks of those loops: the special-token ids
-and the sampling knobs.  They follow the
+The module also owns the argument checks of those loops: the prompt and its
+mask, the special-token ids and the sampling knobs.  They follow the
 reference text-generation library's: what it rejects with a ``ValueError`` is
 rejected here with its message, and what it reads as "off" (``top_k=0``,
 ``top_p=1.0``, ``temperature=1.0``, ``repetition_penalty=1.0``) is off here.
@@ -32,6 +32,7 @@ from dataclasses import dataclass, field
 from typing import TypeGuard
 
 import lucid
+from lucid import _promotion
 import lucid.nn.functional as F
 from lucid._tensor.tensor import Tensor
 from lucid.models._utils._token_ids import one_token_id, token_id_values
@@ -95,6 +96,38 @@ def _check_cache_implementation(cache_implementation: object) -> None:
         raise ValueError(
             f"Invalid `cache_implementation` ({cache_implementation}). "
             f"Choose one of: {_CACHE_IMPLEMENTATIONS}"
+        )
+
+
+def _check_prompt_ids(name: str, ids: object) -> None:
+    """Refuse a prompt (or source) that is not a ``(B, T)`` integer tensor with ``T >= 1``.
+
+    A batch of no rows is a prompt: every generation of it is empty.  A row of no
+    tokens is not: there is nothing to continue from.
+    """
+    if not isinstance(ids, Tensor):
+        raise TypeError(f"generate(): {name} must be a Tensor, got {type(ids).__name__}")
+    if ids.ndim != 2:
+        raise ValueError(f"generate(): {name} must be 2-D (B, T), got shape {tuple(ids.shape)}")
+    if not _promotion.is_integer(ids._impl.dtype):
+        raise TypeError(f"generate(): {name} must hold integer token ids, got {ids.dtype}")
+    if int(ids.shape[1]) == 0:
+        raise ValueError(f"generate(): {name} is empty, shape {tuple(ids.shape)}")
+
+
+def _check_attention_mask(name: str, ids: Tensor, attention_mask: Tensor | None) -> None:
+    """Refuse a padding mask that is not the shape, or on the device, of ``ids``."""
+    if attention_mask is None:
+        return
+    if tuple(attention_mask.shape) != tuple(ids.shape):
+        raise ValueError(
+            f"generate(): attention_mask must have the shape of {name} "
+            f"{tuple(ids.shape)}, got {tuple(attention_mask.shape)}"
+        )
+    if attention_mask.device.type != ids.device.type:
+        raise ValueError(
+            f"generate(): attention_mask is on {attention_mask.device.type} but "
+            f"{name} is on {ids.device.type}"
         )
 
 

@@ -845,7 +845,7 @@ class T5ForSeq2SeqLM(LanguageModelingModel):
         Raises
         ------
         ValueError, TypeError
-            A bad token id, length or knob (:func:`seq2seq_entry`), before encoding.
+            A bad source, mask, id, length or knob (:func:`seq2seq_entry`), before encoding.
         """
         config = self.config
         start = (
@@ -855,7 +855,8 @@ class T5ForSeq2SeqLM(LanguageModelingModel):
         )
         length_cap, sampling = seq2seq_entry(
             config, input_ids, attention_mask, max_length=max_length,
-            max_new_tokens=max_new_tokens, cache_implementation=cache_implementation,
+            max_new_tokens=max_new_tokens, use_cache=use_cache, max_cache_len=max_cache_len,
+            cache_implementation=cache_implementation, fixed_positions=False,
             eos_token_id=eos_token_id, pad_token_id=pad_token_id, pad_fallback=start,
             do_sample=do_sample, temperature=temperature, top_k=top_k, top_p=top_p,
             repetition_penalty=repetition_penalty,

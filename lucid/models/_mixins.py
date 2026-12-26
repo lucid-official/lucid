@@ -20,7 +20,13 @@ import lucid.nn.functional as F
 from lucid._tensor.tensor import Tensor
 from lucid.utils.cache import Cache, DynamicCache, StaticCache
 from lucid.models._base import PretrainedModel
-from lucid.models._sampling import _SamplingParams, _generation_vocab_size, _select_next_ondevice
+from lucid.models._sampling import (
+    _SamplingParams,
+    _check_attention_mask,
+    _check_prompt_ids,
+    _generation_vocab_size,
+    _select_next_ondevice,
+)
 from lucid.models._utils._classification import classification_loss
 from lucid.models._utils._text import resolve_generation_length
 
@@ -583,16 +589,7 @@ class _GenerationMask:
                 'cache_implementation="compiled" -- the compiled decode step has one '
                 'fixed input signature; use "dynamic" or "static"'
             )
-        if tuple(attention_mask.shape) != tuple(input_ids.shape):
-            raise ValueError(
-                f"generate(): attention_mask must have the shape of input_ids "
-                f"{tuple(input_ids.shape)}, got {tuple(attention_mask.shape)}"
-            )
-        if attention_mask.device.type != input_ids.device.type:
-            raise ValueError(
-                f"generate(): attention_mask is on {attention_mask.device.type} but "
-                f"input_ids is on {input_ids.device.type}"
-            )
+        _check_attention_mask("input_ids", input_ids, attention_mask)
         if not _forward_takes(host.forward, "attention_mask"):
             raise TypeError(
                 f"generate(): {type(host).__name__}.forward takes no attention_mask, "
@@ -636,18 +633,22 @@ def _generation_token_ids(
 
 
 def _validate_static_cache_bounds(cfg: object, max_cache_len: int | None, stop_len: int) -> None:
-    """Verify ``stop_len`` fits inside ``max_position_embeddings`` and ``max_cache_len``."""
+    """Verify the positions fed fit inside ``max_position_embeddings`` and ``max_cache_len``.
+
+    The last token generated is never fed back, so ``stop_len - 1`` positions are
+    written.  ``cfg=None`` checks ``max_cache_len`` alone.
+    """
+    fed = stop_len - 1
     max_pos = getattr(cfg, "max_position_embeddings", None) if cfg else None
-    if max_pos is not None and stop_len > int(max_pos):
+    if max_pos is not None and fed > int(max_pos):
         raise ValueError(
-            f"generate(): target length {stop_len} exceeds the model's "
-            f"max_position_embeddings {int(max_pos)}"
+            f"generate(): target length {stop_len} feeds {fed} positions, more than the "
+            f"model's max_position_embeddings {int(max_pos)}"
         )
-    if max_cache_len is not None and int(max_cache_len) < stop_len:
+    if max_cache_len is not None and int(max_cache_len) < fed:
         raise ValueError(
-            f"generate(): max_cache_len={int(max_cache_len)} is smaller than "
-            f"the target length {stop_len} (prompt + generated) — the static "
-            f"buffer cannot hold every position"
+            f"generate(): max_cache_len={int(max_cache_len)} is smaller than the {fed} "
+            f"positions fed for a target length of {stop_len} (prompt + generated)"
         )
 
 
@@ -657,13 +658,21 @@ def _setup_causal_cache(
     cache_implementation: str,
     max_cache_len: int | None,
     stop_len: int,
+    cfg: object,
 ) -> tuple[Cache | None, Callable[[Tensor, Tensor], Tensor] | None]:
     """Build ``(past_key_values, compiled_step)`` for causal generation."""
     if not use_cache:
         return None, None
     if cache_implementation not in ("static", "compiled"):
         return DynamicCache(), None
-    past = StaticCache(max_cache_len=(max_cache_len if max_cache_len is not None else stop_len))
+    # By default one slot more than is fed, because prompt tuning with one virtual token
+    # writes into it.  Never past the model's positions: the compiled step's causal mask
+    # is built to them.
+    capacity = stop_len if max_cache_len is None else max_cache_len
+    max_positions = getattr(cfg, "max_position_embeddings", None)
+    past = StaticCache(
+        max_cache_len=capacity if max_positions is None else min(capacity, max_positions)
+    )
     if cache_implementation != "compiled":
         return past, None
     from lucid.compile._entry.decode_step import compiled_decode_step
@@ -880,11 +889,12 @@ class CausalLMMixin:
         Raises
         ------
         ValueError
-            ``input_ids`` not 2-D, a mask of another shape or device, a negative
-            ``max_new_tokens``, an empty or out-of-vocabulary token id, a sampling
-            argument out of range or an unknown ``cache_implementation``.
+            ``input_ids`` not ``(B, T >= 1)``, a mask of another shape or device, a
+            prompt that fills ``max_length``, a negative ``max_new_tokens``, an empty
+            or out-of-vocabulary token id, a static cache too small, a sampling argument
+            out of range or an unknown ``cache_implementation`` -- before any work.
         TypeError
-            Token ids of a type that names no token, or a ``forward`` with no
+            Non-integer ``input_ids`` or token ids, or a ``forward`` with no
             ``attention_mask``.
         NotImplementedError
             If ``attention_mask`` is given with ``cache_implementation="compiled"``.
@@ -913,11 +923,7 @@ class CausalLMMixin:
         """
         cfg = getattr(self, "config", None)
         eos_token_id, pad_token_id = _generation_token_ids(cfg, eos_token_id, pad_token_id)
-
-        if input_ids.ndim != 2:
-            raise ValueError(
-                f"generate(): input_ids must be 2-D (B, T), got shape {tuple(input_ids.shape)}"
-            )
+        _check_prompt_ids("input_ids", input_ids)
 
         B, T_prompt = (int(d) for d in input_ids.shape)
 
@@ -949,7 +955,7 @@ class CausalLMMixin:
         out_tokens: list[Tensor] = [input_ids[:, t] for t in range(T_prompt)]
 
         past, compiled_step = _setup_causal_cache(
-            model, use_cache, cache_implementation, max_cache_len, stop_len
+            model, use_cache, cache_implementation, max_cache_len, stop_len, cfg
         )
         decoder = _CausalDecoder(model, padding, past, compiled_step, T_prompt)
         model_input = input_ids

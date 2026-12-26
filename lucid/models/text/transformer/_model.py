@@ -649,8 +649,8 @@ class TransformerForSeq2SeqLM(LanguageModelingModel):
             ``(B, T_out)`` int Tensor of generated target tokens.
 
         Raises:
-            ValueError, TypeError: A bad token id, length or sampling knob (see
-                :func:`seq2seq_entry`).
+            ValueError, TypeError: A bad source, mask, token id, length or sampling
+                knob (see :func:`seq2seq_entry`).
         """
         assert isinstance(self.config, TransformerConfig)
         cfg = self.config
@@ -659,7 +659,8 @@ class TransformerForSeq2SeqLM(LanguageModelingModel):
             bos = 0
         length_cap, sampling = seq2seq_entry(
             cfg, input_ids, attention_mask, max_length=max_length,
-            max_new_tokens=max_new_tokens, cache_implementation=cache_implementation,
+            max_new_tokens=max_new_tokens, use_cache=use_cache, max_cache_len=max_cache_len,
+            cache_implementation=cache_implementation, fixed_positions=True,
             eos_token_id=eos_token_id, pad_token_id=pad_token_id, pad_fallback=0,
             do_sample=do_sample, temperature=temperature, top_k=top_k, top_p=top_p,
             repetition_penalty=repetition_penalty,

@@ -12,8 +12,14 @@ from collections.abc import Callable, Collection
 
 import lucid
 from lucid._tensor.tensor import Tensor
-from lucid.models._mixins import _generation_token_ids
-from lucid.models._sampling import _SamplingParams, _generation_vocab_size, _select_next_ondevice
+from lucid.models._mixins import _generation_token_ids, _validate_static_cache_bounds
+from lucid.models._sampling import (
+    _SamplingParams,
+    _check_attention_mask,
+    _check_prompt_ids,
+    _generation_vocab_size,
+    _select_next_ondevice,
+)
 from lucid.models._utils._text import resolve_generation_length
 from lucid.models.text._common._config import LanguageModelConfig
 from lucid.utils.cache import DynamicCache, EncoderDecoderCache, StaticCache
@@ -33,7 +39,10 @@ def seq2seq_entry(
     *,
     max_length: int,
     max_new_tokens: int | None,
+    use_cache: bool,
+    max_cache_len: int | None,
     cache_implementation: str,
+    fixed_positions: bool,
     eos_token_id: int | Collection[int] | Tensor | None,
     pad_token_id: int | None,
     pad_fallback: int,
@@ -43,10 +52,11 @@ def seq2seq_entry(
     top_p: float | None,
     repetition_penalty: float,
 ) -> tuple[int, _SamplingParams]:
-    """The length cap and the sampling of an encoder-decoder ``generate``.
+    """Check an encoder-decoder ``generate`` call; return the length cap and the sampling.
 
     The target starts as one token.  ``config`` fills in the end and pad ids the call
-    left out, then the first end token pads, then ``pad_fallback``.
+    left out, then the first end token pads, then ``pad_fallback``.  A decoder with
+    ``fixed_positions`` keeps a static cache within its position table.
 
     Parameters
     ----------
@@ -60,6 +70,8 @@ def seq2seq_entry(
         The end and pad ids of the call, and the pad of last resort.
     do_sample, temperature, top_k, top_p, repetition_penalty : sampling knobs
         As for ``generate``.
+    use_cache, max_cache_len, fixed_positions : bool, int or None, bool
+        The KV cache, its capacity, and whether positions are bounded.
 
     Returns
     -------
@@ -69,10 +81,13 @@ def seq2seq_entry(
     Raises
     ------
     TypeError
-        A token id is of the wrong type.
+        ``input_ids`` does not hold integers, or a token id is of the wrong type.
     ValueError
-        ``max_new_tokens`` is negative, or a knob or token id is out of range.
+        The source is not ``(B, S)`` with ``S >= 1``, the mask does not match it,
+        the cap leaves nothing to generate, a static cache cannot hold what is fed,
+        or a knob or token id is out of range.
     """
+    _check_prompt_ids("input_ids", input_ids)
     eos, pad = _generation_token_ids(config, eos_token_id, pad_token_id)
     sampling = _SamplingParams(
         do_sample=do_sample, temperature=temperature, top_k=top_k, top_p=top_p,
@@ -81,7 +96,10 @@ def seq2seq_entry(
         cache_implementation=cache_implementation, vocab_size=_generation_vocab_size(config),
         warn_unset_pad=int(input_ids.shape[0]) > 1 and attention_mask is None,
     )  # fmt: skip
-    cap = resolve_generation_length(max_length, max_new_tokens, 1)
+    _check_attention_mask("input_ids", input_ids, attention_mask)
+    cap = resolve_generation_length(max_length, max_new_tokens, 1, prompt_name="decoder_input_ids")
+    if use_cache and cache_implementation in ("static", "compiled"):
+        _validate_static_cache_bounds(config if fixed_positions else None, max_cache_len, cap)
     return cap, sampling
 
 
