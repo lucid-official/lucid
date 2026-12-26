@@ -17,6 +17,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- YOLOv4 training assigns each object to its best of all nine priors and to every other prior of shape IoU above 0.213, weighs the box term by 0.07, and uses darknet's box gradients clipped at 5. The loss no longer turns into `nan` with float16 heads at large logits, or into `inf` on a large float16 batch (LCD-1235).
+
+- `interpolate` (linear, bilinear, trilinear, bicubic) computes sample weights from exact positions, rounded once, on CPU, Metal and in compiled code. On long axes this is closer to the exact value than the reference, so the last digits can differ from it (LCD-1177).
+
+- the volumetric `affine_grid` uses the same pixel centres as the 2-D one (LCD-1177).
+
+- Faster and Mask R-CNN sample the same number of regions from an image without objects as from one with objects. Such an image used to send all its proposals to the loss (LCD-1238).
+
+- R-CNN computes its classifier loss on 32 positive and 96 background proposals per image (new `batch_size_per_image`, `positive_fraction`) instead of on every proposal (LCD-1238).
+
+- EfficientDet training gives every object its best anchor, also when that anchor already matched another object (LCD-1239).
+
+- BERT, RoFormer and Transformer token classifiers with `num_labels=1` train by mean squared error over the tokens that are not ignored. The loss was always zero (LCD-1236).
+
+- `F.linear` takes a 1-D weight and returns `input @ weight`, with a bias where the reference takes one (LCD-1237).
+
 - `F.normalize` with `p < 1` returned `nan` gradients at zero elements (every element at `p=0`, whose value was also wrong for a single `dim`) (LCD-1229).
 
 - `lucid.cdist` and `pdist` with `p=0` are on the graph and `backward` leaves zero gradients; `pdist` of fewer than two rows no longer drops the graph (LCD-1229).
@@ -778,27 +794,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Per-class suppression of detections keeps classes apart when a box has negative coordinates; before, such a box could remove one of another class. (LCD-1219)
 
-- round interpolate weights and 3-D grid centres once (LCD-1177)
-
-- sum and assign the YOLOv3/v4 losses as darknet does
-
-- sum the YOLO losses in float32 so half heads do not overflow
-
-- assign EfficientDet targets as the reference does (LCD-1239)
-
-- regress per token with one label (LCD-1236)
-
-- average the one-label token loss in float32 (LCD-1236)
-
-- let F.linear take a 1-D weight (LCD-1237)
-
-- make R-CNN minibatches independent of image content
-
-- keep the training proposal counts to a training step (LCD-1238)
-
-- an empty R-CNN minibatch adds zero, not nan (LCD-1238)
-
 ### Added
+
+- `F.linear` and `F.bilinear` take int8, int16, int32 and int64 operands on CPU and Metal, wrapping at the operand width. Compiled code runs them eagerly (LCD-1059).
 
 - `lucid.models`: the JiT family (Li and He, arXiv:2511.13720), a plain pixel-space Transformer that predicts the clean image. Nine variants (`jit_base_16/32/64`, `jit_large_16/32`, `jit_huge_16/32`, `jit_giant_16/32`), each with a `_gen` model carrying the velocity-space loss and the Heun or Euler sampler with interval guidance. `pretrained=True` loads the authors' weights for the B, L and H models at 256 and 512 pixels (MIT, hosted under `lucid-dl`); no autoencoder is needed to get images (LCD-1234).
 
@@ -961,8 +959,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `nextafter` works on float16 and bfloat16, on CPU and Metal, bit for bit with the reference (LCD-1104).
 
-- integer F.linear and F.bilinear (LCD-1059)
-
 ### Performance
 
 - `kl_divergence` of Beta, Dirichlet (up to 64 components) and Gamma on Metal, in float32, runs one native kernel per call that evaluates only each element's own form; forward + backward of 1e5 elements is 0.4-0.8x the time of the closed form used before the accuracy fixes (it was 2.2-3.9x). `lucid.compile`, `create_graph` backwards and more than 64 components keep the plain-op form (LCD-1050).
@@ -1059,6 +1055,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The zoo's accept-side config guard (`test_the_zoo_matrix_shrunken_config_is_not_refused`) replays the compile-matrix shrink over every registered default in every domain, not only vision (LCD-1113).
 
 ### Changed
+
+- **Behaviour change:** the YOLOv3 and YOLOv4 training losses are summed over objects and anchors and divided by the batch size only, as darknet does. Loss values and gradients are larger than before, so a learning rate tuned on an earlier release needs another look (LCD-1235).
+
+- **Behaviour change:** `YOLOV4Config.lambda_noobj` defaults to 1.0, as in `yolov4.cfg` (LCD-1235).
+
+- **Behaviour change:** Faster and Mask R-CNN keep 2000 proposals before and after NMS in a training step (training mode with `targets`), set by the new `rpn_pre_nms_top_n_train` and `rpn_post_nms_top_n_train`. If you lowered `rpn_pre_nms_top_n` or `rpn_post_nms_top_n` to make training cheaper, lower the new fields too (LCD-1238).
+
+- **Behaviour change:** `EfficientDetConfig.iou_bg_thresh` defaults to 0.5 (was 0.4), as in the released code, so an anchor with an IoU between 0.4 and 0.5 trains as background (LCD-1239).
 
 - **Behaviour change:** DIAMOND's world model imagines each frame from the action just sampled instead of the one before it, and burns in on all context frames but the last; the last column of `actions` is replaced by the policy's draw (LCD-1230).
 
