@@ -187,8 +187,6 @@ def _carried_writes(tracer: _C_engine.compile.Tracer, model: Module, x: Tensor) 
     carried = carried_writes(tracer, model, [_unwrap(x)], HeldWrites())
     if not isinstance(carried, str):
         return carried
-    if tracer.graph.unsupported:
-        raise _refused(carried)
     raise _refused(
         "running statistics and in-place writes to tensors from outside the call "
         f"can't all be carried here ({carried})"
