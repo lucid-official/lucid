@@ -35,6 +35,7 @@ import lucid.nn as nn
 from lucid.peft._config import PeftConfig, TaskType, _adapter_directory
 from lucid.peft._convert import ConvertMode
 from lucid.peft._peft_model import PeftModel
+from lucid.peft._loading import _as_strict_adapter_check
 from lucid.peft._refusals import NO_HUB, refuse_kwargs, refuse_value
 from lucid.peft._task_models import (
     MODEL_TYPE_TO_PEFT_MODEL_MAPPING,
@@ -126,14 +127,12 @@ class _BaseAutoPeftModel:
         adapter_name : str, default="default"
             Name to give the adapter.
         is_trainable : bool, default=False
-            Keep the adapter trainable.  By default it is frozen and the
-            model is in ``eval()`` mode.
+            Keep the adapter trainable.  By default it is frozen, in ``eval()`` mode.
         config : PeftConfig, optional
             Use this config for the adapter instead of the directory's.  The
             base model is still the one the directory's config names.
         revision : str, optional
-            A revision on the hub.  There is no hub here: anything but ``None``
-            raises ``NotImplementedError``.
+            There is no hub here: anything but ``None`` raises ``NotImplementedError``.
         import_allowlist : list of str, optional
             Only for ``AutoPeftModel``: the packages whose classes the
             adapter's ``auto_mapping`` may name; ``["lucid.models"]`` by
@@ -146,8 +145,7 @@ class _BaseAutoPeftModel:
             Read an adapter written for the reference library's model in the
             zoo's layout; see :meth:`PeftModel.from_pretrained`.
         **kwargs : object
-            The reference forwards these to its hub download and to the base model's
-            loader.  Any key raises ``NotImplementedError``.
+            ``strict_adapter_check`` only; other keys raise ``NotImplementedError``.
 
         Returns
         -------
@@ -187,6 +185,7 @@ class _BaseAutoPeftModel:
         """
         where = f"{cls.__name__}.from_pretrained"
         refuse_value(where, "revision", revision, None, NO_HUB)
+        strict = _as_strict_adapter_check(kwargs.pop("strict_adapter_check", "warn"))
         refuse_kwargs(where, kwargs, NO_HUB)
         peft_config = PeftConfig.from_pretrained(pretrained_model_name_or_path, subfolder)
         loader = cls._loader_for(peft_config, import_allowlist)
@@ -204,6 +203,7 @@ class _BaseAutoPeftModel:
             adapter_name=adapter_name,
             is_trainable=is_trainable,
             config=config,
+            strict_adapter_check=strict,
             subfolder=subfolder,
             convert=convert,
         )

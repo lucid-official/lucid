@@ -795,7 +795,7 @@ def test_auto_leaves_an_adapter_the_zoo_wrote_alone(tmp_path: Path) -> None:
 
 def test_convert_false_reads_the_reference_file_as_it_is(tmp_path: Path) -> None:
     _t5_adapter(tmp_path)
-    with pytest.raises(ValueError, match="do not fit this model"):
+    with pytest.warns(UserWarning, match="unexpected adapter keys"):
         PeftModel.from_pretrained(_base("t5_small_seq2seq", _T5), tmp_path, convert=False)
 
 

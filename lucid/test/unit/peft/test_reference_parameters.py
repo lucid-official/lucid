@@ -336,7 +336,7 @@ class TestSaveAndLoad:
         weights = dict(load_safetensors(str(tmp_path / "adapter_model.safetensors")))
         renamed = {k.replace(".0.", ".first."): v for k, v in weights.items()}
         save_safetensors(renamed, str(tmp_path / "adapter_model.safetensors"))
-        with pytest.raises(ValueError, match="do not fit"):
+        with pytest.warns(UserWarning, match="unexpected adapter keys"):
             PeftModel.from_pretrained(_net(), tmp_path)
         loaded = PeftModel.from_pretrained(
             _net(), tmp_path, key_mapping={r"^first\.": "0.", r"\.first\.": ".0."}
@@ -349,7 +349,7 @@ class TestSaveAndLoad:
         assert sorted(peft.peft_config) == ["b", "default"]
 
     def test_a_key_outside_the_adapter_prefix_cannot_be_mapped(self) -> None:
-        from lucid.peft._peft_model import _remapped
+        from lucid.peft._loading import _remapped
 
         with pytest.raises(ValueError, match="base_model"):
             _remapped({"lone": lucid.zeros(1)}, {"a": "b"})

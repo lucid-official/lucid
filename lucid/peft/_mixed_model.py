@@ -7,20 +7,19 @@ from typing import NoReturn, Self, override
 
 import lucid.nn as nn
 from lucid.nn._incompatible_keys import _IncompatibleKeys
+from lucid.peft._adapted import _AdaptedModel, _DisabledAdapter
 from lucid.peft._config import PeftConfig, _adapter_directory, _require_config
 from lucid.peft._convert import ConvertMode
 from lucid.peft._modules_to_save import ModulesToSaveWrapper
-from lucid.peft._peft_model import (
-    _AdaptedModel,
+from lucid.peft._loading import (
+    _as_strict_adapter_check,
     _build_filled,
-    _DisabledAdapter,
     _load_adapter,
-    _names_or_none,
     _read_converted,
     _ReadOptions,
-    _saved_module_names,
     _stored_config,
 )
+from lucid.peft._peft_model import _names_or_none, _saved_module_names
 from lucid.peft._refusals import (
     NO_MIXED_SAVE,
     NO_MODEL_CARD,
@@ -112,6 +111,7 @@ def _read_options(where: str, given: dict[str, object]) -> _ReadOptions:
         ephemeral_gpu_offload=_flag(where, given, "ephemeral_gpu_offload", False),
         low_cpu_mem_usage=_flag(where, given, "low_cpu_mem_usage", False),
         ignore_mismatched_sizes=given.pop("ignore_mismatched_sizes", False),
+        strict_adapter_check=_as_strict_adapter_check(given.pop("strict_adapter_check", "warn")),
         unsupported=given,
     )
 
@@ -722,7 +722,14 @@ class PeftMixedModel(_AdaptedModel):
                 f"Adapter of type {stored.peft_type} is not supported for mixed models."
             )
         converted = _read_converted(model, directory, stored, is_trainable, options)
-        mixed = _build_filled(cls, model, converted.config, converted.tensors, adapter_name)
+        mixed = _build_filled(
+            cls,
+            model,
+            converted.config,
+            converted.tensors,
+            adapter_name,
+            options.strict_adapter_check,
+        )
         if not is_trainable:
             mixed.eval()
         return mixed

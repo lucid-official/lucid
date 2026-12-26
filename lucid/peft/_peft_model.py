@@ -2,17 +2,15 @@
 
 import dataclasses
 import os
-import re
-from abc import ABC, abstractmethod
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from contextlib import AbstractContextManager, nullcontext
-from types import TracebackType
-from typing import ClassVar, Final, Literal, Self, override
+from typing import ClassVar, Literal, Self, override
 
 import lucid
 import lucid.nn as nn
 from lucid.nn._incompatible_keys import _IncompatibleKeys
 from lucid._tensor.tensor import Tensor
+from lucid.peft._adapted import _AdaptedModel, _DisabledAdapter
 from lucid.peft._adapter_file import _AdapterFile
 from lucid.peft._config import (
     PeftConfig,
@@ -21,157 +19,34 @@ from lucid.peft._config import (
     _output_directory,
     _require_config,
 )
-from lucid.peft._convert import AdapterFile, ConversionContext, ConvertMode, convert_adapter
-from lucid.peft._forwarding import _as_module, _ForwardsAttributes
+from lucid.peft._convert import ConvertMode
+from lucid.peft._loading import (
+    StrictAdapterCheck,
+    _WEIGHTS_NAME,
+    _adapter_weights,
+    _build_filled,
+    _load_adapter,
+    _read_converted,
+    _ReadOptions,
+    _stored_config,
+)
 from lucid.peft._model_prep import _enable_input_require_grads, _is_quantized_model
 from lucid.peft._refusals import (
-    NO_HUB,
     NO_HYBRID_CACHE,
-    NO_MISMATCH_SKIPPING,
     NO_MODEL_CARD,
     refuse_build_options,
     refuse_kwargs,
     refuse_method,
     refuse_value,
 )
-from lucid.peft._status import (
-    TunerLayerStatus,
-    TunerModelStatus,
-    _parameter_counts,
-    _ReportsParameters,
-)
-from lucid.peft._state_dict import get_peft_model_state_dict, set_peft_model_state_dict
+from lucid.peft._status import TunerLayerStatus, TunerModelStatus, _parameter_counts
+from lucid.peft._state_dict import get_peft_model_state_dict
 from lucid.peft._targeting import _config_for_model, _with_heads
 from lucid.peft.tuners._host import _AdapterHost, _tuner_for
 from lucid.peft.tuners._prompt._tuner import _PromptLearningTuner
 from lucid.peft.tuners._support import _own_generate
 from lucid.utils.cache import Cache
-from lucid.serialization import load_safetensors, save_safetensors
-
-_WEIGHTS_NAME: Final = "adapter_model.safetensors"
-_PICKLE_WEIGHTS_NAME: Final = "adapter_model.bin"
-
-
-class _AdaptedModel(_ReportsParameters, _ForwardsAttributes, ABC):
-    """A module that wraps the host holding a model's adapters: what ``PeftModel`` and ``PeftMixedModel`` share.
-
-    The flows both wrappers run (reading an adapter from a directory, filling a model from
-    one, ``disable_adapter()``) are written against this: the host as ``base_model``, how far
-    ``disable_adapter()`` is nested, and the four members each wrapper implements in its own
-    way.  The wrappers stay separate classes, as the reference's are.
-    """
-
-    base_model: _AdapterHost
-    _disable_depth: int
-
-    @override
-    def _wrapped(self) -> nn.Module | None:
-        modules = self.__dict__.get("_modules")
-        return _as_module(modules.get("base_model")) if modules else None
-
-    @property
-    @abstractmethod
-    def peft_config(self) -> dict[str, PeftConfig]:
-        """Each adapter's config by adapter name."""
-
-    @abstractmethod
-    def add_adapter(
-        self,
-        adapter_name: str,
-        peft_config: PeftConfig,
-        low_cpu_mem_usage: bool = False,
-        autocast_adapter_dtype: bool = True,
-    ) -> None:
-        """Add an adapter beside the ones held."""
-
-    @abstractmethod
-    def delete_adapter(self, adapter_name: str) -> None:
-        """Remove an adapter."""
-
-    @abstractmethod
-    def unload(self) -> nn.Module:
-        """Remove every adapter without merging and return the original model."""
-
-    @abstractmethod
-    def _host_config(self, peft_config: PeftConfig) -> PeftConfig:
-        """``peft_config`` as the host takes a new adapter: checked and fitted to the model."""
-
-
-class _DisabledAdapter(AbstractContextManager[None]):
-    """What ``disable_adapter()`` returns: reentrant, the outermost exit re-enables.
-
-    Nested blocks — a helper that disables inside a caller's disabled
-    block — leave the adapter off until the outermost one exits.
-    """
-
-    __slots__ = ("_model",)
-
-    def __init__(self, model: _AdaptedModel) -> None:
-        self._model = model
-
-    @override
-    def __enter__(self) -> None:
-        model = self._model
-        if model._disable_depth == 0:
-            model.base_model.disable_adapter_layers()
-        model._disable_depth += 1
-
-    @override
-    def __exit__(
-        self,
-        exc_type: type[BaseException] | None,
-        exc: BaseException | None,
-        tb: TracebackType | None,
-    ) -> None:
-        del exc_type, exc, tb  # an exception passes through; the adapter comes back regardless
-        model = self._model
-        model._disable_depth -= 1
-        if model._disable_depth == 0:
-            model.base_model.enable_adapter_layers()
-
-
-def _adapter_weights(directory: str, device: str | None = None) -> dict[str, Tensor]:
-    path = os.path.join(directory, _WEIGHTS_NAME)
-    if not os.path.isfile(path):
-        if os.path.isfile(os.path.join(directory, _PICKLE_WEIGHTS_NAME)):
-            raise NotImplementedError(
-                f"{directory!r} holds {_PICKLE_WEIGHTS_NAME}, a pickle; lucid.peft reads "
-                f"{_WEIGHTS_NAME} only — re-save the adapter with safe_serialization=True"
-            )
-        raise FileNotFoundError(f"no {_WEIGHTS_NAME} in {directory!r}")
-    loaded = load_safetensors(path)
-    weights = {key: value for key, value in loaded.items() if isinstance(value, Tensor)}
-    if device is not None:
-        weights = {key: value.to(device) for key, value in weights.items()}
-    return weights
-
-
-def _remapped(
-    weights: dict[str, Tensor], key_mapping: Mapping[str, str] | None
-) -> dict[str, Tensor]:
-    """``weights`` with each key renamed by the first ``key_mapping`` pattern that matches it.
-
-    As the reference does it: the ``base_model.model.`` (or ``base_model.``) prefix is set aside,
-    the patterns are tried in order with ``re.sub`` on the rest of the key, and the prefix goes back.
-    """
-    if not key_mapping:
-        return weights
-    renamed: dict[str, Tensor] = {}
-    for key, value in weights.items():
-        prefix = next((p for p in ("base_model.model.", "base_model.") if key.startswith(p)), None)
-        if prefix is None:
-            raise ValueError(
-                f"key_mapping needs adapter keys under 'base_model.'; got {key!r} (an adapter "
-                "file of a method that keeps its tensors elsewhere cannot be remapped)"
-            )
-        rest = key.removeprefix(prefix)
-        for pattern, replacement in key_mapping.items():
-            changed, count = re.subn(pattern, replacement, rest)
-            if count:
-                rest = changed
-                break
-        renamed[prefix + rest] = value
-    return renamed
+from lucid.serialization import save_safetensors
 
 
 def _names_or_none(value: object) -> Sequence[str] | None:
@@ -192,139 +67,12 @@ def _tensor_or_none(value: object) -> Tensor | None:
     raise TypeError(f"task_ids must be a Tensor, got {type(value).__name__}")
 
 
-def _converted(model: nn.Module, adapter: AdapterFile, convert: ConvertMode) -> AdapterFile:
-    """``adapter`` in the layout of ``model``'s zoo family, if ``convert`` asks for it."""
-    return convert_adapter(adapter, ConversionContext.of(model, adapter.config), convert)
-
-
 def _saved_module_names(configs: Iterable[PeftConfig]) -> set[str] | None:
     """The ``modules_to_save`` the configs name, together; ``None`` if there are none."""
     names: set[str] = set()
     for config in configs:
         names.update(getattr(config, "modules_to_save", None) or ())
     return names or None
-
-
-@dataclasses.dataclass(frozen=True, slots=True)
-class _ReadOptions:
-    """How a wrapper reads an adapter from its directory, with the options the reference has and this library refuses.
-
-    ``unsupported`` is what the reference's ``**kwargs`` hold beyond the named ones (its hub
-    download); the three build options and ``ignore_mismatched_sizes`` are accepted at the
-    default only.
-    """
-
-    key_mapping: Mapping[str, str] | None = None
-    subfolder: str | None = None
-    convert: ConvertMode = "auto"
-    device: str | None = None
-    autocast_adapter_dtype: bool = True
-    ephemeral_gpu_offload: bool = False
-    low_cpu_mem_usage: bool = False
-    ignore_mismatched_sizes: object = False
-    unsupported: Mapping[str, object] = dataclasses.field(default_factory=dict)
-
-    def refuse(self, where: str) -> None:
-        """Raise ``NotImplementedError`` for an option this library cannot honour; ``where`` names the call."""
-        refuse_kwargs(where, self.unsupported, NO_HUB)
-        refuse_build_options(
-            where,
-            autocast_adapter_dtype=self.autocast_adapter_dtype,
-            low_cpu_mem_usage=self.low_cpu_mem_usage,
-            ephemeral_gpu_offload=self.ephemeral_gpu_offload,
-        )
-        refuse_value(
-            where,
-            "ignore_mismatched_sizes",
-            self.ignore_mismatched_sizes,
-            False,
-            NO_MISMATCH_SKIPPING,
-        )
-
-
-def _stored_config(directory: str, config: PeftConfig | None, is_trainable: bool) -> PeftConfig:
-    """``config`` (the directory's, without one) as the adapter is loaded: for inference unless ``is_trainable``."""
-    given = PeftConfig.from_pretrained(directory) if config is None else config
-    return dataclasses.replace(_require_config("config", given), inference_mode=not is_trainable)
-
-
-def _read_converted(
-    model: nn.Module, directory: str, config: PeftConfig, is_trainable: bool, options: _ReadOptions
-) -> AdapterFile:
-    """The adapter ``directory`` holds, for ``config``: renamed by ``key_mapping``, converted to ``model``'s layout."""
-    _tuner_for(config)._check_loadable(config, is_trainable)
-    read = _remapped(_adapter_weights(directory, options.device), options.key_mapping)
-    return _converted(model, AdapterFile(config, read), options.convert)
-
-
-def _build_filled[W: _AdaptedModel](
-    make: Callable[[nn.Module, PeftConfig, str], W],
-    model: nn.Module,
-    config: PeftConfig,
-    weights: Mapping[str, Tensor],
-    adapter_name: str,
-) -> W:
-    """``model`` adapted with ``config`` by ``make`` and holding ``weights``; undone if they do not fit.
-
-    The file's tensors replace whatever the adapter is built with, so it
-    is built from ``config._staged()`` — which leaves the base weight
-    alone — and the model keeps the file's ``config``.
-    """
-    wrapper = make(model, config._staged(), adapter_name)
-    try:
-        set_peft_model_state_dict(wrapper, weights, adapter_name=adapter_name)
-    except BaseException:
-        # Whatever stopped the load, ``model`` goes back to what it was, earlier adapters included.
-        wrapper.base_model._undo_construction()
-        raise
-    config._unstaged(wrapper.peft_config[adapter_name])
-    return wrapper
-
-
-def _load_adapter(
-    wrapper: _AdaptedModel,
-    where: str,
-    model_id: str | os.PathLike[str],
-    adapter_name: str,
-    is_trainable: bool,
-    options: _ReadOptions,
-) -> _IncompatibleKeys:
-    """Load the adapter ``model_id`` holds into ``wrapper`` under ``adapter_name``; ``where`` names the call.
-
-    An adapter the wrapper does not hold is added from the directory's config and filled from
-    its weights; one it holds has its values replaced.  Nothing changes if the files are
-    missing or their tensors do not fit.
-    """
-    options.refuse(where)
-    directory = _adapter_directory(model_id, options.subfolder)
-    config = None
-    if adapter_name not in wrapper.peft_config:
-        config = dataclasses.replace(
-            PeftConfig.from_pretrained(directory), inference_mode=not is_trainable
-        )
-        _tuner_for(config)._check_loadable(config, is_trainable)
-    # Read before anything is changed, so a missing file leaves the model alone.
-    weights = _remapped(_adapter_weights(directory, options.device), options.key_mapping)
-    if options.convert is not False:
-        source = config if config is not None else PeftConfig.from_pretrained(directory)
-        converted = _converted(
-            wrapper.base_model.model, AdapterFile(source, weights), options.convert
-        )
-        weights = dict(converted.tensors)
-        if config is not None:
-            config = dataclasses.replace(converted.config, inference_mode=not is_trainable)
-    adding: AbstractContextManager[None] = nullcontext()
-    if config is not None:
-        adding = wrapper.base_model._adding(adapter_name, wrapper._host_config(config._staged()))
-    with adding:
-        if config is not None and is_trainable:
-            wrapper.base_model.set_requires_grad(adapter_name)
-        loaded = set_peft_model_state_dict(wrapper, weights, adapter_name=adapter_name)
-    if config is not None:
-        config._unstaged(wrapper.peft_config[adapter_name])
-    if not is_trainable:
-        wrapper.eval()
-    return loaded
 
 
 class PeftModel(_AdaptedModel):
@@ -1130,10 +878,15 @@ class PeftModel(_AdaptedModel):
 
     @classmethod
     def _filled(
-        cls, model: nn.Module, config: PeftConfig, weights: Mapping[str, Tensor], adapter_name: str
+        cls,
+        model: nn.Module,
+        config: PeftConfig,
+        weights: Mapping[str, Tensor],
+        adapter_name: str,
+        strict_adapter_check: StrictAdapterCheck = "warn",
     ) -> Self:
         """``model`` adapted with ``config`` and holding ``weights``; undone if they do not fit."""
-        return _build_filled(cls, model, config, weights, adapter_name)
+        return _build_filled(cls, model, config, weights, adapter_name, strict_adapter_check)
 
     @classmethod
     def from_pretrained(
@@ -1147,6 +900,7 @@ class PeftModel(_AdaptedModel):
         ephemeral_gpu_offload: bool = False,
         low_cpu_mem_usage: bool = False,
         key_mapping: Mapping[str, str] | None = None,
+        strict_adapter_check: StrictAdapterCheck = "warn",
         *,
         subfolder: str | None = None,
         convert: ConvertMode = "auto",
@@ -1155,17 +909,14 @@ class PeftModel(_AdaptedModel):
         r"""Adapt ``model`` with the adapter saved in ``model_id``.
 
         Reads ``adapter_config.json`` (unless ``config`` is given) and
-        ``adapter_model.safetensors`` — written by ``save_pretrained``
-        or by the reference library — injects the adapter into ``model`` in
-        place and loads its tensors.  The adapter is built without its
-        initialisation's effect on the base, so an adapter saved from a PiSSA
-        or OLoRA start loads onto the (rewritten) base it was trained beside
-        as it was trained, and a pristine base is left as it is.  If the
-        tensors do not fit the model, the injection is undone before the error
-        is raised.  The class
-        returned follows the config's ``task_type`` as in
-        :func:`~lucid.peft.get_peft_model`; only an adapter with no task
-        is built as ``cls``.
+        ``adapter_model.safetensors`` — written by ``save_pretrained`` or by
+        the reference library — injects the adapter into ``model`` in place
+        and loads its tensors.  The adapter is built without its
+        initialisation's effect on the base, so one saved from a PiSSA or
+        OLoRA start loads as it was trained and a pristine base is left as it
+        is.  A failed load undoes the injection.  The class returned follows
+        the config's ``task_type`` as in :func:`~lucid.peft.get_peft_model`;
+        only an adapter with no task is built as ``cls``.
 
         Parameters
         ----------
@@ -1181,18 +932,16 @@ class PeftModel(_AdaptedModel):
         config : PeftConfig, optional
             Use this config instead of the directory's.
         autocast_adapter_dtype : bool, default=True
-            Cast a half-precision base's adapter weights to float32.  Always the case here;
-            ``False`` raises ``NotImplementedError``.
-        ephemeral_gpu_offload : bool, default=False
+            Always the case here; ``False`` raises ``NotImplementedError``.
+        ephemeral_gpu_offload, low_cpu_mem_usage : bool, default=False
             Not implemented: ``True`` raises ``NotImplementedError``.
-        low_cpu_mem_usage : bool, default=False
-            Build the adapter on the meta device.  Not implemented: ``True`` raises
-            ``NotImplementedError``.
         key_mapping : dict of str to str, optional
             Renames the adapter file's keys before they are loaded: for each key, with its
             ``base_model.model.`` prefix set aside, the first pattern (a regular expression)
             that matches is replaced by its value, as the reference does.  Applied before
             ``convert``.
+        strict_adapter_check : {"warn", "error", "ignore"}, default="warn"
+            For keys the file lacks or the model has no place for: warn, raise, or ignore.
         subfolder : str, optional
             The directory under ``model_id`` that holds the adapter.  (The reference takes
             it among ``**kwargs``; it is named here.)
@@ -1223,7 +972,9 @@ class PeftModel(_AdaptedModel):
             describes something lucid.peft does not implement, or an option the
             library cannot honour is set (see the parameters).
         ValueError
-            The adapter's tensors do not fit ``model``, or ``convert`` cannot apply.
+            A shape differs, ``convert`` cannot apply or a mode is unknown.
+        RuntimeError
+            A strict check found missing or unexpected keys.
 
         Examples
         --------
@@ -1251,6 +1002,7 @@ class PeftModel(_AdaptedModel):
             autocast_adapter_dtype=autocast_adapter_dtype,
             ephemeral_gpu_offload=ephemeral_gpu_offload,
             low_cpu_mem_usage=low_cpu_mem_usage,
+            strict_adapter_check=strict_adapter_check,
             unsupported=kwargs,
         )
         options.refuse("PeftModel.from_pretrained")
@@ -1260,7 +1012,7 @@ class PeftModel(_AdaptedModel):
         converted = _read_converted(model, directory, stored, is_trainable, options)
         config = converted.config
         peft_model = cls._model_class(config.task_type)._filled(
-            model, config, converted.tensors, adapter_name
+            model, config, converted.tensors, adapter_name, strict_adapter_check
         )
         if not is_trainable:
             peft_model.eval()
@@ -1276,6 +1028,7 @@ class PeftModel(_AdaptedModel):
         ephemeral_gpu_offload: bool = False,
         low_cpu_mem_usage: bool = False,
         key_mapping: Mapping[str, str] | None = None,
+        strict_adapter_check: StrictAdapterCheck = "warn",
         *,
         subfolder: str | None = None,
         convert: ConvertMode = "auto",
@@ -1284,10 +1037,9 @@ class PeftModel(_AdaptedModel):
         r"""Load a saved adapter into the model, beside the ones it holds.
 
         An adapter the model does not hold is added from the directory's
-        config and filled from its weights; the weights of one the model
-        already holds replace the values it has.  The loaded adapter is not
-        made the one in use — ``set_adapter`` does that.  Nothing changes
-        if the files are missing or their tensors do not fit.
+        config and filled; one it holds has its values replaced.  The loaded
+        adapter is not made the one in use — ``set_adapter`` does that — and
+        nothing changes if the files are missing or do not fit.
 
         Parameters
         ----------
@@ -1301,18 +1053,14 @@ class PeftModel(_AdaptedModel):
             Make the adapter trainable.  Otherwise it stays frozen and the
             model is put in ``eval()`` mode, for inference.
         device : str, optional
-            The device the adapter file's tensors are read onto before they are copied into
-            the model.  The reference names this parameter after its tensor framework; that
-            name is not used in this library's source.
+            Where the file's tensors are read before they are copied into the model.
         autocast_adapter_dtype : bool, default=True
-            Cast a half-precision base's adapter weights to float32.  Always the case here;
-            ``False`` raises ``NotImplementedError``.
-        ephemeral_gpu_offload : bool, default=False
+            Always the case here; ``False`` raises ``NotImplementedError``.
+        ephemeral_gpu_offload, low_cpu_mem_usage : bool, default=False
             Not implemented: ``True`` raises ``NotImplementedError``.
-        low_cpu_mem_usage : bool, default=False
-            Build the adapter on the meta device.  Not implemented: ``True`` raises
-            ``NotImplementedError``.
         key_mapping : dict of str to str, optional
+            As for :meth:`from_pretrained`.
+        strict_adapter_check : {"warn", "error", "ignore"}, default="warn"
             As for :meth:`from_pretrained`.
         subfolder : str, optional
             The directory under ``model_id`` that holds the adapter.  (The reference takes
@@ -1328,8 +1076,8 @@ class PeftModel(_AdaptedModel):
         Returns
         -------
         _IncompatibleKeys
-            What ``model.load_state_dict(..., strict=False)`` returned, as
-            ``set_peft_model_state_dict`` hands it back.
+            ``missing_keys``, the adapter's own tensors the file does not hold, and
+            ``unexpected_keys``, the file's keys that match nothing in the model.
 
         Raises
         ------
@@ -1340,8 +1088,9 @@ class PeftModel(_AdaptedModel):
             lucid.peft does not implement, or an option the library cannot
             honour is set (see the parameters).
         ValueError
-            The adapter's tensors do not fit the model, or its config cannot
-            sit beside the adapters held.
+            A shape differs, the config cannot sit beside the others or a mode is unknown.
+        RuntimeError
+            A strict check found missing or unexpected keys.
 
         Examples
         --------
@@ -1366,6 +1115,7 @@ class PeftModel(_AdaptedModel):
             ephemeral_gpu_offload=ephemeral_gpu_offload,
             low_cpu_mem_usage=low_cpu_mem_usage,
             ignore_mismatched_sizes=kwargs.pop("ignore_mismatched_sizes", False),
+            strict_adapter_check=strict_adapter_check,
             unsupported=kwargs,
         )
         return _load_adapter(

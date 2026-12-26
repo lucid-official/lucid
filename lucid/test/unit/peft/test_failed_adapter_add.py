@@ -51,6 +51,7 @@ pytestmark = pytest.mark.filterwarnings(
 
 _F32 = lucid.float32
 _STRAY = "base_model.model.no_such_module.weight"
+_UNFIT_MATCH = "unexpected adapter keys"  # what a strict load says of the stray tensor
 
 #: What a tuner sets on the model it adapts: the config table, and the flags it had before the first adapter.
 _ADAPTED_ATTRIBUTES = frozenset({"peft_config", _FLAGS_KEY})
@@ -157,7 +158,7 @@ def _assert_unchanged(before: _Snapshot, after: _Snapshot) -> None:
 
 
 def _refused(call: Callable[[], object], match: str) -> None:
-    with pytest.raises(ValueError, match=match):
+    with pytest.raises((ValueError, RuntimeError), match=match):
         call()
 
 
@@ -181,8 +182,13 @@ def test_a_load_that_does_not_fit_leaves_a_peft_model_as_it_was(
     bad = _unfit(good, tmp_path / "bad")
     peft = get_peft_model(recipe.base(_F32, device), first, adapter_name="first")
     before = _snapshot(peft)
-    match = _REFUSED_EARLY.get((peft_type, is_trainable), "do not fit this model")
-    _refused(lambda: peft.load_adapter(bad, "second", is_trainable=is_trainable), match)
+    match = _REFUSED_EARLY.get((peft_type, is_trainable), _UNFIT_MATCH)
+    _refused(
+        lambda: peft.load_adapter(
+            bad, "second", is_trainable=is_trainable, strict_adapter_check="error"
+        ),
+        match,
+    )
     _assert_unchanged(before, _snapshot(peft))
     # Nothing it left behind stands in the way of the same adapter coming from a good file.
     peft.load_adapter(good, "second", is_trainable=False)
@@ -200,7 +206,7 @@ def test_a_load_whose_adapter_trains_a_module_leaves_a_text_model_as_it_was(
     bad = _unfit(good, tmp_path / "bad")
     peft = get_peft_model(recipe.base(_F32, device), recipe.config(_F32, device, tmp_path))
     before = _snapshot(peft)
-    _refused(lambda: peft.load_adapter(bad, "second"), "do not fit this model")
+    _refused(lambda: peft.load_adapter(bad, "second", strict_adapter_check="error"), _UNFIT_MATCH)
     _assert_unchanged(before, _snapshot(peft))
     peft.load_adapter(good, "second")
     assert sorted(peft.peft_config) == ["default", "second"]
@@ -215,19 +221,19 @@ def test_a_load_that_does_not_fit_leaves_a_mixed_model_as_it_was(
     if stacking == "beside":
         # The same method on the module the second adapter reaches besides: a layer of its own.
         first = _narrowed(recipe.config(_F32, device, tmp_path), "2")
-        match = "do not fit this model"
+        match = _UNFIT_MATCH
     else:
         # Another method's layer on both modules: the second adapter's layers go on top of them.
         under = PeftType.LORA if peft_type is not PeftType.LORA else PeftType.LOHA
         first = RECIPES[under].config(_F32, device, tmp_path)
-        match = _REFUSED_ON_TOP.get(peft_type, "do not fit this model")
+        match = _REFUSED_ON_TOP.get(peft_type, _UNFIT_MATCH)
     good = _saved(recipe.second(_F32, device, tmp_path), recipe, device, tmp_path / "good")
     bad = _unfit(good, tmp_path / "bad")
     mixed = PeftMixedModel(recipe.base(_F32, device), first, "first")
     before = _snapshot(mixed)
-    _refused(lambda: mixed.load_adapter(bad, "second"), match)
+    _refused(lambda: mixed.load_adapter(bad, "second", strict_adapter_check="error"), match)
     _assert_unchanged(before, _snapshot(mixed))
-    if match == "do not fit this model":
+    if match == _UNFIT_MATCH:
         mixed.load_adapter(good, "second")
         assert sorted(mixed.peft_config) == ["first", "second"]
 
@@ -244,7 +250,9 @@ def test_a_load_into_a_merged_model_leaves_it_merged(
     wrapped.base_model.merge_adapter()
     before = _snapshot(wrapped)
     assert any(state.merged for _, _, state in before.slots)
-    _refused(lambda: wrapped.load_adapter(bad, "second"), "do not fit this model")
+    _refused(
+        lambda: wrapped.load_adapter(bad, "second", strict_adapter_check="error"), _UNFIT_MATCH
+    )
     _assert_unchanged(before, _snapshot(wrapped))
 
 
@@ -263,7 +271,10 @@ def test_a_from_pretrained_that_does_not_fit_keeps_the_adapter_the_model_held(
     held = get_peft_model(net, first, adapter_name="held")
     before = _snapshot(held)
     _refused(
-        lambda: PeftModel.from_pretrained(net, bad, adapter_name="new"), "do not fit this model"
+        lambda: PeftModel.from_pretrained(
+            net, bad, adapter_name="new", strict_adapter_check="error"
+        ),
+        _UNFIT_MATCH,
     )
     _assert_unchanged(before, _snapshot(held))
     PeftModel.from_pretrained(net, good, adapter_name="new")  # the model takes it from a good file

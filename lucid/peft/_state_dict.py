@@ -8,8 +8,8 @@ the model's structure rather than by string surgery, so a module whose
 own name contains ``lora_`` or the adapter's name is not misread.
 """
 
-import warnings
 from collections.abc import Mapping
+from dataclasses import dataclass
 from typing import Literal
 
 import lucid.nn as nn
@@ -168,11 +168,12 @@ def set_peft_model_state_dict(
 
     Each key is mapped back to where the tensor lives in memory (the
     adapter name put back in) and copied into the existing parameter,
-    which keeps its dtype, device and identity.  Every key is checked
-    before anything is copied: one that lands nowhere, or a shape that
-    differs, raises with the model untouched — an adapter loaded into the
-    wrong model must not pass for a fresh one.  An adapter tensor the dict
-    does not supply is reported in a warning and keeps its value.
+    which keeps its dtype, device and identity.  Every shape is checked
+    before anything is copied: one that differs raises with the model
+    untouched.  A key that lands nowhere is reported in the result's
+    ``unexpected_keys``, and an adapter tensor the dict does not supply
+    keeps its value and stays in ``missing_keys``; this function warns of
+    neither, ``PeftModel.load_adapter`` does.
 
     Parameters
     ----------
@@ -194,13 +195,14 @@ def set_peft_model_state_dict(
     _IncompatibleKeys
         What ``model.load_state_dict(..., strict=False)`` returns: the
         ``(missing_keys, unexpected_keys)`` named tuple, whose
-        ``missing_keys`` lists the base parameters (no adapter file holds
-        them) and whose ``unexpected_keys`` is empty.
+        ``missing_keys`` lists the tensors of the model the dict does not
+        supply (the base parameters among them: no adapter file holds those)
+        and whose ``unexpected_keys`` lists the keys that match no tensor.
 
     Raises
     ------
     ValueError
-        A key matches no tensor of the model, or a shape differs.
+        A shape differs from the model's.
     TypeError
         A value is not a Tensor.
     NotImplementedError
@@ -224,21 +226,46 @@ def set_peft_model_state_dict(
         where, "ignore_mismatched_sizes", ignore_mismatched_sizes, False, NO_MISMATCH_SKIPPING
     )
     refuse_value(where, "low_cpu_mem_usage", low_cpu_mem_usage, False, NO_META_DEVICE)
+    return _planned_load(model, peft_model_state_dict, adapter_name).apply(model)
+
+
+@dataclass(frozen=True, slots=True)
+class _LoadPlan:
+    """What loading one adapter's tensors into a model will do, worked out before anything is copied.
+
+    ``translated`` is the tensors by in-memory key, ``missing`` the adapter's in-memory keys
+    the tensors do not supply and ``unexpected`` the given keys that land nowhere in the model.
+    """
+
+    translated: dict[str, Tensor]
+    missing: list[str]
+    unexpected: list[str]
+
+    def apply(self, model: nn.Module) -> _IncompatibleKeys:
+        """Copy the tensors into ``model``; the result lists the unexpected keys as well."""
+        loaded = model.load_state_dict(self.translated, strict=False)
+        loaded.unexpected_keys.extend(self.unexpected)
+        return loaded
+
+
+def _planned_load(model: nn.Module, weights: Mapping[str, Tensor], adapter_name: str) -> _LoadPlan:
+    """The ``_LoadPlan`` for ``weights``; raises ``ValueError`` if a shape differs from the model's."""
     context = _file_context(model, adapter_name)
     tuner = _tuner_for(context.config)
     if issubclass(tuner, _FileFormat):
-        peft_model_state_dict = tuner._from_file(context, peft_model_state_dict)
+        weights = tuner._from_file(context, weights)
     keys = _adapter_keys(context)
     to_memory = {disk: memory for memory, disk in keys.items()}
     current = model.state_dict()
     translated: dict[str, Tensor] = {}
+    unexpected: list[str] = []
     refused: list[str] = []
-    for key, value in peft_model_state_dict.items():
+    for key, value in weights.items():
         if not isinstance(value, Tensor):
             raise TypeError(f"{key!r} holds {type(value).__name__}, not a Tensor")
         memory = to_memory.get(key, key)
         if memory not in current:
-            refused.append(f"{key} (no such tensor in the model)")
+            unexpected.append(key)
         elif tuple(current[memory].shape) != tuple(value.shape):
             refused.append(
                 f"{key} (shape {tuple(value.shape)}, model has {tuple(current[memory].shape)})"
@@ -249,9 +276,5 @@ def set_peft_model_state_dict(
         raise ValueError(
             f"{len(refused)} adapter tensor(s) do not fit this model: " + "; ".join(refused[:8])
         )
-    missing = [disk for memory, disk in keys.items() if memory not in translated]
-    if missing:
-        warnings.warn(
-            f"Found missing adapter keys while loading the checkpoint: {missing}.", stacklevel=2
-        )
-    return model.load_state_dict(translated, strict=False)
+    missing = [memory for memory in keys if memory not in translated]
+    return _LoadPlan(translated, missing, unexpected)

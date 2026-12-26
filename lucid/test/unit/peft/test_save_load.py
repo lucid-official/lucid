@@ -8,7 +8,10 @@ under its own path, and the safetensors header tagged ``format: pt``.
 
 import json
 import struct
+import warnings
+from collections.abc import Callable
 from pathlib import Path
+from types import ModuleType
 
 import pytest
 
@@ -22,7 +25,9 @@ from lucid.peft import (
     inject_adapter_in_model,
     set_peft_model_state_dict,
 )
-from lucid.serialization import save_safetensors
+from lucid.peft._loading import StrictAdapterCheck
+from lucid.serialization import load_safetensors, save_safetensors
+from lucid.test.unit.peft._parity import adapter_library
 
 
 class _Attention(nn.Module):
@@ -171,9 +176,6 @@ class TestStateDict:
         peft = get_peft_model(_model(), _config())
         before = get_peft_model_state_dict(peft)
         good = {k: lucid.zeros_like(v) for k, v in before.items()}
-        unexpected = {**good, "base_model.model.nope.lora_A.weight": lucid.zeros(4, 8)}
-        with pytest.raises(ValueError, match="no such tensor"):
-            set_peft_model_state_dict(peft, unexpected)
         wrong = {**good, DISK_KEYS[1]: lucid.zeros(2, 8)}
         with pytest.raises(ValueError, match="shape"):
             set_peft_model_state_dict(peft, wrong)
@@ -182,12 +184,54 @@ class TestStateDict:
         with pytest.raises(TypeError, match="not a Tensor"):
             set_peft_model_state_dict(peft, {DISK_KEYS[1]: [0.0]})  # type: ignore[dict-item]
 
-    def test_set_warns_about_missing_adapter_keys(self) -> None:
+    def test_set_returns_missing_and_unexpected_keys_without_a_word(self) -> None:
         peft = get_peft_model(_model(), _config())
         state = get_peft_model_state_dict(peft)
         del state[DISK_KEYS[4]]
-        with pytest.warns(UserWarning, match="missing adapter keys"):
-            set_peft_model_state_dict(peft, state)
+        state["base_model.model.nope.lora_A.weight"] = lucid.zeros(4, 8)
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            loaded = set_peft_model_state_dict(peft, state)
+        assert any("nope" in key for key in loaded.unexpected_keys)
+        assert loaded.missing_keys
+
+
+class TestStrictAdapterCheck:
+    def _saved(self, directory: Path) -> Path:
+        """An adapter whose file lacks one tensor and holds one the model has no place for."""
+        get_peft_model(_model(), _config()).save_pretrained(directory)
+        path = directory / "adapter_model.safetensors"
+        weights = load_safetensors(path)
+        weights["base_model.model.nope.lora_A.weight"] = lucid.zeros(4, 8)
+        del weights[DISK_KEYS[4]]
+        save_safetensors(weights, str(path))
+        return directory
+
+    def test_warns_by_default(self, tmp_path: Path) -> None:
+        with pytest.warns(UserWarning, match="missing adapter keys.*unexpected adapter keys"):
+            loaded = PeftModel.from_pretrained(_model(), self._saved(tmp_path))
+        assert "default" in loaded.peft_config
+
+    def test_error_keeps_the_model_as_it_was(self, tmp_path: Path) -> None:
+        saved = self._saved(tmp_path)
+        model = _model()
+        names = [name for name, _ in model.named_modules()]
+        with pytest.raises(RuntimeError, match="missing adapter keys"):
+            PeftModel.from_pretrained(model, saved, strict_adapter_check="error")
+        assert [name for name, _ in model.named_modules()] == names
+
+    def test_ignore_says_nothing_and_still_reports(self, tmp_path: Path) -> None:
+        peft = get_peft_model(_model(), _config())
+        saved = self._saved(tmp_path)
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            loaded = peft.load_adapter(saved, "second", strict_adapter_check="ignore")
+        assert loaded.missing_keys and loaded.unexpected_keys
+
+    def test_another_value_is_refused(self, tmp_path: Path) -> None:
+        saved = self._saved(tmp_path)
+        with pytest.raises(ValueError, match="strict_adapter_check must be one of"):
+            PeftModel.from_pretrained(_model(), saved, strict_adapter_check="strict")  # type: ignore[arg-type]
 
 
 class TestFiles:
@@ -320,9 +364,49 @@ class TestFiles:
         def interrupted(*args: object, **kwargs: object) -> object:
             raise KeyboardInterrupt
 
-        monkeypatch.setattr("lucid.peft._peft_model.set_peft_model_state_dict", interrupted)
+        monkeypatch.setattr("lucid.peft._loading._load_checked", interrupted)
         model = _model()
         with pytest.raises(KeyboardInterrupt):
             PeftModel.from_pretrained(model, tmp_path)
         assert type(model.transformer.h[0].attn.c_attn) is nn.Linear
         assert all(p.requires_grad for p in model.parameters())
+
+
+@pytest.mark.parity
+@pytest.mark.parametrize("mode", ["warn", "error", "ignore"])
+def test_the_strict_check_answers_as_the_reference_does(
+    ref: ModuleType, tmp_path: Path, mode: StrictAdapterCheck
+) -> None:
+    library = adapter_library()
+    stray = "base_model.model.nope.lora_A.weight"
+
+    def twin() -> object:
+        return ref.nn.Sequential(ref.nn.Linear(6, 5))
+
+    lora = library.LoraConfig(r=2, target_modules=["0"])
+    library.get_peft_model(twin(), lora).save_pretrained(tmp_path)
+    path = tmp_path / "adapter_model.safetensors"
+    weights = load_safetensors(path)
+    weights[stray] = lucid.zeros(2, 6)
+    del weights["base_model.model.0.lora_A.weight"]
+    save_safetensors(weights, str(path))
+
+    def outcome(load: Callable[[], object]) -> tuple[bool, list[str]]:
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            try:
+                load()
+            except RuntimeError:
+                return True, []
+        found = [str(w.message).split(":")[0] for w in caught if "adapter keys" in str(w.message)]
+        return False, found
+
+    theirs = outcome(
+        lambda: library.PeftModel.from_pretrained(twin(), tmp_path, strict_adapter_check=mode)
+    )
+    mine = outcome(
+        lambda: PeftModel.from_pretrained(
+            nn.Sequential(nn.Linear(6, 5)), tmp_path, strict_adapter_check=mode
+        )
+    )
+    assert mine == theirs
