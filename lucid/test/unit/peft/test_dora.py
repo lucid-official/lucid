@@ -522,7 +522,7 @@ class TestModel:
     def test_weighted_adapters_refuse_a_dora_source(self, device: str) -> None:
         peft = get_peft_model(_mlp(device), _config(use_dora=True), adapter_name="a")
         peft.add_adapter("b", _config())
-        with pytest.raises(NotImplementedError, match="DoRA"):
+        with pytest.raises(ValueError, match="does not support DoRA"):
             peft.base_model.add_weighted_adapter(["a", "b"], [0.5, 0.5], "mix")
         assert sorted(peft.peft_config) == ["a", "b"]
 

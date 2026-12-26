@@ -685,12 +685,12 @@ class TestParameterRefusals:
                 get_peft_model(net, LoraConfig(r=2, target_parameters=["w", "b"]))
         assert type(net.holder) is _Holder and "peft_config" not in net.__dict__
 
-    def test_weighted_adapters_refuse_a_layer_that_is_not_linear(self, device: str) -> None:
+    def test_weighted_adapters_refuse_an_adapted_parameter(self, device: str) -> None:
         net = _net(device)
         peft = get_peft_model(
             net, LoraConfig(r=2, target_modules=["head"], target_parameters=["w"])
         )
         peft.add_adapter("other", LoraConfig(r=2, target_modules=["head"]))
-        # ``default`` also adapts a parameter, which only a linear layer's factors can be averaged for.
-        with pytest.raises(NotImplementedError, match="nn.Linear adapters only"):
+        # ``default`` also adapts a parameter, which the reference refuses to combine.
+        with pytest.raises(ValueError, match="does not support targeting nn.Parameter"):
             peft.add_weighted_adapter(["default", "other"], [0.5, 0.5], "mix")

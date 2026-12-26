@@ -125,6 +125,19 @@ def _layer_arguments(config: LoraConfig, key: str) -> _LayerArguments:
     )
 
 
+def _fill_bias(layer: Linear, target: str, adapters: list[str], weights: list[float]) -> None:
+    """Make the bias of ``target`` the weighted sum of the scaled biases of ``adapters``."""
+    bias = layer.lora_B[target].bias
+    if bias is None:
+        return
+    total = lucid.zeros_like(bias)
+    for name, weight in zip(adapters, weights, strict=True):
+        source = layer.lora_B[name].bias if name in layer.lora_B else None
+        if source is not None:
+            total += weight * layer.scaling[name] * source.to(total.dtype)
+    bias.copy_(total)
+
+
 class LoraModel(_SubtractsInit, _BaseTuner, peft_type=PeftType.LORA, mixed=True):
     r"""A model with LoRA layers put into it, and the tools to take them out.
 
@@ -432,14 +445,28 @@ class LoraModel(_SubtractsInit, _BaseTuner, peft_type=PeftType.LORA, mixed=True)
         raise TypeError(f"Invalid type {type(targets[0])} found in target_modules")
 
     def _refuse_variants(self, adapters: list[str]) -> None:
-        """Raise ``NotImplementedError`` if a source adapter is DoRA, has ``lora_bias`` or is an Arrow router: their extra state, or routing, has no weighted sum."""
+        """Refuse the sources whose extra state, or routing, has no weighted sum.
+
+        DoRA and adapted parameters are refused as the reference refuses them
+        (``ValueError``); an Arrow router, which it does not check for, is
+        ``NotImplementedError``.
+        """
         for name in adapters:
             config = self._lora_config(name)
-            if config.use_dora or config.lora_bias or config.arrow_config is not None:
+            refused = {
+                "DoRA": config.use_dora,
+                "targeting nn.Parameter": bool(config.target_parameters),
+            }
+            for what, found in refused.items():
+                if found:
+                    raise ValueError(
+                        f"add_weighted_adapter does not support {what} (problematic adapter "
+                        f"{name!r}); leave it out of the call, or merge it into the model with "
+                        "merge_adapter"
+                    )
+            if config.arrow_config is not None:
                 raise NotImplementedError(
-                    f"add_weighted_adapter does not combine DoRA, lora_bias or Arrow adapters: "
-                    f"{name!r} has use_dora={config.use_dora}, lora_bias={config.lora_bias}, "
-                    f"arrow_config={config.arrow_config is not None}"
+                    f"add_weighted_adapter does not combine Arrow adapters: {name!r} is one"
                 )
 
     def _check_weighted_adapters(self, adapters: list[str], majority_sign_method: str) -> None:
@@ -461,6 +488,8 @@ class LoraModel(_SubtractsInit, _BaseTuner, peft_type=PeftType.LORA, mixed=True)
             lora_alpha=rank,
             # alpha = r only makes the scale 1 without rank stabilisation.
             use_rslora=False,
+            # The new adapter needs a bias as soon as one source has one.
+            lora_bias=any(self._lora_config(name).lora_bias for name in adapters),
             # Filled from the sources right after: nothing may touch the base weights first.
             init_lora_weights=True,
             target_modules=self._weighted_target_modules(adapters),
@@ -480,6 +509,7 @@ class LoraModel(_SubtractsInit, _BaseTuner, peft_type=PeftType.LORA, mixed=True)
                 target_b = layer.lora_B[adapter_name].weight
                 target_a.copy_(lora_a.to(target_a.dtype))
                 target_b.copy_(lora_b.to(target_b.dtype))
+                _fill_bias(layer, adapter_name, adapters, weights)
 
     def add_weighted_adapter(
         self,
@@ -541,11 +571,12 @@ class LoraModel(_SubtractsInit, _BaseTuner, peft_type=PeftType.LORA, mixed=True)
         ValueError
             The name is taken, a source does not exist, the weights do not
             match the sources, they cannot be combined that way (the factor
-            types need one rank; two train one ``modules_to_save`` module),
+            types need one rank; two train one ``modules_to_save`` module; one is
+            DoRA or adapts parameters),
             ``combination_type`` is unknown, or a type that prunes got no
             ``density``.
         NotImplementedError
-            A source is a DoRA or ``lora_bias`` adapter.
+            A source is an Arrow router, or adapts a layer that is not ``nn.Linear``.
 
         Examples
         --------

@@ -231,13 +231,3 @@ class TestModel:
         expected = peft(x)
         merged = peft.merge_and_unload()
         assert type(merged[0]) is nn.Linear and _close(merged(x), expected, atol=1e-4)
-
-    def test_weighted_adapters_refuse_a_biased_source(self, device: str) -> None:
-        peft = get_peft_model(
-            self._net(device),
-            LoraConfig(r=2, target_modules=["0"], lora_bias=True, init_lora_weights=False),
-            adapter_name="a",
-        )
-        peft.add_adapter("b", LoraConfig(r=2, target_modules=["0"], init_lora_weights=False))
-        with pytest.raises(NotImplementedError, match="lora_bias"):
-            peft.base_model.add_weighted_adapter(["a", "b"], [0.5, 0.5], "mix")
