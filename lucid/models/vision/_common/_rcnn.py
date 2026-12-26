@@ -37,6 +37,10 @@ class _FPNRCNNConfig(Protocol):
     @property
     def rpn_post_nms_top_n(self) -> int: ...
     @property
+    def rpn_pre_nms_top_n_train(self) -> int: ...
+    @property
+    def rpn_post_nms_top_n_train(self) -> int: ...
+    @property
     def rpn_min_size(self) -> float: ...
     @property
     def rpn_nms_thresh(self) -> float: ...
@@ -129,6 +133,8 @@ def validate_fpn_rcnn_config(cfg: _FPNRCNNConfig) -> None:
         bbox_reg_weights=cfg.bbox_reg_weights,
         rpn_pre_nms_top_n=cfg.rpn_pre_nms_top_n,
         rpn_post_nms_top_n=cfg.rpn_post_nms_top_n,
+        rpn_pre_nms_top_n_train=cfg.rpn_pre_nms_top_n_train,
+        rpn_post_nms_top_n_train=cfg.rpn_post_nms_top_n_train,
         rpn_batch_size_per_image=cfg.rpn_batch_size_per_image,
         roi_batch_size_per_image=cfg.roi_batch_size_per_image,
         canonical_scale=cfg.canonical_scale,

@@ -39,6 +39,7 @@ from lucid._tensor.tensor import Tensor
 from lucid.models._tasks import ObjectDetectionModel
 from lucid.models._output import ObjectDetectionOutput
 from lucid.models._utils._detection import (
+    BalancedPositiveNegativeSampler,
     encode_boxes,
     box_iou,
     nms_nonempty,
@@ -266,6 +267,8 @@ class RCNNForObjectDetection(ObjectDetectionModel):
         self._score_thresh = config.score_thresh
         self._nms_thresh = config.nms_thresh
         self._max_det = config.max_detections
+        self._batch_size_per_image = config.batch_size_per_image
+        self._positive_fraction = config.positive_fraction
 
         self.conv_features = _ConvFeatures(config.in_channels, config.roi_size)
         self.fc_head = _FCHead(
@@ -369,14 +372,26 @@ class RCNNForObjectDetection(ObjectDetectionModel):
     # Forward
     # ------------------------------------------------------------------
 
+    def _classifier_loss(self, logits: Tensor, labels: Tensor) -> Tensor:
+        """Cross-entropy over the §2.3 minibatch drawn from one image."""
+        sampler = BalancedPositiveNegativeSampler(
+            self._batch_size_per_image, self._positive_fraction
+        )
+        foreground = lucid.where(labels > 0, 1, lucid.zeros_like(labels))
+        sampled = lucid.cat(list(sampler(foreground)), dim=0)
+        return F.cross_entropy(logits[sampled], labels[sampled])
+
     def _stage_losses(
         self, logits: Tensor, deltas: Tensor, proposals: Tensor, target: dict[str, Tensor]
     ) -> tuple[Tensor, Tensor]:
         """Stage-1 and stage-3 losses for one image.
 
-        Stage 1 (§2.3) is softmax cross-entropy over every proposal, with a
-        proposal counted as its best-overlapping class at IoU >=
-        ``fg_iou_thresh`` and as background otherwise.
+        Stage 1 (§2.3) is softmax cross-entropy over a sampled minibatch of
+        ``batch_size_per_image`` proposals at ``positive_fraction``
+        positives (32 positive and 96 background windows), a proposal
+        counted as its best-overlapping class at IoU >= ``fg_iou_thresh``
+        and as background otherwise.  A shortfall of positives, down to
+        none for an image without objects, is filled with background.
 
         Stage 3 (Appendix C) trains the class-specific regressors, and only
         on proposals that already overlap a ground-truth box at IoU >
@@ -394,10 +409,14 @@ class RCNNForObjectDetection(ObjectDetectionModel):
         gt_labels = target["labels"]
         n = int(proposals.shape[0])
 
-        if int(gt_boxes.shape[0]) == 0 or n == 0:
+        if n == 0:
+            zero = lucid.zeros((), device=dev)
+            return zero, zero
+
+        if int(gt_boxes.shape[0]) == 0:
             # No objects: every proposal is background and nothing regresses.
-            zeros = lucid.zeros((n,), device=dev).long()
-            return F.cross_entropy(logits, zeros), lucid.zeros((), device=dev)
+            background = lucid.zeros((n,), device=dev).long()
+            return self._classifier_loss(logits, background), lucid.zeros((), device=dev)
 
         iou = box_iou(gt_boxes, proposals)  # (M, N)
         best_iou, best_gt = iou.max(dim=0)  # (N,)
@@ -407,7 +426,7 @@ class RCNNForObjectDetection(ObjectDetectionModel):
         labels = lucid.where(
             fg, gt_labels[best_gt.long()], lucid.zeros_like(gt_labels[best_gt.long()])
         )
-        cls_loss = F.cross_entropy(logits, labels.long())
+        cls_loss = self._classifier_loss(logits, labels.long())
 
         # Stage 3: a tighter threshold, and only the assigned class's four
         # deltas are trained.

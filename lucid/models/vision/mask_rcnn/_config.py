@@ -1,6 +1,6 @@
 """Mask R-CNN configuration (He et al., 2017)."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import ClassVar
 
 from lucid.models._base import ModelConfig
@@ -86,6 +86,11 @@ class MaskRCNNConfig(ModelConfig):
         rpn_anchor_ratios:  Aspect ratios shared across all levels.
         rpn_pre_nms_top_n:  Proposals kept per level before NMS.
         rpn_post_nms_top_n: Proposals kept per image after NMS.
+        rpn_pre_nms_top_n_train:  Takes the place of ``rpn_pre_nms_top_n``
+                            when ``self.training`` is set; that one then
+                            applies to ``eval()`` only.
+        rpn_post_nms_top_n_train: Likewise for the post-NMS cut.  Both
+                            default to 2000.
         rpn_nms_thresh:     RPN NMS IoU threshold.
         rpn_min_size:       Minimum proposal side length (feature pixels).
         rpn_score_thresh:   Minimum objectness score (post-sigmoid).
@@ -149,6 +154,10 @@ class MaskRCNNConfig(ModelConfig):
     rpn_anchor_ratios: tuple[float, ...] = (0.5, 1.0, 2.0)
     rpn_pre_nms_top_n: int = 1000
     rpn_post_nms_top_n: int = 1000
+    # A training step keeps more proposals, as in the reference.  Keyword-only,
+    # so the positions of the other fields do not move.
+    rpn_pre_nms_top_n_train: int = field(default=2000, kw_only=True)
+    rpn_post_nms_top_n_train: int = field(default=2000, kw_only=True)
     rpn_nms_thresh: float = 0.7
     rpn_min_size: float = 1e-3
     rpn_score_thresh: float = 0.0

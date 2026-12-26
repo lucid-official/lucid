@@ -77,12 +77,22 @@ class RCNNConfig(ModelConfig):
         nms_thresh:      IoU threshold for per-class NMS at inference time.
         max_detections:  Maximum number of detections returned per image
                          after NMS.
+        fg_iou_thresh:   IoU at or above which a proposal is a positive for
+                         the classifier loss.
+        bbox_reg_iou_thresh: IoU above which a proposal trains the box
+                         regressor.
+        batch_size_per_image: Proposals sampled per image for the classifier
+                         loss (§2.3: 128, i.e. 32 positive and 96
+                         background windows).
+        positive_fraction: Positive share of that minibatch (0.25).  A
+                         shortfall of positives is filled with background.
 
     .. note::
 
        **Training — two of the paper's three stages.**  Passing
        ``targets`` to :meth:`forward` trains stage 1 (CNN fine-tuning,
-       softmax cross-entropy over proposals at IoU >= ``fg_iou_thresh``)
+       softmax cross-entropy over a sampled minibatch of proposals, those
+       at IoU >= ``fg_iou_thresh`` counting as positives)
        and stage 3 (the class-specific bounding-box regressors on pool5
        features, restricted to proposals at IoU > ``bbox_reg_iou_thresh``
        per Appendix C).
@@ -136,12 +146,21 @@ class RCNNConfig(ModelConfig):
     # least one ground-truth box" — with the released code using 0.6.
     # A looser threshold trains the regressor on boxes it cannot fix.
     bbox_reg_iou_thresh: float = 0.6
+    # §2.3: "we uniformly sample 32 positive windows (over all classes) and
+    # 96 background windows to construct a mini-batch of size 128."
+    batch_size_per_image: int = 128
+    positive_fraction: float = 0.25
 
     def __post_init__(self) -> None:
         owner = type(self).__name__
         check_positive(owner, num_classes=self.num_classes, in_channels=self.in_channels)
         check_dropout(owner, dropout=self.dropout)
-        check_positive(owner, roi_size=self.roi_size, max_detections=self.max_detections)
+        check_positive(
+            owner,
+            roi_size=self.roi_size,
+            max_detections=self.max_detections,
+            batch_size_per_image=self.batch_size_per_image,
+        )
         check_non_negative(owner, context_pad=self.context_pad)
         check_probability(
             owner,
@@ -149,4 +168,5 @@ class RCNNConfig(ModelConfig):
             nms_thresh=self.nms_thresh,
             fg_iou_thresh=self.fg_iou_thresh,
             bbox_reg_iou_thresh=self.bbox_reg_iou_thresh,
+            positive_fraction=self.positive_fraction,
         )

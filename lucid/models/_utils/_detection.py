@@ -19,6 +19,9 @@ from lucid._tensor.tensor import Tensor
 from lucid.models._utils._common import host_floats, host_ints, host_rows
 from lucid.models._utils._roi_align import _inverse
 from lucid.models._utils._roi_align import roi_align as roi_align
+from lucid.models._utils._sampler import (
+    BalancedPositiveNegativeSampler as BalancedPositiveNegativeSampler,
+)
 
 # ---------------------------------------------------------------------------
 # §1  Box operations
@@ -1398,110 +1401,6 @@ class Matcher:
         return result
 
 
-@final
-class BalancedPositiveNegativeSampler:
-    r"""Draw a class-balanced subset of labelled predictions to train on.
-
-    A detector proposes far more background than foreground — an RPN sees
-    tens of thousands of anchors of which a handful are objects — so
-    training on all of them makes the classification loss almost entirely
-    background and the model learns to predict nothing.  Both papers fix
-    this the same way: sample a fixed-size minibatch per image at a target
-    foreground ratio, and take everything else as background.
-
-    When there are fewer positives than the ratio asks for, the shortfall is
-    filled with negatives rather than left empty, so the minibatch size is
-    held constant (as in Faster R-CNN §3.1.3, "if there are fewer than 128
-    positive samples in an image, we pad the mini-batch with negative ones").
-
-    Parameters
-    ----------
-    batch_size_per_image : int
-        Total number of predictions sampled per image.  256 for Faster
-        R-CNN's RPN, 64 for Fast R-CNN's box head.
-    positive_fraction : float
-        Target share of foreground, in ``[0, 1]``.  0.5 for the RPN, 0.25
-        for the box head.
-
-    Notes
-    -----
-    Selection uses :func:`lucid.randperm`, so :func:`lucid.manual_seed`
-    makes it reproducible along with everything else in a training run.
-
-    Examples
-    --------
-    >>> import lucid
-    >>> from lucid.models._utils._detection import (
-    ...     BalancedPositiveNegativeSampler,
-    ... )
-    >>> labels = lucid.tensor([1, 1, 0, 0, 0, 0, -1]).long()
-    >>> sampler = BalancedPositiveNegativeSampler(4, 0.5)
-    >>> pos, neg = sampler(labels)
-    >>> len(pos.tolist()), len(neg.tolist())
-    (2, 2)
-    """
-
-    def __init__(self, batch_size_per_image: int, positive_fraction: float) -> None:
-        if batch_size_per_image <= 0:
-            raise ValueError(
-                "batch_size_per_image is the number of predictions sampled "
-                f"per image, so it must be positive; got {batch_size_per_image}."
-            )
-        if not 0.0 <= positive_fraction <= 1.0:
-            raise ValueError(
-                "positive_fraction is a share of the minibatch, so it must "
-                f"lie in [0, 1]; got {positive_fraction}."
-            )
-        self.batch_size_per_image = batch_size_per_image
-        self.positive_fraction = positive_fraction
-
-    def __call__(self, labels: Tensor) -> tuple[Tensor, Tensor]:
-        """Sample foreground and background indices for one image.
-
-        Args:
-            labels: ``(N,)`` per-prediction labels — ``1`` foreground, ``0``
-                background, anything negative ignored.
-
-        Returns:
-            ``(positive_indices, negative_indices)``, both int tensors
-            indexing into ``labels``.  Their combined length is at most
-            ``batch_size_per_image`` and is smaller only when the image does
-            not contain that many usable predictions.
-        """
-        flat = cast(list[int], labels.reshape(-1).tolist())
-        pos = [i for i, v in enumerate(flat) if v >= 1]
-        neg = [i for i, v in enumerate(flat) if v == 0]
-
-        num_pos = min(len(pos), int(self.batch_size_per_image * self.positive_fraction))
-        # Backfill with negatives so the minibatch keeps its size when the
-        # image is object-poor; this is the padding rule from §3.1.3.
-        num_neg = min(len(neg), self.batch_size_per_image - num_pos)
-
-        pos_sel = _sample_without_replacement(pos, num_pos)
-        neg_sel = _sample_without_replacement(neg, num_neg)
-        dev = labels.device.type
-        return (lucid.tensor(pos_sel, device=dev).long(), lucid.tensor(neg_sel, device=dev).long())
-
-
-def _sample_without_replacement(pool: list[int], k: int) -> list[int]:
-    """Take ``k`` distinct entries of ``pool`` uniformly at random.
-
-    Args:
-        pool: Candidate indices.
-        k:    How many to take; ``k >= len(pool)`` returns the whole pool.
-
-    Returns:
-        The chosen indices, in ascending order so downstream gathers stay
-        deterministic given the same draw.
-    """
-    if k <= 0:
-        return []
-    if k >= len(pool):
-        return list(pool)
-    perm = cast(list[int], lucid.randperm(len(pool)).tolist())
-    return sorted(pool[i] for i in perm[:k])
-
-
 def assign_anchors_to_targets(
     anchors: Tensor,
     gt_boxes: Tensor,
@@ -1552,19 +1451,19 @@ def assign_anchors_to_targets(
     dev = anchors.device.type
     if int(gt_boxes.shape[0]) == 0:
         # No objects: every anchor is a negative and nothing regresses.
-        zeros = lucid.zeros((n,), device=dev).long()
-        return zeros, zeros
-
-    matched = matcher(box_iou(gt_boxes, anchors))
-    labels = lucid.where(
-        matched >= 0,
-        lucid.ones_like(matched),
-        lucid.where(
-            matched == Matcher.BETWEEN_THRESHOLDS,
-            lucid.full_like(matched, -1),
-            lucid.zeros_like(matched),
-        ),
-    )
+        matched = lucid.zeros((n,), device=dev).long()
+        labels = lucid.zeros((n,), device=dev).long()
+    else:
+        matched = matcher(box_iou(gt_boxes, anchors))
+        labels = lucid.where(
+            matched >= 0,
+            lucid.ones_like(matched),
+            lucid.where(
+                matched == Matcher.BETWEEN_THRESHOLDS,
+                lucid.full_like(matched, -1),
+                lucid.zeros_like(matched),
+            ),
+        )
     if ignore_cross_boundary:
         iH, iW = image_size
         inside = (
@@ -1694,6 +1593,19 @@ def rpn_loss(
     return obj, reg
 
 
+def _label_proposals(
+    props: Tensor, gt_boxes: Tensor, gt_labels: Tensor, matcher: Matcher
+) -> tuple[Tensor, Tensor]:
+    """Matched ground-truth index and class id (0 = background) per proposal."""
+    if int(gt_boxes.shape[0]) == 0:
+        zeros = lucid.zeros((int(props.shape[0]),), device=props.device.type).long()
+        return zeros, zeros
+    matched = matcher(box_iou(gt_boxes, props))
+    clamped = matched.clip(min=0).long()
+    labels = gt_labels[clamped]
+    return clamped, lucid.where(matched >= 0, labels, lucid.zeros_like(labels))
+
+
 def select_training_samples(
     proposals: list[Tensor],
     targets: list[dict[str, Tensor]],
@@ -1706,7 +1618,8 @@ def select_training_samples(
     Ground-truth boxes are appended to the proposal set first, as the
     reference does: early in training the RPN proposes nothing useful, and a
     minibatch with no positives teaches the box head only what background
-    looks like.
+    looks like.  An image without objects is sampled like any other, all
+    of it as background, with zero regression targets and matched indices.
 
     Args:
         proposals: Per-image proposal tensors, each ``(P, 4)`` xyxy.
@@ -1766,19 +1679,8 @@ def select_training_samples(
         if int(gt_boxes.shape[0]) > 0:
             props = lucid.cat([props, gt_boxes], dim=0)
 
-        n = int(props.shape[0])
-        if int(gt_boxes.shape[0]) == 0 or n == 0:
-            out_props.append(props)
-            out_labels.append(lucid.zeros((n,), device=dev).long())
-            out_reg.append(props.new_zeros(n, 4))
-            out_matched.append(lucid.zeros((n,), device=dev).long())
-            continue
-
-        matched = matcher(box_iou(gt_boxes, props))
-        clamped = matched.clip(min=0).long()
-        fg = matched >= 0
-        labels = lucid.where(fg, gt_labels[clamped], lucid.zeros_like(gt_labels[clamped]))
-        binary = lucid.where(fg, lucid.ones_like(labels), lucid.zeros_like(labels))
+        clamped, labels = _label_proposals(props, gt_boxes, gt_labels, matcher)
+        binary = lucid.where(labels > 0, lucid.ones_like(labels), lucid.zeros_like(labels))
 
         pos, neg = sampler(binary)
         keep = lucid.tensor(
@@ -1788,7 +1690,11 @@ def select_training_samples(
         props_k = props[keep]
         out_props.append(props_k)
         out_labels.append(labels[keep])
-        out_reg.append(encode_boxes(gt_boxes[clamped[keep]], props_k, bbox_reg_weights))
+        out_reg.append(
+            encode_boxes(gt_boxes[clamped[keep]], props_k, bbox_reg_weights)
+            if int(gt_boxes.shape[0]) > 0
+            else props_k.new_zeros(int(keep.shape[0]), 4)
+        )
         out_matched.append(clamped[keep])
 
     return out_props, out_labels, out_reg, out_matched

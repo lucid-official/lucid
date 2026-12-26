@@ -12,7 +12,7 @@ import pytest
 import lucid
 from lucid._tensor.tensor import Tensor
 from lucid.models import create_model
-from lucid.models._utils import _detection
+from lucid.models._utils import _sampler
 from lucid.models.vision.mask2former import _model as m2f
 from lucid.models.vision.efficientdet._model import EfficientDetForObjectDetection
 from lucid.models.vision.yolo._v2 import YOLOV2Config, YOLOV2ForObjectDetection
@@ -167,7 +167,7 @@ _REPEATED = [
 
 def _fix_random_sampling(monkeypatch: pytest.MonkeyPatch) -> None:
     """Draw the same for every image: RoI/anchor minibatches and mask points."""
-    monkeypatch.setattr(_detection, "_sample_without_replacement", lambda pool, k: pool[:k])
+    monkeypatch.setattr(_sampler, "_sample_without_replacement", lambda pool, k: pool[:k])
     points = lucid.rand(64, 2)
     monkeypatch.setattr(m2f, "sample_point_coords", lambda n, **_: points)
     monkeypatch.setattr(

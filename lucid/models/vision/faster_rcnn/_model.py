@@ -321,11 +321,17 @@ class FasterRCNNForObjectDetection(ObjectDetectionModel):
 
         Mirrors the reference ``filter_proposals``: per-level top-k pre-NMS
         selection, decode, clip, small-box removal, score threshold, then
-        per-level (class-offset) NMS and a post-NMS top-k.
+        per-level (class-offset) NMS and a post-NMS top-k.  Both top-k
+        sizes follow ``self.training``.
         """
         B = int(logits[0].shape[0])
         cfg = self._cfg
         dev = logits[0].device.type
+        pre_nms_top_n, post_nms_top_n = (
+            (cfg.rpn_pre_nms_top_n_train, cfg.rpn_post_nms_top_n_train)
+            if self.training
+            else (cfg.rpn_pre_nms_top_n, cfg.rpn_post_nms_top_n)
+        )
 
         per_level_scores, per_level_deltas = flatten_rpn_outputs(logits, deltas)
 
@@ -339,7 +345,7 @@ class FasterRCNNForObjectDetection(ObjectDetectionModel):
                 dl_b = per_level_deltas[lvl][b]  # (N_l, 4)
                 anc = anchors[lvl]  # (N_l, 4)
 
-                K = min(cfg.rpn_pre_nms_top_n, int(sc_b.shape[0]))
+                K = min(pre_nms_top_n, int(sc_b.shape[0]))
                 top_idx = lucid.argsort(-sc_b)[:K]
                 sc_t = sc_b[top_idx]
                 dl_t = dl_b[top_idx]
@@ -383,7 +389,7 @@ class FasterRCNNForObjectDetection(ObjectDetectionModel):
                 lvls_b = lvls_b[m_t]
 
             keep = batched_nms(boxes_b, scores_b, lvls_b, cfg.rpn_nms_thresh)
-            keep = keep[: cfg.rpn_post_nms_top_n]
+            keep = keep[:post_nms_top_n]
             proposals.append(boxes_b[keep])
 
         return proposals

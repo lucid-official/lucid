@@ -421,6 +421,8 @@ class TestFasterRCNNTraining:
                 backbone_layers=(1, 1, 1, 1),
                 rpn_pre_nms_top_n=100,
                 rpn_post_nms_top_n=50,
+                rpn_pre_nms_top_n_train=100,
+                rpn_post_nms_top_n_train=50,
             )
         )
 
@@ -930,6 +932,8 @@ class TestMaskRCNNTraining:
                 backbone_layers=(1, 1, 1, 1),
                 rpn_pre_nms_top_n=80,
                 rpn_post_nms_top_n=40,
+                rpn_pre_nms_top_n_train=80,
+                rpn_post_nms_top_n_train=40,
                 rpn_batch_size_per_image=64,
                 roi_batch_size_per_image=32,
             )

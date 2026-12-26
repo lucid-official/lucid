@@ -1,6 +1,6 @@
 """Faster R-CNN configuration (Ren et al., 2015)."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import ClassVar
 
 from lucid.models._base import ModelConfig
@@ -81,8 +81,13 @@ class FasterRCNNConfig(ModelConfig):
         -- RPN hyper-parameters --
         rpn_anchor_sizes:    One anchor scale per FPN level (5 levels).
         rpn_anchor_ratios:   Aspect ratios for anchor generation.
-        rpn_pre_nms_top_n:   Proposals kept per level before NMS (test 1000).
-        rpn_post_nms_top_n:  Proposals kept per image after NMS (test 1000).
+        rpn_pre_nms_top_n:   Proposals kept per level before NMS in
+                             inference (``eval()`` mode).
+        rpn_post_nms_top_n:  Proposals kept per image after NMS in
+                             inference.
+        rpn_pre_nms_top_n_train:  The same before NMS while the model is in
+                             training mode (2000).
+        rpn_post_nms_top_n_train: The same after NMS while training (2000).
         rpn_nms_thresh:      RPN NMS IoU threshold.
         rpn_min_size:        Minimum proposal side length (pixels).
         rpn_score_thresh:    Minimum RPN objectness score.
@@ -143,6 +148,10 @@ class FasterRCNNConfig(ModelConfig):
     rpn_anchor_ratios: tuple[float, ...] = (0.5, 1.0, 2.0)
     rpn_pre_nms_top_n: int = 1000
     rpn_post_nms_top_n: int = 1000
+    # A training step keeps more proposals, as in the reference.  Keyword-only,
+    # so the positions of the other fields do not move.
+    rpn_pre_nms_top_n_train: int = field(default=2000, kw_only=True)
+    rpn_post_nms_top_n_train: int = field(default=2000, kw_only=True)
     rpn_nms_thresh: float = 0.7
     rpn_min_size: float = 1e-3
     rpn_score_thresh: float = 0.0
