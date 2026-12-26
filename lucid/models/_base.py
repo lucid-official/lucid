@@ -11,7 +11,12 @@ from typing import ClassVar, Final, Self, override
 
 import lucid as _lucid
 import lucid.nn as nn
-from lucid.models._checkpoint import Checkpoint, load_registered, replaced_config
+from lucid.models._checkpoint import (
+    Checkpoint,
+    load_registered,
+    replaced_config,
+    unknown_source,
+)
 from lucid.models._embeddings import (
     VocabSized,
     resized_embedding,
@@ -399,7 +404,8 @@ class PretrainedModel(nn.Module):
     ) -> Self:
         r"""Load a model from a registered name or a local directory.
 
-        Two modes are supported:
+        Two modes are supported, and an existing directory wins over a
+        registered name spelt the same:
 
         1. **Registered name** (``"resnet_50"`` / ``"resnet-50"``) —
            looked up in the global registry; the factory is invoked with
@@ -462,29 +468,29 @@ class PretrainedModel(nn.Module):
         """
         from lucid.models._registry import is_model, model_entrypoint
 
-        if is_model(name_or_path):
-            model = load_registered(
-                model_entrypoint(name_or_path),
-                name_or_path,
+        path = Path(name_or_path)
+        if path.is_dir():
+            return Checkpoint.open(path).load_into(
+                cls,
                 config_overrides,
                 strict=strict,
                 ignore_mismatched_sizes=ignore_mismatched_sizes,
             )
-            if not isinstance(model, cls):
-                raise TypeError(
-                    f"Factory {name_or_path!r} produced "
-                    f"{type(model).__name__}, not a subclass of {cls.__name__}"
-                )
-            return model
-
-        path = Path(name_or_path)
-        if not path.is_dir():
-            raise ValueError(
-                f"{name_or_path!r} is neither a registered model name nor an existing directory"
-            )
-        return Checkpoint.open(path).load_into(
-            cls, config_overrides, strict=strict, ignore_mismatched_sizes=ignore_mismatched_sizes
+        if not is_model(name_or_path):
+            raise unknown_source(name_or_path)
+        model = load_registered(
+            model_entrypoint(name_or_path),
+            name_or_path,
+            config_overrides,
+            strict=strict,
+            ignore_mismatched_sizes=ignore_mismatched_sizes,
         )
+        if not isinstance(model, cls):
+            raise TypeError(
+                f"Factory {name_or_path!r} produced "
+                f"{type(model).__name__}, not a subclass of {cls.__name__}"
+            )
+        return model
 
     def save_pretrained(self, path: str, *, safe_serialization: bool = False) -> None:
         r"""Write ``config.json`` and weights to ``path``.

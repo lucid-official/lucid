@@ -75,3 +75,35 @@ def test_an_interrupted_save_keeps_the_weights_it_had(
     assert sorted(p.name for p in tmp_path.iterdir()) == sorted(["config.json", kept])
     assert (tmp_path / "config.json").read_text() == config
     assert _weights(LeNetForImageClassification.from_pretrained(str(tmp_path))) == _weights(first)
+
+
+@pytest.mark.parametrize("load", _LOADERS.values(), ids=_LOADERS)
+def test_a_directory_beats_a_registered_name(
+    load: Loader, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    saved = _model(0)
+    saved.save_pretrained(str(tmp_path / "lenet_5_cls"))
+    monkeypatch.chdir(tmp_path)
+
+    loaded = load("lenet_5_cls")
+
+    assert isinstance(loaded, PretrainedModel)
+    assert _weights(loaded) == _weights(saved)
+    assert loaded.name_or_path == "lenet_5_cls"
+
+
+@pytest.mark.parametrize(
+    "load", [*_LOADERS.values(), AutoConfig.from_pretrained], ids=[*_LOADERS, "AutoConfig"]
+)
+def test_a_missing_directory_is_not_called_an_unknown_model(load: Loader, tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="is not an existing directory") as caught:
+        load(str(tmp_path / "nowhere"))
+    assert "Unknown model" not in str(caught.value)
+
+
+@pytest.mark.parametrize(
+    "load", [*_LOADERS.values(), AutoConfig.from_pretrained], ids=[*_LOADERS, "AutoConfig"]
+)
+def test_an_unknown_name_is_still_an_unknown_model(load: Loader) -> None:
+    with pytest.raises(ValueError, match="Unknown model 'lenet_55_cls'. Did you mean"):
+        load("lenet_55_cls")

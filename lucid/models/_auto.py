@@ -13,7 +13,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import ClassVar, TYPE_CHECKING
 
-from lucid.models._checkpoint import Checkpoint, load_registered
+from lucid.models._checkpoint import Checkpoint, load_registered, unknown_source
 
 if TYPE_CHECKING:
     from lucid.models._base import ModelConfig, PretrainedModel
@@ -141,9 +141,7 @@ class _BaseAutoClass:
             )
 
         if not is_model(name_or_path):
-            from lucid.models._registry import _unknown_model_message, _REGISTRY
-
-            raise ValueError(_unknown_model_message(name_or_path, list(_REGISTRY.keys())))
+            raise unknown_source(name_or_path)
 
         entry = _registry_lookup(name_or_path, task=cls._task)
         return load_registered(
@@ -323,9 +321,7 @@ class AutoConfig:
             return _load_config_from_directory(path)
 
         if not is_model(name_or_path):
-            from lucid.models._registry import _unknown_model_message
-
-            raise ValueError(_unknown_model_message(name_or_path, list(_REGISTRY.keys())))
+            raise unknown_source(name_or_path)
 
         # Fast path: default_config pre-registered, no model instantiation.
         entry = _REGISTRY.get(_normalize(name_or_path))

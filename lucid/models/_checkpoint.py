@@ -9,6 +9,7 @@ wrong class reads as a sentence rather than as hundreds of lines.
 """
 
 import json
+import os
 import warnings
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, is_dataclass, replace
@@ -51,6 +52,31 @@ def replaced_config(config: ModelConfig, **changes: object) -> ModelConfig:
     if not is_dataclass(config) or isinstance(config, type):
         raise TypeError(f"{type(config).__name__} must be a dataclass instance")
     return replace(config, **changes)
+
+
+def unknown_source(name_or_path: str) -> ValueError:
+    """The error for a string that is neither a registered name nor an existing directory.
+
+    Shared by every ``from_pretrained``: each looks for a directory first, then for a
+    registered name, so this is what is left.
+
+    Parameters
+    ----------
+    name_or_path : str
+        What the caller passed.
+
+    Returns
+    -------
+    ValueError
+        To raise.  A string written as a path is reported as a missing directory; any other
+        as an unknown model, with the nearest registered names.
+    """
+    from lucid.models._registry import _REGISTRY, _unknown_model_message
+
+    if os.sep in name_or_path or name_or_path.startswith(("~", ".")):
+        return ValueError(f"{name_or_path!r} is not an existing directory")
+    message = _unknown_model_message(name_or_path, list(_REGISTRY))
+    return ValueError(f"{message} It is not an existing directory either.")
 
 
 @dataclass(frozen=True)
