@@ -241,7 +241,7 @@ class TestMerging:
                 n_frequency=5, random_loc_seed=3, target_modules=["0"], init_weights=False
             ),
         )
-        peft.set_adapter(["default", "b"])
+        peft.base_model.set_adapter(["default", "b"])
         layer = peft.base_model.model[0]
         x = lucid.randn(4, 6)
         with lucid.no_grad():

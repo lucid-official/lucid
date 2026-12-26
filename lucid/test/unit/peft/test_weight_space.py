@@ -574,7 +574,7 @@ class TestParameterTargets:
         assert _same(peft(x), first)  # added, not active: the first adapter still answers
         peft.set_adapter("other")
         assert not _same(peft(x), first)
-        peft.set_adapter(["default", "other"])
+        peft.base_model.set_adapter(["default", "other"])
         both = peft(x)
         assert not _same(both, first)
         peft.delete_adapter("other")

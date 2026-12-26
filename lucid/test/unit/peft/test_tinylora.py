@@ -299,7 +299,7 @@ class TestMultipleAdapters:
 
     def test_two_active_adapters_merge_to_the_adapted_output(self) -> None:
         peft, x = self._two()
-        peft.set_adapter(["a", "b"])
+        peft.base_model.set_adapter(["a", "b"])
         with lucid.no_grad():
             both = peft(x)
             peft.base_model.merge_adapter()

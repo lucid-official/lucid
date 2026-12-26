@@ -266,13 +266,13 @@ class TestMultipleAdapters:
 
     def test_two_active_adapters_add_and_merge_to_the_same_output(self) -> None:
         peft, x = self._two()
-        peft.set_adapter(["a", "b"])
+        peft.base_model.set_adapter(["a", "b"])
         with lucid.no_grad():
             both = peft(x)
             peft.set_adapter("a")
             only_a = peft(x)
             assert not _same(both, only_a)
-            peft.set_adapter(["a", "b"])
+            peft.base_model.set_adapter(["a", "b"])
             peft.base_model.merge_adapter()
             assert _span(peft(x), both) < 1e-5
 

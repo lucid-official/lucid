@@ -228,7 +228,7 @@ class TestSeveralAdapters:
         )
         peft = get_peft_model(net, config)
         peft.add_adapter("b", config)
-        peft.set_adapter(["default", "b"])
+        peft.base_model.set_adapter(["default", "b"])
         return peft, lucid.randn(5, 4)
 
     def test_the_adapters_turn_the_output_in_the_order_listed(self) -> None:
@@ -242,7 +242,7 @@ class TestSeveralAdapters:
             assert span(peft(x), listed) <= _TOLERANCE * magnitude(listed)
             # Not vacuous: the two blocks do not commute.
             assert span(listed, reverse) > 1e-3 * magnitude(listed)
-            peft.set_adapter(["b", "default"])
+            peft.base_model.set_adapter(["b", "default"])
             assert span(peft(x), reverse) <= _TOLERANCE * magnitude(reverse)
 
 

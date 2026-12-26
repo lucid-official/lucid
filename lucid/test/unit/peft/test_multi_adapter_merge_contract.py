@@ -124,9 +124,9 @@ def test_a_method_that_cannot_hold_several_says_where(
     model.add_adapter("b", second)
     if stage == "activate":
         with pytest.raises(error, match=reason):
-            model.set_adapter(list(_ORDERS[0]))
+            model.base_model.set_adapter(list(_ORDERS[0]))
         return
-    model.set_adapter(list(_ORDERS[0]))
+    model.base_model.set_adapter(list(_ORDERS[0]))
     if stage == "forward":
         with pytest.raises(error, match=reason):
             recipe.call(model, lucid.float32, device)
@@ -148,7 +148,7 @@ def test_merged_several_adapters_are_the_adapted_model(
     weights = [p.detach().clone() for p in own]
     perturb_adapter(model, "default", seed=5)
     perturb_adapter(model, "b", seed=9)
-    model.set_adapter(list(order))
+    model.base_model.set_adapter(list(order))
     model.eval()
     with lucid.no_grad():
         out = recipe.call(model, lucid.float32, device)
@@ -180,7 +180,7 @@ class TestOrthogonalComposition:
         lucid.manual_seed(0)
         model = get_peft_model(nn.Sequential(nn.Linear(8, 8)).to(device), config())
         model.add_adapter("b", config())
-        model.set_adapter(["default", "b"])
+        model.base_model.set_adapter(["default", "b"])
         return model, lucid.randn(5, 8, device=device)
 
     def test_two_oft_adapters_merge_to_what_the_forward_computes(self, device: str) -> None:
@@ -201,7 +201,7 @@ class TestOrthogonalComposition:
             assert span(model(x), expected) <= _TOLERANCE * magnitude(expected)
             # The guard is not vacuous: the other order is a different function.
             assert span(expected, reverse) > 1e-3 * magnitude(expected)
-            model.set_adapter(["b", "default"])
+            model.base_model.set_adapter(["b", "default"])
             assert span(model(x), reverse) <= _TOLERANCE * magnitude(reverse)
 
 
@@ -224,7 +224,7 @@ def test_two_adapters_of_a_convolution_merge_to_the_adapted_forward(
     model.add_adapter("b", _CONV_CONFIGS[method]())
     perturb_adapter(model, "default", seed=5)
     perturb_adapter(model, "b", seed=9)
-    model.set_adapter(list(order))
+    model.base_model.set_adapter(list(order))
     x = lucid.randn(2, 4, 6, 6, device=device)
     with lucid.no_grad():
         out = model(x)
@@ -262,7 +262,7 @@ def _prepared(
     recipe, own, model = _two(peft_type, device, scratch)
     perturb_adapter(model, "default", seed=5)
     perturb_adapter(model, "b", seed=9)
-    model.set_adapter(list(order))
+    model.base_model.set_adapter(list(order))
     model.eval()
     return recipe, own, model
 
@@ -293,9 +293,9 @@ def test_merging_some_of_the_active_adapters_does_not_change_the_function(
     with lucid.no_grad():
         out = recipe.call(model, lucid.float32, device)
         tolerance = _TOLERANCE * magnitude(out)
-        model.set_adapter([folded])
+        model.base_model.set_adapter([folded])
         without_rest = recipe.call(model, lucid.float32, device)
-        model.set_adapter(list(order))
+        model.base_model.set_adapter(list(order))
         # Not vacuous: dropping the adapter that stays unmerged is a far bigger change.
         assert span(without_rest, out) > 1e3 * tolerance
 
@@ -362,9 +362,9 @@ def test_merge_and_unload_may_name_any_part_of_the_active_adapters(
     recipe, _, model = _prepared(peft_type, order, device, tmp_path)
     name = order[first]
     with lucid.no_grad():
-        model.set_adapter([name])
+        model.base_model.set_adapter([name])
         alone = recipe.call(model, lucid.float32, device)
-        model.set_adapter(list(order))
+        model.base_model.set_adapter(list(order))
         plain = model.merge_and_unload(adapter_names=[name])
         assert not any(isinstance(m, _BaseTunerLayer) for m in plain.modules())
         out = recipe.call(plain, lucid.float32, device)
@@ -394,7 +394,7 @@ def test_a_dora_adapter_that_stays_unmerged_blocks_the_merge_of_the_others(
     model.add_adapter("b", config(is_dora["b"]))
     perturb_adapter(model, "default", seed=5)
     perturb_adapter(model, "b", seed=9)
-    model.set_adapter(list(order))
+    model.base_model.set_adapter(list(order))
     model.eval()
     weights = [p.detach().clone() for p in own]
     x = lucid.randn(3, 6, device=device)
@@ -469,7 +469,7 @@ def test_a_variant_that_may_not_commute_applies_in_order_and_one_that_does_not(
     model.add_adapter("b", second_config())
     perturb_adapter(model, "default", seed=5)
     perturb_adapter(model, "b", seed=9)
-    model.set_adapter(list(order))
+    model.base_model.set_adapter(list(order))
     model.eval()
     weights = [p.detach().clone() for p in own]
     x = lucid.randn(3, 6, device=device)
@@ -499,7 +499,7 @@ def test_an_adapter_of_ln_tuning_runs_whether_or_not_another_is_merged(
     model.add_adapter("b", LNTuningConfig(target_modules=["0", "2"]))
     perturb_adapter(model, "default", seed=5)
     perturb_adapter(model, "b", seed=9)
-    model.set_adapter(["default"])
+    model.base_model.set_adapter(["default"])
     model.eval()
     weights = [p.detach().clone() for p in own]
     with lucid.no_grad():
@@ -522,7 +522,7 @@ def test_ln_tuning_refuses_to_fold_an_active_adapter_while_another_is_active(
     model.add_adapter("b", LNTuningConfig(target_modules=["0", "2"]))
     perturb_adapter(model, "default", seed=5)
     perturb_adapter(model, "b", seed=9)
-    model.set_adapter(["default", "b"])
+    model.base_model.set_adapter(["default", "b"])
     model.eval()
     weights = [p.detach().clone() for p in own]
     with lucid.no_grad():
@@ -551,12 +551,12 @@ def test_merging_an_inactive_adapter_adds_it_to_the_active_ones(
     model.eval()
     weights = [p.detach().clone() for p in own]
     with lucid.no_grad():
-        model.set_adapter(["default", "b"])
+        model.base_model.set_adapter(["default", "b"])
         both = recipe.call(model, lucid.float32, device)
-        model.set_adapter(["b"])
+        model.base_model.set_adapter(["b"])
         only_b = recipe.call(model, lucid.float32, device)
         assert span(both, only_b) > 1e3 * _TOLERANCE * magnitude(both)
-        model.set_adapter(["default"])
+        model.base_model.set_adapter(["default"])
         model.base_model.merge_adapter(adapter_names=["b"])
         assert all(layer.merged_adapters == ["b"] for layer in _layers(model))
         merged = recipe.call(model, lucid.float32, device)
@@ -627,7 +627,7 @@ def test_a_layer_of_every_kind_goes_on_applying_the_adapters_it_did_not_fold(
     model.add_adapter("b", make_config())
     perturb_adapter(model, "default", seed=5)
     perturb_adapter(model, "b", seed=9)
-    model.set_adapter(list(order))
+    model.base_model.set_adapter(list(order))
     model.eval()
     x = make_input().to(device)
     with lucid.no_grad():

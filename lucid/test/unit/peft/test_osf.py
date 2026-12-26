@@ -175,7 +175,7 @@ class TestUpdate:
         config = OSFConfig(effective_rank=2, init_weights=False, target_modules=["0"])
         peft = get_peft_model(net, config)
         peft.add_adapter("b", config)
-        peft.set_adapter(["default", "b"])
+        peft.base_model.set_adapter(["default", "b"])
         layer = peft.base_model.model[0]
         x = lucid.randn(4, 8)
         weight = layer.base_layer.weight
