@@ -17,6 +17,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- boxes from a half-precision detector are no longer rounded to the model dtype, which moved them by up to about 10 px in bfloat16 for YOLOv3 and YOLOv4 (LCD-1264).
+
+- Faster and Mask R-CNN no longer round proposals to bfloat16 before NMS and RoIAlign (LCD-1261).
+
+- CvT's last LayerNorm now transfers between the classifier and the backbone checkpoint (LCD-1260).
+
 - a compiled function no longer reuses a program traced under `autocast("cpu")` for a call under `autocast("metal")` of the same dtype, or the reverse (LCD-1259).
 
 - a compiled function retraces after the default dtype or default device changes, so a factory in the forward that names neither follows the new default (LCD-1259).
@@ -856,14 +862,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Per-class suppression of detections keeps classes apart when a box has negative coordinates; before, such a box could remove one of another class. (LCD-1219)
 
-- return float32 boxes from half detectors
-
-- keep R-CNN proposals in float32
-
-- transfer CvT's last norm between its two classes
-
-- keep a half detection loss in half whatever its targets hold (LCD-1264)
-
 ### Added
 
 - `lucid-audit --rules` runs the audit of the rule registry (LCD-841).
@@ -1137,6 +1135,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The zoo's accept-side config guard (`test_the_zoo_matrix_shrunken_config_is_not_refused`) replays the compile-matrix shrink over every registered default in every domain, not only vision (LCD-1113).
 
 ### Changed
+
+- **Behaviour change:** detection models in float16 or bfloat16 return `pred_boxes`, `proposals` and postprocessed `boxes` in float32 (LCD-1264).
 
 - **Behaviour change:** `extended_attention_mask` returns `-inf` at masked positions, not `-1e4`, and a row whose mask keeps nothing attends as if it had no mask. A float mask counts as "keep" above 0.5 (LCD-1251).
 
@@ -1461,7 +1461,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The backward of `linalg.eig` and `eigvals` forms its complex products with one `matmul` each instead of four real products. The whole backward is 6–22% faster on the CPU (n = 2: 332 → 258 µs, n = 64: 1833 → 1725 µs) and 5–12% on Metal (LCD-1079).
 - The gamma-family `kl_divergence` rules live in a module of their own, `lucid/distributions/_stirling_kl.py`. (LCD-1194)
 - The engine no longer binds `transpose`, nor `compile_fused_training_step`, `OptimizerSpec`, `OptimizerKind`, `use_manual_vjp`, `use_manual_vjp_require` and `use_manual_vjp_debug` under `compile`. Nothing in Lucid called them, and the Python API is unchanged. (LCD-1189)
-
 ---
 
 ## [3.16.4] — 2026-11-07
