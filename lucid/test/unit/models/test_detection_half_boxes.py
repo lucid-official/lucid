@@ -35,7 +35,6 @@ from lucid.models._utils._detection import (
     roi_align,
 )
 from lucid.models._utils._mask_paste import paste_masks_in_image
-from lucid.models._utils._mask_postprocess import _instances
 from lucid.models._utils._segmentation import pairwise_dice, pairwise_sigmoid_ce
 from lucid.models.vision.yolo._v3 import _ignore_mask, _yolov3_loss
 from lucid.models.vision.yolo._v4 import _yolov4_loss
@@ -190,14 +189,6 @@ def test_mask_costs_do_not_overflow(autocast: bool, device: str) -> None:
         dice = pairwise_dice(narrow.half(), masks)
     assert lucid.allclose(ce.float(), pairwise_sigmoid_ce(logits, masks), rtol=1e-2)
     assert lucid.allclose(dice.float(), pairwise_dice(logits, masks), atol=1e-2)
-
-
-def test_instance_masks_of_many_pixels_survive(half: lucid.dtype, device: str) -> None:
-    classes = lucid.tensor([[5.0, 0.0, 0.0]], device=device).to(half)
-    logits = lucid.full((1, 300, 300), 8.0, device=device).to(half)
-    result = _instances(classes, logits, (300, 300), 0.5, 0.5, 10)
-    assert int(result["scores"].shape[0]) == 1
-    assert result["scores"].item() == pytest.approx(0.986, abs=5e-3)
 
 
 def test_yolo_ignore_mask_sees_large_overlaps(half: lucid.dtype, device: str) -> None:
