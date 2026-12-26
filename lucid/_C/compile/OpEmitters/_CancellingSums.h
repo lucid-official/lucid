@@ -30,12 +30,11 @@
 // op that only moves values and merges two nodes that compute the same thing
 // before it simplifies (LCD-1038).  ``note_value``, called by ``emit_node`` after
 // every node, numbers each result: a moves-only op's output has the value of its
-// input (and carries its records), and a pure op's output has the value of the
+// input (and carries its records), and any other output has the value of the
 // first node with the same name, attributes, input values, dtype and shape.
-// That is one hash lookup a node, with no walk over the graph.  An op that is
-// not listed as pure (random draws, dropout, anything with state) is never
-// merged.  Two values taken for equal that are not (a permutation and its
-// operand) cost one value-neutral commit, never a wrong answer.
+// That is one hash lookup a node, with no walk over the graph.  Two values taken
+// for equal that are not (a permutation and its operand, two random draws) cost
+// one value-neutral commit, never a wrong answer, so no op needs to be listed.
 //
 // A constant is told from another constant by kind, not by value: any ``full``
 // splat marked in _SignedZero.h counts.  ``(x + C1) - C2`` with C1 != C2 is not
@@ -54,8 +53,6 @@
 
 #include <algorithm>
 #include <string>
-#include <string_view>
-#include <unordered_set>
 #include <variant>
 #include <vector>
 
@@ -86,10 +83,8 @@ struct RoundingCommit {
 
 // ``x`` itself, as a value no later rewrite can see through.  A complex value
 // is committed lane by lane: the simplifier cancels complex pairs too, and the
-// launder's ``abs`` / ``min`` are real ops.  A half value is also rounded here:
-// a fused half chain keeps its intermediates in float32 and rounds once, where
-// eager rounded the sum before the subtraction read it (the int16 round trip of
-// ``commit_half_before_widen``, MpsDtype.h).
+// launder's ``abs`` / ``min`` are real ops.  A half value keeps the float32 width
+// it has inside a fused kernel: ``softplus`` and ``elu`` are more exact for it.
 inline MPSGraphTensor* commit_rounding(MPSGraph* g, MPSGraphTensor* x) {
     if (x.dataType == MPSDataTypeComplexFloat32) {
         MPSGraphTensor* re = [g realPartOfTensor:x name:nil];
@@ -98,8 +93,15 @@ inline MPSGraphTensor* commit_rounding(MPSGraph* g, MPSGraphTensor* x) {
                               imaginaryTensor:sub_pos_zero(g, im, zero_splat_like(g, im))
                                          name:nil];
     }
-    MPSGraphTensor* laundered = sub_pos_zero(g, x, zero_splat_like(g, x));
-    return commit_half_before_widen(g, laundered, MPSDataTypeFloat32);
+    return sub_pos_zero(g, x, zero_splat_like(g, x));
+}
+
+// A sum the user wrote, about to meet its own term.  A half sum is also rounded to
+// its dtype: a fused half chain keeps its intermediates in float32 and rounds
+// once, where eager rounded the sum before the subtraction read it (the int16
+// round trip of ``commit_half_before_widen``, MpsDtype.h).
+inline MPSGraphTensor* commit_user_sum(MPSGraph* g, MPSGraphTensor* x) {
+    return commit_half_before_widen(g, commit_rounding(g, x), MPSDataTypeFloat32);
 }
 
 namespace cancelling_sums_detail {
@@ -158,29 +160,6 @@ inline bool rounds(const OpNode& node) {
 // The table of first nodes, kept in the saved-state side table under an id no
 // trace value has.
 inline constexpr std::int64_t kValueTableId = -2;
-
-// Ops whose result is fixed by their inputs and attributes.  An allowlist: an op
-// that draws, keeps state or is unknown here is never taken for equal to another.
-inline bool is_pure(const std::string& name) {
-    static const std::unordered_set<std::string_view> kPure{
-        // fills
-        "arange", "full", "linspace", "ones", "zeros",
-        // elementwise
-        "abs", "add", "arccos", "arcsin", "arctan", "ceil", "clip", "cos", "cosh", "cube",
-        "cube_root", "div", "elu", "erf", "erfinv", "exp", "floor", "floordiv", "fmod", "gelu",
-        "gelu_exact", "hard_sigmoid", "hard_swish", "leaky_relu", "log", "log2", "log_softmax",
-        "maximum", "minimum", "mish", "mul", "neg", "nextafter", "pow", "pow_scalar", "reciprocal",
-        "relu", "relu6", "remainder", "round", "rpow_scalar", "rsqrt", "selu", "sigmoid", "sign",
-        "silu", "sin", "sinh", "softmax", "softplus", "sqrt", "square", "sub", "tan", "tanh",
-        "trunc",
-        // products, reductions, layers without state
-        "conv1d", "conv2d", "conv3d", "dot", "inner", "layer_norm", "linear", "matmul", "mean",
-        "outer", "prod", "rms_norm", "sum", "var",
-        // lanes and data movement that is not a plain move
-        "bitcast", "complex", "concatenate", "conj", "embedding", "gather", "imag", "masked_fill",
-        "real", "split", "split_at", "stack", "unbind", "view_as_complex", "view_as_real", "where"};
-    return kPure.count(name) != 0;
-}
 
 inline void append_raw(std::string& key, const void* data, std::size_t size) {
     key.append(static_cast<const char*>(data), size);
@@ -283,8 +262,8 @@ inline void record_additive(BuilderContext& ctx, const OpNode& node, Additive ki
 
 // Number the results of ``node``; ``emit_node`` calls it after every op.  The
 // output of a moves-only op takes the value of its input and the sum /
-// difference records with it, and the output of a pure op takes the value of the
-// first node that computed the same thing.
+// difference records with it, and any other output takes the value of the first
+// node that computed the same thing.
 inline void note_value(BuilderContext& ctx, const OpNode& node) {
     using namespace cancelling_sums_detail;
     if (is_complex_const(ctx, node)) {
@@ -306,8 +285,6 @@ inline void note_value(BuilderContext& ctx, const OpNode& node) {
                 ctx.stash_saved(out, slot, record);
         return;
     }
-    if (!is_pure(node.name))
-        return;
     const TensorId table{kValueTableId};
     for (std::size_t i = 0; i < node.outputs.size(); ++i) {
         const TensorId out = node.outputs[i].id;

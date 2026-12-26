@@ -122,9 +122,9 @@ public:
                                     [a_pos_zero, b_pos_zero, a_neg_zero, b_neg_zero,
                                      commit](MPSGraph* g, MPSGraphTensor* a, MPSGraphTensor* b) {
                                         if (commit.lhs)
-                                            a = commit_rounding(g, a);
+                                            a = commit_user_sum(g, a);
                                         if (commit.rhs)
-                                            b = commit_rounding(g, b);
+                                            b = commit_user_sum(g, b);
                                         if (b_pos_zero)
                                             return add_pos_zero(g, a, b);
                                         if (a_pos_zero)
@@ -156,9 +156,9 @@ public:
             [a_neg_zero, b_pos_zero, b_neg_zero, commit](MPSGraph* g, MPSGraphTensor* a,
                                                          MPSGraphTensor* b) {
                 if (commit.lhs)
-                    a = commit_rounding(g, a);
+                    a = commit_user_sum(g, a);
                 if (commit.rhs)
-                    b = commit_rounding(g, b);
+                    b = commit_user_sum(g, b);
                 if (b_neg_zero)
                     return add_pos_zero(g, a, zero_splat_like(g, b));
                 if (b_pos_zero)

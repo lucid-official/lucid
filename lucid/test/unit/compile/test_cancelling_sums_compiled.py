@@ -13,7 +13,9 @@ with eager bit for bit over 4096 float32 pairs spread across eight decades; befo
 the fix 1400 .. 4096 of them differed, by up to the whole error term.
 """
 
+import math
 import platform
+import struct
 import warnings
 from collections.abc import Callable
 
@@ -158,6 +160,10 @@ def _matmul_term(a: lucid.Tensor, b: lucid.Tensor) -> lucid.Tensor:
     return (a @ b + 1.0) - a @ b
 
 
+def _whole(a: lucid.Tensor) -> lucid.Tensor:
+    return a.clamp(-1e6, 1e6).to(lucid.int32).to(lucid.float32)
+
+
 _RECOMPUTED: dict[str, tuple[_Fn, int]] = {
     "dekker-two-products": (lambda a: (a * 4097.0) - ((a * 4097.0) - a), 1),
     "sum-of-three": (lambda a, b, c: ((a + b) + c) - (a + b), 3),
@@ -166,8 +172,11 @@ _RECOMPUTED: dict[str, tuple[_Fn, int]] = {
     "term-through-a-view": (lambda a, b: (a * 3.0 + b) - (a * 3.0).reshape(-1), 2),
     "exp-term": (lambda a: ((a * 1e-4).exp() + 1.0) - (a * 1e-4).exp(), 1),
     "constant-recomputed": (lambda a: (a + (a * 0.0 + 1e6)) - (a * 0.0 + 1e6), 1),
-    "matmul-term": (
-        _matmul_term,
+    "matmul-term": (_matmul_term, 2),
+    "cumsum-term": (lambda a, b: ((a * 1e-4).cumsum(0) + b) - (a * 1e-4).cumsum(0), 2),
+    "term-through-an-integer": (lambda a, b: (_whole(a) + b) - _whole(a), 2),
+    "argsort-term": (
+        lambda a, b: (a.argsort().to(lucid.float32) + b) - a.argsort().to(lucid.float32),
         2,
     ),
 }
@@ -247,19 +256,21 @@ def test_a_half_precision_sum_is_rounded_before_the_subtraction(
 # Kahan step is read by a subtraction of another value, and the ``a + b`` inside
 # the outer sum is not read by the term that cancels.  Of 4096 pairs, 529 / 888
 # (float16 / bfloat16) and 641 / 1025 still differ.
+@pytest.mark.skipif(
+    not _SIMPLIFIER_FOLDS, reason="what a fused half chain keeps was measured on macOS 27"
+)
 @pytest.mark.xfail(
     strict=True,
-    reason="LCD-1038: a fused half chain keeps a value nothing cancels against at float32",
+    reason="LCD-1272: a fused half chain keeps a value nothing cancels against at float32",
 )
 @pytest.mark.parametrize("dtype", [lucid.float16, lucid.bfloat16], ids=["float16", "bfloat16"])
 @pytest.mark.parametrize("name", ["kahan-step", "recomputed-sum"])
 def test_a_half_chain_is_not_yet_rounded_op_by_op(
     name: str, dtype: lucid.dtype, device_gpu_only: str
 ) -> None:
-    fn, arity = {
-        "kahan-step": (_kahan_step, 2),
-        "recomputed-sum": _RECOMPUTED["sum-of-three"],
-    }[name]
+    fn, arity = {"kahan-step": (_kahan_step, 2), "recomputed-sum": _RECOMPUTED["sum-of-three"]}[
+        name
+    ]
     assert _is_eager(fn, _half_operands(device_gpu_only, arity, dtype))
 
 
@@ -278,6 +289,27 @@ def test_an_ordinary_sum_is_not_committed(dtype: lucid.dtype, device_gpu_only: s
         return (a + b) + c
 
     assert not _is_eager(fn, _half_operands(device_gpu_only, 3, dtype))
+
+
+@pytest.mark.skipif(
+    not _SIMPLIFIER_FOLDS, reason="what a fused half chain keeps was measured on macOS 27"
+)
+@pytest.mark.parametrize("name", ["softplus", "elu"])
+def test_a_half_activation_keeps_its_wide_intermediate(name: str, device_gpu_only: str) -> None:
+    """``softplus`` and ``elu`` commit an inner ``1 + e^x`` that no user wrote.
+
+    It stays at the fused kernel's float32 width: over every finite float16 input the
+    result is the float32 one, rounded once.  Rounding the inner sum to half moved 2388
+    and 1616 of them (LCD-1038 review).
+    """
+    fn = getattr(nn.functional, name)
+    every = struct.unpack("<65536e", struct.pack("<65536H", *range(65536)))
+    x = lucid.tensor(
+        [v for v in every if math.isfinite(v)], dtype=lucid.float16, device=device_gpu_only
+    )
+    got = _compiled(fn, [x]).to(lucid.float32)
+    want = fn(x.to(lucid.float32)).to(lucid.float16).to(lucid.float32)
+    assert int((got != want).sum().item()) <= 4
 
 
 def _complex_operands(device: str) -> list[lucid.Tensor]:
