@@ -440,10 +440,11 @@ class _BaseTuner[C: _TargetedConfig = _TargetedConfig](_AdapterHost, ABC):
         model = self.model
         stored = self._prepare_config(config, model)
         self._check_new_adapter_config(stored)
-        if self._rewrites_base(stored):
-            self._refuse_beside_others(adapter_name)
         targets = self._plan_targets(model, stored)
         saved = _plan_modules_to_save(model, stored)
+        # After planning, so a layer that refuses the config says why in its own words.
+        if self._rewrites_base(stored):
+            self._refuse_beside_others(adapter_name)
         _warn_unused_patterns(stored, [target.full_name for target in targets])
         merged = _merged_layers(model, (target.key for target in targets))
         with _unmerged([layer for _, layer in merged]):

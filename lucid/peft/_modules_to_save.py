@@ -60,6 +60,8 @@ class ModulesToSaveWrapper(_ForwardsAttributes):
     def __init__(self, module_to_save: nn.Module, adapter_name: str) -> None:
         """Hold ``module_to_save`` and a trainable copy of it for ``adapter_name``."""
         super().__init__()
+        # In the original's mode, as the reference's is: a switch hands this mode to the copy.
+        self.training = module_to_save.training
         self.original_module = module_to_save
         self.modules_to_save: nn.ModuleDict[nn.Module] = nn.ModuleDict()
         self.update(adapter_name)

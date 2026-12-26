@@ -85,6 +85,13 @@ def test_switching_a_merged_model_unmerges_it_with_a_warning() -> None:
     assert lucid.allclose(peft.base_model.model[0].base_layer.weight, weight, atol=1e-6)
 
 
+def test_a_head_of_an_eval_model_stays_in_eval_mode_across_a_switch() -> None:
+    peft = get_peft_model(_net().eval(), _config())
+    peft.set_adapter("default")
+    wrapper = peft.base_model.model[2]
+    assert not wrapper.training and not wrapper.modules_to_save["default"].training
+
+
 def _twin(ref: ModuleType) -> Any:
     return ref.nn.Sequential(ref.nn.Linear(6, 5), ref.nn.ReLU(), ref.nn.Linear(5, 4))
 
@@ -108,3 +115,13 @@ def test_the_reference_unmerges_on_a_switch_with_the_same_warning(ref: ModuleTyp
     with pytest.warns(UserWarning, match="Unmerging the model first"):
         theirs.set_adapter("default")
     assert not theirs.base_model.model[0].merged
+
+
+@pytest.mark.parity
+def test_the_reference_keeps_that_head_in_eval_mode(ref: ModuleType) -> None:
+    library = adapter_library()
+    config = library.LoraConfig(r=2, target_modules=["0"], modules_to_save=["2"])
+    theirs = library.get_peft_model(_twin(ref).eval(), config)
+    theirs.set_adapter("default")
+    wrapper = theirs.base_model.model[2]
+    assert not wrapper.training and not wrapper.modules_to_save["default"].training

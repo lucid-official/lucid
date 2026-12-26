@@ -954,6 +954,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - warn of unused patterns; merge the named head copy
 
+- keep a saved head in the mode of the original
+
 ### Performance
 
 - Under `lucid.compile(..., dynamic=True)`, results of rank 5 and above no longer run a slice loop: `t * 2` on (2048, 4, 4, 4, 4) takes 1.1 ms instead of 14 ms on an M1 Pro. A small rank-5 result takes about 0.1 ms longer (LCD-1267).
