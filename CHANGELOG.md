@@ -25,7 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `linalg.ldl_factor`, `ldl_factor_ex` and `ldl_solve` accept `hermitian=True` for complex matrices (LCD-1131).
 
-- `lucid.peft` grows from 26 to 46 method types. New tuners: DeLoRA, GraLoRA, HiRA, GLoRA, DEFT, PEANuT, Uni-LoRA, PVeRA, TinyLoRA, Lily, RoAd, PSOFT, OSF, FRoD, BEFT, Super-Tuning, WaveFT, Cartridge (with its four utilities) and AdaMSS. SHADOW is listed but refused. Files written by the reference for these methods load (LCD-822 to LCD-826, LCD-828).
+- `lucid.peft` grows from 26 to 47 method types, PaCA included (LCD-1266). New tuners: DeLoRA, GraLoRA, HiRA, GLoRA, DEFT, PEANuT, Uni-LoRA, PVeRA, TinyLoRA, Lily, RoAd, PSOFT, OSF, FRoD, BEFT, Super-Tuning, WaveFT, Cartridge (with its four utilities) and AdaMSS. SHADOW is listed but refused. Files written by the reference for these methods load (LCD-822 to LCD-826, LCD-828).
 
 - Several PEFT methods can be stacked on one model: `get_peft_model(..., mixed=True)` returns a `PeftMixedModel`, with stackable layers for nine `Linear` tuner classes. Unsupported combinations (for example DoRA on a stacked layer) are refused before the model changes (LCD-964 to LCD-966).
 
@@ -229,7 +229,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Behaviour change:** `lerp` of two ends with different dtypes raises `DtypeMismatch` (a `RuntimeError`), as the reference does. An integer end beside a floating one raised `NotImplementedError`; two integer ends still do (LCD-1079).
 
-- **Behaviour change:** a tensor that requires grad raises `TypeError` where an op takes a plain number: activation slopes and thresholds, dropout probabilities, normalisation `eps` / `momentum`, loss margins, `linalg` norm orders and tolerances, `isclose` tolerances, the `histc` range, window shapes, `nn.init` arguments, `pad` values, `quantile`'s `q` and the like. The tensor used to be read as a number and its gradient dropped in silence. One that does not require grad is still read (LCD-1174)
+- **Behaviour change:** a tensor that requires grad raises `TypeError` where an op takes a plain number: activation slopes and thresholds, dropout probabilities, normalisation `eps` / `momentum`, loss margins, `linalg` norm orders and tolerances, `isclose` tolerances, the `histc` range, window shapes, `nn.init` arguments, `pad` values and the like. The tensor used to be read as a number and its gradient dropped in silence. One that does not require grad is still read (LCD-1174)
 
 - **Behaviour change:** `masked_fill` refuses a value tensor with dimensions, a value outside the range of the tensor's dtype (a number wrapped or became infinity before; `index_fill` judges a tensor value the same way) and a GPU value for a CPU tensor. `F.hardtanh_` with `min_val > max_val` fills `max_val` instead of raising (LCD-1174)
 
@@ -256,8 +256,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Behaviour change:** loss class weights must have the input's dtype, `ctc_loss` lengths must be integers, and `poisson_nll_loss` follows the reference's bool rules.
 
-- **Behaviour change:** `F.max_pool1d(..., return_indices=True)` and `nn.MaxPool1d(return_indices=True)` accept integer inputs and return int64 indices (they raised `NotImplementedError`) (LCD-1066).
-
 - **Behaviour change:** `F.grid_sample` and `F.affine_grid` refuse complex inputs; they silently used the real part (LCD-1066).
 
 - **Behaviour change:** losses (`l1_loss`, weighted `mse_loss`, `smooth_l1_loss` with `beta=0`, `poisson_nll_loss`, `gaussian_nll_loss` with a tensor `var`, triplet margin) accept complex pairs, as the reference does. Complex `mse_loss` without a weight and `smooth_l1_loss` with `beta > 0` now raise `NotImplementedError` instead of `TypeError` (LCD-667).
@@ -274,7 +272,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Behaviour change:** a complex operand raises `NotImplementedError` in `relu`, `relu6`, `leaky_relu`, `elu`, `celu`, `selu`, `mish`, `hardswish`, `hardsigmoid`, `rrelu`, `prelu`, `gelu`, `softplus`, `softmax`, `log_softmax`, `softmin`, `round`, `floor`, `ceil`, `trunc`, `sign` and `frac`, on both devices, as in the reference. Metal used to answer most of them (LCD-1150).
 
-- **Behaviour change:** a dilated max pool of an integer 1-D input without `return_indices` is refused, as the undilated one is (LCD-1164).
+- **Behaviour change:** `F.max_pool1d` and `nn.MaxPool1d` refuse an integer input unless `return_indices=True`, dilated or not (`NotImplementedError`), as the reference does (LCD-1066, LCD-1164).
 
 - **Behaviour change:** `nn.LogSigmoid` refuses bool and integer inputs, as `F.logsigmoid` does; it answered in float32. `F.logsigmoid` names itself in the refusal of a bool tensor (LCD-1176).
 
@@ -294,7 +292,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Behaviour change:** `linalg.solve`, `pinv(hermitian=True)`, `matrix_rank(hermitian=True)` and `lstsq` report a bad dtype with the reference's error class and check order (`DtypeMismatch` or `NotImplementedError`) (LCD-1105).
 
-- **Behaviour change:** `lucid.linalg.householder_product` of a wide input, more reflectors than columns or mismatched shapes raises `RuntimeError` (`ShapeMismatch`), not `ValueError` (LCD-1214).
+- **Behaviour change:** `lucid.linalg.householder_product` of a wide input, more reflectors than columns or mismatched shapes raises `ShapeMismatch` (a `RuntimeError` and a `ValueError`); a wide input or too many reflectors returned a result (LCD-1214).
 
 - **Behaviour change:** the order-0 norm (`lucid.linalg.norm` and `vector_norm` with `ord=0`, `pairwise_distance` and `dist` with `p=0`) now has a graph when `x` requires grad: `backward()` runs and leaves `x.grad` at `None` instead of raising (LCD-1215).
 
@@ -307,8 +305,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Behaviour change:** `linalg.inv` and `inv_ex` refuse an empty non-square matrix, `multi_dot` refuses operands of more than two dimensions, and `lu_solve` refuses unbatched pivots beside a batched factor on the adjoint path (LCD-1117).
 
 - **Behaviour change:** `linalg.solve_triangular`, `lu_solve` and `ldl_solve` need a right-hand side with at least two dimensions. For a vector `b`, pass `b.unsqueeze(-1)` and `squeeze(-1)` the result. `linalg.solve`, `solve_ex` and `lstsq` still take vectors (LCD-1083).
-
-- **Behaviour change:** `Poisson`, `Binomial`, `NegativeBinomial` and `Multinomial` built with `validate_args=False` score counts below the support as their formula does (finite), not `-inf` with a `nan` slope. With validation on the value is still refused (LCD-1214).
 
 - **Behaviour change:** `kl_divergence` of a Dirichlet of event size 1 against one of size K reads it as K equal components. It answered a negative KL, as the reference does (LCD-1051).
 
@@ -432,7 +428,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Behaviour change:** text generation with top-k or top-p sampling can no longer return a token the filter removed, which a random draw at either end of its range used to do (LCD-1223).
 
-- **Behaviour change:** a text sequence classifier built with `num_labels=1`, and an image classifier built with `num_classes=1`, is now a regression head. Its loss is the mean squared error between the output and one value per sample, taken in the logits' dtype. Before, the loss was softmax cross-entropy over one class, which is always zero, so nothing trained, and a label such as `2.7` raised `IndexError`. Pass one number per sample as `labels`; a binary classifier needs two output units (`num_labels=2`) and class indices. BERT's sequence classifier already did this. Heads with two or more units compute the same loss and gradient as before. (LCD-1216)
+- **Behaviour change:** a text sequence classifier built with `num_labels=1`, and an image classifier built with `num_classes=1`, is now a regression head. Its loss is the mean squared error between the output and one value per sample, taken in the logits' dtype. Before, the loss was softmax cross-entropy over one class, which is always zero, so nothing trained (BERT classifiers already used the squared error), and a label such as `2.7` raised `IndexError`. Pass one number per sample as `labels`; a binary classifier needs two output units (`num_labels=2`) and class indices. BERT's sequence classifier already did this. Heads with two or more units compute the same loss and gradient as before. (LCD-1216)
 
 - **Behaviour change:** DiT, MeanFlow and TVM drop class labels to the null token only in training mode. A loss computed after `model.eval()` now uses the labels you pass. To get an unconditional loss in eval mode, pass `labels=None`, or the null index `num_classes` for every sample. The random stream of a training step is unchanged; an eval-mode forward no longer draws the dropout numbers, so a seeded eval loss differs from before. (LCD-1217)
 
@@ -480,7 +476,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Under `lucid.compile`, a write that another alias of the same memory reads through its own graph runs eagerly; the compiled gradient was wrong (LCD-1269).
 
-- Complex `asin`, `acos` and `atan` are accurate over the whole plane on the CPU and Metal; `acos(-1e4)` in complex64 returned `-inf j`. Finite results now differ from the reference where the reference is inaccurate: `asin(100j)` is 5.298342j, not 5.298867j (LCD-1152).
+- Complex `asin`, `acos` and `atan` are accurate over the whole plane on the CPU and Metal; 3.16.4 refused them on the CPU, and `asin(-1e4)` was `inf j` on Metal. Finite results now differ from the reference where the reference is inaccurate: `asin(100j)` is 5.298342j, not 5.298867j (LCD-1152).
 
 - Complex `log2`, `sin`, `cos`, `tan`, `sinh`, `cosh`, `tanh`, `asin`, `acos`, `atan` and `pow` on Metal answer infinities, NaN and signed zeros as the CPU does, and `tan`, `tanh` and `log2` keep more digits. Most of them take 20 to 50 % longer on large arrays (LCD-1152).
 
