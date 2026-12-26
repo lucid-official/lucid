@@ -561,12 +561,18 @@ class _TaskCheckpoint(_Alignment):
         inside = f"{prefix}."
         stripped = {key.removeprefix(inside): key for key in state_dict if key.startswith(inside)}
         if prefix and _fit_better(model.state_dict(), stripped, state_dict):
-            head = tuple(key for key in state_dict if not key.startswith(inside))
+            outside = tuple(key for key in state_dict if not key.startswith(inside))
+
+            def head() -> Callable[[str], bool]:
+                # Without the class that saved it, every name beside the backbone counts.
+                named = outside if saved is None else _names(saved, config)
+                return frozenset(k for k in named if not k.startswith(inside)).__contains__
+
             return cls(
                 {name: state_dict[key] for name, key in stripped.items()},
                 saved_as=stripped,
-                left_out=head,
-                head_has=lambda: frozenset(head).__contains__,
+                left_out=outside,
+                head_has=head,
             )
         if saved is not None:
             return cls(state_dict, head_has=lambda: _names(saved, config).__contains__)

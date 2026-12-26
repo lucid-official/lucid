@@ -7,6 +7,7 @@ zoo matrix's shrink (H11: a config override on the family's own factory).
 
 import json
 import re
+import shutil
 import warnings
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -32,6 +33,23 @@ from lucid.test.unit.compile import _zoo_matrix as zoo
 
 #: Where the matrix's shrink leaves a model larger than a load test needs.
 _SMALLER: dict[str, dict[str, object]] = {
+    "genie": {
+        "num_codes": 32,
+        "code_dim": 8,
+        "dynamics_layers": 1,
+        "dynamics_dim": 32,
+        "dynamics_heads": 2,
+        **{
+            f"{stack}_{size}": value
+            for stack in (
+                "tokenizer_encoder",
+                "tokenizer_decoder",
+                "action_encoder",
+                "action_decoder",
+            )
+            for size, value in (("layers", 1), ("dim", 32), ("heads", 2))
+        },
+    },
     "rectified_flow": {
         "sample_size": 16,
         "channel_mult": (1, 2, 2),
@@ -63,6 +81,13 @@ _TEXT: dict[str, object] = {
 #: Counters a module fills in itself when a checkpoint lacks them (BatchNorm's, and
 #: Dreamer's slow-average updates), so a load does not report them missing.
 _SELF_FILLED = ("num_batches_tracked", "slow_target_updates", "slow_critic_updates")
+
+
+@pytest.fixture(autouse=True)
+def _no_folder_left(tmp_path: Path) -> Iterator[None]:
+    """Delete what a test saved: pytest keeps ``tmp_path``, and the sweep writes gigabytes."""
+    yield
+    shutil.rmtree(tmp_path)
 
 
 def _task_classes() -> dict[str, str]:
@@ -270,9 +295,10 @@ def test_a_missing_backbone_weight_is_not_a_head(
     ("factory", "loader", "overrides", "stray"),
     [
         ("gpt_lm", GPTModel, _TEXT, "transformer.stray.weight"),
+        ("gpt_lm", GPTModel, _TEXT, "stray.weight"),
         ("resnet_18_cls", ResNet, {"layers": (1, 1, 1, 1)}, "stray.weight"),
     ],
-    ids=["prefixed", "same-names"],
+    ids=["inside-the-prefix", "beside-the-prefix", "same-names"],
 )
 def test_a_stray_weight_beside_a_backbone_is_not_a_head(
     factory: str,
