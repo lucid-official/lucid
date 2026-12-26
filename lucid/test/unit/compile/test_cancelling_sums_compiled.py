@@ -252,43 +252,32 @@ def test_a_half_precision_sum_is_rounded_before_the_subtraction(
     assert _is_eager(fn, args), name
 
 
-# What is left in half needs a rounding where nothing cancels: ``t - s`` of the
-# Kahan step is read by a subtraction of another value, and the ``a + b`` inside
-# the outer sum is not read by the term that cancels.  Of 4096 pairs, 529 / 888
-# (float16 / bfloat16) and 641 / 1025 still differ.
+# Every sum here is read by something that does not take it off again, so nothing asks
+# for its rounding: the outer sum of three, ``t - s`` of the Kahan step.  The docstring of
+# ``lucid.compile`` states it as a limit, and test_half_chain_accuracy.py that the
+# compiled answer is the nearer one (LCD-1272).
+_UNCOMMITTED: dict[str, tuple[_Fn, int]] = {
+    "sum-of-three": (lambda a, b, c: (a + b) + c, 3),
+    "recomputed-sum": _RECOMPUTED["sum-of-three"],
+    "kahan-step": (_kahan_step, 2),
+}
+
+
 @pytest.mark.skipif(
     not _SIMPLIFIER_FOLDS, reason="what a fused half chain keeps was measured on macOS 27"
 )
-@pytest.mark.xfail(
-    strict=True,
-    reason="LCD-1272: a fused half chain keeps a value nothing cancels against at float32",
-)
 @pytest.mark.parametrize("dtype", [lucid.float16, lucid.bfloat16], ids=["float16", "bfloat16"])
-@pytest.mark.parametrize("name", ["kahan-step", "recomputed-sum"])
-def test_a_half_chain_is_not_yet_rounded_op_by_op(
+@pytest.mark.parametrize("name", list(_UNCOMMITTED))
+def test_an_ordinary_half_sum_is_not_committed(
     name: str, dtype: lucid.dtype, device_gpu_only: str
 ) -> None:
-    fn, arity = {"kahan-step": (_kahan_step, 2), "recomputed-sum": _RECOMPUTED["sum-of-three"]}[
-        name
-    ]
-    assert _is_eager(fn, _half_operands(device_gpu_only, arity, dtype))
+    """The control: a commit would round each sum early and make the answer eager's.
 
-
-@pytest.mark.skipif(
-    not _SIMPLIFIER_FOLDS, reason="what a fused half chain keeps was measured on macOS 27"
-)
-@pytest.mark.parametrize("dtype", [lucid.float16, lucid.bfloat16], ids=["float16", "bfloat16"])
-def test_an_ordinary_sum_is_not_committed(dtype: lucid.dtype, device_gpu_only: str) -> None:
-    """The control: a commit would round ``a + b`` early and make this eager's.
-
-    A sum with no term to cancel stays inside the fused kernel, which is what
-    makes a compiled chain fast; it rounds once where eager rounds twice.
+    Such a sum stays inside the fused kernel, which is what makes a compiled chain
+    fast; the kernel rounds once where eager rounds after every operation.
     """
-
-    def fn(a: lucid.Tensor, b: lucid.Tensor, c: lucid.Tensor) -> lucid.Tensor:
-        return (a + b) + c
-
-    assert not _is_eager(fn, _half_operands(device_gpu_only, 3, dtype))
+    fn, arity = _UNCOMMITTED[name]
+    assert not _is_eager(fn, _half_operands(device_gpu_only, arity, dtype))
 
 
 @pytest.mark.skipif(
