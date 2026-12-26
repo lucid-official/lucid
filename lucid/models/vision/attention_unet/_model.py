@@ -30,6 +30,9 @@ Losses (training)
 -----------------
   Requires integer ``targets`` of shape (B, H, W).
   Uses cross-entropy loss: F.cross_entropy(logits, targets).
+  With ``num_classes=1`` the head is one unit per pixel: ``targets`` holds 0
+  and 1, the loss is the binary cross-entropy of the logit, and a pixel is
+  foreground where ``sigmoid(logit) > 0.5``.
 
 Rank
 ----
@@ -53,6 +56,7 @@ from lucid.models._tasks import SemanticSegmentationModel
 from lucid.models._output import SemanticSegmentationOutput
 from lucid.models.vision.attention_unet._config import AttentionUNetConfig
 from lucid.models._utils._common import check_input_sides
+from lucid.models._utils._segmentation import pixel_cross_entropy
 
 # ---------------------------------------------------------------------------
 # Building blocks
@@ -453,6 +457,6 @@ class AttentionUNetForSemanticSegmentation(SemanticSegmentationModel):
 
         loss: Tensor | None = None
         if targets is not None:
-            loss = F.cross_entropy(logits, targets)
+            loss = pixel_cross_entropy(logits, targets)
 
         return SemanticSegmentationOutput(logits=logits, loss=loss)

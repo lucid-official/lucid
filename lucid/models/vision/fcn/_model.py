@@ -28,6 +28,10 @@ Losses (training)
   primary loss:   cross-entropy on main head output vs. targets
   auxiliary loss: cross-entropy on aux head output vs. targets
   total loss:     primary + 0.4 × auxiliary
+
+  With ``num_classes=1`` the head is one unit per pixel: ``targets`` holds 0
+  and 1, the loss is the binary cross-entropy of the logit, and a pixel is
+  foreground where ``sigmoid(logit) > 0.5``.
 """
 
 from dataclasses import dataclass
@@ -37,6 +41,7 @@ import lucid.nn as nn
 import lucid.nn.functional as F
 from lucid._tensor.tensor import Tensor
 from lucid.models._tasks import SemanticSegmentationModel
+from lucid.models._utils._segmentation import pixel_cross_entropy
 from lucid.models._output import SemanticSegmentationOutput
 from lucid.models.vision.fcn._config import _BACKBONE_LAYERS, FCNConfig
 
@@ -377,9 +382,9 @@ class FCNForSemanticSegmentation(SemanticSegmentationModel):
         loss: Tensor | None = None
         if targets is not None:
             ignore_index = self._cfg.ignore_index
-            main_loss: Tensor = F.cross_entropy(logits, targets, ignore_index=ignore_index)
+            main_loss: Tensor = pixel_cross_entropy(logits, targets, ignore_index)
 
-            aux_loss: Tensor = F.cross_entropy(aux_logits, targets, ignore_index=ignore_index)
+            aux_loss: Tensor = pixel_cross_entropy(aux_logits, targets, ignore_index)
             # The paper has no auxiliary head at all, so the recipe that
             # trained these checkpoints is the only authority: it weights
             # the aux term at 0.5.  0.4 is the PSPNet / mmsegmentation

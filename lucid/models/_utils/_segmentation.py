@@ -1,4 +1,7 @@
-"""Shared loss primitives for mask-classification segmentation heads.
+"""Shared loss primitives for segmentation heads.
+
+:func:`pixel_cross_entropy` is the loss of the per-pixel heads (FCN, U-Net,
+Attention U-Net); everything else here serves mask classification.
 
 MaskFormer and Mask2Former both frame segmentation as *mask classification*:
 :math:`N` queries each predict a class and a binary mask, and training needs a
@@ -13,9 +16,11 @@ for the other.
 
 import lucid
 import lucid.nn.functional as F
+from lucid._dtype import _float32_or_wider
 from lucid._tensor.tensor import Tensor
 
 __all__ = [
+    "pixel_cross_entropy",
     "pairwise_sigmoid_ce",
     "pairwise_dice",
     "sigmoid_ce_loss",
@@ -26,6 +31,42 @@ __all__ = [
     "point_sample",
     "uncertain_point_coords",
 ]
+
+
+def pixel_cross_entropy(logits: Tensor, targets: Tensor, ignore_index: int = -100) -> Tensor:
+    """Mean per-pixel loss of a semantic-segmentation head.
+
+    With two or more channels this is cross-entropy over the channels.  With
+    one channel there is one unit per pixel, and the loss is the binary
+    cross-entropy of that logit against a 0 / 1 target.
+
+    Args:
+        logits:       ``(B, K, *spatial)`` raw scores.
+        targets:      ``(B, *spatial)`` integer class ids in ``[0, K)``, or
+            in ``{0, 1}`` when ``K`` is 1.
+        ignore_index: Target value whose pixels are left out of the mean.
+
+    Returns:
+        Scalar loss in the dtype of ``logits``.
+
+    Raises:
+        IndexError: A target is neither a class id nor ``ignore_index``.
+
+    Examples
+    --------
+    >>> import lucid
+    >>> from lucid.models._utils._segmentation import pixel_cross_entropy
+    >>> mask = lucid.ones(1, 4, 4).long()
+    >>> round(float(pixel_cross_entropy(lucid.zeros(1, 1, 4, 4), mask).item()), 6)
+    0.693147
+    """
+    if int(logits.shape[1]) != 1:
+        return F.cross_entropy(logits, targets, ignore_index=ignore_index)
+    # A softmax over the pair (0, z) is sigmoid(z), so the two-class path gives
+    # the binary loss with its own target checks and ignore rule.
+    z = logits.to(_float32_or_wider(logits.dtype))
+    pair = lucid.cat([lucid.zeros_like(z), z], dim=1)
+    return F.cross_entropy(pair, targets, ignore_index=ignore_index).to(logits.dtype)
 
 
 def pairwise_sigmoid_ce(mask_logits: Tensor, gt_masks: Tensor) -> Tensor:

@@ -40,6 +40,9 @@ Losses (training)
 -----------------
   Requires integer ``targets`` of shape (B, *spatial).
   Uses cross-entropy loss: F.cross_entropy(logits, targets).
+  With ``num_classes=1`` the head is one unit per pixel: ``targets`` holds 0
+  and 1, the loss is the binary cross-entropy of the logit, and a pixel is
+  foreground where ``sigmoid(logit) > 0.5``.
 """
 
 from typing import ClassVar, override
@@ -52,6 +55,7 @@ from lucid.models._tasks import SemanticSegmentationModel
 from lucid.models._output import SemanticSegmentationOutput
 from lucid.models.vision.unet._config import UNetConfig
 from lucid.models._utils._common import check_input_sides
+from lucid.models._utils._segmentation import pixel_cross_entropy
 
 # ---------------------------------------------------------------------------
 # Per-dim factories
@@ -423,6 +427,6 @@ class UNetForSemanticSegmentation(SemanticSegmentationModel):
 
         loss: Tensor | None = None
         if targets is not None:
-            loss = F.cross_entropy(logits, targets)
+            loss = pixel_cross_entropy(logits, targets)
 
         return SemanticSegmentationOutput(logits=logits, loss=loss)

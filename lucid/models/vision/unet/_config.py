@@ -87,7 +87,8 @@ class UNetConfig(ModelConfig):
       Decoder: 512 → 256 → 128 → 64
 
     Args:
-        num_classes:   Number of output segmentation classes.
+        num_classes:   Number of output segmentation classes.  1 is a binary
+                       mask: one logit per pixel, targets 0 or 1.
         in_channels:   Number of input image channels.
         base_channels: Feature channels at the first encoder stage.
                        Doubles at each depth level.

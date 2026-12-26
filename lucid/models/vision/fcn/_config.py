@@ -81,7 +81,8 @@ class FCNConfig(ModelConfig):
       during training.
 
     Args:
-        num_classes:         Number of output segmentation classes.
+        num_classes:         Number of output segmentation classes.  1 is a
+                             binary mask: one logit per pixel, targets 0 or 1.
         in_channels:         Number of input image channels.
         backbone:            Backbone descriptor label ("resnet50" or "resnet101").
         variant:             FCN variant string ("fcn32s", "fcn16s", "fcn8s").
