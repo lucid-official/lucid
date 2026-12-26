@@ -29,6 +29,7 @@
 #include "MpsBuilder.h"
 #include "MpsDtype.h"
 #include "OpEmitters/OpEmitter.h"
+#include "OpEmitters/_CancellingSums.h"
 #include "OpEmitters/_SignedZero.h"
 #include "RankCanon.h"
 #include "VjpEmitters/VjpEmitter.h"
@@ -101,6 +102,7 @@ std::string emit_node(OpEmitter& emitter, BuilderContext& ctx, const OpNode& nod
             ctx.bind(meta.id, (__bridge void*)held);
     }
     propagate_zero_splat(ctx, node);
+    note_value(ctx, node);
     return {};
 }
 

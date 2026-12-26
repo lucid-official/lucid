@@ -241,7 +241,6 @@ EXEMPTIONS: tuple[Exemption, ...] = (
         "strict only where MPSGraph's simplifier folds the graph (macOS 27 on)",
         "test_a_term_recomputed_rather_than_reused_is_not_yet_seen:not-strict",
         "test_a_sum_recomputed_rather_than_reused_is_not_yet_seen:not-strict",
-        "test_a_sum_seen_through_a_view_is_not_yet_guarded:not-strict",
         "test_a_half_precision_sum_is_not_yet_rounded_before_the_subtraction:not-strict",
         "test_a_complex_sum_is_not_yet_guarded:not-strict",
     ),

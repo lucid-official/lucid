@@ -862,6 +862,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Per-class suppression of detections keeps classes apart when a box has negative coordinates; before, such a box could remove one of another class. (LCD-1219)
 
+- guard cancelling sums seen through moves (LCD-1038)
+
 ### Added
 
 - `lucid-audit --rules` runs the audit of the rule registry (LCD-841).
@@ -1461,6 +1463,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The backward of `linalg.eig` and `eigvals` forms its complex products with one `matmul` each instead of four real products. The whole backward is 6–22% faster on the CPU (n = 2: 332 → 258 µs, n = 64: 1833 → 1725 µs) and 5–12% on Metal (LCD-1079).
 - The gamma-family `kl_divergence` rules live in a module of their own, `lucid/distributions/_stirling_kl.py`. (LCD-1194)
 - The engine no longer binds `transpose`, nor `compile_fused_training_step`, `OptimizerSpec`, `OptimizerKind`, `use_manual_vjp`, `use_manual_vjp_require` and `use_manual_vjp_debug` under `compile`. Nothing in Lucid called them, and the Python API is unchanged. (LCD-1189)
+
 ---
 
 ## [3.16.4] — 2026-11-07

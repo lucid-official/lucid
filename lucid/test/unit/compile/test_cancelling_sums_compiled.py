@@ -178,25 +178,33 @@ def test_a_sum_recomputed_rather_than_reused_is_not_yet_seen(device_gpu_only: st
     assert _is_eager(fn, _operands(device_gpu_only, 3))
 
 
-@pytest.mark.xfail(
-    strict=_SIMPLIFIER_FOLDS,
-    reason="LCD-1033 follow-up: a moves-only op (reshape, detach, a full slice) between the sum "
-    "and the subtraction binds a new tensor, so the operands stop matching by identity while "
-    "MPSGraph still sees through the view",
-)
-@pytest.mark.parametrize(
-    "view",
-    [
-        pytest.param(lambda t: t.reshape(64, 64).reshape(-1), id="reshape-round-trip"),
-        pytest.param(lambda t: t[:], id="full-slice"),
-        pytest.param(lambda t: t.detach(), id="detach"),
-    ],
-)
-def test_a_sum_seen_through_a_view_is_not_yet_guarded(
-    view: Callable[[lucid.Tensor], lucid.Tensor], device_gpu_only: str
+# A moves-only op between the sum and the subtraction, or on the term taken off:
+# MPSGraph sees through it, so the guard has to as well (LCD-1038).
+_VIEWS: dict[str, Callable[[lucid.Tensor], lucid.Tensor]] = {
+    "reshape-round-trip": lambda t: t.reshape(64, 64).reshape(-1),
+    "full-slice": lambda t: t[:],
+    "detach": lambda t: t.detach(),
+    "contiguous": lambda t: t.contiguous(),
+    "unsqueeze-squeeze": lambda t: t.unsqueeze(0).squeeze(0),
+    "permute-round-trip": lambda t: t.reshape(64, 64).permute(1, 0).permute(1, 0).reshape(-1),
+    "flip-twice": lambda t: t.flip(0).flip(0),
+    "flatten": lambda t: t.reshape(64, 64).flatten(),
+}
+
+
+@pytest.mark.parametrize("view", list(_VIEWS))
+@pytest.mark.parametrize("side", ["sum", "term", "difference"])
+def test_a_sum_seen_through_a_view_keeps_its_rounding(
+    view: str, side: str, device_gpu_only: str
 ) -> None:
+    through = _VIEWS[view]
+
     def fn(a: lucid.Tensor, b: lucid.Tensor) -> lucid.Tensor:
-        return view(a + b) - a
+        if side == "sum":
+            return through(a + b) - a
+        if side == "term":
+            return (a + b) - through(a)
+        return a - through(a - b)
 
     assert _is_eager(fn, _operands(device_gpu_only, 2))
 
@@ -229,3 +237,42 @@ def test_a_complex_sum_is_not_yet_guarded(device_gpu_only: str) -> None:
 
     a, b, c = _operands(device_gpu_only, 3)
     assert _is_eager(fn, [lucid.complex(a, b), lucid.complex(b, c)])
+
+
+def _compiled_gradient_is_eagers(
+    fn: _Fn, values: list[float], b: list[float], device: str
+) -> None:
+    """``make_step`` of ``sum(fn(p, b) * target)`` gives eager's gradient of ``p``."""
+
+    class _Probe(nn.Module):
+        def __init__(self) -> None:
+            super().__init__()
+            self.p = nn.Parameter(lucid.tensor(values, device=device))
+
+        def forward(self, b: lucid.Tensor) -> lucid.Tensor:
+            return fn(self.p, b).sum().reshape(1)
+
+    def loss(out: lucid.Tensor, target: lucid.Tensor) -> lucid.Tensor:
+        return (out * target).sum()
+
+    other = lucid.tensor(b, device=device)
+    target = lucid.ones(1, device=device)
+    eager = _Probe()
+    loss(eager(other), target).backward()
+    model = _Probe()
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", CompileFallbackWarning)
+        step = make_step(model, loss)
+        step(other, target).backward()
+    assert not step.eager_only
+    assert model.p.grad is not None and eager.p.grad is not None
+    assert model.p.grad.tolist() == eager.p.grad.tolist()
+
+
+def test_the_gradient_through_a_viewed_sum_is_eagers(device_gpu_only: str) -> None:
+    def fn(p: lucid.Tensor, b: lucid.Tensor) -> lucid.Tensor:
+        return ((p + b).reshape(2, 2).reshape(-1) - p) * p
+
+    _compiled_gradient_is_eagers(
+        fn, [1e-8, 0.5, -3.0, 1e6], [1.0, 2.0, 0.25, 7.0], device_gpu_only
+    )

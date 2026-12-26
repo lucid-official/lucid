@@ -26,6 +26,12 @@
 // ``commit_before`` whether its own operands close a cancelling pair.  Only
 // those pairs pay for the extra ops.
 //
+// Operands are matched by value, not by tensor: MPSGraph sees through an op
+// that only moves values, so ``note_value`` (called by ``emit_node`` after every
+// node) gives such an op's output the value of its input and carries the
+// records across it (LCD-1038).  Two values taken for equal that are not cost
+// one value-neutral commit, never a wrong answer.
+//
 // A constant is told from another constant by kind, not by value: any ``full``
 // splat marked in _SignedZero.h counts.  ``(x + C1) - C2`` with C1 != C2 is not
 // cancelled by the simplifier, but folding it to ``x + (C1 - C2)`` rounds once
@@ -40,9 +46,6 @@
 //   still comes back ``x``; the cause is the width of the op-math, not a rewrite.
 // * complex64: ``is_floating_point`` excludes it, so an add / sub of complex
 //   values is neither recorded nor committed.
-// * a view between the sum and the subtraction: a moves-only op (``reshape``,
-//   ``detach``, a full slice) binds a new tensor, so the operands no longer
-//   match by identity, and MPSGraph sees through the view when it simplifies.
 // * a term recomputed rather than reused (``(x * k) - ((x * k) - x)``, or
 //   ``((a + b) + c) - (a + b)`` with two add nodes): two nodes are two tensors
 //   here, and MPSGraph merges them before it simplifies.
@@ -65,6 +68,7 @@ inline constexpr const char* kSumRhsSlot = "cancel:sum_rhs";
 inline constexpr const char* kDiffLhsSlot = "cancel:diff_lhs";
 inline constexpr const char* kDiffRhsSlot = "cancel:diff_rhs";
 inline constexpr const char* kConstTermSlot = "cancel:const_term";
+inline constexpr const char* kValueSlot = "cancel:value";
 
 enum class Additive { Add, Sub };
 
@@ -81,8 +85,14 @@ inline MPSGraphTensor* commit_rounding(MPSGraph* g, MPSGraphTensor* x) {
 
 namespace cancelling_sums_detail {
 
+// What ``id`` holds: the tensor it was first computed as.
+inline void* value_of(const BuilderContext& ctx, TensorId id) {
+    void* value = ctx.resolve_saved(id, kValueSlot);
+    return value != nullptr ? value : ctx.resolve(id);
+}
+
 inline bool is_traced_value(const BuilderContext& ctx, TensorId id, void* value) {
-    return value != nullptr && ctx.resolve(id) == value;
+    return value != nullptr && value_of(ctx, id) == value;
 }
 
 // ``id`` is a sum / difference with a constant term (a bias, an offset).
@@ -141,8 +151,8 @@ inline void record_additive(BuilderContext& ctx, const OpNode& node, Additive ki
     if (node.inputs.size() != 2 || node.outputs.empty() ||
         !cancelling_sums_detail::is_floating(node))
         return;
-    void* lhs = ctx.resolve(node.inputs[0]);
-    void* rhs = ctx.resolve(node.inputs[1]);
+    void* lhs = cancelling_sums_detail::value_of(ctx, node.inputs[0]);
+    void* rhs = cancelling_sums_detail::value_of(ctx, node.inputs[1]);
     const TensorId out = node.outputs[0].id;
     ctx.stash_saved(out, kind == Additive::Add ? kSumLhsSlot : kDiffLhsSlot, lhs);
     ctx.stash_saved(out, kind == Additive::Add ? kSumRhsSlot : kDiffRhsSlot, rhs);
@@ -150,6 +160,19 @@ inline void record_additive(BuilderContext& ctx, const OpNode& node, Additive ki
     const bool rhs_const = is_const_splat(ctx, node.inputs[1]);
     if (lhs_const != rhs_const)
         ctx.stash_saved(out, kConstTermSlot, lhs_const ? lhs : rhs);
+}
+
+// Give the output of an op that only moves values the value of its input, and
+// the sum / difference records with it.  ``emit_node`` calls it after every op.
+inline void note_value(BuilderContext& ctx, const OpNode& node) {
+    if (node.inputs.empty() || node.outputs.size() != 1 || !moves_values_only(node))
+        return;
+    const TensorId in = node.inputs[0];
+    const TensorId out = node.outputs[0].id;
+    ctx.stash_saved(out, kValueSlot, cancelling_sums_detail::value_of(ctx, in));
+    for (const char* slot : {kSumLhsSlot, kSumRhsSlot, kDiffLhsSlot, kDiffRhsSlot, kConstTermSlot})
+        if (void* record = ctx.resolve_saved(in, slot))
+            ctx.stash_saved(out, slot, record);
 }
 
 }  // namespace lucid::compile
