@@ -13,12 +13,7 @@ from pathlib import Path
 import pytest
 
 import lucid
-from lucid.models import (
-    AutoConfig,
-    AutoModelForImageClassification,
-    PretrainedModel,
-    create_model,
-)
+from lucid.models import AutoConfig, AutoModelForImageClassification, PretrainedModel, create_model
 from lucid.models.vision.lenet import LeNetForImageClassification
 
 type Loader = Callable[[str], object]

@@ -8,7 +8,6 @@ the one place that words it: a count and the first few names, so a checkpoint of
 wrong class reads as a sentence rather than as hundreds of lines.
 """
 
-import json
 import os
 import warnings
 from collections.abc import Mapping, Sequence
@@ -18,6 +17,7 @@ from typing import TYPE_CHECKING, Final
 
 import lucid
 from lucid._tensor.tensor import Tensor
+from lucid.models._config_file import is_hub_document, load_hub, read_document, require_known_fields
 
 if TYPE_CHECKING:
     from lucid.models._base import ModelConfig, PretrainedModel
@@ -81,7 +81,10 @@ def unknown_source(name_or_path: str) -> ValueError:
 
 @dataclass(frozen=True)
 class Checkpoint:
-    """A ``save_pretrained`` directory: its ``config.json`` read, its weights file located.
+    """A checkpoint directory: its ``config.json`` read, its weights file located.
+
+    Written by ``save_pretrained`` or downloaded from the hub; see
+    :mod:`lucid.models._config_file` for the two layouts of ``config.json``.
 
     Parameters
     ----------
@@ -92,8 +95,8 @@ class Checkpoint:
     weights_file : pathlib.Path
         ``model.safetensors`` if the directory has one, else ``weights.lucid``.
     document : dict[str, object]
-        The JSON object ``config.json`` holds: the config's fields beside
-        ``model_type`` and ``architectures``.
+        The JSON object ``config.json`` holds: in a saved directory, the config's fields
+        beside ``model_type`` and ``architectures``.
     """
 
     path: Path
@@ -124,11 +127,7 @@ class Checkpoint:
                 f"No weights file found in {path}. "
                 f"Expected 'model.safetensors' or 'weights.lucid'."
             )
-        with open(config_file, encoding="utf-8") as f:
-            document = json.load(f)
-        if not isinstance(document, dict):
-            raise TypeError(f"{config_file} did not contain a JSON object")
-        return cls(path, config_file, weights_file, document)
+        return cls(path, config_file, weights_file, read_document(config_file))
 
     @property
     def architectures(self) -> list[str] | None:
@@ -168,8 +167,19 @@ class Checkpoint:
         PretrainedModel
             An instance of ``model_cls``, with ``name_or_path`` set to the directory.
         """
+        if is_hub_document(self.document):
+            loaded = self._load_hub(
+                model_cls,
+                None,
+                overrides,
+                strict=strict,
+                ignore_mismatched_sizes=ignore_mismatched_sizes,
+            )
+            assert isinstance(loaded, model_cls)  # the class it was asked to build
+            return loaded
         if model_cls.config_class is None:
             raise TypeError(f"{model_cls.__name__} must set config_class before loading")
+        require_known_fields(self.document, model_cls.config_class, self.config_file)
         config = replaced_config(model_cls.config_class.from_dict(self.document), **overrides)
         model = model_cls(config)
         state = lucid.load(str(self.weights_file), weights_only=True)
@@ -185,6 +195,69 @@ class Checkpoint:
             source=str(self.path),
             architectures=self.architectures,
         )
+        model.name_or_path = str(self.path)
+        return model
+
+    def load_for_task(
+        self,
+        task: str,
+        overrides: Mapping[str, object],
+        *,
+        strict: bool,
+        ignore_mismatched_sizes: bool,
+    ) -> PretrainedModel:
+        """The model of a hub directory whose factory is registered for ``task``.
+
+        The counterpart of :meth:`load_into` for an Auto class, which knows a task and not a
+        class.
+
+        Parameters
+        ----------
+        task : str
+            The task the factory must be registered for.
+        overrides : Mapping[str, object]
+            Fields of the factory's config to change.
+        strict : bool
+            Whether missing and unexpected keys are errors, when there are overrides.
+        ignore_mismatched_sizes : bool
+            Keep a mismatched weight's fresh initialisation instead of failing.
+
+        Returns
+        -------
+        PretrainedModel
+            The model, with ``name_or_path`` set to the directory.
+        """
+        return self._load_hub(
+            None, task, overrides, strict=strict, ignore_mismatched_sizes=ignore_mismatched_sizes
+        )
+
+    def _load_hub(
+        self,
+        model_cls: type[PretrainedModel] | None,
+        task: str | None,
+        overrides: Mapping[str, object],
+        *,
+        strict: bool,
+        ignore_mismatched_sizes: bool,
+    ) -> PretrainedModel:
+        """Build a hub directory's model as published, then apply what the caller asked for."""
+        published = load_hub(
+            self.document, self.config_file, self.weights_file, task=task, model_class=model_cls
+        )
+        model = published
+        target = type(published)
+        if model_cls is not None and not isinstance(published, model_cls):
+            target = model_cls
+        if overrides or target is not type(published):
+            model = target(replaced_config(published.config, **overrides))
+            load_state_dict_checked(
+                model,
+                published.state_dict(),
+                strict=strict,
+                ignore_mismatched_sizes=ignore_mismatched_sizes,
+                source=str(self.path),
+                architectures=[type(published).__name__],
+            )
         model.name_or_path = str(self.path)
         return model
 

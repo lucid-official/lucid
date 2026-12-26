@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import ClassVar, TYPE_CHECKING
 
 from lucid.models._checkpoint import Checkpoint, load_registered, unknown_source
+from lucid.models._config_file import is_hub_document, load_hub, read_document, require_known_fields
 
 if TYPE_CHECKING:
     from lucid.models._base import ModelConfig, PretrainedModel
@@ -72,7 +73,8 @@ class _BaseAutoClass:
            ``model.safetensors`` or ``weights.lucid``.  The directory is
            dispatched to :func:`_load_from_directory`, which parses
            ``model_type`` from the config and finds the matching registry
-           entry under the requested task.
+           entry under the requested task; a hub folder is built by the
+           factory publishing its weights, which must be of that task.
 
         Parameters
         ----------
@@ -219,6 +221,10 @@ def _load_from_directory(
     from lucid.models._registry import _registry_resolve_saved
 
     checkpoint = Checkpoint.open(path)
+    if is_hub_document(checkpoint.document):
+        return checkpoint.load_for_task(
+            task, config_overrides, strict=strict, ignore_mismatched_sizes=ignore_mismatched_sizes
+        )
     model_type = checkpoint.document.get("model_type")
     if not isinstance(model_type, str):
         raise TypeError(f"{checkpoint.config_file} must declare 'model_type' (string)")
@@ -257,7 +263,9 @@ class AutoConfig:
 
     Local directories are also accepted: ``config.json`` is parsed and a
     matching ``ModelConfig`` subclass is reconstructed via
-    :meth:`ModelConfig.from_dict`.
+    :meth:`ModelConfig.from_dict`.  For a folder downloaded from the
+    ``lucid-dl`` hub it is the config the publishing factory builds for
+    the folder's weight tag, as ``pretrained=True`` would.
 
     Examples
     --------
@@ -366,17 +374,12 @@ def _load_config_from_directory(path: Path) -> ModelConfig:
     factory with ``pretrained=False`` once just to identify the config
     class, then re-parses the saved JSON through ``from_dict``.
     """
-    import json
-
     from lucid.models._registry import _REGISTRY
 
     cfg_file = path / "config.json"
-    if not cfg_file.exists():
-        raise FileNotFoundError(f"config.json not found in {path}")
-    with open(cfg_file, "r", encoding="utf-8") as f:
-        cfg_dict = json.load(f)
-    if not isinstance(cfg_dict, dict):
-        raise TypeError(f"{cfg_file} did not contain a JSON object")
+    cfg_dict = read_document(cfg_file)
+    if is_hub_document(cfg_dict):
+        return load_hub(cfg_dict, cfg_file, None).config
     model_type = cfg_dict.get("model_type")
     if not isinstance(model_type, str):
         raise TypeError(f"{cfg_file} must declare 'model_type' (string)")
@@ -385,6 +388,7 @@ def _load_config_from_directory(path: Path) -> ModelConfig:
     # default_config if present.
     for entry in _REGISTRY.values():
         if entry.model_type == model_type and entry.default_config is not None:
+            require_known_fields(cfg_dict, type(entry.default_config), cfg_file)
             return type(entry.default_config).from_dict(cfg_dict)
 
     # Fallback: call factory to get the config class, then parse.
@@ -395,6 +399,7 @@ def _load_config_from_directory(path: Path) -> ModelConfig:
     cc_dir = type(template).config_class
     if cc_dir is None:
         raise TypeError(f"{type(template).__name__} must set config_class before loading")
+    require_known_fields(cfg_dict, cc_dir, cfg_file)
     return cc_dir.from_dict(cfg_dict)
 
 

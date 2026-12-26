@@ -418,6 +418,12 @@ NAMES: dict[str, tuple[tuple[str, str, str | None], ...]] = {
         ("ModelFactory", "lucid.models._registry", "ModelFactory"),
         ("PretrainedModel", "lucid.models._base", "PretrainedModel"),
     ),
+    "lucid.models._config_file": (
+        ("ModelConfig", "lucid.models._base", "ModelConfig"),
+        ("PretrainedModel", "lucid.models._base", "PretrainedModel"),
+        ("WeightsEnum", "lucid.weights._base", "WeightsEnum"),
+        ("_RegistryEntry", "lucid.models._registry", "_RegistryEntry"),
+    ),
     "lucid.models._mixins": (
         ("DiffusionScheduler", "lucid.models.generative._common._schedulers", "DiffusionScheduler"),
         ("GenerationOutput", "lucid.models._output", "GenerationOutput"),

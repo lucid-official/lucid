@@ -11,12 +11,8 @@ from typing import ClassVar, Final, Self, override
 
 import lucid as _lucid
 import lucid.nn as nn
-from lucid.models._checkpoint import (
-    Checkpoint,
-    load_registered,
-    replaced_config,
-    unknown_source,
-)
+from lucid.models._checkpoint import Checkpoint, load_registered, replaced_config, unknown_source
+from lucid.models._config_file import is_hub_document, load_hub, read_document, require_known_fields
 from lucid.models._embeddings import (
     VocabSized,
     resized_embedding,
@@ -198,6 +194,11 @@ class ModelConfig(ABC):
         >>> cfg.hidden_size
         512
         """
+        if is_hub_document(d):
+            raise ValueError(
+                f"{cls.__name__}.from_dict takes the config's fields; this is a hub "
+                f"config.json, which {cls.__name__}.load(path) reads"
+            )
         copy: dict[str, object] = dict(d)
         for key in _ENVELOPE_KEYS:
             copy.pop(key, None)
@@ -261,17 +262,32 @@ class ModelConfig(ABC):
 
         Raises
         ------
+        FileNotFoundError
+            If there is no file at ``path``.
+        TypeError
+            If ``path`` does not contain a JSON object, or holds another family's config.
         ValueError
-            If ``path`` does not contain a JSON object.
+            If it holds none of the config's fields, so that only defaults would remain.
+
+        Notes
+        -----
+        The ``config.json`` of a folder downloaded from the ``lucid-dl`` hub nests its
+        fields under ``"config"``.  It is read as the factory that publishes the folder's
+        weight tag: the result is the config that factory builds, and the nested values are
+        only checked against it (:mod:`lucid.models._config_file`).
 
         Examples
         --------
         >>> cfg = MyConfig.load("/tmp/myconfig.json")
         """
-        with open(path, "r", encoding="utf-8") as f:
-            d = json.load(f)
-        if not isinstance(d, dict):
-            raise TypeError(f"{path} did not contain a JSON object")
+        config_file = Path(path)
+        d = read_document(config_file)
+        if is_hub_document(d):
+            config = load_hub(d, config_file, None).config
+            if not isinstance(config, cls):
+                raise TypeError(f"{path} holds a {type(config).__name__}, not a {cls.__name__}")
+            return config
+        require_known_fields(d, cls, config_file)
         return cls.from_dict(d)
 
 
@@ -404,8 +420,7 @@ class PretrainedModel(nn.Module):
     ) -> Self:
         r"""Load a model from a registered name or a local directory.
 
-        Two modes are supported, and an existing directory wins over a
-        registered name spelt the same:
+        Two modes, and an existing directory wins over a name spelt the same:
 
         1. **Registered name** (``"resnet_50"`` / ``"resnet-50"``) —
            looked up in the global registry; the factory is invoked with
@@ -417,6 +432,10 @@ class PretrainedModel(nn.Module):
            ``model.safetensors`` (preferred) or ``weights.lucid``.  The
            config is restored via ``cls.config_class.from_dict`` and the
            weights are loaded with :func:`lucid.load`.
+
+           A folder downloaded from the ``lucid-dl`` hub is built as the factory that
+           publishes its weight tag builds it, from the folder's files and never the
+           network (:mod:`lucid.models._config_file`); its labels are not read.
 
         Parameters
         ----------

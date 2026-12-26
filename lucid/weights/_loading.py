@@ -5,6 +5,11 @@ calls: it downloads + verifies the checkpoint, reads it as a SafeTensors
 state dict, and loads it into the model.
 """
 
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
+from dataclasses import dataclass
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 from lucid.weights._base import WeightEntry, WeightsEnum
@@ -13,6 +18,59 @@ from lucid.weights._hub import download
 if TYPE_CHECKING:
     from lucid._tensor import Tensor
     from lucid.nn import Module
+
+
+@dataclass
+class _LocalSource:
+    """Where :func:`load_weight_entry` reads the one entry it may, instead of downloading.
+
+    Parameters
+    ----------
+    url : str
+        The expected entry's URL, which names its repository and tag.
+    path : pathlib.Path or None
+        The file to read, or ``None`` to load nothing (only the config is wanted).
+    used : bool
+        Set when the expected entry was asked for.
+    """
+
+    url: str
+    path: Path | None
+    used: bool = False
+
+
+#: Per context, so a load in one thread never redirects another's.
+_LOCAL_SOURCE: ContextVar[_LocalSource | None] = ContextVar("lucid_local_weights", default=None)
+
+
+@contextmanager
+def _local_weights(url: str, path: Path | None) -> Iterator[_LocalSource]:
+    """Serve the entry at ``url`` from ``path`` while the block runs, and no other entry.
+
+    How a factory builds a model from a downloaded folder: it runs as it would with
+    ``pretrained=``, and its :func:`load_weight_entry` call reads the folder's file.  The
+    published ``sha256`` is **not** checked -- the file is the user's and may differ -- while
+    keys and shapes are checked as ever.  Another entry asked for inside the block raises:
+    this path reads neither the network nor the cache.
+
+    Parameters
+    ----------
+    url : str
+        The expected entry's URL.
+    path : pathlib.Path or None
+        The SafeTensors file to read, or ``None`` to skip loading.
+
+    Returns
+    -------
+    Iterator[_LocalSource]
+        The source, whose ``used`` says whether the entry was asked for.
+    """
+    source = _LocalSource(url, path)
+    token = _LOCAL_SOURCE.set(source)
+    try:
+        yield source
+    finally:
+        _LOCAL_SOURCE.reset(token)
 
 
 def resolve_weights(
@@ -115,7 +173,20 @@ def load_weight_entry(
 
     entry = weights.entry if isinstance(weights, WeightsEnum) else weights
     _assert_config_matches(model, entry, name=name)
-    path = download(entry.url, entry.sha256, name=name)
+    local = _LOCAL_SOURCE.get()
+    if local is None:
+        path = download(entry.url, entry.sha256, name=name)
+    elif entry.url != local.url:
+        raise RuntimeError(
+            f"{name}: building from a local folder asked for {entry.url}, but the folder "
+            f"holds {local.url}"
+        )
+    elif local.path is None:
+        local.used = True
+        return None
+    else:
+        local.used = True
+        path = local.path
     state_dict: dict[str, Tensor] = _serial.load_safetensors(str(path))  # type: ignore[assignment]
     if entry.key_map:
         missing = sorted(k for k in entry.key_map if k not in state_dict)

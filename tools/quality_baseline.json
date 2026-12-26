@@ -2194,10 +2194,6 @@
    "TRY300": {
     "lucid/weights/_hub.py": 1
    },
-   "UP015": {
-    "lucid/models/_auto.py": 1,
-    "lucid/models/_base.py": 1
-   },
    "UP024": {
     "lucid/models/_auto.py": 2
    },
