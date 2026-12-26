@@ -222,7 +222,14 @@ Storage CpuBackend::bilinear_layer_forward(const Storage& x1,
         run(float{});
     else if (dt == Dtype::F64)
         run(double{});
-    else
+    else if (!cpu::visit_int_dtype(dt, [&](auto tag) {
+                 using T = decltype(tag);
+                 cpu::int_bilinear<T>(reinterpret_cast<const T*>(xs1.ptr.get()),
+                                      reinterpret_cast<const T*>(xs2.ptr.get()),
+                                      reinterpret_cast<const T*>(ws.ptr.get()),
+                                      bs ? reinterpret_cast<const T*>(bs->ptr.get()) : nullptr, B,
+                                      D1, D2, Dout, reinterpret_cast<T*>(out_cpu.ptr.get()));
+             }))
         ErrorBuilder("cpu::bilinear_layer_forward").not_implemented("dtype");
     return Storage{std::move(out_cpu)};
 }
@@ -286,18 +293,18 @@ template <typename T>
 void CpuBackend::add_linear_bias_typed(T* y, const T* b, std::size_t M, std::size_t N) {
     for (std::size_t m = 0; m < M; ++m) {
         for (std::size_t n = 0; n < N; ++n)
-            y[m * N + n] += b[n];
+            y[m * N + n] = WrappingPlus{}(y[m * N + n], b[n]);
     }
 }
 
 void CpuBackend::add_linear_bias(
     CpuStorage& y, const CpuStorage& bias, std::size_t M, std::size_t N, Dtype dt) {
-    const bool known = cpu::visit_linear_dtype(dt, [&](auto tag) {
+    auto add = [&](auto tag) {
         using T = decltype(tag);
         add_linear_bias_typed(reinterpret_cast<T*>(y.ptr.get()),
                               reinterpret_cast<const T*>(bias.ptr.get()), M, N);
-    });
-    if (!known)
+    };
+    if (!cpu::visit_linear_dtype(dt, add) && !cpu::visit_int_dtype(dt, add))
         ErrorBuilder("cpu_backend::linear").not_implemented("dtype not supported");
 }
 

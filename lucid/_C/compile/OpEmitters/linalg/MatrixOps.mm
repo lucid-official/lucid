@@ -476,7 +476,8 @@ public:
         MPSGraphTensor* x1 = (__bridge MPSGraphTensor*)ctx.resolve(x1_id);
         MPSGraphTensor* x2 = (__bridge MPSGraphTensor*)ctx.resolve(x2_id);
         MPSGraphTensor* W = (__bridge MPSGraphTensor*)ctx.resolve(w_id);
-        if (g == nil || x1 == nil || x2 == nil || W == nil) return false;
+        // A missing or integer operand runs eagerly: MPSGraph's matmul aborts on it.
+        if (g == nil || !all_float_operands(x1, x2, W)) return false;
         if (x1.shape.count != 2 || x2.shape.count != 2 || W.shape.count != 3)
             return false;
         NSNumber* B = x1.shape[0];

@@ -35,7 +35,7 @@ Storage GpuBackend::matmul(const Storage& a, const Storage& b, const MatmulOpts&
 Storage GpuBackend::linear(const Storage& x,
                            const Storage& weight,
                            const Storage& bias,
-                           const Shape&,
+                           const Shape& x_shape,
                            const Shape&,
                            const Shape& out_shape,
                            Dtype dt) {
@@ -46,8 +46,18 @@ Storage GpuBackend::linear(const Storage& x,
         auto out = ::mlx::core::zeros(gpu::to_mlx_shape(out_shape), gpu::to_mlx_dtype(dt));
         return Storage{gpu::wrap_mlx_array(std::move(out), dt)};
     }
-    auto out =
-        ::mlx::core::add(::mlx::core::matmul(*gx.arr, ::mlx::core::transpose(*gw.arr)), *gb.arr);
+    const auto w_t = ::mlx::core::transpose(*gw.arr);
+    if (is_integral(dt)) {
+        // MLX refuses an integer matmul (gpu/IntGemm.h), and the exact product
+        // wants matrices: x may be 1-D or carry several batch dimensions.
+        const ::mlx::core::Shape flat{static_cast<::mlx::core::ShapeElem>(linear_batch(x_shape)),
+                                      static_cast<::mlx::core::ShapeElem>(x_shape.back())};
+        auto sum =
+            ::mlx::core::add(gpu::int_matmul(::mlx::core::reshape(*gx.arr, flat), w_t), *gb.arr);
+        return Storage{
+            gpu::wrap_mlx_array(::mlx::core::reshape(sum, gpu::to_mlx_shape(out_shape)), dt)};
+    }
+    auto out = ::mlx::core::add(::mlx::core::matmul(*gx.arr, w_t), *gb.arr);
     // PERF: add(matmul(...), bias) produces a fresh contiguous buffer.
     // Dropping the defensive contiguous() unlocks fusion with downstream
     // relu / next linear / etc.  Same fix as 3.0.3 Conv2d.
@@ -127,10 +137,14 @@ Storage GpuBackend::bilinear_layer_forward(const Storage& x1,
 
     auto W_rs = ::mlx::core::transpose(*gw.arr, {1, 0, 2});
     auto W_rs2 = ::mlx::core::reshape(W_rs, {iD1, iDout * iD2});
-    auto tmp = ::mlx::core::matmul(x1_b, W_rs2);
+    // An integer product is MLX's exact wrapping one; MLX's matmul refuses it.
+    auto product = [dt](const ::mlx::core::array& a, const ::mlx::core::array& b) {
+        return is_integral(dt) ? gpu::int_matmul(a, b) : ::mlx::core::matmul(a, b);
+    };
+    auto tmp = product(x1_b, W_rs2);
     auto tmp3d = ::mlx::core::reshape(tmp, {iB, iDout, iD2});
     auto x2_e = ::mlx::core::reshape(x2_b, {iB, iD2, 1});
-    auto y_e = ::mlx::core::matmul(tmp3d, x2_e);
+    auto y_e = product(tmp3d, x2_e);
     auto y_2d = ::mlx::core::reshape(y_e, {iB, iDout});
     if (has_bias) {
         const auto& gb = std::get<GpuStorage>(bias);

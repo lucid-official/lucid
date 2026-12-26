@@ -86,10 +86,10 @@ TensorImplPtr rotate_op(const TensorImplPtr& input, double angle_deg, double cy,
     return out;
 }
 
-// The reference has no bool ``bmm`` (``NotImplementedError``).  It answers
-// integers where this op does not (the CPU kernel and MLX's matmul are
-// floating-only), so the message offers a float.  ``promote_for_schema`` builds
-// a ``SchemaGuard`` per operand, so the refusal needs no line of its own here.
+// The reference has no bool ``bmm`` (``NotImplementedError``); the message
+// offers a float.  The integer dtypes are computed, wrapping at the operand
+// width, on both streams.  ``promote_for_schema`` builds a ``SchemaGuard`` per
+// operand, so the refusal needs no line of its own here.
 const OpSchema BilinearLayerBackward::schema_v1 =
     OpSchema{"bilinear_layer", 1, AmpPolicy::Promote, true}.refusing_bool(DtypeRefusal::Kernel,
                                                                           CastHint::Floating);

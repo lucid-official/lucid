@@ -33,6 +33,7 @@
 #include <string_view>
 
 #include "../OpEmitter.h"
+#include "../_AttrHelpers.h"
 #include "../_GeluTanh.h"
 #include "../_NanPropagation.h"
 
@@ -46,7 +47,8 @@ MPSGraphTensor* operand(const BuilderContext& ctx, TensorId id) {
     return id < 0 ? nil : (__bridge MPSGraphTensor*)ctx.resolve(id);
 }
 
-// ``matmul(x, W^T) + b`` for ``node``'s operands, or nil when one is missing.
+// ``matmul(x, W^T) + b`` for ``node``'s operands, or nil when one is missing or
+// is not floating (the op then runs eagerly).
 MPSGraphTensor* linear_graph(BuilderContext& ctx, const OpNode& node, bool bias_required) {
     const std::size_t n = node.inputs.size();
     const bool arity_ok = bias_required ? n == 3 : (n == 2 || n == 3);
@@ -55,7 +57,7 @@ MPSGraphTensor* linear_graph(BuilderContext& ctx, const OpNode& node, bool bias_
     MPSGraphTensor* x_t = operand(ctx, node.inputs[0]);
     MPSGraphTensor* W_t = operand(ctx, node.inputs[1]);
     MPSGraphTensor* b_t = n == 3 ? operand(ctx, node.inputs[2]) : nil;
-    if (x_t == nil || W_t == nil || (bias_required && b_t == nil))
+    if (!all_float_operands(x_t, W_t) || (bias_required && b_t == nil))
         return nil;
     MPSGraph* graph = (__bridge MPSGraph*)ctx.graph();
 

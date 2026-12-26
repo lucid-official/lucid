@@ -143,6 +143,33 @@ void int_gemm(bool trans_a,
     });
 }
 
+// Call ``fn`` with a value of the signed integer type ``dt`` names.
+//
+// Returns
+// -------
+// bool
+//     ``false`` when ``dt`` is not one of ``I8`` / ``I16`` / ``I32`` / ``I64``,
+//     with ``fn`` not called.
+template <typename Fn>
+bool visit_int_dtype(Dtype dt, Fn fn) {
+    switch (dt) {
+    case Dtype::I8:
+        fn(std::int8_t{});
+        return true;
+    case Dtype::I16:
+        fn(std::int16_t{});
+        return true;
+    case Dtype::I32:
+        fn(std::int32_t{});
+        return true;
+    case Dtype::I64:
+        fn(std::int64_t{});
+        return true;
+    default:
+        return false;
+    }
+}
+
 // ``int_gemm`` for the dtype ``dt``, over raw buffers.
 //
 // Returns
@@ -160,27 +187,58 @@ inline bool int_gemm_by_dtype(Dtype dt,
                               const std::byte* a,
                               const std::byte* b,
                               std::byte* out) {
-    auto run = [&](auto tag) {
+    return visit_int_dtype(dt, [&](auto tag) {
         using T = decltype(tag);
         int_gemm<T>(trans_a, trans_b, batch, M, N, K, reinterpret_cast<const T*>(a),
                     reinterpret_cast<const T*>(b), reinterpret_cast<T*>(out));
-    };
-    switch (dt) {
-    case Dtype::I8:
-        run(std::int8_t{});
-        return true;
-    case Dtype::I16:
-        run(std::int16_t{});
-        return true;
-    case Dtype::I32:
-        run(std::int32_t{});
-        return true;
-    case Dtype::I64:
-        run(std::int64_t{});
-        return true;
-    default:
-        return false;
-    }
+    });
+}
+
+// ``y[b, o] = x1[b] @ w[o] @ x2[b] + bias[o]``, wrapped at ``T``'s width.
+//
+// Parameters
+// ----------
+// x1, x2 : const T*
+//     ``B x D1`` and ``B x D2``, row-major and contiguous.
+// w : const T*
+//     ``Dout x D1 x D2``.
+// bias : const T*
+//     ``Dout`` elements, or null for a layer without a bias.
+// y : T*
+//     ``B x Dout`` elements, written in full and never read.
+//
+// Notes
+// -----
+// ``D1 == 0`` or ``D2 == 0`` is an empty sum: the output is the bias, or zeros.
+template <typename T>
+void int_bilinear(const T* x1,
+                  const T* x2,
+                  const T* w,
+                  const T* bias,
+                  std::size_t B,
+                  std::size_t D1,
+                  std::size_t D2,
+                  std::size_t Dout,
+                  T* y) {
+    using W = UnsignedWord<T>;
+    const std::size_t pairs = D1 * D2;
+    const std::size_t grain =
+        std::max<std::size_t>(1, int_gemm_detail::kGrainMacs / std::max<std::size_t>(1, pairs));
+    parallel_for(B * Dout, grain, [&](std::size_t lo, std::size_t hi) {
+        for (std::size_t r = lo; r < hi; ++r) {
+            const std::size_t b = r / Dout;
+            const std::size_t o = r % Dout;
+            const T* x1_row = x1 + b * D1;
+            const T* x2_row = x2 + b * D2;
+            const T* w_mat = w + o * pairs;
+            W acc = bias ? static_cast<W>(bias[o]) : W{0};
+            for (std::size_t i = 0; i < D1; ++i) {
+                const T row = int_gemm_detail::dot_wrapped(w_mat + i * D2, x2_row, D2);
+                acc += static_cast<W>(x1_row[i]) * static_cast<W>(row);
+            }
+            y[r] = static_cast<T>(acc);
+        }
+    });
 }
 
 }  // namespace lucid::backend::cpu

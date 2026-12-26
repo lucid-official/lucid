@@ -61,6 +61,14 @@ inline std::int64_t int_attr(const OpNode& node, const char* key, std::int64_t d
     return def;
 }
 
+// True when every operand is a floating graph tensor; false for a nil one.  A
+// matrix product of anything else must be declined: eager answers integer
+// operands, and MPSGraph does not decline them, it aborts the process.
+template <typename... Tensors>
+[[maybe_unused]] inline bool all_float_operands(Tensors*... t) {
+    return ((t != nil && (t.dataType & MPSDataTypeFloatBit) != 0) && ...);
+}
+
 // Ceil-mode average pooling that counts the padding.  The reference divides
 // a window hanging past the padded input by the part inside it; MPSGraph,
 // counting the padding, by the whole kernel — no option matches.  Without
