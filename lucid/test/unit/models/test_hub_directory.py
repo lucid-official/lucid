@@ -7,6 +7,7 @@ hosted files cut down to what the reader looks at; nothing here touches the netw
 """
 
 import json
+import warnings
 from collections.abc import Callable, Mapping
 from pathlib import Path
 
@@ -96,6 +97,16 @@ _MOBILENET_V1: dict[str, object] = {
         "tag": "RA4_E3600_R224_IN1K",
         "sha256": "967fd814112842854b83875655502eacb87ed18dd808566eb84e686c058096aa",
     },
+}
+
+#: The factory loads this one with both auxiliary heads and switches the input transform on.
+_GOOGLENET: dict[str, object] = {
+    "library_name": "lucid",
+    "architecture": "googlenet",
+    "model_type": "googlenet",
+    "task": "image-classification",
+    "config": {"num_classes": 1000},
+    "weights": {"tag": "IMAGENET1K_V1", "sha256": ""},
 }
 
 type Loader = Callable[..., PretrainedModel]
@@ -200,10 +211,98 @@ def test_a_value_that_would_resize_a_weight_is_refused(resnet_dir: Path) -> None
         ResNetForImageClassification.from_pretrained(str(resnet_dir))
 
 
-def test_a_value_that_resizes_nothing_is_ignored(resnet_dir: Path) -> None:
+def test_a_value_that_resizes_nothing_is_ignored_with_one_warning(resnet_dir: Path) -> None:
     _write(resnet_dir, _changed(_RESNET_18, dropout=0.5, a_field_since_removed=1))
 
-    assert AutoConfig.from_pretrained(str(resnet_dir)) == create_model("resnet_18_cls").config
+    with pytest.warns(UserWarning, match=r"dropout is 0\.5 in the file, 0\.0 is used") as caught:
+        config = AutoConfig.from_pretrained(str(resnet_dir))
+
+    assert config == create_model("resnet_18_cls").config
+    assert len(caught) == 1 and "keyword argument" in str(caught[0].message)
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"dropout": 5.0},
+        {"layers": None},
+        {"layers": "x"},
+        {"layers": [2, 2]},
+        {"in_channels": 0},
+        {"block_type": "bogus"},
+    ],
+    ids=str,
+)
+def test_an_unbuildable_value_is_named_and_hides_no_resize(
+    bad: dict[str, object], resnet_dir: Path
+) -> None:
+    (field,) = bad
+    _write(resnet_dir, _changed(_RESNET_18, **bad))
+    with pytest.warns(UserWarning, match=f"No model can be built with the file's {field}"):
+        AutoConfig.from_pretrained(str(resnet_dir))
+
+    _write(resnet_dir, _changed(_RESNET_18, num_classes=10, **bad))
+    with pytest.raises(ValueError, match=r"num_classes.*classifier\.weight"):
+        AutoConfig.from_pretrained(str(resnet_dir))
+
+
+def test_fields_that_are_only_absent_say_nothing(resnet_dir: Path) -> None:
+    _write(resnet_dir, {**_RESNET_18, "config": {"num_classes": 1000}})
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        AutoConfig.from_pretrained(str(resnet_dir))
+
+
+def _head_of_ten(directory: Path, state: Mapping[str, lucid.Tensor]) -> dict[str, lucid.Tensor]:
+    ten = {
+        **state,
+        "classifier.weight": lucid.full((10, 512), 0.5),
+        "classifier.bias": lucid.full((10,), 0.25),
+    }
+    lucid.save_safetensors(ten, str(directory / "model.safetensors"))
+    return ten
+
+
+@pytest.mark.parametrize("load", _LOADERS.values(), ids=_LOADERS)
+def test_a_replaced_head_loads_at_its_size(
+    load: Loader, resnet_dir: Path, resnet_state: dict[str, lucid.Tensor]
+) -> None:
+    ten = _head_of_ten(resnet_dir, resnet_state)
+
+    model = load(str(resnet_dir), num_classes=10)
+
+    assert _equal(model, ten)
+    with pytest.raises(RuntimeError, match="differ in shape"):
+        load(str(resnet_dir))
+    with pytest.warns(UserWarning, match="classifier.weight"):
+        kept = load(str(resnet_dir), ignore_mismatched_sizes=True)
+    assert kept.config.num_classes == 1000
+
+
+@pytest.mark.parametrize("load", _LOADERS.values(), ids=_LOADERS)
+def test_strict_false_applies_to_a_hub_folder(
+    load: Loader, resnet_dir: Path, resnet_state: dict[str, lucid.Tensor]
+) -> None:
+    changed = {k: v for k, v in resnet_state.items() if k != "classifier.bias"}
+    changed["extra.weight"] = lucid.zeros(1)
+    lucid.save_safetensors(changed, str(resnet_dir / "model.safetensors"))
+
+    with pytest.raises(RuntimeError, match="extra.weight"):
+        load(str(resnet_dir))
+    model = load(str(resnet_dir), strict=False)
+
+    state = model.state_dict()
+    assert bool((state["classifier.weight"] == resnet_state["classifier.weight"]).all().item())
+
+
+def test_an_empty_directory_of_a_model_name_says_it_shadows_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "resnet_18").mkdir()
+    monkeypatch.chdir(tmp_path)
+    for load in (ResNetForImageClassification.from_pretrained, AutoConfig.from_pretrained):
+        with pytest.raises(FileNotFoundError, match="shadows the registered model 'resnet_18'"):
+            load("resnet_18")
 
 
 @pytest.mark.parametrize(
@@ -214,7 +313,9 @@ def test_a_value_that_resizes_nothing_is_ignored(resnet_dir: Path) -> None:
 def test_the_factory_value_holds(
     document: dict[str, object], field: str, value: object, tmp_path: Path
 ) -> None:
-    config = AutoConfig.from_pretrained(str(_write(tmp_path, document)))
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")  # the six-layer file also says what it differs in
+        config = AutoConfig.from_pretrained(str(_write(tmp_path, document)))
 
     assert getattr(config, field) == value
 
@@ -238,6 +339,19 @@ def test_a_checkpoint_kept_in_a_submodule(tmp_path: Path) -> None:
     assert _equal(world.diamond, agent.state_dict())
     assert type(bare) is type(agent)
     assert _equal(bare, agent.state_dict())
+
+
+def test_an_override_can_turn_a_head_off(tmp_path: Path) -> None:
+    lucid.manual_seed(0)
+    full = create_model("googlenet_cls")
+    lucid.save_safetensors(full.state_dict(), str(tmp_path / "model.safetensors"))
+    _write(tmp_path, _GOOGLENET)
+
+    model = AutoModelForImageClassification.from_pretrained(str(tmp_path), aux_logits=False)
+
+    state = full.state_dict()
+    assert model.config.transform_input and not model.config.aux_logits
+    assert _equal(model, {k: v for k, v in state.items() if not k.startswith("aux")})
 
 
 def test_an_unpublished_checkpoint_says_what_to_do(tmp_path: Path) -> None:

@@ -420,7 +420,9 @@ NAMES: dict[str, tuple[tuple[str, str, str | None], ...]] = {
     ),
     "lucid.models._config_file": (
         ("ModelConfig", "lucid.models._base", "ModelConfig"),
+        ("Module", "lucid.nn", "Module"),
         ("PretrainedModel", "lucid.models._base", "PretrainedModel"),
+        ("Tensor", "lucid._tensor.tensor", "Tensor"),
         ("WeightsEnum", "lucid.weights._base", "WeightsEnum"),
         ("_RegistryEntry", "lucid.models._registry", "_RegistryEntry"),
     ),

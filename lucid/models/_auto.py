@@ -379,7 +379,7 @@ def _load_config_from_directory(path: Path) -> ModelConfig:
     cfg_file = path / "config.json"
     cfg_dict = read_document(cfg_file)
     if is_hub_document(cfg_dict):
-        return load_hub(cfg_dict, cfg_file, None).config
+        return load_hub(cfg_dict, cfg_file)[1].config
     model_type = cfg_dict.get("model_type")
     if not isinstance(model_type, str):
         raise TypeError(f"{cfg_file} must declare 'model_type' (string)")

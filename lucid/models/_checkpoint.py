@@ -8,16 +8,27 @@ the one place that words it: a count and the first few names, so a checkpoint of
 wrong class reads as a sentence rather than as hundreds of lines.
 """
 
+import contextlib
+import json
 import os
+import stat
 import warnings
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, is_dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
 import lucid
+import lucid.nn as nn
 from lucid._tensor.tensor import Tensor
-from lucid.models._config_file import is_hub_document, load_hub, read_document, require_known_fields
+from lucid.models._config_file import (
+    fill_hub,
+    is_hub_document,
+    load_hub,
+    missing_config,
+    read_document,
+    require_known_fields,
+)
 
 if TYPE_CHECKING:
     from lucid.models._base import ModelConfig, PretrainedModel
@@ -54,6 +65,68 @@ def replaced_config(config: ModelConfig, **changes: object) -> ModelConfig:
     return replace(config, **changes)
 
 
+def _staged_beside(path: str) -> tuple[str, str]:
+    """``path`` through its links, and an unused name beside it to write first."""
+    real = os.path.realpath(path)
+    head, tail = os.path.split(real)
+    return real, os.path.join(head, f".{tail}.{os.urandom(8).hex()}.tmp")
+
+
+def save_directory(
+    directory: str,
+    document: Mapping[str, object],
+    write_weights: Callable[[str], None],
+    *,
+    safetensors: bool,
+) -> None:
+    """Write ``config.json`` and one weights file into ``directory``.
+
+    Both are written in full under new names first.  The weights are then moved into place,
+    the other format's weights file is removed, and the config is moved into place, so a
+    failure at any step leaves the old model whole or the new weights -- never old weights
+    once new ones are installed.  A link stays a link (its target is replaced) and an
+    existing file keeps its permission bits.
+
+    Parameters
+    ----------
+    directory : str
+        Destination, which exists.
+    document : Mapping[str, object]
+        The JSON object for ``config.json``.
+    write_weights : Callable[[str], None]
+        Writes the weights to the path it is given.
+    safetensors : bool, keyword-only
+        Which of ``model.safetensors`` and ``weights.lucid`` is written.
+    """
+    names = ("weights.lucid", "model.safetensors")
+    weights, weights_staged = _staged_beside(os.path.join(directory, names[safetensors]))
+    config, config_staged = _staged_beside(os.path.join(directory, "config.json"))
+    stale = os.path.join(directory, names[not safetensors])
+    staged = ((weights, weights_staged), (config, config_staged))
+    try:
+        write_weights(weights_staged)
+        with open(config_staged, "w", encoding="utf-8") as f:
+            json.dump(document, f, indent=2, sort_keys=True)
+        for real, new in staged:
+            if os.path.exists(real):
+                os.chmod(new, stat.S_IMODE(os.stat(real).st_mode))
+        existed = os.path.exists(weights)
+        os.replace(weights_staged, weights)
+        try:
+            with contextlib.suppress(FileNotFoundError):
+                os.remove(stale)
+        except OSError:
+            # A SafeTensors file that stays would be read instead of the new weights.
+            if not safetensors and not existed:
+                os.remove(weights)
+            raise
+        os.replace(config_staged, config)
+    finally:
+        for _, new in staged:
+            with contextlib.suppress(FileNotFoundError):
+                os.remove(new)
+
+
 def unknown_source(name_or_path: str) -> ValueError:
     """The error for a string that is neither a registered name nor an existing directory.
 
@@ -73,7 +146,12 @@ def unknown_source(name_or_path: str) -> ValueError:
     """
     from lucid.models._registry import _REGISTRY, _unknown_model_message
 
-    if os.sep in name_or_path or name_or_path.startswith(("~", ".")):
+    if name_or_path.startswith("~"):
+        return ValueError(
+            f"{name_or_path!r} is not an existing directory ('~' is not expanded; "
+            "pass os.path.expanduser(path))"
+        )
+    if os.sep in name_or_path or name_or_path.startswith("."):
         return ValueError(f"{name_or_path!r} is not an existing directory")
     message = _unknown_model_message(name_or_path, list(_REGISTRY))
     return ValueError(f"{message} It is not an existing directory either.")
@@ -117,7 +195,7 @@ class Checkpoint:
         """
         config_file = path / "config.json"
         if not config_file.exists():
-            raise FileNotFoundError(f"config.json not found in {path}")
+            raise missing_config(path)
         for name in ("model.safetensors", "weights.lucid"):
             if (path / name).exists():
                 weights_file = path / name
@@ -240,24 +318,35 @@ class Checkpoint:
         strict: bool,
         ignore_mismatched_sizes: bool,
     ) -> PretrainedModel:
-        """Build a hub directory's model as published, then apply what the caller asked for."""
-        published = load_hub(
-            self.document, self.config_file, self.weights_file, task=task, model_class=model_cls
-        )
-        model = published
-        target = type(published)
-        if model_cls is not None and not isinstance(published, model_cls):
-            target = model_cls
-        if overrides or target is not type(published):
-            model = target(replaced_config(published.config, **overrides))
-            load_state_dict_checked(
-                model,
-                published.state_dict(),
-                strict=strict,
-                ignore_mismatched_sizes=ignore_mismatched_sizes,
-                source=str(self.path),
-                architectures=[type(published).__name__],
+        """Build a hub directory's model as published, with what the caller asked for."""
+        if self.weights_file.suffix != ".safetensors":
+            raise ValueError(
+                f"{self.config_file} is a hub config: it needs model.safetensors beside it"
             )
+        published, shadow, targets = load_hub(
+            self.document, self.config_file, task=task, model_class=model_cls
+        )
+        other: PretrainedModel | None = None
+        if overrides or (model_cls is not None and not isinstance(shadow, model_cls)):
+            target = type(shadow)
+            if model_cls is not None and not isinstance(shadow, model_cls):
+                target = model_cls
+            other = target(replaced_config(shadow.config, **overrides))
+        state = lucid.load(str(self.weights_file), weights_only=True)
+        if not isinstance(state, dict):
+            raise TypeError(
+                f"Weights file did not contain a state_dict, got {type(state).__name__}"
+            )
+        model = fill_hub(
+            published,
+            shadow,
+            targets,
+            state,
+            other,
+            strict=strict,
+            ignore_mismatched_sizes=ignore_mismatched_sizes,
+            source=str(self.path),
+        )
         model.name_or_path = str(self.path)
         return model
 
@@ -290,7 +379,7 @@ def _shape_mismatches(
 
 
 def _incompatibility(
-    model: PretrainedModel,
+    model: nn.Module,
     source: str,
     architectures: Sequence[str] | None,
     *,
@@ -330,7 +419,7 @@ def _incompatibility(
 
 
 def load_state_dict_checked(
-    model: PretrainedModel,
+    model: nn.Module,
     state_dict: Mapping[str, Tensor],
     *,
     strict: bool,
@@ -348,7 +437,7 @@ def load_state_dict_checked(
 
     Parameters
     ----------
-    model : PretrainedModel
+    model : Module
         Destination; a mismatch found before loading leaves it untouched.
     state_dict : Mapping[str, Tensor]
         The checkpoint's weights.

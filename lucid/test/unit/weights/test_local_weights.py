@@ -1,4 +1,8 @@
-"""``load_weight_entry`` served from a local file, and unchanged without one (LCD-1243)."""
+"""``load_weight_entry`` while a local folder is being loaded, and unchanged otherwise (LCD-1243).
+
+Inside ``_local_weights`` it records the module the entry belongs in and loads nothing; the
+folder reader fills that module from its own file.
+"""
 
 import threading
 from dataclasses import replace
@@ -52,50 +56,44 @@ def test_without_a_local_file_it_downloads(downloads: list[tuple[str, str]]) -> 
     assert downloads == [(_ENTRY.url, _ENTRY.sha256)]
 
 
-def test_the_named_entry_reads_the_file(tmp_path: Path, downloads: list[tuple[str, str]]) -> None:
-    local = _file(tmp_path / "local.safetensors", 2.0)
-
-    with _loading._local_weights(_ENTRY.url, local) as source:
-        assert _loaded() == 2.0
+def test_the_named_entry_is_recorded_not_loaded(downloads: list[tuple[str, str]]) -> None:
+    with _loading._local_weights(_ENTRY.url) as source:
+        model = nn.Linear(2, 2)
+        before = model.weight.flatten().tolist()
+        load_weight_entry(model, _ENTRY, name="linear")
         with pytest.raises(RuntimeError, match="OTHER/model.safetensors"):
             _loaded(_OTHER)
 
-    assert source.used
+    assert [module for module, _ in source.targets] == [model]
+    assert model.weight.flatten().tolist() == before
     assert downloads == []
 
 
-def test_nesting_and_errors_restore_the_outer_source(
-    tmp_path: Path, downloads: list[tuple[str, str]]
-) -> None:
-    outer = _file(tmp_path / "outer.safetensors", 2.0)
-    inner = _file(tmp_path / "inner.safetensors", 3.0)
-
-    with _loading._local_weights(_ENTRY.url, outer):
+def test_nesting_and_errors_restore_the_outer_source(downloads: list[tuple[str, str]]) -> None:
+    with _loading._local_weights(_ENTRY.url) as outer:
         with pytest.raises(KeyError):
-            with _loading._local_weights(_ENTRY.url, inner):
-                assert _loaded() == 3.0
+            with _loading._local_weights(_ENTRY.url) as inner:
+                _loaded()
                 raise KeyError("boom")
-        assert _loaded() == 2.0
+        _loaded()
     assert _loaded() == 1.0
-    assert len(downloads) == 1
+    assert (len(outer.targets), len(inner.targets), len(downloads)) == (1, 1, 1)
 
 
-def test_one_thread_does_not_redirect_another(
-    tmp_path: Path, downloads: list[tuple[str, str]]
-) -> None:
-    local = _file(tmp_path / "local.safetensors", 2.0)
+def test_one_thread_does_not_redirect_another(downloads: list[tuple[str, str]]) -> None:
     redirected = threading.Barrier(2, timeout=30)
-    seen: dict[str, float] = {}
+    seen: dict[str, int] = {}
 
     def inside() -> None:
-        with _loading._local_weights(_ENTRY.url, local):
+        with _loading._local_weights(_ENTRY.url) as source:
             redirected.wait()
-            seen["inside"] = _loaded()
+            _loaded()
             redirected.wait()
+            seen["recorded"] = len(source.targets)
 
     def outside() -> None:
         redirected.wait()
-        seen["outside"] = _loaded()
+        seen["downloaded"] = int(_loaded())
         redirected.wait()
 
     threads = [threading.Thread(target=inside), threading.Thread(target=outside)]
@@ -104,4 +102,4 @@ def test_one_thread_does_not_redirect_another(
     for thread in threads:
         thread.join()
 
-    assert seen == {"inside": 2.0, "outside": 1.0}
+    assert seen == {"recorded": 1, "downloaded": 1}

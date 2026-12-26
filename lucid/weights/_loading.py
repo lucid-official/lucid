@@ -5,11 +5,10 @@ calls: it downloads + verifies the checkpoint, reads it as a SafeTensors
 state dict, and loads it into the model.
 """
 
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
-from dataclasses import dataclass
-from pathlib import Path
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from lucid.weights._base import WeightEntry, WeightsEnum
@@ -22,21 +21,18 @@ if TYPE_CHECKING:
 
 @dataclass
 class _LocalSource:
-    """Where :func:`load_weight_entry` reads the one entry it may, instead of downloading.
+    """The one entry :func:`load_weight_entry` may be asked for, and who asked.
 
     Parameters
     ----------
     url : str
         The expected entry's URL, which names its repository and tag.
-    path : pathlib.Path or None
-        The file to read, or ``None`` to load nothing (only the config is wanted).
-    used : bool
-        Set when the expected entry was asked for.
+    targets : list of (Module, Mapping[str, str])
+        Each module the entry was to be loaded into, with the entry's ``key_map``.
     """
 
     url: str
-    path: Path | None
-    used: bool = False
+    targets: list[tuple[Module, Mapping[str, str]]] = field(default_factory=list)
 
 
 #: Per context, so a load in one thread never redirects another's.
@@ -44,28 +40,26 @@ _LOCAL_SOURCE: ContextVar[_LocalSource | None] = ContextVar("lucid_local_weights
 
 
 @contextmanager
-def _local_weights(url: str, path: Path | None) -> Iterator[_LocalSource]:
-    """Serve the entry at ``url`` from ``path`` while the block runs, and no other entry.
+def _local_weights(url: str) -> Iterator[_LocalSource]:
+    """While the block runs, record the loads of the entry at ``url`` instead of doing them.
 
-    How a factory builds a model from a downloaded folder: it runs as it would with
-    ``pretrained=``, and its :func:`load_weight_entry` call reads the folder's file.  The
-    published ``sha256`` is **not** checked -- the file is the user's and may differ -- while
-    keys and shapes are checked as ever.  Another entry asked for inside the block raises:
-    this path reads neither the network nor the cache.
+    How a factory builds a model for a downloaded folder: it runs as it would with
+    ``pretrained=``, and its :func:`load_weight_entry` call notes the module the checkpoint
+    belongs to and loads nothing.  The caller reads the folder's file into that module, so
+    the published ``sha256`` is not required of it.  Another entry asked for inside the
+    block raises: this path reads neither the network nor the cache.
 
     Parameters
     ----------
     url : str
         The expected entry's URL.
-    path : pathlib.Path or None
-        The SafeTensors file to read, or ``None`` to skip loading.
 
     Returns
     -------
     Iterator[_LocalSource]
-        The source, whose ``used`` says whether the entry was asked for.
+        The source, whose ``targets`` lists the modules the entry was asked for.
     """
-    source = _LocalSource(url, path)
+    source = _LocalSource(url)
     token = _LOCAL_SOURCE.set(source)
     try:
         yield source
@@ -174,19 +168,15 @@ def load_weight_entry(
     entry = weights.entry if isinstance(weights, WeightsEnum) else weights
     _assert_config_matches(model, entry, name=name)
     local = _LOCAL_SOURCE.get()
-    if local is None:
-        path = download(entry.url, entry.sha256, name=name)
-    elif entry.url != local.url:
-        raise RuntimeError(
-            f"{name}: building from a local folder asked for {entry.url}, but the folder "
-            f"holds {local.url}"
-        )
-    elif local.path is None:
-        local.used = True
+    if local is not None:
+        if entry.url != local.url:
+            raise RuntimeError(
+                f"{name}: building from a local folder asked for {entry.url}, but the "
+                f"folder holds {local.url}"
+            )
+        local.targets.append((model, entry.key_map or {}))
         return None
-    else:
-        local.used = True
-        path = local.path
+    path = download(entry.url, entry.sha256, name=name)
     state_dict: dict[str, Tensor] = _serial.load_safetensors(str(path))  # type: ignore[assignment]
     if entry.key_map:
         missing = sorted(k for k in entry.key_map if k not in state_dict)

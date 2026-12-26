@@ -9,26 +9,55 @@ A hub folder is read as **the factory that publishes its weight tag**: the confi
 that factory builds for the tag, not the nested values, which are a record written when the
 weights were uploaded and may lack a field added since or state one the factory has corrected.
 They are used only as a cross-check: a value that would resize a weight means the folder is not
-what it says and is refused; any other difference is ignored, and the factory's value holds.
+what it says and is refused; any other difference is ignored with one ``UserWarning``, and the
+factory's value holds.
 """
 
 import json
-from collections.abc import Callable, Mapping
+import warnings
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, fields, is_dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
+import lucid.nn as nn
 from lucid.nn._shadow import shadow_alloc
 from lucid.weights._loading import _local_weights
 from lucid.weights._registry import weights_for
 
 if TYPE_CHECKING:
+    from lucid.nn import Module
     from lucid.models._base import ModelConfig, PretrainedModel
     from lucid.models._registry import _RegistryEntry
+    from lucid._tensor.tensor import Tensor
     from lucid.weights._base import WeightsEnum
 
 #: What the hub folder of a registered checkpoint is asked for when nothing names it.
 _ADVICE: Final = "Build the model with its factory and pretrained= instead."
+
+
+def missing_config(directory: Path) -> FileNotFoundError:
+    """The error for a directory without ``config.json``.
+
+    A directory wins over a registered name, so one that happens to be spelt like a model is
+    said to shadow it.
+
+    Parameters
+    ----------
+    directory : pathlib.Path
+        The directory that was taken for a checkpoint.
+
+    Returns
+    -------
+    FileNotFoundError
+        To raise.
+    """
+    from lucid.models._registry import is_model
+
+    message = f"config.json not found in {directory}"
+    if is_model(str(directory)):
+        message += f"; this directory shadows the registered model {str(directory)!r}"
+    return FileNotFoundError(message)
 
 
 def read_document(config_file: Path) -> dict[str, object]:
@@ -42,7 +71,7 @@ def read_document(config_file: Path) -> dict[str, object]:
         If it holds something other than a JSON object.
     """
     if not config_file.exists():
-        raise FileNotFoundError(f"config.json not found in {config_file.parent}")
+        raise missing_config(config_file.parent)
     with open(config_file, encoding="utf-8") as f:
         document = json.load(f)
     if not isinstance(document, dict):
@@ -182,24 +211,26 @@ def _for_class(
     return fit
 
 
-def _run(published: _Published, weights_file: Path | None) -> PretrainedModel:
-    """The factory's own ``pretrained=`` path, reading ``weights_file`` for the download.
+def _run(
+    published: _Published, *, shadow: bool
+) -> tuple[PretrainedModel, list[tuple[Module, Mapping[str, str]]]]:
+    """The factory's own ``pretrained=`` path, with the load recorded rather than done.
 
-    With no file, builds the model without storage and loads nothing.
+    Returns the model and the modules its checkpoint belongs in.  ``shadow`` builds the
+    model without storage.
     """
-    # A factory with one tag may take only a bool.
     # The registry's protocol declares ``pretrained: bool``; a factory with tags takes a name.
     factory: Callable[..., PretrainedModel] = published.entry.factory
     pretrained = published.weights.name if len(type(published.weights)) > 1 else True
-    with _local_weights(published.weights.url, weights_file) as source:
-        if weights_file is None:
+    with _local_weights(published.weights.url) as source:
+        if shadow:
             with shadow_alloc():
                 model = factory(pretrained=pretrained)
         else:
             model = factory(pretrained=pretrained)
-    if not source.used:
+    if not source.targets:
         raise RuntimeError(f"{published.name} did not load the checkpoint it publishes")
-    return model
+    return model, source.targets
 
 
 def _tuples(value: object) -> object:
@@ -213,10 +244,46 @@ def _sizes(model: PretrainedModel) -> dict[str, tuple[int, ...]]:
     return {name: tuple(tensor.shape) for name, tensor in held}
 
 
-def _cross_check(model: PretrainedModel, stated: Mapping[str, object], config_file: Path) -> None:
-    """Refuse a nested config whose values would resize one of ``model``'s weights."""
+def _resized(model: PretrainedModel, changes: Mapping[str, object]) -> list[str] | None:
+    """The weights of ``model`` that ``changes`` to its config would make another size.
+
+    ``None`` when the changed config makes no model.
+    """
     from lucid.models._checkpoint import replaced_config
 
+    try:
+        config = replaced_config(model.config, **changes)
+        with shadow_alloc():
+            claimed = _sizes(type(model)(config))
+    except (TypeError, ValueError, LookupError, ArithmeticError, RuntimeError):
+        return None
+    return [name for name, shape in _sizes(model).items() if claimed.get(name, shape) != shape]
+
+
+def _trials(
+    model: PretrainedModel, differing: Mapping[str, object]
+) -> tuple[list[tuple[Sequence[str], list[str]]], list[str]]:
+    """Try each differing field alone and together, so a bad value cannot hide another.
+
+    Returns the ``(fields, resized weights)`` that resize, and the fields that make no model.
+    """
+    alone = {name: _resized(model, {name: value}) for name, value in differing.items()}
+    resizing: list[tuple[Sequence[str], list[str]]] = [
+        ((name,), sizes) for name, sizes in alone.items() if sizes
+    ]
+    together = _resized(model, differing)
+    unbuildable: list[str] = []
+    if together is None:
+        unbuildable = [name for name, sizes in alone.items() if sizes is None]
+        buildable = {k: v for k, v in differing.items() if k not in unbuildable}
+        together = _resized(model, buildable) if buildable else None
+    if together:
+        resizing.append((tuple(differing), together))
+    return resizing, unbuildable
+
+
+def _cross_check(model: PretrainedModel, stated: Mapping[str, object], config_file: Path) -> None:
+    """Refuse a nested config that would resize a weight; warn of what else it says."""
     config = model.config
     require_known_fields(stated, type(config), config_file)
     if not is_dataclass(config):
@@ -230,30 +297,37 @@ def _cross_check(model: PretrainedModel, stated: Mapping[str, object], config_fi
     }
     if not differing:
         return
-    try:
-        claimed_config = replaced_config(config, **differing)
-        with shadow_alloc():
-            claimed = _sizes(type(model)(claimed_config))
-    except (TypeError, ValueError):
-        return  # the stated values do not make a model: the factory's config stands
-    resized = [name for name, shape in _sizes(model).items() if claimed.get(name, shape) != shape]
-    if resized:
+    resizing, unbuildable = _trials(model, differing)
+    if resizing:
+        named, resized = resizing[0]
         raise ValueError(
-            f"{config_file}: its config ({', '.join(sorted(differing))}) does not describe "
-            f"the checkpoint it names; weights that would differ in size: "
+            f"{config_file}: its config ({', '.join(named)}) does not describe the "
+            f"checkpoint it names; weights that would differ in size: "
             f"{', '.join(resized[:5])}"
         )
+    values = "; ".join(
+        f"{name} is {value!r} in the file, {getattr(config, name)!r} is used"
+        for name, value in differing.items()
+    )
+    broken = (
+        f" No model can be built with the file's {', '.join(unbuildable)}." if unbuildable else ""
+    )
+    warnings.warn(
+        f"{config_file} disagrees with the factory of its checkpoint: {values}.{broken} "
+        "Pass a value as a keyword argument to override.",
+        UserWarning,
+        stacklevel=2,
+    )
 
 
 def load_hub(
     document: Mapping[str, object],
     config_file: Path,
-    weights_file: Path | None,
     *,
     task: str | None = None,
     model_class: type[PretrainedModel] | None = None,
-) -> PretrainedModel:
-    """The model a hub folder holds, as its factory builds it for the folder's tag.
+) -> tuple[_Published, PretrainedModel, list[tuple[Module, Mapping[str, str]]]]:
+    """Find the factory of a hub folder and build its model without storage.
 
     Parameters
     ----------
@@ -261,9 +335,6 @@ def load_hub(
         The nested ``config.json``.
     config_file : pathlib.Path
         Where it was read, for messages.
-    weights_file : pathlib.Path or None
-        The folder's ``model.safetensors``.  ``None`` builds the model without storage, for
-        its config alone.
     task : str or None, keyword-only
         The task an Auto class requires.
     model_class : type[PretrainedModel] or None, keyword-only
@@ -271,8 +342,9 @@ def load_hub(
 
     Returns
     -------
-    PretrainedModel
-        The factory's model.  It need not be ``model_class``, for another head of the family.
+    tuple
+        The factory chosen, its model (which need not be a ``model_class``, for another head
+        of the family) and the modules of that model the checkpoint belongs in.
 
     Raises
     ------
@@ -282,8 +354,6 @@ def load_hub(
     TypeError
         If ``model_class`` is of another family.
     """
-    if weights_file is not None and weights_file.suffix != ".safetensors":
-        raise ValueError(f"{config_file} is a hub config: it needs model.safetensors beside it")
     fit = _candidates(document, config_file)
     if task is not None:
         fit = _for_task(fit, config_file, task)
@@ -292,12 +362,95 @@ def load_hub(
     refusals: list[ValueError] = []
     for published in fit:
         try:
-            model = _run(published, weights_file)
+            model, targets = _run(published, shadow=True)
         except ValueError as refusal:  # a factory refuses a tag of its sibling's
             refusals.append(refusal)
             continue
         stated = document["config"]
         if isinstance(stated, Mapping):
             _cross_check(model, stated, config_file)
-        return model
+        return published, model, targets
     raise refusals[0]
+
+
+def _without_removed(
+    state: Mapping[str, Tensor], factory_module: Module, destination: Module
+) -> dict[str, Tensor]:
+    """``state`` less the weights of the parts the caller's config turned off.
+
+    A config can replace a head with ``nn.Identity`` (GoogLeNet's ``aux_logits=False``), where
+    ``pretrained=`` loads and then drops it.
+    """
+    held = [name for name, _ in factory_module.named_parameters()]
+    gone = tuple(
+        f"{name}."
+        for name, module in destination.named_modules()
+        if isinstance(module, nn.Identity) and any(k.startswith(f"{name}.") for k in held)
+    )
+    return {key: value for key, value in state.items() if not key.startswith(gone)}
+
+
+def fill_hub(
+    published: _Published,
+    shadow: PretrainedModel,
+    targets: list[tuple[Module, Mapping[str, str]]],
+    state_dict: Mapping[str, Tensor],
+    other: PretrainedModel | None,
+    *,
+    strict: bool,
+    ignore_mismatched_sizes: bool,
+    source: str,
+) -> PretrainedModel:
+    """Load a hub folder's weights as its factory would, or into the model ``other``.
+
+    Parameters
+    ----------
+    published : _Published
+        The factory :func:`load_hub` chose.
+    shadow : PretrainedModel
+        Its model without storage, and ``targets`` its modules that take the checkpoint.
+    targets : list of (Module, Mapping[str, str])
+        Those modules, each with the key renames of its weight entry.
+    state_dict : Mapping[str, Tensor]
+        The folder's weights.
+    other : PretrainedModel or None
+        A model the caller built (overrides, another head) to load in place of the
+        factory's.  ``None`` runs the factory for real.
+    strict : bool, keyword-only
+        Whether missing and unexpected keys are errors.
+    ignore_mismatched_sizes : bool, keyword-only
+        Keep a mismatched weight's fresh initialisation instead of failing.
+    source : str, keyword-only
+        The folder, for messages.
+
+    Returns
+    -------
+    PretrainedModel
+        ``other``, or the factory's model, loaded.
+    """
+    from lucid.models._checkpoint import load_state_dict_checked
+
+    model = other
+    if model is None:
+        model, targets = _run(published, shadow=False)
+    for module, renames in targets:
+        state = {renames.get(key, key): value for key, value in state_dict.items()}
+        destination = module
+        if other is not None:
+            prefix = next(n for n, held in shadow.named_modules() if held is module)
+            if isinstance(other, type(shadow)):
+                destination = other.get_submodule(prefix)
+                state = _without_removed(state, module, destination)
+            else:
+                destination = other
+                if prefix:
+                    state = {f"{prefix}.{key}": value for key, value in state.items()}
+        load_state_dict_checked(
+            destination,
+            state,
+            strict=strict,
+            ignore_mismatched_sizes=ignore_mismatched_sizes,
+            source=source,
+            architectures=[type(shadow).__name__] if other is not None else None,
+        )
+    return model

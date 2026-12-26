@@ -11,7 +11,13 @@ from typing import ClassVar, Final, Self, override
 
 import lucid as _lucid
 import lucid.nn as nn
-from lucid.models._checkpoint import Checkpoint, load_registered, replaced_config, unknown_source
+from lucid.models._checkpoint import (
+    Checkpoint,
+    load_registered,
+    replaced_config,
+    save_directory,
+    unknown_source,
+)
 from lucid.models._config_file import is_hub_document, load_hub, read_document, require_known_fields
 from lucid.models._embeddings import (
     VocabSized,
@@ -265,7 +271,9 @@ class ModelConfig(ABC):
         FileNotFoundError
             If there is no file at ``path``.
         TypeError
-            If ``path`` does not contain a JSON object, or holds another family's config.
+            If ``path`` does not contain a JSON object, or is a hub ``config.json`` of
+            another family.  A flat file is not checked for its family: one that shares a
+            field with ``cls`` loads, with a warning naming the rest.
         ValueError
             If it holds none of the config's fields, so that only defaults would remain.
 
@@ -283,7 +291,7 @@ class ModelConfig(ABC):
         config_file = Path(path)
         d = read_document(config_file)
         if is_hub_document(d):
-            config = load_hub(d, config_file, None).config
+            config = load_hub(d, config_file)[1].config
             if not isinstance(config, cls):
                 raise TypeError(f"{path} holds a {type(config).__name__}, not a {cls.__name__}")
             return config
@@ -539,10 +547,11 @@ class PretrainedModel(nn.Module):
               weights.lucid       # when safe_serialization=False
 
         The companion :meth:`from_pretrained` (or any ``AutoModelFor*``
-        class) reads this directory layout.  A save leaves only the format it
-        wrote: the other one of these two files is removed from ``path`` once
-        the new one is complete, so an earlier save's weights cannot be loaded
-        in place of this one's.
+        class) reads this directory layout.  **A save removes the other
+        format's weight file** (``model.safetensors`` or ``weights.lucid``) from
+        ``path``, whoever wrote it, so it cannot be loaded in place of this
+        save's weights.  New files are written in full before they replace old
+        ones; a symbolic link stays one and permission bits are kept.
 
         Examples
         --------
@@ -550,30 +559,17 @@ class PretrainedModel(nn.Module):
         >>> model.save_pretrained("/tmp/my_resnet50", safe_serialization=True)
         """
         os.makedirs(path, exist_ok=True)
-        # The new file is complete before the other format's goes: a directory
-        # never holds both (the reader would prefer a stale one), and an
-        # interrupted save never leaves it without weights.
-        written, stale = "weights.lucid", "model.safetensors"
-        if safe_serialization:
-            written, stale = stale, written
-        staged = os.path.join(path, f".{written}.tmp")
-        try:
-            if safe_serialization:
-                _lucid.save_safetensors(
-                    self.state_dict(), staged, metadata={"model_type": self.config.model_type}
-                )
-            else:
-                _lucid.save(self.state_dict(), staged)
-            os.replace(staged, os.path.join(path, written))
-        finally:
-            if os.path.exists(staged):
-                os.remove(staged)
         document = self.config.to_dict()
         document["architectures"] = [type(self).__name__]
-        with open(os.path.join(path, "config.json"), "w", encoding="utf-8") as f:
-            json.dump(document, f, indent=2, sort_keys=True)
-        if os.path.exists(os.path.join(path, stale)):
-            os.remove(os.path.join(path, stale))
+        metadata = {"model_type": self.config.model_type}
+
+        def write_weights(target: str) -> None:
+            if safe_serialization:
+                _lucid.save_safetensors(self.state_dict(), target, metadata=metadata)
+            else:
+                _lucid.save(self.state_dict(), target)
+
+        save_directory(path, document, write_weights, safetensors=safe_serialization)
 
     def num_parameters(self, *, only_trainable: bool = False) -> int:
         r"""Return the total number of elements across all parameters.
