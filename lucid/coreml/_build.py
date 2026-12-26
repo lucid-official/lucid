@@ -28,7 +28,7 @@ import lucid.nn as _nn
 import lucid.nn.functional as _F
 from lucid._C import engine as _C_engine
 from lucid._dispatch import _unwrap, _wrap
-from lucid.coreml import _exact, _flex, _fold, _shared, _spec, _staging
+from lucid.coreml import _exact, _flex, _fold, _shared, _spec, _staging, _width
 from lucid.coreml._convert import MIL_CAST_NAMES, emit_cast
 from lucid.coreml._flex import ShapeNotFlexible
 from lucid.coreml._emit import EMITTERS, Bindings, Bound, Constant, MultiOutput, TracedOp, _as_int
@@ -2336,7 +2336,7 @@ def _emit_reachable_ops(ctx: _BuildCtx) -> None:
         ctx.builder.current = op.name
         if _try_emit_staged_rewrite(ctx, op, head):
             continue
-        _emit_single_op(ctx, op)
+        _width.holding_width(ctx, op, _emit_single_op)
     if ctx.into is None:
         ctx.blob.finalize()
 
@@ -2409,7 +2409,7 @@ def _declare_outputs_and_metadata(ctx: _BuildCtx) -> list[tuple[str, tuple[int, 
             ctx.program.add_op(mil_type, _operands(raw), field, flexible_type)
             value = field
         if value != field:
-            ctx.program.add_op("identity", [("x", [value])], field, flexible_type)
+            _width.alias(ctx, value, field, flexible_type)
         if ctx.classifier is not None:
             ctx.program.set_classifier(
                 value,

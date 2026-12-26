@@ -29,10 +29,12 @@ from lucid.coreml._convert import (
     emit_cast,
     emit_opmath_binary,
     moved,
+    padded,
     scalar_like,
     scatter_along_axis,
     widened,
 )
+from lucid.coreml._width import kept, narrow_products
 from lucid.coreml._linear import fused_linear_gelu, fused_linear_relu, linear, matmul
 
 if TYPE_CHECKING:
@@ -267,6 +269,8 @@ def _register_unary(lucid_name: str, mil_name: str) -> None:
         bounds = _INTEGER_BOUNDS.get(lucid_name)
         if bounds is not None and b.dtype_of(ins[0]) == _MIL_INT32:
             return _integer_clip(b, ins[0], *bounds)
+        if mil_name == "square" and b.dtype_of(ins[0]) == _MIL_INT32:
+            return "mul", [("x", ins[0]), ("y", ins[0])]  # exact where square may not be
         return mil_name, [("x", ins[0])]
 
     EMITTERS[lucid_name] = emit
@@ -483,7 +487,7 @@ def _reshape(b: Builder, op: TracedOp, ins: list[str]) -> EmitResult:
 
 
 @_emitter("dropout")
-def _dropout(_b: Builder, op: TracedOp, ins: list[str]) -> EmitResult:
+def _dropout(b: Builder, op: TracedOp, ins: list[str]) -> EmitResult:
     # An exported graph is an inference graph.  Lucid still records the op
     # under ``eval()``; a training-mode one is refused rather than
     # silently turned into an identity the caller did not ask for.
@@ -492,7 +496,7 @@ def _dropout(_b: Builder, op: TracedOp, ins: list[str]) -> EmitResult:
             "lucid.coreml: dropout was traced in training mode — call model.eval() "
             "before exporting, or the exported graph would differ from the traced one"
         )
-    return "identity", [("x", ins[0])]
+    return kept(b, ins[0])
 
 
 @_emitter("permute")
@@ -1200,7 +1204,7 @@ def _roll(b: Builder, op: TracedOp, ins: list[str]) -> EmitResult:
         if step == len(axes) - 1:
             return "concat", bindings
         value = b.emit("concat", bindings, shape)
-    return "identity", [("x", value)]
+    return kept(b, value)
 
 
 # ── activations MIL spells differently, or not at all ────────────────────────
@@ -1376,14 +1380,13 @@ def _var(b: Builder, op: TracedOp, ins: list[str]) -> EmitResult:
     return "mul", [("x", biased), ("y", b.const_float(count / max(count - 1, 1)))]
 
 
-def _dot_product(b: Builder, left: str, right: str) -> EmitResult:
-    product = b.emit("mul", [("x", left), ("y", right)], b.shape_of(left))
-    return _sum_of(b, product, [0], False)
+def _dot_product(b: Builder, op: TracedOp, left: str, right: str) -> EmitResult:
+    return _sum_of(b, narrow_products(b, op, left, right), [0], False)
 
 
 @_emitter("dot")
-def _dot(b: Builder, _op: TracedOp, ins: list[str]) -> EmitResult:
-    return _dot_product(b, ins[0], ins[1])
+def _dot(b: Builder, op: TracedOp, ins: list[str]) -> EmitResult:
+    return _dot_product(b, op, ins[0], ins[1])
 
 
 def _as_matrix(b: Builder, value: str, rows: int, cols: int) -> str:
@@ -1397,7 +1400,7 @@ def _inner(b: Builder, op: TracedOp, ins: list[str]) -> EmitResult:
     """Contraction of the last axes: ``a (..., n) · b (..., n)``."""
     sa, sb = b.shape_of(ins[0]), b.shape_of(ins[1])
     if len(sa) == 1 and len(sb) == 1:
-        return _dot_product(b, ins[0], ins[1])
+        return _dot_product(b, op, ins[0], ins[1])
     n = sa[-1]
     left = _as_matrix(b, ins[0], math.prod(sa[:-1]), n)
     right = _as_matrix(b, ins[1], math.prod(sb[:-1]), n)
@@ -1590,12 +1593,8 @@ def _flip(b: Builder, op: TracedOp, ins: list[str]) -> EmitResult:
 def _pad(b: Builder, op: TracedOp, ins: list[str]) -> EmitResult:
     """Constant padding; Lucid's ``pads`` is already MIL's per-axis pair list."""
     pads = [_as_int(v) for v in _as_seq(_attr(op, "pads"))]
-    return "pad", [
-        ("x", ins[0]),
-        ("pad", b.const_ints(pads)),
-        ("mode", b.const_str("constant")),
-        ("constant_val", b.const_float(_as_float(_attr(op, "constant")))),
-    ]
+    fill = _as_float(_attr(op, "constant"))
+    return padded(b, ins[0], pads, fill, b.result_mil_dtype(op) == _MIL_BOOL)
 
 
 def _triangle(b: Builder, op: TracedOp, ins: list[str], lower: bool) -> EmitResult:

@@ -405,6 +405,13 @@ NAMES: dict[str, tuple[tuple[str, str, str | None], ...]] = {
         ("Tensor", "lucid._tensor.tensor", "Tensor"),
         ("_BuildCtx", "lucid.coreml._build", "_BuildCtx"),
     ),
+    "lucid.coreml._width": (
+        ("Builder", "lucid.coreml._build", "Builder"),
+        ("EmitResult", "lucid.coreml._emit", "EmitResult"),
+        ("TracedOp", "lucid.coreml._emit", "TracedOp"),
+        ("_BuildCtx", "lucid.coreml._build", "_BuildCtx"),
+        ("_C_engine", "lucid._C", "engine"),
+    ),
     "lucid.fft": (("Tensor", "lucid._tensor.tensor", "Tensor"),),
     "lucid.func": (("Module", "lucid.nn.module", "Module"),),
     "lucid.func._module": (("Module", "lucid.nn.module", "Module"),),

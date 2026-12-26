@@ -11,6 +11,7 @@ import math
 from typing import TYPE_CHECKING
 
 from lucid.coreml import _flex, _spec
+from lucid.coreml._width import kept, narrow_power
 
 if TYPE_CHECKING:
     from lucid.coreml._build import Builder
@@ -21,6 +22,7 @@ __all__ = [
     "emit_cast",
     "emit_opmath_binary",
     "moved",
+    "padded",
     "scalar_like",
     "scatter_along_axis",
     "widened",
@@ -160,6 +162,87 @@ def moved(
     ]
     result = b.emit(mil_type, operands, b.result_dims(op), dtype=_MIL_INT32)
     return emit_cast(b, result, "bool")
+
+
+def padded(
+    b: Builder, value: str, pads: list[int], constant: float, bool_result: bool
+) -> EmitResult:
+    """``value`` padded with ``constant``, one ``[before, after]`` pair per axis.
+
+    MIL's ``pad`` takes a floating ``constant_val`` only, and a package that
+    pads integers with it does not load.  Integers and bools are padded by
+    concatenating blocks of the constant, sized off the tensor itself so that
+    an open axis stays open.
+
+    Parameters
+    ----------
+    b : Builder
+        Builder appending the operations.
+    value : str
+        The tensor to pad.
+    pads : list of int
+        Non-negative ``[before, after]`` for every axis.
+    constant : float
+        The fill value; truncated for an integer tensor, as eager does.
+    bool_result : bool
+        Whether the padded tensor is bool.
+
+    Returns
+    -------
+    EmitResult
+        The last operation, for the caller to append and declare.
+    """
+    if b.dtype_of(value) not in (_MIL_INT32, _MIL_BOOL):
+        return "pad", [
+            ("x", value),
+            ("pad", b.const_ints(pads)),
+            ("mode", b.const_str("constant")),
+            ("constant_val", b.const_float(constant)),
+        ]
+
+    value = widened(b, value)
+    fill = b.const_int(int(constant))
+    shape = b.shape_of(value).declared()
+    rank = len(shape)
+    for axis in range(rank):
+        before, after = pads[2 * axis], pads[2 * axis + 1]
+        if not before and not after:
+            continue
+        one = shape[:axis] + [1] + shape[axis + 1 :]
+        size = [-1] * rank
+        size[axis] = 1
+        edge = b.emit(
+            "slice_by_size",
+            [("x", value), ("begin", b.const_ints([0] * rank)), ("size", b.const_ints(size))],
+            one,
+            dtype=_MIL_INT32,
+        )
+        zeros = b.emit("mul", [("x", edge), ("y", b.const_int(0))], one, dtype=_MIL_INT32)
+        blocks: list[str | None] = []
+        for length in (before, after):
+            reps = [1] * rank
+            reps[axis] = length
+            block = shape[:axis] + [length] + shape[axis + 1 :]
+            if length:
+                tiled = b.emit(
+                    "tile", [("x", zeros), ("reps", b.const_ints(reps))], block, dtype=_MIL_INT32
+                )
+                filled = b.emit("add", [("x", tiled), ("y", fill)], block, dtype=_MIL_INT32)
+                blocks.append(filled)
+            else:
+                blocks.append(None)
+        pieces = [piece for piece in (blocks[0], value, blocks[1]) if piece]
+        if shape[axis] >= 0:
+            shape = shape[:axis] + [shape[axis] + before + after] + shape[axis + 1 :]
+        value = b.emit(
+            "concat",
+            [("values", pieces), ("axis", b.const_int(axis)), ("interleave", b.const_bool(False))],
+            shape,
+            dtype=_MIL_INT32,
+        )
+    if bool_result:
+        return emit_cast(b, value, "bool")
+    return kept(b, value)
 
 
 def _split_prefix(
@@ -398,7 +481,9 @@ def _emit_int_pow(b: Builder, op: TracedOp, lhs: str, rhs: str) -> EmitResult:
     cm1 = b.const_int(-1)
     c2 = b.const_int(2)
     pos_y = b.emit("maximum", [("x", y), ("y", c0)], b.shape_of(y), dtype=_MIL_INT32)
-    pos_pow = b.emit("pow", [("x", x), ("y", pos_y)], dims, dtype=_MIL_INT32)
+    pos_pow = narrow_power(b, op, x, pos_y) or b.emit(
+        "pow", [("x", x), ("y", pos_y)], dims, dtype=_MIL_INT32
+    )
     y_mod2 = b.emit("mod", [("x", y), ("y", c2)], b.shape_of(y), dtype=_MIL_INT32)
     y_odd = b.emit("not_equal", [("x", y_mod2), ("y", c0)], b.shape_of(y), dtype=_MIL_BOOL)
     neg_one_pow = b.emit(
