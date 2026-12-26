@@ -23,6 +23,7 @@ import pytest
 
 import lucid
 import lucid.nn as nn
+from lucid.autograd import Function
 from lucid.compile import make_step
 from lucid.compile._core.fallback import CompileFallbackWarning
 
@@ -374,3 +375,30 @@ def test_the_gradient_through_a_viewed_sum_is_eagers(device_gpu_only: str) -> No
         return ((p + b).reshape(2, 2).reshape(-1) - p) * p
 
     _compiled_gradient_is_eagers(fn, [1e-8, 0.5, -3.0, 1e6], [1.0, 2.0, 0.25, 7.0], device_gpu_only)
+
+
+class _CancellingBackward(Function):
+    """The backward is ``(x + g).reshape(...) - x``: a cancelling sum seen through views."""
+
+    _traced_backward = True
+
+    @staticmethod
+    def forward(ctx, h: lucid.Tensor) -> lucid.Tensor:
+        ctx.save_for_backward(h)
+        return h * 1.0
+
+    @staticmethod
+    def backward(ctx, g: lucid.Tensor) -> lucid.Tensor:
+        (h,) = ctx.saved_tensors
+        return (h + g).reshape(2, 2).reshape(-1) - h
+
+
+def test_a_custom_backward_region_keeps_the_rounding_of_a_cancelling_sum(
+    device_gpu_only: str,
+) -> None:
+    """With ``g = 1e-8`` eager rounds ``x + g`` to ``x`` and answers 0; folded, it is ``g``."""
+
+    def fn(p: lucid.Tensor, b: lucid.Tensor) -> lucid.Tensor:
+        return _CancellingBackward.apply(p) * b
+
+    _compiled_gradient_is_eagers(fn, [1.0, 2.0, 3.0, 4.0], [1e-8] * 4, device_gpu_only)

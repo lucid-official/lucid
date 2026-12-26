@@ -20,6 +20,7 @@
 #include "../../core/Dtype.h"
 #include "../../core/Shape.h"
 #include "../ComplexOperands.h"
+#include "../OpEmitters/_CancellingSums.h"
 #include "../OpEmitters/_SignedZero.h"
 #include "../RankCanon.h"
 #include "VjpEmitter.h"
@@ -229,6 +230,8 @@ bool emit_vjp_region_ops(MPSGraph* graph,
                 fctx.bind(meta.id, (__bridge void*)pt);
             }
         }
+        // Numbered as ``emit_node`` numbers its results, or a cancelling sum here is folded.
+        note_value(fctx, bwd_node);
     }
     return true;
 }
