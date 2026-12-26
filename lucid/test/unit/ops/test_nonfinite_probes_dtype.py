@@ -389,3 +389,11 @@ def test_complex_matches_reference_cpu(ref: object, op: str, dtype: lucid.dtype)
     got = getattr(lucid, op)(lucid.tensor(values, dtype=dtype)).tolist()
     want = getattr(ref, op)(ref.tensor(values, dtype=_ref_dtype(ref, dtype))).tolist()  # type: ignore[attr-defined]
     assert got == want
+
+
+@pytest.mark.parametrize("dtype", [lucid.float16, lucid.bfloat16, lucid.float32], ids=str)
+def test_a_replacement_is_not_replaced_again(device: str, dtype: lucid.dtype) -> None:
+    """``posinf=-inf`` came back as ``neginf`` on Metal: the tests read the replaced values."""
+    inf = float("inf")
+    got = lucid.nan_to_num(_make([inf, -inf, float("nan")], dtype, device), inf, -inf, 4.0)
+    assert got.tolist() == [-inf, 4.0, inf]

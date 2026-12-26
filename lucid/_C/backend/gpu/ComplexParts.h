@@ -54,11 +54,10 @@ inline ::mlx::core::array replace_nonfinite(const ::mlx::core::array& x,
     mx::array nan_a(static_cast<float>(nan_val), mdt);
     mx::array pi_a(static_cast<float>(posinf_val), mdt);
     mx::array ni_a(static_cast<float>(neginf_val), mdt);
-    auto out = mx::where(mx::isnan(x), nan_a, x);
-    auto pos_inf = mx::logical_and(mx::isinf(out), mx::greater(out, mx::array(0.f, mdt)));
-    out = mx::where(pos_inf, pi_a, out);
-    auto neg_inf = mx::logical_and(mx::isinf(out), mx::less(out, mx::array(0.f, mdt)));
-    return mx::where(neg_inf, ni_a, out);
+    // Each test reads ``x``, not the replaced values: ``posinf=-inf`` was replaced again.
+    auto inf_a = mx::where(mx::greater(x, mx::array(0.f, mdt)), pi_a, ni_a);
+    auto out = mx::where(mx::isinf(x), inf_a, x);
+    return mx::where(mx::isnan(x), nan_a, out);
 }
 
 // ``op(base, updates)`` for complex64 operands, run on the real parts and on

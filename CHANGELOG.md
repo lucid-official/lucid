@@ -914,6 +914,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - replace infinities of a half nan_to_num (LCD-1275)
 
+- do not replace a nan_to_num replacement on Metal (LCD-1275)
+
 ### Performance
 
 - `asinh`, `acosh` and `atanh` compute their values in one native kernel each instead of a chain of ops (LCD-1057).
