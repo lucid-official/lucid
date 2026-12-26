@@ -15,880 +15,77 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Fixed
-
-- boxes from a half-precision detector are no longer rounded to the model dtype, which moved them by up to about 10 px in bfloat16 for YOLOv3 and YOLOv4 (LCD-1264).
-
-- Faster and Mask R-CNN no longer round proposals to bfloat16 before NMS and RoIAlign (LCD-1261).
-
-- CvT's last LayerNorm now transfers between the classifier and the backbone checkpoint (LCD-1260).
-
-- a compiled function no longer reuses a program traced under `autocast("cpu")` for a call under `autocast("metal")` of the same dtype, or the reverse (LCD-1259).
-
-- a compiled function retraces after the default dtype or default device changes, so a factory in the forward that names neither follows the new default (LCD-1259).
-
-- DoRA returned NaN for a weight row or channel that is all zero (e.g. BERT's tied decoder). Such a unit is now a plain LoRA unit, and `merge(safe_merge=True)` accepts the layer (LCD-1263).
-
-- OFT with `coft=True, eps=0` and CPT with a projection epsilon of 0 returned NaN (LCD-1263).
-
-- `PeftModel.num_parameters` left out the prompt encoder of prompt-learning adapters (LCD-1263).
-
-- the model zoo's attention hid padded and future tokens with a finite penalty (-1e4, or -100 in Swin and Mask2Former), so large scores let them change the output. A hidden position now has a weight of exactly zero, in GPT, GPT-2, BERT, RoFormer, T5, Transformer, Swin, MaxViT and Mask2Former (LCD-1251).
-
-- `generate(cache_implementation="static")` no longer raises, and `"compiled"` no longer returns other tokens, under prompt tuning, P-tuning, prefix tuning and multitask prompt tuning, for causal and T5 models. The caches and the position limit count the rows the adapter adds; `max_cache_len` still counts the sequence only (LCD-1253).
-
-- prompt tuning and P-tuning read the model's current token table after `set_input_embeddings` or `resize_token_embeddings`, and so does the gradient-checkpointing hook (LCD-1256).
-
-- `resize_token_embeddings` and `set_input_embeddings` resize an output head that has LoRA adapters or is held in `modules_to_save`, with every saved copy, and keep a tie (LCD-1255).
-
-- a float16 or bfloat16 flow model is integrated in float32. With 512 bfloat16 Euler steps the state of Flow Matching, Rectified Flow and Neural ODE did not move (LCD-1262).
-
-- `ScoreSDEForImageGeneration.log_likelihood` no longer adds gradients to the model's parameters, and works under `no_grad` (LCD-1262).
-
-- detection in float16 and bfloat16 (`.half()` and autocast): box areas, IoU, encoding, anchors and FPN levels are computed in float32, so a large box no longer gives NaN IoU, a surviving NMS duplicate, or a wrong anchor, proposal or level. YOLOv2 and MaskFormer losses are no longer infinite or NaN (LCD-1258).
-
-- areas of int8 and int16 boxes no longer overflow (LCD-1258).
-
-- `scaled_dot_product_attention` in float16 and bfloat16 computes its scores and softmax in float32 on every route (plain, dropout, `need_weights`, `create_graph=True`, compiled). On Metal, bfloat16 gradients were off by up to 14 %, and float16 returned NaN once a score passed 65504 (LCD-1257).
-
-- `from_pretrained` loads the backbone's weights when a task checkpoint goes into its backbone or a backbone checkpoint into a task model. With `strict=False` it used to load nothing and say nothing (LCD-1247).
-
-- `eos_token_id` takes a list, tuple, set or 1-D integer tensor in `generate` and in the text configs, and a row stops at any of them. A list used to be ignored, so generation never stopped (LCD-1250).
-
-- `static` and `compiled` caches accept every length `dynamic` does, and the Transformer refuses a cache longer than its position table (LCD-1252).
-
-- T5 and Transformer `generate` refuse a source that is not 2-D integer ids, an empty source and a mask of the wrong shape by name (LCD-1252).
-
-- int8 and int16 results of an exported Core ML package wrap as eager does, and saturate when converted from a float (LCD-1248).
-
-- `F.pad` on integer and bool tensors exports a Core ML package that loads (LCD-1248).
-
-- an int32 input passed straight to a Core ML output no longer saturates past 2**23 (LCD-1248).
-
-- `binary_cross_entropy_with_logits` on CPU no longer reads past the end of a broadcast `weight` or `pos_weight` in its backward, and the engine loss and bilinear kernels refuse a vector of the wrong shape (LCD-1249).
-
-- `from_pretrained`, the `AutoModelFor*` classes, `AutoConfig` and `ModelConfig.load` read a folder downloaded from the `lucid-dl` hub. Its nested `config.json` used to be ignored, and a model of default size was built. A folder whose config disagrees with its checkpoint warns once, and is refused if a weight would have another size (LCD-1243).
-
-- `save_pretrained` into a folder that holds the other weight format removes that file, so the earlier weights no longer load in place of the new ones. A failed save keeps the old model whole or installs the new weights, and symbolic links and file permissions are kept (LCD-1245).
-
-- `lucid.coreml.export` refuses `linear`, `matmul`, `conv`, `bilinear`, `tensordot` and `prod` over integers with `UnsupportedOp`. Core ML computes them in float32, so results past 2**24 were rounded and results past int32 saturated. Cast to a float first to export (LCD-1244).
-
-- `CoreMLModel.predict` warns when an integer input passes 2**24. Core ML integers are promised exact only within ±2**24, because some chips compute them in float32 (LCD-1244).
-
-- `CoreMLModel.predict` raises `ValueError` for an int64 input outside int32. It used to wrap (LCD-1244).
-
-- a saved `yolo_v3_tiny` loads through `AutoModelForObjectDetection` (LCD-1246).
-
-- `F.linear` takes every bias shape the reference takes, such as `()` and `(1,)`, for matrix and vector weights. A vector weight no longer accepts a bias with a single axis longer than 1 (LCD-1242).
-
-- `F.bilinear` refuses a bias whose first dimension is not `out_features`. On CPU it used to read past the end of a shorter one (LCD-1242).
-
-- FCN, U-Net and Attention U-Net with `num_classes=1` train on binary masks. The loss was always zero (LCD-1241).
-
-- YOLOv4 training assigns each object to its best of all nine priors and to every other prior of shape IoU above 0.213, weighs the box term by 0.07, and uses darknet's box gradients clipped at 5. The loss no longer turns into `nan` with float16 heads at large logits, or into `inf` on a large float16 batch (LCD-1235).
-
-- `interpolate` (linear, bilinear, trilinear, bicubic) computes sample weights from exact positions, rounded once, on CPU, Metal and in compiled code. On long axes this is closer to the exact value than the reference, so the last digits can differ from it (LCD-1177).
-
-- the volumetric `affine_grid` uses the same pixel centres as the 2-D one (LCD-1177).
-
-- Faster and Mask R-CNN sample the same number of regions from an image without objects as from one with objects. Such an image used to send all its proposals to the loss (LCD-1238).
-
-- R-CNN computes its classifier loss on 32 positive and 96 background proposals per image (new `batch_size_per_image`, `positive_fraction`) instead of on every proposal (LCD-1238).
-
-- EfficientDet training gives every object its best anchor, also when that anchor already matched another object (LCD-1239).
-
-- BERT, RoFormer and Transformer token classifiers with `num_labels=1` train by mean squared error over the tokens that are not ignored. The loss was always zero (LCD-1236).
-
-- `F.linear` takes a 1-D weight and returns `input @ weight`, with a bias where the reference takes one (LCD-1237).
-
-- `F.normalize` with `p < 1` returned `nan` gradients at zero elements (every element at `p=0`, whose value was also wrong for a single `dim`) (LCD-1229).
-
-- `lucid.cdist` and `pdist` with `p=0` are on the graph and `backward` leaves zero gradients; `pdist` of fewer than two rows no longer drops the graph (LCD-1229).
-
-- VAE and VQ-VAE with `recon_loss="bce"` now compute the cross-entropy from logits. A confidently wrong pixel gets its gradient, and float16 no longer gives NaN (LCD-1225).
-
-- The `ModelOutput.to_tuple` example runs (LCD-1224).
-
-- The Dreamer examples clear gradients before `backward` (LCD-1226).
-
-- `Kumaraswamy.cdf` has the reference framework's slope at `value = 1` instead of `nan` (LCD-1214).
-
-- An infinite incoming gradient through `lucid.linalg.norm` no longer turns every entry into `nan`; the rescaling factor takes no gradient (LCD-1214).
-
-- `lucid.special.polygamma` is accurate to a few epsilons for large arguments (hundreds to thousands of epsilons before for order 8 in `float32` at `1e5`), and `float32` orders of 35 and above no longer answer `nan` (LCD-1214).
-
-- Operands of mixed dtypes are ranked before they are cast, so the result dtype matches the reference. `special.gammainc` and `gammaincc` of an integer beside a float16 or bfloat16 answer in that half dtype. `addcmul(int32, bool, bool)` is int32, not int64. `trapezoid` and `cumulative_trapezoid` of an integer `y` beside a half `x` are half. `poisson_nll_loss` of an integer input and a 0-d float64 target is float64 (LCD-1089, LCD-1100, LCD-1103).
-
-- `cosine_similarity` takes an integer or bool operand beside a floating one. Only a pair with no floating member, or a complex one, is refused (LCD-1084).
-
-- A `lucid.compile` program given a complex64 operand no longer aborts the process. It did for `cumsum`, `cumprod`, `sort`, `argsort`, `topk`, `tile`, `Tensor.repeat`, `scatter`, pooling, and group and batch normalization. Others compiled to a different answer from eager (`clamp`, `tanh`, `div`, `log`, `sqrt` and more). Such a call now runs eagerly, with the usual fallback warning (LCD-1181).
-
-- A compiled training step whose gradient crosses a complex value runs eagerly. One case, a cast to real, compiled to a wrong gradient. `compiled_step`, which has no eager fallback, raises for such a model (LCD-1181).
-
-- `nn.functional.linear` takes complex operands on the CPU, forward and backward (LCD-1150).
-
-- `PeftModel.generate` on an X-LoRA model works with the default arguments, where it raised `ValueError` after the first step. It runs without a KV cache, whatever `use_cache` says (LCD-968).
-
-- A dilated max pool window that holds no input element answers `-inf` with index `-1`, instead of a value from elsewhere in the input. CPU max pooling of `int64` keeps every bit of a value above 2**53 (LCD-1164).
-
-- `linalg.ldl_solve`, `lu_solve`, `solve`, `solve_ex`, `lstsq` and `multi_dot` refuse a wrong operand with the reference's exception class and wording, in its order of checks. `lu_solve` with a 0-d or 1-D factor no longer raises a raw `IndexError` (LCD-1092, LCD-1093, LCD-1096, LCD-1097).
-
-- `linalg.det`, `slogdet`, `ldl_factor`, `ldl_factor_ex`, `matrix_exp`, `pinv`, `matrix_norm`, `lu`, `lu_factor` and `lu_factor_ex` judge a wrong shape before a wrong dtype; `eig` and `eigvals` judge the dtype first, as the reference does (LCD-1092).
-
-- `linalg.lu`, `lu_factor` and `lu_factor_ex` answer an empty bool or integer matrix, and `multi_dot` answers an empty bool pair (LCD-1117).
-
-- `quantile` and `nanquantile` take the upper sample at the ceiling of the position, computed in the input's precision. With `interpolation="higher"` or `"midpoint"`, a position that lands on a sample answered the next sample, or the mean with it. Infinite samples are mixed as the reference mixes them (LCD-1176).
-
-- `nn.LogSigmoid` stays finite for large negative inputs, where it returned `-inf`. It now calls `F.logsigmoid` (LCD-1176).
-
-- Pop pending unwired trace nodes when an `OpScopeFull` unwinds on an exception before `on_op_io` (such as shape-mismatched `cat`, invalid `gather`, or refused `dropout_stateful`), so refused ops leave `Tracer.op_count()` unchanged and `lucid.compile` callers that catch the refusal compile without falling back to eager; forbid bare `GradMode::set_enabled(`, `set_inference_enabled(`, and `set_current_tracer(` calls outside their guard owners and bindings in `tools/check_cpp_layers.py` (LCD-1045).
-- Coerce single-element integer tensor count, bound, and dimension arguments through a single-owner `_as_int` helper across tensor and random factories (`randperm`, `randint`, `randint_like`, `eye`, `empty_strided`, `linspace`, `logspace`, `zeros`, `ones`, `empty`, `full`, `rand`, `randn`, `normal`, and `Tensor.new_*`), preventing narrow-width integer tensors (`int8`/`int16`/`int32`) from wrapping 64-bit bounds checks and refusing bool tensors with `InvalidArgument` (`RuntimeError`) and float/complex/multi-element tensors with `TypeError` (LCD-1064).
-- `multinomial(input, num_samples)` reads a tensor `num_samples` as the integer it holds, through the same `_as_int` helper as the factories. Before, the bounds check ran in the tensor's own width, so an int8, int16 or int32 0-d `num_samples` wrapped the category count (200 categories read as -56 in int8). A bool or float tensor leaked a `TypeError` from an internal `reshape`, and a multi-element tensor leaked `RuntimeError: Boolean value of Tensor ... is ambiguous`. Now a bool raises `InvalidArgument` and a float or multi-element value raises `TypeError`, as the reference does (LCD-1121).
-- equalize is non-differentiable and detaches (LCD-897)
-- scale each qr column before its reflector (LCD-862)
-
-- refuse a trace that rebinds a slot a later call reads
-
-- ask a SlotWatch for what each trace rebound, not the call
-
-- open only built-in containers; pin the watch's lifetime
-
-- record a copy derived from a tensor the call did not make
-
-- carry a decode step's writes to outside tensors
-
-- leave a parameter the loss never reaches None in a segment
-
-- refuse a host read of a tensor from outside the call
-
-- a write that reads a kept tensor is not a constant one
-
-- refuse a feed another thread computed during the call
-
-- keep the old wording in the off-thread refusal
-
-- complete the call when a traced forward raises
-
-- walk the object a bound method or callable is bound to
-
-- key a segmented step's eager verdict to its signature
-
-- compiled extremum ops keep NaN and split ties as eager
-
-- compiled activation gradients take eager's side at kinks
-
-- max/min backward follows the reference through a NaN slice
-
-- a removed tensor hook counts as no hook
-
-- a node hook on a traced value sends the call to eager
-
-- a max pool keeps an all -inf window at -inf
-
-- a compiled max pool carries a NaN to its output
-
-- validate guidance_scale and queue, keep drift energy
-
-- reduce a rank-5+ tensor at its fused lower rank
-
-- reduce alternating-axis rank-5+ sum/mean/max/min blockwise
-
-- answer drift_energy in the model's dtype
-
-- get_default_device returns a device (LCD-857)
-
-- an empty Parameter or Buffer takes the default dtype (LCD-924)
-
-- Episode keeps tuple len, step count is num_steps (LCD-869)
-
-- extremum half tie share and zero max/min sign (LCD-879)
-
-- stop putting lucid/ on sys.path at import (LCD-931)
-
-- fmax/fmin rank a signed-zero tie (LCD-929)
-
-- executable cache key covers the compile policy (LCD-922)
-
-- efficientdet_d7 uses the paper's B6 backbone (LCD-884)
-
-- cspnet backbones declare their headless count (LCD-884)
-
-- coatnet base counts and coatnet_6 label (LCD-884)
-
-- efficientformer base declares headless counts (LCD-884)
-
-- dreamer_v3 says its sizes are Table 3's labels (LCD-884)
-
-- optimizer plans key on the compile policy (LCD-932)
-
-- every entry answers eagerly on a first-run MPSGraph fail
-
-- compiled_step applies a tracked norm's statistics
-
-- a refused segment backward answers eagerly (LCD-938)
-
-- slogdet reads the LU diagonal, not det (LCD-939)
-
-- vector_norm and fro share one tiny-magnitude rescale (LCD-940)
-
-- UPLO case-insensitive; householder_product takes k <= n (LCD-940)
-
-- lu takes any shape with its gradient; complete QR refuses Q's tail (LCD-940)
-
-- vector_norm rescale is CPU-only; Metal stays plain (LCD-940)
-
-- solve and householder_product refuse mixed dtypes (LCD-940)
-
-- householder_product refuses a wide input (LCD-940)
-
-- lstsq estimates condition from two starts (LCD-941)
-
-- slogdet's backward is traced into a compiled step (LCD-939)
-
-- saved non-dense Function output keeps its buffer alive (LCD-948)
-
-- lstsq rank test has no fixed-start blind spot (LCD-945)
-
-- householder_product's tau follows a resized H (LCD-940)
-
-- a ceiling's limit sits above the slowest hosted run (LCD-867, LCD-947)
-
-- range-safe scaled p-norm kernel on the GPU stream (LCD-944)
-
-- keep tiny and huge float32 distances in cdist p=2 (LCD-952)
-
-- retry network drops, feed DETR a smooth image (LCD-953)
-
-- slogdet's singular gradient takes its zero from sign
-
-- det forms eager's zero; bound the cofactor at 24 (LCD-946)
-
-- slogdet's gradient comes from its own LU (LCD-954)
-
-- float32 adapters on half bases, one owner (LCD-956)
-
-- OFT on Linear merges to what its forward computes (LCD-957)
-
-- the dead-code and typing counts of the six are zero (LCD-823)
-
-- RoAd and PSOFT satisfy mypy strict (LCD-825)
-
-- a promoted spelling is not a removal or lost cell (LCD-959)
-
-- param gradient hooks survive Module.to / .data = (LCD-962)
-
-- WaveFT refuses bias; parity test skips first (LCD-826)
-
-- OSF hooks hold the frozen factors, not the layer (LCD-963)
-
-- FRoD builds its basis where the weights are (LCD-963)
-
-- a key/value prefix is as wide as the attention (LCD-958)
-
-- a decoder prefix has the decoder's layer count (LCD-958)
-
-- the class-name helper no longer shares a facade name
-
-- a factorising LoRA init is refused on a stacked layer
-
-- api-data build parses lucid/ once, exits when done (LCD-969)
-
-- file a trained bias on a stack where one method files it
-
-- a layer holding DoRA is not an additive term (LCD-965)
-
-- add_weighted_adapter on a mixed model takes LoraModel's args
-
-- read a fused qkv's norms beneath a stack of layers (LCD-966)
-
-- take back what a failed add put in the tree (LCD-972)
-
-- draw an overview page's own members (LCD-973)
-
-- one Attributes heading, long names wrap (LCD-973)
-
-- a merged layer keeps applying what it did not fold (LCD-971)
-
-- refuse a partial merge LN tuning cannot apply (LCD-971)
-
-- clear the ruff errors in the api-data scripts (LCD-970)
-
-- a wide display formula scrolls in its own box (LCD-974)
-
-- one id per section, on its heading (LCD-974)
-
-- start an added adapter from pre-merge weights (LCD-975)
-
-- put a merged layer back with what its merge kept (LCD-975)
-
-- count only the methods that build on the API card (LCD-978)
-
-- show the copy-link icon on sub-package headings (LCD-978)
-
-- EVA rebuilds an adapter at the rank its data gave (LCD-977)
-
-- EVA rank 0 removes only its adapter from a layer (LCD-979)
-
-- copy-link icons reachable by keyboard, one per host (LCD-980)
-
-- EVA reloads each layer by name, refuses all rank 0 (LCD-982)
-
-- TinyLoRA adapter files carry the vectors they read (LCD-984)
-
-- Uni-LoRA adapters each choose save_indices (LCD-984)
-
-- Arrow router survives deletes, owns its init rule (LCD-983)
-
-- receiver position reads forward references (LCD-987)
-
-- the numpy protocol's signature reads without numpy (LCD-987)
-
-- refuse a trace that reads Tensor._version (LCD-986)
-
-- strict index mode raises on Metal like the CPU (LCD-892)
-
-- strict index mode reaches the Python index guards (LCD-892)
-
-- from_numpy reads without numpy via _NumpyArray (LCD-989)
-
-- a refused trace puts the module's state back (LCD-990)
-
-- type the buffer slots SlotWatch restores (LCD-990)
-
-- a replaced buffer gets a verdict, grads go back (LCD-992)
-
-- undo a trace when its entry does not run (LCD-992)
-
-- DreamerV3 actor/reward heads follow the release (LCD-950)
-
-- strict index mode compiles no index op (LCD-991)
-
-- DreamerV3 dense layers start as the release's (LCD-993)
-
-- keep DreamerV3Config's released field order; refresh summaries (LCD-950)
-
-- record the scaled p-norm in a compile trace (LCD-955)
-
-- range-safe lp_normalize backward and CPU norm (LCD-994)
-
-- eager lp_normalize backward honours the eps floor (LCD-994)
-
-- repeat and tile intermediates stay at rank <= 4 (LCD-995)
-
-- range-safe graph-mode lp_normalize backward (LCD-996)
-
-- attest runs each suite in chunks, names a dead one (LCD-999)
-
-- carried wide-integer gathers merge axes first (LCD-997)
-
-- range-safe div and reciprocal backward (LCD-998)
-
-- range-safe half op-math div backward (LCD-998)
-
-- div and reciprocal VJPs never square a divisor (LCD-1004)
-
-- a page enters by fading, it no longer slides its headings
-
-- sidebar reveal scrolls its own area, not the whole page
-
-- a copied section link lands, and the export is visible pre-JS
-
-- review of LCD-1005 - loopback server, listeners, CI steps
-
-- make three ceilings readable by the recorder (LCD-947)
-
-- CPU p-norm kernel and a scale-free PNormBackward (LCD-1003)
-
-- serve the CPU p-norm from the scaled kernel (LCD-1003)
-
-- a zero entry no longer NaNs a recorded p<2 norm (LCD-1003)
-
-- every spelling of every axis takes the p-norm kernel
-
-- bound the session cache by estimated bytes (LCD-1000)
-
-- byte cap review fixes, scope and env parsing (LCD-1000)
-
-- bound each wrapper's signature cache (LCD-1008)
-
-- make SignatureCache pop and listings atomic (LCD-1008)
-
-- pack a cross-device move into its buffer in one pass
-
-- move across devices without densifying the source first
-
-- serve 0 < p < 1 from the p-norm kernel (LCD-1009)
-
-- route the quasi-norms to the range-safe p-norm (LCD-1009)
-
-- keep small-p p-norm terms and root in range (LCD-1009)
-
-- scale the p < 1 norm gradient by the max entry (LCD-1009)
-
-- refuse bool in topk at both ends (LCD-1011)
-
-- wide take merges only for a rank <= 4 answer (LCD-1014)
-
-- rank pass owns the layout of index-taking ops (LCD-1014)
-
-- finite quasi p-norm gradient where N/m overflows (LCD-1017)
-
-- no NaN from the exponent tail at an inf base (LCD-1017)
-
-- CPU argmax/argmin on bool name the cast (LCD-1013)
-
-- exit waits for running first-run workers (LCD-1019)
-
-- range-safe recorded p-norm gradient below p = 2 (LCD-1018)
-
-- the survey's probes put determinism back (LCD-1020)
-
-- exit drain follows forks and capture release (LCD-1023)
-
-- j0 and erfcx derivatives exact over the range (LCD-1030)
-
-- float64 bessel_j0 curvature at the origin (LCD-1030)
-
-- range-safe asinh/acosh/atanh and their slopes (LCD-1028)
-
-- acosh slope stays finite below -1, as the reference's (LCD-1028)
-
-- range-safe log1p, logaddexp, atan2, hypot graphs (LCD-1029)
-
-- hypot axes and infinities, atan2 zero-x slope (LCD-1029)
-
-- tanh inverse by atanh, stable log-det (LCD-1035)
-
-- sinc and logcumsumexp call their canonical ops (LCD-1035)
-
-- expm1 and log1p where the sum rounds to 1 (LCD-1035)
-
-- corr-cholesky log-det is a function of x (LCD-1035)
-
-- multigammaln refuses a bool like the reference (LCD-1020)
-
-- resample a bool mask as float32 (LCD-1020)
-
-- round a sum before a cancelling subtraction (LCD-1033)
-
-- guard C - (C - x); pin the unguarded cases (LCD-1033)
-
-- refuse a bool in linear, conv and dropout (LCD-1025)
-
-- number params follow the tensor dtype (LCD-1040)
-
-- StudentT range-safe in df (LCD-1037)
-
-- StudentT entropy slope, inf and NaN lanes (LCD-1037)
-
-- detach dropout_stateful's tracer through the guard (LCD-1042)
-
-- restore the raw grad flag after a tracked grad add (LCD-1042)
-
-- bool parity in losses, norms, vander and allclose (LCD-1024)
-
-- a bool loss target is a dtype mismatch (LCD-1024)
-
-- broadcast parameters as views, not arithmetic
-
-- check the loss operands the dtype table does not hold
-
-- stable log-beta, log-comb and gamma-family densities
-
-- route InverseGamma, Kumaraswamy, Multinomial via log-beta (LCD-1041)
-
-- search two operands of different dtypes at their common dtype
-
-- build isin's Python operands on the other operand's device
-
-- preserve small incomplete gamma deviances (LCD-1034)
-
-- compute principal complex inverse hyperbolics on Metal (LCD-1036)
-
-- name the ops the emitter tests select, guard a nil op name (LCD-1043)
-
-- read the entropies' G and D by recurrence (LCD-1053)
-
-- never offset an empty tensor's null buffer (LCD-1047)
-
-- keep an empty LSTM batch from offsetting its null gate buffer (LCD-1047)
-
-- return before conjugating an empty complex64 buffer (LCD-1047)
-
-- derive aliases from their target; guard every alias pair
-
-- refuse integers in composites, linalg and samplers as the reference does
-
-- refuse integers in nn.functional entries as the reference does
-
-- refuse integer operands of the losses with the reference's class
-
-- resample integer label masks as float32, cast mix labels to int64
-
-- one owner per (op, dtype), refuse histogramdd integers, drop dead branches
-
-- compile shapeless only through ShapelessFused (LCD-1062)
-
-- rank kron and the stacking ops as dimensioned (LCD-1060)
-
-- cross refuses operands of two dtypes (LCD-1060)
-
-- import the refusal helpers under private names
-
-- exact wrapping integer GEMM on CPU and GPU (LCD-1067)
-
-- take a bool outer product through the elementwise product
-
-- dot takes 1-D only, inner of a 0-d operand is a product
-
-- lerp and addr rank a 0-d operand as the reference does
-
-- column_stack lifts a 0-d input to a column
-
-- outer and ger name a vector that is not 1-D as the reference
-
-- addr keeps a complex alpha and refuses a bad vector or input
-
-- check the extent of every result built by fresh (LCD-1072)
-
-- `max(a, b)` and `min(a, b)`, and the methods `Tensor.max(other)` and `Tensor.min(other)`, with a tensor second argument (positional or `other=`), failed with "item() can only be called on a tensor with one element". They now return the elementwise maximum or minimum, exactly `maximum(a, b)` / `minimum(a, b)`: same promotion, broadcasting, NaN propagation and gradient (LCD-1073).
-
-- `index_add` casts a float `alpha` to an integer tensor's dtype, as the reference does; it raised `DtypeMismatch`. `lerp` with a zero-imaginary complex weight on a float tensor now answers; it raised `TypeError` (LCD-1076).
-
-- `mse_loss`, `l1_loss` and `smooth_l1_loss` rank a 0-d operand as a dimensioned one after broadcasting, as the reference does. A float32 scalar beside a float16 vector now gives float32 (was float16) (LCD-1074).
-- `cosine_similarity` broadcasts its operands before taking the norms. `cosine_similarity(tensor(0.5), tensor([1., 2.]), dim=0)` is now `0.9487` (was `1.342`), and a 0-d operand beside a matrix with `dim=1` no longer raises (LCD-1074).
-- `gaussian_nll_loss` ranks a 0-d `var` as the dimensioned operand the reference unsqueezes it to (LCD-1074).
-
-- `addmm`, `addmv`, `addbmm` and `baddbmm` accept a bool `alpha` / `beta` (1 or 0); they raised "Boolean alpha only supported for Boolean results." `index_add` on a bool tensor accepts a float or complex `alpha` and reads it as `alpha != 0` (LCD-1078).
-- A scale factor the tensor's element type cannot hold raises `RuntimeError: value cannot be converted to type <T> without overflow`, as the reference does. Before, it wrapped (`alpha=300.7` on int8 was 46), leaked Python's OverflowError or ValueError (inf, NaN), or became inf (past float32's range, or past float16's for `add`, `sub`, `addmv`, `addr`, `index_add`). This covers `addmm`, `addmv`, `addbmm`, `baddbmm`, `addr`, `addcmul`, `addcdiv`, `lerp`, `index_add` and the `alpha` of `add` / `sub` / `rsub` (LCD-1078).
-- `sub` and `rsub` range-check the negated `alpha`, as the reference does: `128` is an int8 alpha for `sub`, and `-128` is refused (LCD-1078).
-- The in-place pow overflow refusal names the reference's C++ type (`int8_t`, `c10::Half`) instead of the engine enum (`I8`, `F16`) (LCD-1078).
-
-- `pow` of a complex64 tensor on Metal answers `std::pow`'s special values at a zero base, as the CPU and the reference do. `0 ** 0` is `nan+nanj` and `0 ** -1` is `inf+nanj`, where MLX gave 0 for every exponent. This covers the tensor, scalar-exponent and scalar-base forms and the zero-base gradient, which had been a finite 0 where the reference is NaN. The patch costs one extra pass over `mx::power` (about 1.5-1.7x the bare op); lanes with a non-zero base are unchanged (LCD-1082).
-
-- `linalg.solve_triangular` refuses a non-square A, a B whose rows (columns with `left=False`) do not fit A, and batches that do not broadcast with the reference's class, message and order of checks (LCD-1083).
-
-- On float16 / bfloat16 tensors, `addmm`, `addbmm`, `baddbmm`, `addcmul`, `addcdiv` and `lerp` (free functions, `Tensor` methods and in-place twins) compute in float32 and round once, as the reference does. Before, they rounded the scalar, each product and each sum to the half type: `addmm(bfloat16, alpha=300.7)` is now 604 (was 600), and `lerp(float16, weight=70000)` is now 1.0 (was NaN). Gradients still reach each operand in its own dtype. float32 and float64 are unchanged (LCD-1087).
-
-- `trapezoid` and `cumulative_trapezoid` accept a 0-d `x`, read as one coordinate along `dim`. Before, they raised "There must be one `x` value for each sample point". Now:
-  - a `y` of two samples or fewer integrates to 0 (empty for the cumulative form);
-  - a longer `y` is a shape mismatch;
-  - a float64 `x` beside a float32 `y` answers float64, as in the reference;
-  - `trapezoid` of a `y` with no sample answers in `y`'s own dtype, as the reference does (LCD-1075).
-
-- `reset_classifier(n)` on the zoo's classification models builds the new head with the old head's dtype and device, and updates `config.num_classes`. Before, a float16 or Metal model got a float32 CPU head, and the config still named the old class count. GoogLeNet's and Inception v3's auxiliary heads are resized with the main head. SENet, I-JEPA, V-JEPA, V-JEPA 2 and InceptionNeXt gain a working `reset_classifier`; before, it raised or left the head unchanged (LCD-1106).
-
-- A 0-d tensor passed as a scale factor (`alpha`, `beta`, `value`) is read as the number it holds, through the same rules as a Python number. This matches the reference for `add`, `sub`, `rsub`, `subtract`, `addmm`, `addmv`, `addbmm`, `baddbmm`, `addr`, `addcmul`, `addcdiv`, `index_add` and a non-tensor `lerp` weight, and for their method and in-place forms. Before, it was treated as an operand: a float64 0-d `alpha` could promote the result, and some ops raised. A tensor `lerp` weight is still an operand. The refusal message names the spelling used (`addcmul_()`, `index_add_()`), except `subtract`, which says `sub()` (LCD-1088).
-
-- A negative `max_new_tokens` raises `ValueError` on every `generate` that takes it, before the encoder runs. Before, decoder-only `generate` returned the prompt unchanged (LCD-1110).
-
-- Vision, detection and segmentation configs refuse, when they are constructed and by field name, values their model cannot build. Before, such a value failed later or built a broken model. `ViTConfig` refuses an `image_size` that is not a multiple of `patch_size`, and a `dim` that is not a multiple of `num_heads` (before, a `ShapeMismatch` in the first forward). Swin, CvT, PVT, MaxViT, CoAtNet and CrossViT check their per-stage head splits (LCD-1109).
-- `ResNetConfig`, `ResNeXtConfig`, `ResNeStConfig`, `SENetConfig`, `SKNetConfig`, `CoAtNetConfig` and the R-CNN / DETR / MaskFormer `backbone_layers` require exactly the number of stages the builder lays out, each at least 1. Before, a short `hidden_sizes` raised `IndexError` at build, a long `layers` was silently cut, and a 0 entry was silently built as one block. `FCNConfig.backbone` accepts exactly the backbones the model builds (LCD-1109).
-
-- `generate()` (decoder-only, `T5ForSeq2SeqLM`, `TransformerForSeq2SeqLM`) checks its sampling arguments and raises `ValueError` with the reference's messages. Before, a bad value produced NaN-driven tokens or crashed in `topk`. `repetition_penalty` must be strictly positive, greedy or not. Under `do_sample=True`: `temperature` must be strictly positive, `top_k` is `None` or `0` (off) or a positive integer, and `top_p` lies in `[0, 1]`. Greedy decoding still ignores the sampling-only knobs. The arguments are checked before any work: `max_new_tokens=0` no longer skips the check, and the seq2seq models check before the encoder runs (LCD-1108).
-- `generate(..., top_k=0)` turns the top-k filter off; it crashed with `ShapeMismatch`. `top_p=0.0` keeps the most likely token; it kept none and sampled uniformly over the vocabulary. `top_p=1.0` is a true no-op. An unknown `cache_implementation` raises `ValueError` on all three loops, whether or not the cache is used; before, it was read as `"dynamic"` (LCD-1108).
-
-- `CSPNetConfig` refuses an unknown `stem_pool` (anything but `"max"` or `""`) and an unknown entry in `block_type` (anything but `"bottle"` or `"dark"`), naming the field and, for the tuple, the index (`block_type[1]`). Before, a typo in either silently built the other layout (`_DarkBlock`, no stem pool) (LCD-1113).
-- A negative block count is refused by field name on every vision, detection and segmentation config: `ViTConfig.depth`, the `depths` of Swin, ConvNeXt, CvT, PVT, MaxViT, EfficientFormer, InceptionNeXt, CrossViT (including its per-stage cross-attention depth, named `depths[1][2]`) and CSPNet, `EfficientFormerConfig.num_vit`, the encoder / decoder layer counts of DETR, MaskFormer and Mask2Former, `Mask2FormerConfig.swin_depths`, `EfficientDetConfig.fpn_repeats` / `head_repeats` and `MaskRCNNConfig.mask_num_convs`, and `DenseNetConfig.block_config`. Before, `range(-1)` was empty, so a negative depth built a model with no stack and raised nothing (DenseNet: a ShapeMismatch in the first forward). A depth of 0 is still accepted where the builder handles it. `DETRConfig.num_bbox_layers` and `Mask2FormerConfig.num_decoder_layers` must be at least 1: below that the box head is one layer and the masked decoder is the same empty stack as one layer (LCD-1113).
-
-- ViT, I-JEPA and CLIP's image tower refuse any image that is not `image_size` squared, with one `ValueError` naming the built grid and the size received. Before, ViT's check floor-divided, so any side from N to N+patch-1 passed: the patch conv dropped the border and a 47x47 image answered as its 32x32 crop. I-JEPA and CLIP had no check; they answered 47 the same way and failed at 48 or 64 with an engine ShapeMismatch naming neither size. The reference embeddings refuse the same sizes unless position interpolation is requested (LCD-1107).
-- The DiT, MeanFlow, TVM and Drifting latent-size messages gain the "not a multiple of the patch" case. One shared `check_patch_grid` now backs both the vision towers and the generative `check_latent_size` (LCD-1107).
-
-- `lerp` takes the reference's two forms by the weight: `start + weight * (end - start)` for `|weight| < 0.5`, `end - (end - start) * (1 - weight)` otherwise (a `NaN` weight takes the second). `lerp(a, b, 1) == b` now holds exactly (`lerp(1, 1e-8, 1)` was `0` in float32), and an infinite operand gives what its form gives (`lerp(0, inf, 0.5)` is `NaN`, was `inf`). A tensor weight picks the form on the device, with no host read. The gradient is the reference's whichever form the value took: `grad * (1 - weight)`, `grad * weight` and `grad * (end - start)` (LCD-1101).
-
-- `linalg.householder_product` refused a bool or integer input on its 2-D, one-reflector-per-column path only. A batch, fewer reflectors than columns, and no reflectors at all computed the answer in the input's dtype. The reference has no `orgqr` kernel for an integral dtype, and every route now raises `NotImplementedError`, on CPU and Metal, before it picks a route (LCD-1105).
-- `linalg.solve` judged shapes before `A`'s dtype, so a bool or integer `A` of the wrong shape, or `left=False` with a 1-D `B`, raised `ShapeMismatch` or `InvalidArgument`, and an integer `A` beside a float `B` raised a dtype-pair error. The reference reports `A`'s dtype first ("Expected a floating point or complex tensor"), and so does Lucid now, for `solve`, `solve_ex` and `tensorsolve`. A bool `A` raises a dtype guard (`DtypeMismatch`) instead of the engine's `NotImplementedError` (LCD-1105).
-- `linalg.inv` of an empty integral or bool matrix returned the input unchanged where the reference refuses; it now raises `DtypeMismatch`. A bool square matrix of any size is now `DtypeMismatch` too, where a non-empty one was the engine's `NotImplementedError` (so `inv_ex` and `tensorinv` follow). A non-square input is still a shape error first, as the reference's (LCD-1105).
-- `linalg.cross` of two bool tensors computed a bool cross product; the reference has no bool kernel, and Lucid raises `NotImplementedError`. An integer pair is still answered (LCD-1105).
-- `linalg.pinv(..., hermitian=True)` and `linalg.matrix_rank(..., hermitian=True)` refused an integral input with the `eigh` kernel's `NotImplementedError`; the reference's `pinv` and `matrix_rank` are a dtype guard on every route, and Lucid now raises `DtypeMismatch` for them on every route, bool included (LCD-1105).
-- `linalg.lstsq` of a bool or integer operand raised `DtypeMismatch` whatever the call; the reference raises a dtype guard for a plain call and `NotImplementedError` ("linalg_lstsq_cpu") once `rcond` is given. Lucid now does the same, judged after the shapes (LCD-1105).
-
-- `create_model(5)` / `model_entrypoint(5)` raise `TypeError` for a name that is not a `str` (it was `AttributeError: 'int' object has no attribute 'replace'`); `is_model(5)` answers `False`; `list_models(task=5)` / `list_models(family=5)` raise `TypeError` instead of returning `[]` (LCD-1111).
-- `"keys" in out` was `True` and `out["keys"]` returned the bound method for any `ModelOutput`: `[]`, `in`, `keys()` and `get()` now share one lookup, over the dataclass fields that hold a value (LCD-1111).
-- `set_input_embeddings` left `config.vocab_size` at the old size (config 100, table and tied head 120), so a `save_pretrained` copy could not load back; the config is replaced on the model and on the trunk inside it, and a config that refuses the new size leaves the model untouched. A `TransformerModel` with separate source and target tables and no `decoder_vocab_size` keeps its target at the old size: the config pins `decoder_vocab_size` instead of letting it follow the source (LCD-1111).
-- `generate()` on an empty batch returned `(0, 6)` with an EOS id and `(0, 8)` without: the all-rows-finished early stop is true of zero rows, so it stopped after one step. An empty batch now runs to the length cap either way, for decoder-only and encoder-decoder models (LCD-1111).
-- Loading a checkpoint into the wrong class or at the wrong size raised an error that named every missing and unexpected key, hundreds of lines; it now counts each kind of mismatch, names the first few weights and the class the checkpoint was saved from (LCD-1111).
-- `AutoModelFor*.from_pretrained` loaded a directory with its own copy of `PretrainedModel.from_pretrained`'s code; both go through one loader, `lucid.models._checkpoint` (LCD-1111).
-
-- Swin zero-pads the right and bottom of an image whose side is not a multiple of `patch_size`, as the reference does, instead of dropping the border: a 35x35 input now sees 9x9 patches, not the 8x8 of its 32x32 crop. Inputs that are already a multiple are bit-identical to before. The Mask2Former Swin backbone shares the same padding helper (LCD-1115).
-
-- Guarded empty-extent and 0-d layout kernels against division by zero, null-pointer `memset`/`memcpy`, null pointer-offset arithmetic, and 0-d underflow: `CpuBackend::pad` (and `GpuBackend::pad` for 0-d scalars), `fill_pad_buffer`, `reverse_along_axis`, `slice_axis`, `insert_axis_slice`, `concatenate`, `stack`, `repeat`, `repeat_backward`, `tile_backward`, and `CpuBackend::expand_and_multiply` (`F.dropout1d`/`2d`/`3d` and `drop_path`) now pass ASan+UBSan cleanly across empty dimensions in every axis position (LCD-1119).
-
-- Remaining vision, multimodal, and generative model configs now refuse negative counts, zero widths, and non-divisible attention heads at construction via the shared helpers in `lucid.models._utils._common`: `DETRConfig`, `MaskFormerConfig`, and `Mask2FormerConfig` check `d_model % n_head` and `num_queries > 0`; `FasterRCNNConfig`, `MaskRCNNConfig`, `FastRCNNConfig`, and `RCNNConfig` validate RPN/RoI counts (sharing `vision/_common/_rcnn.validate_fpn_rcnn_config` while keeping `context_pad=0` and `roi_sampling_ratio=0` accepted); and `CLIPConfig`, `ScoreSDEConfig`, `StableDiffusionConfig`, `DIAMONDConfig`, and `check_patch_grid` refuse negative/zero depths, widths, and divisors (LCD-1118).
-
-- CPU integer arithmetic wraps modulo 2^N at the dtype's width through one helper (`core/WrappingArith.h`) instead of the signed C++ operators, whose overflow is undefined behaviour. The nightly UBSan job had stopped on `vadd_i32` (integer `addmm`) since 12-04. Integer `add`, `sub`, `mul`, floor `div`, `neg`, `abs`, `square`, `cube`, `pow`, `cumsum`, `cumprod`, `trace`, int64 `sum`/`mean`, `scatter_add`, scatter `prod` and the repeat/tile gradients now compute in an unsigned word; results are unchanged wherever nothing overflowed (LCD-1123).
-- `neg`, `abs`, `square` and `trace` of an `int64` tensor on the CPU are exact. They went through `double`, so a value above 2^53 lost its low bits and `neg(INT64_MIN)` returned `INT64_MAX` (LCD-1123).
-
-- A tensor whose graph was cut is a leaf again. `Tensor.copy_` of a constant over a tracked tensor, the view-family members an in-place write re-derives, and the non-differentiable in-place path cleared `grad_fn` and `requires_grad` but left `is_leaf` at `False`, so `requires_grad_(True)` was silently ignored and a later `backward()` raised "does not require grad". The leaf flag now follows `grad_fn` in one place (`TensorImpl::is_leaf` / `set_grad_fn` / `clear_grad_fn`); the `Tensor.copy_` docstring writes its equation as a `.. math::` block (LCD-1124).
-
-- A count, dim, bin, length, offset, window size or kernel extent given as a 0-d integer tensor or a NumPy integer is read as the number it holds, through one owner (`lucid/_scalar_args.py`) and the shared readers `_wrap_dim`, `_ntuple`, `_padding_row`, `_adaptive_size`, `_read_lengths` and `_norm_order`. Before, about sixty public ops added, compared or iterated it in the tensor's own width: `cov(correction=int8(1))` over 200 samples gave 666650 instead of 3350; `bincount(minlength=int8)` with an index past 127 raised `IndexError` on CPU and returned shape `(1,)` on Metal; `histogramdd(bins=tensor(4))` raised `iteration over a 0-d tensor`; `diag`/`diagflat`/`diag_embed` with an int8 offset raised "negative dimension -55"; the windows with an int8 size of 127 and `periodic=True` came out empty; and the pools, convolutions, `unfold`/`fold`, `interpolate(size=)`, `moveaxis`, `unravel_index`, `tril_indices` (Metal), the scatters, `gradient`, `ctc_loss(blank=)`, `embedding(padding_idx=)`, `repeat_kv` and `sinusoidal_embedding` failed or wrapped. A real parameter in a 0-d tensor (`huber_loss(delta=)`, `smooth_l1_loss(beta=)`, `bernoulli(p=)`, `gradient(spacing=)`, the `ord`/`p` of `linalg.norm`/`matrix_norm`/`cond`) is read as a number (LCD-1122).
-- An integer beyond 64 bits (`eye(2**70)`, `linspace`, `logspace`, `randperm`, every dim, spatial or index argument) raises `ValueError` ("Overflow when unpacking long long"), as the reference does; it leaked the binding's "incompatible function arguments" `TypeError` before. The size-list factories (`zeros`, `full`, `ones`, `empty`, `rand`) now raise `ValueError` too, where the reference raises `TypeError`; that gap is tracked in LCD-1128 (LCD-1122).
-- `multinomial` with `num_samples` below 1, or past the category count without replacement, raises `InvalidArgument` (a `ValueError` and a `RuntimeError`); the reference raises `RuntimeError` (LCD-1122).
-
-- Model-zoo configs refuse at construction every count, size and rate the model cannot build or run with, through the shared checks in `lucid.models._utils._common`. `check_divisible` refuses a zero or negative divisor itself (`BERTConfig(num_attention_heads=0)` raised a raw `ZeroDivisionError`, `-1` was accepted); a new `check_dropout` holds every dropout, drop-path, drop-block and drop-connect rate to `[0, 1)` (`class_dropout` stays `[0, 1]`); `Mask2FormerConfig` runs the Swin stage-divisibility check (`swin_embed_dim=100` with heads `(3, 6, 12, 24)` built, then failed in forward); the text, diffusion, flow, DiT and DETR-family configs share `check_unet_trunk`, `check_unet_stages`, `check_ode_solver`, `check_classifier_head` and `validate_detection_transformer_config` instead of per-family copies. A sweep test tries -1 and 0 on every integer field of every registered config (LCD-1129).
-
-- `linalg.lu_factor`, `lu_factor_ex`, `lu`, `lu_solve`, `ldl_factor` and `ldl_factor_ex` raised `NotImplementedError` ("only F32/F64 supported") for a complex matrix, and the CPU `gather`/`diagonal` backward had no complex kernel, so `index_select`, `gather`, `diagonal` and `ldl_solve` of a complex tensor could not be differentiated on the CPU stream (LCD-1098).
-
-- The CPU engine no longer calls `memset`/`memcpy` on the null buffer of an empty tensor or adds an offset to it, finishing the LCD-1119 sweep over every CPU backend method, the LAPACK/vDSP/norm helpers and the kernel primitives. Newly covered: `sdpa` with a zero key length, `embedding` with a zero width, and `zeros`/`eye`/`diag`/`clone` of an empty shape. Every byte copy and zeroing in `backend/cpu` and `kernel` now goes through `backend/cpu/NullSafeBytes.h`; `test_engine_pointer_offsets.py` fails on any raw `memset`/`memcpy`/`memmove` outside it, and `check_cpp_layers` rule 9 also rejects a bare `PhantomMode::set_enabled` (LCD-1126).
-
-- Integer and real scalar arguments across the rest of the Python surface go through the single owner `lucid._scalar_args`, which keeps the reference's two integer parsers apart: the plain one (a Python `int`, a NumPy integer or a 0-d integer tensor) and the size/index/list one (`sized=True`, which also reads a one-element tensor of any shape, an array and an `__index__` object). `dim`, counts and offsets of `unsqueeze`, `cat`, `stack`, `transpose`, `topk`, `chunk`, `narrow`, `tril`/`triu`, `sort`, `cumsum`, `softmax`, `select` and the rest no longer pass through `int(dim)`; `Tensor.size`/`stride`/`unfold`/`sum_to_size`, `lucid.fft.*` (`n`, `s`, `dim`, `d`), `nn.Conv*` modules (NumPy integer kernels), `func.vmap`/`jacrev` `chunk_size` (an `int8` value wrapped and never finished), `nn.init.sparse_`/`dirac_`, `cross_entropy`/`nll_loss` `ignore_index`, `vander`, `vecdot`, `one_hot`, `group_norm` and the convolution `groups` read through it too. `special.polygamma(n)`, `special.multigammaln(p)` and `diff(n=)` with an integer beyond int64 raise instead of hanging. The class guard now enumerates 697 live parameters over 12 modules (LCD-1128).
-
-- A refused `quantized_matmul` (an inference-mode weight, scale or bias with an activation that requires grad) no longer leaves an unwired `quantized_matmul` node (`inputs=[]`) in an active `lucid.compile` / Core ML trace, so `Tracer.op_count()` is unchanged by the refusal and a caller that catches it keeps recording. Every by-hand mint of a trace node now goes through `compile::PendingNode`, which settles through the same rule `OpScopeFull` uses (LCD-1125, follow-up to LCD-1045).
-
-- `F.max_pool1d(x, k, return_indices=True)` (and `F.max_pool1d_with_indices`, `nn.MaxPool1d(return_indices=True)`) now answers an integer input (int8 / int16 / int32 / int64) in its own dtype with int64 indices, as the reference does. The plain 1-D form still refuses an integer, as the reference does; a bool is refused in both forms. The 2-D and 3-D pools and the adaptive pools were already in line with the reference. (LCD-1066)
-
-- `F.grid_sample` read a complex image or grid as its real part: the imaginary part was dropped silently and a float32 tensor came back. A complex image is now refused with `NotImplementedError` and a complex grid with a dtype `RuntimeError`, as the reference does. `F.affine_grid` does the same for a complex `theta`: `ValueError` for both 4-D and 5-D (the 4-D case raised `NotImplementedError`, the 5-D one answered). The `_as_real` cast helper is gone. (LCD-1066)
-
-- `lucid.histogram` and `lucid.histogramdd` refuse a float16 or bfloat16 input with `NotImplementedError`, as the reference does (autocast included). `lucid.histogramdd` answers in its input's dtype and on its device (it answered float64, and on Metal left an unweighted result on the CPU). (LCD-1066)
-
-- `lucid.quantile` / `lucid.nanquantile` (and the Tensor methods) refuse a complex input with a dtype `RuntimeError` (they raised `NotImplementedError` from `argsort`) and refuse a float16 / bfloat16 input unless autocast widens it first. (LCD-1066)
-
-- `lucid.quantile` / `lucid.nanquantile` read `q` before the input and refuse a `q` outside `[0, 1]` (a NaN too, every element of a tensor or sequence); `q=-1` used to answer the second-largest element, `q=-0.1` an extrapolated value, and `q>1` raised an `IndexError`. (LCD-1066)
-
-- The Core ML sparsify export and the training-time pruning mask read the magnitude cutoff of a float16 / bfloat16 weight through float32, since `quantile` no longer takes a half. (LCD-1066)
-
-- `dtype_contract.json` listed no verdict for `lucid.histogramdd` and, once `quantile`'s probing call was refused, none for `quantile` / `nanquantile`: both are measured now, and every symbol the generator cannot replay on the reference is listed under a new `unmeasured` key instead of vanishing. (LCD-1066)
-
-- `F.avg_pool2d` / `avg_pool3d` `divisor_override`, `F.pixel_shuffle` / `pixel_unshuffle` factors, `F.channel_shuffle` `groups` and `F.multi_head_attention_forward` `embed_dim_to_check` / `num_heads` read their integers through the shared scalar-argument owner: a bool, a float or a many-element tensor is refused with `TypeError`, as the reference refuses it. (LCD-1128)
-
-- An in-place write into a tensor that is in the autograd graph keeps it there, as the reference does, instead of cutting it out. `Tensor.copy_` of a constant over a tracked tensor (`buf = w * 1; buf.copy_(const)`) returned a tensor with no `grad_fn` and `requires_grad=False`, so a loss built from it raised "does not require grad" at `backward()`; the reference keeps it with a copy node and a zero gradient toward its old position. The same cut hit `fill_` / `zero_` through the engine's assignment path, and the in-place comparison and logical ops (`eq_`, `ne_`, `ge_`, `gt_`, `le_`, `lt_`, `greater_`, `less_`, `logical_and_`, `logical_or_`, `logical_xor_`, `logical_not_`, ...) through the Python in-place writer. One owner now decides: `lucid.autograd._overwritten.land` wraps any source that carries no graph into the "write" node (zero toward the old value, the source's gradient routed through when the source requires grad), and the engine's two silent cuts (`TensorImpl::assign_from`, `inplace::overwrite_and_bump`) are fail-safes — the first refuses a graph-less source for a tracked tensor before any value changes, the second keeps the tensor in the graph with a zero derivative. `buf.copy_(src)` with a grad-requiring `src` still routes the gradient to `src`, and the old position's `.grad` is zeros where it used to be `None` (LCD-1130).
-
-- `Tensor.fill_`, `Tensor.index_fill_` and `index_fill` (`Tensor.index_fill`, `lucid.index_fill`) take a 0-d tensor value that requires grad and route its gradient (`b.fill_(w[0])` gives `w.grad == [n, 0, 0]`); the value used to be read as a constant. The signatures are `fill_(value: Tensor | float)` and `index_fill(..., value: Tensor | float)`; the value is cast to the input's dtype and device without leaving the graph. A value tensor that is not 0-d now raises `RuntimeError`, as the reference does, worded once in `lucid.autograd._overwritten.scalar_value` (LCD-1130).
-
-- The CPU stream's complex multiply no longer recovers an infinity from `inf * NaN`. `std::complex`'s `*` and `/` follow C99 Annex G, so `lucid.tensor([-1+0j, 1+1j]) * lucid.tensor([inf+nanj, inf+nanj])` was `[-inf+nanj, inf+infj]` on the CPU where the reference and Metal give `[nan+nanj, nan+nanj]`. A Python number divided by a complex tensor (`2.5 / a`, and `lucid.div` / `divide` / `true_divide` with the number first, so every spelling answers alike) now takes the reference operator's route, `a.reciprocal() * 2.5` (the two differ at a divisor that is zero in both lanes: `nan+nanj` against `inf+nanj`), and the CPU stream gained complex `reciprocal` (the quotient `1 / z`; it raised "dtype not supported"). Every CPU kernel that multiplies or divides complex values now takes the plain product `(ac - bd) + (ad + bc)i` and the reference's quotient from one owner, `backend/cpu/ComplexArith.h`: element-wise `*` and `/` (and a complex multiplied or divided by a real scalar), `prod`, `cumprod`, `scatter_reduce(prod)`, `inner` and `tensordot`, and with them the backward of each. The CPU gradient of `pow` at a zero base, which multiplies by `inf + nan j`, now matches the reference (`-inf` where it was NaN, at six exponents for the base and four for the exponent). Known differences, kept: Accelerate's `cblas_cgemm` / `cblas_zgemm` takes a different path for a 1x1 product and is not the plain formula there at an infinite or NaN operand (a lane the textbook formula leaves infinite can come back NaN); a BLAS is not rewritten for non-finite operands. Metal's complex divide and `cumprod` also differ from the reference at such operands (MLX). (LCD-1091).
-
-- The CPU stream answers a complex64 / complex128 tensor for `square`, `sqrt`, `rsqrt` and `exp` (LCD-1136). Each raised `NotImplementedError: <op>: dtype not supported` on the CPU where Metal and the reference answered (`lucid.exp(lucid.tensor([1+1j], dtype=lucid.complex64))`). `sqrt` and `exp` are the `std::` function of the element, the call the reference's CPU kernel makes; `square` is the plain product `x * x`, the kernel `a * a` runs; `rsqrt` is `1 / sqrt(x)` through the reference's quotient (`complex_div`), not `std::complex`'s `/`. At every value of `{inf, -inf, nan, 0, -0, 1, -2}^2` (49 values, both widths) each agrees with the reference lane by lane.
-- The same CPU rows now exist for `sin`, `cos`, `tan`, `sinh`, `cosh`, `tanh`, `asin`, `acos`, `atan` and `log2` (complex64 / complex128; `log2` divides by `ln 2 + 0j` as the reference does), and so for the composites built on `exp` and `sqrt` (`expm1`, `asinh`, `acosh`). Their gradients follow the conjugate convention of `autograd/ComplexGrad.h`: `CpuBackend::mul_scalar` takes complex64 / complex128 as a complex product by `scalar + 0j`, which the backward formulas of `sqrt`, `rsqrt`, `square` and the trigonometric family reach with a chain-rule constant.
-
-- **Complex `asinh` / `acosh` / `atanh` return the principal value on the CPU and for `complex128`** (LCD-1149). Only Metal's `complex64` had it; every other complex input took the textbook `log(z + sqrt(z*z ± 1))` / `log((1 + z) / (1 - z)) / 2`, which lands on the other sheet for `Re z < 0` (`acosh(-2+1j)` was `-1.469-2.634j`, the answer is `1.469+2.634j`; 35 of 72 grid points were wrong), cancels to `-inf` for a large negative real part (`acosh(-1e4)`, `asinh(-1e4)`), took the wrong sign of a zero real part (`asinh(-0+2j)`) and was NaN at the poles of `atanh` (`atanh(±1±0j)`). One composite (`_complex_inverse_hyperbolic`) now serves {CPU, Metal} x {complex64, complex128}: branch cuts and the lips of a signed zero, infinities, NaN lanes and values up to 1e300 (past where `z*z` overflows) agree with C99 Annex G (to 3 ulp on a value lattice) and with the reference wherever the reference is itself right. The radii where a formula changes form are set per width (float32's 2^20 applied to complex128 was 6e5 ulp off). The derivative (`1 / sqrt(1 + z²)` etc. read on the lip of a cut) is the same on every placement.
-
-- `tools/bench_conv_pool_metal.py` and the `lucid.benchmarks` `train` suite no longer time unevaluated Metal graphs. Per-op cells in the conv/pool sections read a flat ~0.05 ms because the timed call's result was dropped before `lucid.metal.synchronize()`, which only runs tensors still alive; `forward_backward` / `full_step` forced only the forward logits. Both now force every output through the shared `lucid.benchmarks._core.force`; the Metal `train` and `models` baseline numbers are re-recorded on the Studio (LCD-1148).
-
-- The model-suite benchmark (`lucid.benchmarks.bench_models`) and the README figure script (`lucid.test.perf.bench_readme_figure`) now force the backward pass and the optimizer update before stopping the clock on Metal, so Metal `step_mean_ms` / `step_p95_ms` and the figure's training-step panel time the whole step instead of the forward alone (LCD-1154, follow-up of LCD-1148). The recorded Metal `train` / `models` baseline predates the fix and is flagged stale in `baseline.json` until it is re-saved.
-
-- Quality gate: the jscpd duplication collector no longer counts a clone pair that is mostly an import header (an import statement or `#include`/`#import` and at most 3 logic lines on both sides; a docstring tail or opening cut by jscpd's window does not count as logic). Adopting a shared helper in several files no longer raises D2 and blocks the commit. 41 of 1854 pairs were ignored on 2026-12-20; D2 baseline 2406 -> 2324 (LCD-1144).
-
-- The vulture whitelist lost 15 entries that hid nothing, so `tools/test_quality_gate.py::test_every_whitelist_entry_is_needed` is green again; it now names every stale entry with its line. CI's `quality-gate` job runs the gate's own tests (`tools/test_quality_gate.py`, `tools/test_engine_stamp.py`), which no job ran before, and a new test fails when a `tools/**/test_*.py` is in no CI job (LCD-1155).
-
-- On Metal, complex64 `a / b`, `reciprocal`, `sqrt` and `rsqrt` give the reference's value at an infinite, NaN or zero operand, where MLX's complex kernels answered NaN. One owner, `backend/gpu/ComplexDiv.h`, evaluates the reference's scaled quotient (`ComplexArith.h`'s `complex_div`, the CPU stream's) in a single custom kernel pass: `(1+0j) / (0+0j)` is `inf+nanj` (was `nan+nanj`), `1 / (inf+0j)` is `0` where it was NaN, and `number / tensor` follows through `reciprocal` as on the CPU. `sqrt` takes the `std::sqrt` value at an infinite or zero lane (`sqrt(-inf+0j) = 0+infj`, was `nan+infj`; `sqrt(-0-0j)` keeps its signed zero), and `rsqrt` is `1 / sqrt(z)` through the same quotient. Over the 7x7 special pool (2401 pairs) divide differed in 416 pairs, a number over a tensor in 784, reciprocal in 980, sqrt in 686 and rsqrt in 588; all now agree, signs of zero included. (LCD-1137.)
-
-- Rectified Flow now refuses a `resnet_groups` that gives some GroupNorm a group count that does not divide its width when the config is made (for example `base_channels=24, resnet_groups=5`), not later with a GroupNorm error when the model is built. The count is `min(width // 4, resnet_groups)` as before; the config checks the stem width, every stage width and every decoder skip-concat width, and the network reads the same function. Flow Matching no longer carries a `min(groups, channels)` fallback inside its GroupNorm blocks; the config guarantees the count. The config also checks `base_channels` against `resnet_groups` (the stem and the last skip-concat read it even when `channel_mult[0] != 1`). (LCD-1147)
-
-- `import lucid.diffeq` no longer sets the importing thread's `decimal` precision to 60 (it silently moved every later `Decimal` computation from 28 to 60 digits). The collocation tableaux are derived inside their own `decimal.Context`, and the derived tableaux are bit-identical to before. (LCD-1156)
-
-- `lucid.finfo(...)` for `float16`, `bfloat16` and `float32` now returns the exact IEEE constants (`eps`, `max`, `min`, `tiny`, `smallest_normal`) instead of 8-digit decimal roundings, so the values equal the reference framework's field for field (for example `finfo(float16).tiny` is `6.103515625e-05`, not `6.1035e-05`; `finfo(float32).max` is `3.4028234663852886e+38`, not `3.4028235e+38`, which lay above the largest finite float32). `float64` is unchanged. (LCD-1156)
-
-- `tools/check_dead_config_fields` no longer reports `ClassVar` annotations (`bert.signed_token_ids`, `roformer.signed_token_ids`, `t5.token_id_fields`) as dead config fields (LCD-1151).
-
-- The gradient of a complex `scatter_reduce(..., "prod")` is now conjugated (`z.grad = dL/dx + i dL/dy`, the same convention as every other op) on CPU and Metal; it used to return the real-dtype chain rule `g * others` instead of `g * conj(others)`. Real dtypes are unchanged. (LCD-1138)
-
-- A complex tensor raised to a Python number takes the reference's exponent table on both devices, for every spelling (`lucid.pow`, `Tensor.pow`, `**`, `pow_`, `**=`, `lucid.float_power`): `0` is ones, `1` a copy, `2` and `3` are `x * x` and `x * x * x`, `-1` and `-2` are `1 / x` and `1 / (x * x)`, `0.5` and `-0.5` are `sqrt` and `rsqrt` (LCD-1090). `lucid.pow(lucid.zeros(2, dtype=lucid.complex64), 0)` was `nan+nanj` where the reference gives `1+0j`, and `x ** 2` of an infinity or a NaN was not `x * x`.
-- The derivative of a complex `x ** 1` at a zero base is 1 (it was NaN), and of `x ** 0` is 0, as the reference's (LCD-1090).
-- `1 ** z` of a complex tensor is ones for every `z`, an infinite or NaN element included, and a real tensor raised to a complex number (`x ** (2 + 0j)`) is computed in a complex dtype with the same table (LCD-1090).
-- `lucid.float_power(x, number)` keeps the number a scalar, so its power takes the scalar-exponent rules; float64 `float_power(x, 2)` is exactly `x * x` as the reference's (LCD-1090).
-
-- `run_all --check` ignored the baseline's `notes`; it now prints them (and the per-suite commits) before the comparison, so a known-stale baseline is flagged before its regressions are read. `notes` entries may be `{"suites": [...], "text": "..."}`; a partial save of a suite resolves the notes that named only it (LCD-1159).
-
-- The GroupNorm group-count rule is now checked when the config is built, not when the network is, and no model silently bends the group count any more (LCD-1157).
-  - DDPM, NCSN (`ddpm_unet` backbone) and ScoreSDE: `check_unet_group_widths` now also covers the stem (`base_channels`). The network's largest-divisor walk and the `min(groups, channels)` fallbacks are gone, so `resnet_groups` reaches every `GroupNorm` as given.
-  - NCSN with `backbone="refinenet"` no longer checks `resnet_groups` against the widths: RefineNet uses InstanceNorm++ and has no GroupNorm, so the check never described that network.
-  - DIAMOND: every width the denoiser, upsampler (when configured) and, with `with_agent=True`, the reward encoder and actor normalise is checked against its group count `max(1, width // 32)` in the config. A width the network cannot normalise is refused at config time instead of failing inside `GroupNorm` at build.
-  - MaskFormer and Mask2Former: the pixel decoder's `GroupNorm(32, ...)` count is one named constant shared by model and config (`PIXEL_DECODER_NORM_GROUPS`). `fpn_out_channels` (MaskFormer) and `d_model` (Mask2Former) are checked against it at config time.
-  - Flow Matching: the stem check moved into the shared owner; behaviour unchanged.
-
-- drop the stray name parameter of the Metal weight-grad microbench
-
-- complex `neg` on the CPU stream is a lane negation, as on Metal and in the reference: `-(0+0j)` is `-0-0j` (it computed `0 - z`, which is `+0+0j`; the same `neg` sits inside `sub`'s and every other backward that negates a complex gradient). (LCD-1139).
-
-- the complex gradients of `div`, `mul`, `reciprocal`, `log`, `exp`, `sqrt` and `abs` use the reference's operation order (`g / conj(b)`, `-g * conj((a / b) / b)`, `g * conj(other)`, `-g * conj(y * y)`, `g / conj(x)`, `g * conj(y)`, `g / (conj(y) * 2)`, `g * sgn(z)`) instead of the real chain rule between two conjugations. The numbers are the same at ordinary operands; at a divisor that is zero in both lanes or `-0` (and at `log(0)`, `sqrt(-0)`, `reciprocal(0)`, an infinite `abs` input) the sign of an infinity, the NaN pair and the sign of a zero lane now equal the reference's, on both devices. (LCD-1139).
-
-- The attention head count of the generative U-Nets, and the RefineNet cascade count, are now checked when the config is built, not when the network is (LCD-1162).
-  - DDPM, NCSN (`ddpm_unet` backbone) and ScoreSDE: `num_heads` must divide every width that attends, which is `base_channels * channel_mult[i]` of each stage whose side is in `attention_resolutions`, and of the deepest stage (the middle block always attends). `DDPMConfig(sample_size=8, base_channels=16, channel_mult=(1,), attention_resolutions=(), resnet_groups=4, num_heads=3)` used to be accepted and then raise `channels (16) must be divisible by num_heads (3)` inside `DDPMModel`; it is refused by the config (`check_unet_attention_heads`). NCSN with `backbone="refinenet"` has no attention and still reads no `num_heads`.
-  - DIAMOND: every width a self-attention block reads (the denoiser's and the upsampler's middle blocks and attending stages, and the reward encoder's deepest stage) must be split into whole heads by `max(1, width // attention_head_dim)`. A width such as 66 passed GroupNorm and then failed with a reshape `ShapeMismatch` at the first forward (`create_model("diamond", sample_size=16, unet_channels=(66, 66), unet_layers=(1, 1), attn_depths=(0, 0), cond_dim=16)`); it is refused at config time. A width below `attention_head_dim` (one head) is still accepted.
-  - NCSN with `backbone="refinenet"`: `channel_mult` must name four widths, one per cascade the network builds; any other length used to fail only when `NCSNModel` was built and is now refused by `NCSNConfig`.
-  - Every config the checks refuse is one the network could not build or forward before; no config that built is refused, and the registered factories keep their `state_dict`, parameter count and forward output bit for bit.
-
-- `resize_token_embeddings` pads the row the config's pad id names, as a model rebuilt from the resized config does (LCD-1158). A negative (from-the-end) `pad_token_id` on BERT / RoFormer lost its table's `padding_idx` on a shrink and kept the old last row on a grow, so the pad row was neither zero nor gradient-masked; a pad id moved with the `pad_token_id=` keyword, at the same size or another, was ignored the same way. The table's padding row is now the new config's pad id resolved against the new row count (rounded size included); a pad row past the old table is zero, and every row the old table had keeps its values. Moving only the pad id at the same size now returns a table with the new `padding_idx` (a new `Embedding`, same rows). A family whose table has no padding row (GPT-2, T5) still has none.
-
-- A string "mode" field of a model config now has to name a value the model builds; a misspelt one is refused when the config is built instead of silently selecting a default branch (LCD-1165).
-  - Generative: `act_fn` (every generative config, `silu`/`swish`/`relu`/`gelu`/`elu`; the VQ-VAE keeps its narrower list), `DiffusionModelConfig` / `DDPMConfig` / `DiTConfig` `beta_schedule` and `prediction_type` (`StableDiffusionConfig` already refused a `beta_schedule` other than `linear` / `scaled_linear` and now says it through the same check), `NormalizingFlowConfig` family (`NICE`, `RealNVP`, `NeuralODE`) `prior`, `DiTConfig.conditioning`, `NICEConfig.input_reorder`, `NeuralODEConfig.field`, `NeuralODE` / `FlowMatching` / `RectifiedFlow` `trace_method` and `trace_noise`, `FlowMatchingConfig.path`, `RectifiedFlowConfig` `embedding_type` / `progressive` / `progressive_input`, `MeanFlowConfig` `time_conditioning` / `time_sampler`, `TVMConfig` `time_sampler` / `time_embedding_init`, `VAEConfig` / `VQVAEConfig` `recon_loss`, `DreamerConfig` / `DreamerV2Config` / `DreamerV3Config` `action_space` (and `DreamerConfig.cnn_act`, `DreamerV2Config.actor_grad`).
-  - Text: `hidden_act` of every language-model config is checked against the activations the family builds (a typo used to fail only when the model was built). `TransformerConfig.hidden_act` takes `gelu`, `gelu_new` and `relu` only: `silu` and `swish` used to be accepted and silently run ReLU (the encoder layers have no such activation). `BERTConfig` / `RoFormerConfig.position_embedding_type` accepts the one scheme each builds (`absolute` / `rotary`); the other value used to be ignored.
-  - Multimodal: `CLIPConfig.act_fn` accepts `quick_gelu` only (both towers build QuickGELU, the activation the released weights were trained with); `gelu` / `relu` / `silu` used to be accepted and still built QuickGELU.
-  - Vision: `IJEPAConfig.objective` and `VJEPAConfig.objective` are checked against the discrepancies they build.
-  - The value sets are single sources (a module-level `Literal` alias, `NCSNBackbone`, `InputReorder`, `PredictionType`, `ActionSpace`, `ReconLoss`, `TraceMethod`, `TraceNoise`, read by both the config check and the annotation, or the dispatch table the model reads). A new class-wide test (`test_models_config_choices.py`) walks every concrete config under `lucid.models`, so a field added later is held without being listed: each refuses an unknown value at config time, each listed value builds unless the family says why not, and each accepted value reaches a different model branch.
-  - Left as free text: `solver` (`FlowMatchingConfig`, `NeuralODEConfig`, `RectifiedFlowConfig`; `lucid.diffeq` refuses an unknown method at the first solve) and the informational `variant` label of CoAtNet / CvT / PVT.
-
-- `python -m lucid.benchmarks.run_all --check` counts the current metrics that have no baseline entry and names the suites with none at all, instead of skipping them silently; `--strict` exits 3 when anything went uncompared (LCD-1160)
-
-- `python -m lucid.benchmarks.run_all --check` exits 2 when nothing could be compared (it said "No regressions detected" for an empty run), and reports the baseline entries of the selected suites that the run did not produce; `--strict` fails on those too (LCD-1169)
-
-- `python -m lucid.benchmarks.run_all --check` gates the GPT-2 decode `mean_ms` and `tok_s` metrics, which matched no rule and were never judged. It also says how many entries are informational only (p95 and overhead ratios), and a metric whose name is in no class fails `--check` with exit code 4 and is refused by `--save`. The `--strict` failure message counts the baseline entries the run did not produce too (LCD-1171)
-
-- CPU complex `sqrt` and `rsqrt` match the reference bit for bit: `sqrt(-2+0j)` is `0+1.414j` (it was `1.07e-07+1.414j`, the C++ library's polar form) (LCD-1163)
-
-- complex gradients of `sin`, `cos`, `tan`, `sinh`, `cosh`, `tanh`, `asin`, `acos`, `atan`, `log2`, `rsqrt` and `square` agree with the reference at zeros, infinities and NaN on the CPU; on Metal they agree wherever the forward does. Ordinary values are unchanged to rounding (LCD-1163)
-
-- `sgn` (value and gradient), `angle` and `x ** e` for `e` in 0, 1, 2, 3, -1, -2, 0.5, -0.5 (gradient) of a complex tensor follow the reference at zeros, infinities and NaN (LCD-1163)
-
-- `isclose` / `allclose` on `int32` and `int64` no longer wrap the difference: `2**31 - 1` and `-2**31` counted as close within `atol=1` (LCD-1048)
-
-- `DDPMScheduler` samples with `prediction_type="v_prediction"`, which the config already listed and the scheduler refused, and `DDPMScheduler.get_velocity` builds the training target (LCD-1166)
-
-- DDPM, NCSN (`ddpm_unet`), Score SDE and Flow Matching apply `act_fn` at every site of the U-Net, the timestep MLP included; they built SiLU whatever was asked for. `VQVAEConfig.act_fn` lists `"elu"`, which its model already built (LCD-1166)
-
-- `quantile` / `nanquantile` read `q` as the reference does: a number, or a 0-d or 1-D tensor of the input's dtype and device (LCD-1135)
-
-- Flow Matching and Rectified Flow run the solver the config names. With `steps=N` a misspelt or differently-cased `solver` (`"rk44"`, `"RK4"`), and every implicit and Adams method, sampled with Euler without a word; Rectified Flow ignored `solver` altogether. Default configs give the same samples bit for bit (LCD-1168)
-
-- classify every benchmark metric; gate decode timings
-
-- `histogramdd`, `histogram`, `histogram2d` and `histc` place a sample that lies on a bin edge as the reference does. Uniform edges are rounded once each, the lower half counted up from the low end and the upper half down from the high end; `histc` computes `(v - min) * bins / (max - min)` in the input's dtype. `histogramdd([[0.1, 0.2], [0.4, 0.8], [0.9, 0.5]], bins=[2, 2])` counted 0.5 in the lower bin. `histogram` also counts exactly past 2**24 samples in one bin, where it stopped at 16777216. Checking the edges costs `histogram2d` about 2x at a million samples (2.8 to 5.3 ms on an M4 Max CPU) (LCD-1133)
-
-- `linspace` rounds every point as the reference does: the lower half counts up from `start`, the upper half down from `end`. `linspace(0, 1, 11, dtype=float64)[6]` is `0.6`, not `0.6000000000000001`. `float16`, `bfloat16` and complex results round after every operation, an integer dtype truncates both ends before the step is taken, and a compiled `linspace` gives the same bits as eager. `logspace` takes its exponents from the same rule. A million points take 0.31 ms instead of 0.14 ms on an M4 Max CPU (LCD-1172)
-
-- `masked_fill` passes the gradient to its value tensor. It read the tensor as a number, so `value.grad` stayed `None` with no error, and `lucid.func.grad` / `jvp` answered zero. `local_response_norm` (`alpha`, `beta`, `k`), `lp_pool` (`norm_type`) and `normalize` (`eps`) differentiate theirs too (LCD-1174)
-
-- `arange` into an integer dtype gives the reference's elements and length: `arange(-3.5, 10.0, 2.5, dtype=int64)` is `[-3, -1, 1, 3, 5, 7, 9]`, not six other values. A float element is `start + i * step` rounded once on both devices and in compiled code; the reference's vector loop differs in last bits that depend on its vector width and thread count, and Lucid does not follow it on purpose. An integer `logspace` whose power passes its dtype saturates, and a 5-D `affine_grid(align_corners=False)` places its centres in the reference's order of operations (LCD-1175)
-
-- A complex `masked_fill` value tensor, complex bounds of `hardtanh_` and `rrelu`, a complex number scattered through an empty index, and `softplus` on a bool tensor answer or refuse as the reference does (LCD-1174)
-
-- The type stub of the engine names every class at the path the built engine has it. `engine.compile` and `engine.coreml` classes are real types to a type checker, and `inspect.signature` and `typing.get_type_hints` work across `lucid.compile` and `lucid.coreml` (LCD-1186).
-
-- `kl_divergence` between two close Beta, Dirichlet or Gamma laws keeps its digits at large parameters, in float32 and float64, with accurate gradients. It could be off by more than its own size, and even negative (LCD-1051).
-
-- `F.pad` with `mode="reflect"` or `"replicate"` takes a complex tensor that requires a gradient, on the CPU and Metal (LCD-1188).
-
-- `lucid.erfc` in float64 is accurate to a few ulp over its whole range, and `special.erfcx` below 2 with it. It was off by up to about 25,000 ulp just below 3 (LCD-1032).
-
-- The window functions (`lucid.signal.windows`, `lucid.*_window`) compute in float64 and round once, so each sample is within 0.5 ulp of the exact value. Samples can differ from earlier releases in the last bits (LCD-1177).
-
-- Global response normalisation of a very small input (around 1e-20 with a tiny `eps`) no longer answers half the value and a NaN gradient on Metal, eager or compiled (LCD-1179).
-
-- `scatter_reduce` with `amax`, `amin` or `prod` takes an int64 tensor on Metal and matches the CPU (LCD-1185).
-
-- `F.pad` on the CPU takes a complex tensor with a nonzero `value`, and keeps the sign of `value=-0.0`, as Metal does (LCD-1127).
-
-- An op refused inside a trace after it recorded itself, such as one that saves an inference tensor for backward, no longer leaves its node in the trace (LCD-1134).
-
-- `elu`, `selu` and `celu` keep small negative inputs, eager and compiled; `elu(-1e-8)` answered 0. The second derivative of `softplus` and `logsigmoid` is no longer 0 where the sigmoid had rounded to 1, from 17 on in float32. Compiled `softplus`, `logsigmoid` and `mish` no longer answer 0 or infinity at arguments where eager is finite and nonzero (LCD-1031).
-
-- `kl_divergence` between distant Beta or Dirichlet laws keeps its digits when the first law's total is large, and is never negative. In float32, `KL(Beta(1355809.49, 1752978.19) || Beta(1.2698, 1.9444))` was 5.375 for 6.4976. The Gamma KL of a large first shape against a small second one is in range too (LCD-1190).
-
-- `help()` shows the documentation of every public function and `Tensor` method. 171 functions, `sum` among them, and 120 methods had an empty `__doc__` at run time. Runtime text and type stubs are now one text. Several statements in it were wrong and are corrected: `repeat` repeats elements, `kthvalue` returns values and indices, and many examples showed output that did not match (LCD-1187).
-
-- `trapezoid` of zero samples keeps an integer `y`'s dtype. `trapezoid` and `cumulative_trapezoid` check the dimension and the bool dtypes in the reference's order (LCD-1184).
-
-- `lucid.tensor` of a very large Python int with a floating or bool dtype answers, or raises `OverflowError`, where it leaked `struct.error` (LCD-1184).
-
-- On Metal, a one-element complex tensor made from a scalar (`full`, `full_like`, `where`, `masked_fill`, a `keepdim` reduction) answered its real part from `.imag`. `abs`, `angle` and their gradients followed it, and `t.imag.fill_(v)` or `t.imag = v` overwrote the real part (LCD-1199).
-
-- A NaN scalar bound makes `clamp`, `clip`, `clamp_min`, `clamp_max`, `hardtanh` and `clip_grad_value_` answer NaN on the CPU, in a compiled program and in a Core ML export, as on Metal. They ignored the bound. `hardshrink` with a NaN threshold keeps every element instead of zeroing it (LCD-1192).
-
-- Complex `exp2`, `expm1`, `log10`, `log1p` and `sinc` answer the reference's values and gradients at signed zeros, infinities and NaN. The gradients of complex `asinh`, `acosh` and `atanh` follow the reference's formula there, except where that formula reads the wrong side of a branch cut, cancels or overflows (LCD-1167).
-
-- Eager Metal `softplus`, `logsigmoid` and `mish` lost up to 40% of a result near 1e-7. They are now within 4 ulp, gradients included, and correctly rounded in float16 and bfloat16. The pass forward and back through `mish` takes about 1.7x as long, 0.42 ms for 1e6 float32 elements on an M4 Max (LCD-1196).
-
-- `gelu(approximate="tanh")` keeps its negative tail: `gelu(-5)` is -2.29e-7, not -0. `logaddexp2` keeps its digits when one operand is far below the other, where it was up to 16 ulp off (LCD-1196).
-
-- `binary_cross_entropy_with_logits` no longer answers a zero loss and a zero gradient for a target of 0 at a large negative logit; at -30 the loss is 9.4e-14. Forward and backward take 1.3x (CPU) to 1.7x (Metal) as long (LCD-1196).
-
-- A compiled `tanh` keeps small inputs: `tanh(1e-9)` was 0 and `tanh(1e-7)` 40% off. It also keeps the sign of -0, is NaN for NaN, and is exactly 1 where it saturates, so the compiled gradient there is 0. Compiled `tanhshrink`, and the gradients of compiled `mish` and tanh-approximate `gelu`, are right for the same reason (LCD-1191).
-
-- A compiled `nn.LSTM` lost small states, up to 1% at inputs of 1e-2 and everything at 1e-9. It now answers exactly as eager does, because it runs eagerly (LCD-1195).
-
-- `linalg.solve` casts both operands under autocast, `lu_solve(adjoint=True)` returns float32 there, and `linalg.eigh` and `eigvalsh` answer an empty bool or integer batch (LCD-1180).
-
-- `mypy --strict` accepts a complex `alpha`, `beta`, `value`, fill value or number operand where the call runs on a complex tensor. `lucid.rsub` is not covered yet. (LCD-1081)
-
-- The gradient of `log_prob` with respect to a concentration of Gamma, InverseGamma, Chi2, Beta and Dirichlet keeps its digits below 10 (up to 59 eps before, 9 after, for concentrations in [1, 10)). Values are unchanged bit for bit. Beta and Dirichlet forward plus backward on the CPU is about 12% slower. (LCD-1054)
-
-- `kl_divergence` between Beta, Dirichlet, Gamma, Chi2 and InverseGamma laws no longer returns NaN, in value or slope, for parameters at the edges of the dtype: a subnormal parameter (which the GPU reads as 0), a mean that underflows, a value that overflows. The answer is the finite value or the signed infinity. (LCD-1194)
-
-- `kl_divergence(Beta(...), Beta(...))` and the Dirichlet one returned a negative number (-62.7 for 1e27) when one concentration was tiny beside a huge one. (LCD-1194)
-
-- A small Beta / Dirichlet divergence between laws of small total keeps its digits (worst float64 case on a grid of totals 0.1 to 100: 3.2e5 eps before, 619 after). (LCD-1194)
-
-- `F.normalize` and `F.cosine_similarity` of an all-zero float16 vector answer 0 on both devices, as in float32; Metal answered `nan`. (LCD-1205)
-
-- GPT and GPT-2 classifiers with `pad_token_id` and no attention mask pool the last non-pad token, not the last position. (LCD-1204)
-
-- float16 no longer returns NaN or inf from `nn.VectorQuantizer` perplexity, the discretized Gaussian likelihood, DIAMOND reward sampling, the diffusion flow path at t=1, and YOLOv4 CIoU. (LCD-1205)
-
-- Fast R-CNN and Mask R-CNN train through an image with no objects. (LCD-1202)
-
-- `nn.functional.cosine_embedding_loss` answers a complex target, as the reference does (LCD-1065).
-
-- `gather`, `take_along_dim` without a dim and the `scatter` family accept an index with no element whatever its dtype (LCD-1100).
-
-- `erf` and the exact GELU on Metal were up to 13 ulp off for 0.93 < |x| < 1.5. They are now within about 1 ulp (LCD-1198).
-
-- `mish`'s derivative on the CPU, and under `create_graph`, was up to 11 ulp off near x = 9 (LCD-1198).
-
-- the compiled tanh GELU lost most of its digits for negative inputs (3e4 ulp at x = -3); compiled `mish` gradients were up to 16 ulp off. A compiled recurrent step with either also trains about 2.4x faster on an M1 Pro (LCD-1198).
-
-- `lucid.peft`'s PEANuT `gelu_fast` activation cancelled for negative inputs; it now calls the GELU op (LCD-1198).
-
-- float32 `erfc` and its gradient are accurate to about 6 units in the last place (120 before), and half dtypes round the float32 answer once. On an M4 Max the forward pass is about 1.2x slower and forward plus backward about 1.4x. (LCD-1209)
-
-- `digamma` is within a few epsilons of `max(|psi|, 1)` on the positive line in float64 (25 before, near 0.6) and float32; float64 trigamma likewise (16 before). (LCD-1208)
-
-- `Beta` / `Dirichlet` log densities no longer answer NaN when a concentration's share of the total underflows, and a KL gradient no longer answers NaN where trigamma overflows. (LCD-1209)
-
-- A compiled training step gives eager's gradient for `asinh`, `acosh` and `atanh` at NaN, at the poles, at infinity and outside the domain, where it gave 0 or NaN. The slope of `acosh` at -1 is `+inf`, as in the reference (it was `-inf`), and its second derivative at -1 and 1 is `-inf` and `+inf` (it was NaN) (LCD-1197).
-
-- A compiled training step gives eager's gradient for `i0`, `special.entr`, `special.erfcx`, `special.ndtri`, `special.bessel_y0` / `bessel_y1` and the `modified_bessel_k0` / `k1` family at NaN, infinities, poles and outside the domain, where it gave 0 or NaN. A compiled `i0` step takes about 1.8 times as long (LCD-1211).
-
-- An infinite or NaN gradient arriving where a function is flat gives 0, as in the reference, instead of NaN: `relu6`, `hardsigmoid`, `hardswish`, `hardtanh`, `clamp`, `maximum`, `minimum`, `max()` / `min()` over every element, `trace`, `diagonal`, `diag_embed`, max pooling, `embedding_bag(mode="max")`, `grid_sample` with zero padding, `huber_loss` and `smooth_l1_loss`, in eager, `create_graph` and compiled steps, and the ignored rows of an unreduced `cross_entropy` / `nll_loss`. A zero gradient there is `+0`. `maximum`, `minimum` and `clamp` cost 1.13-1.18x backward (LCD-1212).
-
-- `huber_loss` and `smooth_l1_loss` pass a NaN input on as a NaN gradient, where they gave a finite one (LCD-1212).
-
-- The `cdf` of `Gamma`, `InverseGamma`, `Kumaraswamy`, `LogNormal` and `Pareto` has slope 0 below the support when validation is off, where several gave NaN (LCD-1212).
-
-- Attention U-Net 3-D accepts an odd side on every axis; its decoder padded height and width only (LCD-1206).
-
-- A zoo model given an image size it cannot take raises a `ValueError` that names the model, the size and what it accepts, instead of failing inside a convolution, a pooling layer or a concatenation. This covers the CNN classifiers with a smallest side, U-Net and Attention U-Net, YOLO v1 to v3-tiny, Fast R-CNN, the diffusion and flow U-Nets, NCSN, Stable Diffusion, VQ-VAE, Dreamer v1 to v3, PlaNet and DIAMOND. Sizes that worked still work (LCD-1206).
-
-- `nn.functional.prelu` and `nn.PReLU` pass the weight as the input's slope where the input is exactly 0 or NaN; they passed half of it at 0 and `1 + weight` at NaN. An infinite weight beside a positive input no longer gives NaN (LCD-1213).
-
-- `margin_ranking_loss` passes the gradient of a pair that sits exactly on the margin, which it dropped, and none at a NaN input (LCD-1213).
-
-- A compiled training step gives eager's gradient for `lgamma`, `digamma` and `special.polygamma` at their poles, and for the Beta, Gamma and related densities where a share underflows, where it gave 0 or NaN. A compiled `digamma` step on Metal takes about 1.1 times as long; `lgamma`, `polygamma`, Gamma and Beta steps are faster (LCD-1211).
-
-- The gradient of a float16 `digamma` just above -1 is `-inf`, where it was -1.002 (LCD-1211).
-
-- `special.polygamma` of order 2 and above is accurate to about 3 float64 eps on [0.05, 12], where it was 22 to 29 eps off (LCD-1210).
-
-- Score SDE `generate(steps=0)` ran the default number of steps. A `steps` below 1 now raises `ValueError`, as DiT, MeanFlow and TVM do. (LCD-1219)
-
-- Per-class suppression of detections keeps classes apart when a box has negative coordinates; before, such a box could remove one of another class. (LCD-1219)
-
-- guard cancelling sums seen through moves (LCD-1038)
-
-- commit complex cancelling sums per lane (LCD-1038)
-
-- see recomputed terms as the same value (LCD-1038)
-
-- round a half sum where its term cancels (LCD-1038)
-
-- keep softplus and elu wide, number every op's value (LCD-1038)
-
-- keep the p-norm second derivative in range (LCD-1027)
-
-- export an integer ~x as -1 - x (LCD-1254)
-
-- key executables on the determinism flag
-
-- keep a hidden attention key at weight 0 (LCD-1268)
-
-- match an extremum's bound to a half operand (LCD-1268)
-
 ### Added
 
-- `lucid-audit --rules` runs the audit of the rule registry (LCD-841).
+- `lucid.peft` grows from 26 to 46 method types. New tuners: DeLoRA, GraLoRA, HiRA, GLoRA, DEFT, PEANuT, Uni-LoRA, PVeRA, TinyLoRA, Lily, RoAd, PSOFT, OSF, FRoD, BEFT, Super-Tuning, WaveFT, Cartridge (with its four utilities) and AdaMSS. SHADOW is listed but refused. Files written by the reference for these methods load (LCD-822 to LCD-826, LCD-828).
 
-- `lucid.diffeq.RightHandSide` and `lucid.diffeq.State`, the types of a solver's `f` and `y` (LCD-1262).
+- Several PEFT methods can be stacked on one model: `get_peft_model(..., mixed=True)` returns a `PeftMixedModel`, with stackable layers for nine `Linear` tuner classes. Unsupported combinations (for example DoRA on a stacked layer) are refused before the model changes (LCD-964 to LCD-966).
 
-- `odeint(options={"host_time": True})` hands `func` the time as a `float`, so that a right-hand side can branch on it without reading the device (LCD-1262).
+- `lucid.peft` has the reference members it still lacked: `CPTEmbedding.set_updated_tokens`, `get_epsilon`, `get_projection` and `calculate_loss`; `CartridgeEncoder.embedding`; `AdaLoraModel.resize_state_dict_by_rank_pattern`; `subtract_mutated_init` on the LoRA and AdaLoRA tuners; `PolyModel.generate` and `XLoraModel.generate`; and `prepare_inputs_for_generation` on the causal and sequence-to-sequence wrappers (LCD-968).
+
+- `LoraRuntimeConfig` is exported from `lucid.peft` (LCD-959).
+
+- `PeftModel` and `PeftConfig` gain the reference members they lacked, including `inject_adapter`, `get_model_config`, `check_kwargs`, `from_peft_type` and `is_adaption_prompt`; loading a config file now runs the file's own class checks (LCD-958, LCD-968).
+
+- Arrow routing: `LoraConfig(arrow_config=ArrowConfig(...))` and `create_arrow_model` route each token to the best of several LoRA adapters (LCD-983).
+
+- `DDPMScheduler` samples with `prediction_type="v_prediction"`, and `DDPMScheduler.get_velocity` builds the training target (LCD-1166).
+
+- `lucid.models`: the JiT family (Li and He, arXiv:2511.13720), a plain pixel-space Transformer that predicts the clean image. Nine variants (`jit_base_16/32/64`, `jit_large_16/32`, `jit_huge_16/32`, `jit_giant_16/32`), each with a `_gen` model carrying the velocity-space loss and the Heun or Euler sampler with interval guidance. `pretrained=True` loads the authors' weights for the B, L and H models at 256 and 512 pixels (MIT, hosted under `lucid-dl`); no autoencoder is needed to get images (LCD-1234).
+
+- `postprocess` for MaskFormer and Mask2Former, with semantic, instance and panoptic modes. `MaskClassificationOutput` is the shared output type, and Mask2Former's `forward` now returns the per-query logits in `Mask2FormerOutput` (LCD-1227).
+
+- `NeuralODEConfig.solver_steps` sets the uniform steps of every solve, training and sampling alike, and `log_prob` / `bits_per_dim` of Flow Matching and Rectified Flow take `steps=`, as `sample` does (LCD-1173)
+
+- `generate()` of the decoder-only models (GPT, GPT-2) takes `attention_mask`, keyword-only and shaped like `input_ids`, of any dtype: a value above 0.5 is a real token, as `forward` reads a mask. A left-padded batch of unequal prompts now decodes each row as that prompt would alone. The mask grows one kept column per generated token, and rows are positioned by `cumsum(mask) - 1` with masked slots at 0, as the reference does. Refused: a mask on a model whose `forward` takes none (`TypeError`), a mask of the wrong shape or device (`ValueError`), and a mask with `cache_implementation="compiled"` (`NotImplementedError`) (LCD-1110).
+
+- `GPTModel`, `GPTLMHeadModel`, `GPT2Model` and `GPT2LMHeadModel` `forward` take `position_ids` (keyword-only), as the reference's do (LCD-1110).
+
+- `T5ForSeq2SeqLM.generate` and `TransformerForSeq2SeqLM.generate` take `max_new_tokens`, counting the tokens after the start token. It wins over `max_length`, as in decoder-only `generate` (LCD-1110).
+
+- `ModelOutput.get(key, default=None)`, with `dict.get` semantics: a field that is `None` is not a key (LCD-1111).
+
+- `PretrainedModel.resize_token_embeddings(new_num_tokens=None, pad_to_multiple_of=None, mean_resizing=True)` for GPT, GPT-2, BERT, RoFormer, T5 and the Transformer, with the reference's signature: keeps the rows the table has, re-binds a tied head and fits its vocabulary-sized bias (new entries zero), resizes an untied head, updates `config.vocab_size`, and returns the new `nn.Embedding`. `new_num_tokens=None` keeps the size; `pad_to_multiple_of` rounds it up (a non-positive-int raises `ValueError`). With `mean_resizing=True` each new row, and each new entry of an untied head's own bias, is drawn from a normal fitted to the old ones (mean, covariance scaled by 1e-9, or just the mean where it is not positive definite; bias: mean and standard deviation); `False` uses the family's own initialiser. The draw follows `lucid.manual_seed` (LCD-1111).
+
+- `PretrainedModel.get_output_embeddings()`: the `Linear` that scores the vocabulary (`lm_head`, BERT's `cls.predictions.decoder`), or `None` (LCD-1111).
+
+- `from_pretrained(name_or_path, *, strict=True, ignore_mismatched_sizes=False, **config_overrides)` on `PretrainedModel` and every `AutoModelFor*` class: keywords change config fields (only fields: an unknown one raises `TypeError`); `ignore_mismatched_sizes=True` keeps a mismatched weight's fresh initialisation and a warning names it. A registered name given overrides builds the model at that config and takes the published weights that fit (LCD-1111).
+
+- `CLIPModel` and `CLIPForZeroShotImageClassification` now support `get_input_embeddings()`, `set_input_embeddings()`, and `resize_token_embeddings()`, declaring `_input_embeddings = "textual.token_embedding"` and initializing newly added rows at CLIP's `std=0.02` when `mean_resizing=False`. Callers growing the vocabulary must keep `[EOS]` as the highest token id in each caption because CLIP locates `[EOS]` with `argmax` (LCD-1120).
+
+- `resize_token_embeddings` accepts the special-token id fields (`bos_token_id`, `eos_token_id`, `pad_token_id`, and T5's `decoder_start_token_id`) as keywords, so you can shrink a model and move its ids in one call, for example a default GPT-2 (LCD-1151).
+
+- `FastRCNNForObjectDetection.postprocess` takes `proposals` as optional and falls back to `output.proposals` (LCD-1222).
+
+- `engine.compile.live_executable_count()` reports how many compiled graph programs the process holds (LCD-1114).
+
+- `lucid.compile` compiles training-mode batch norm: running statistics and counters are updated by the compiled program. Only cumulative (`momentum=None`) batch norm in training still runs eagerly.
+
+- `linalg.lu_factor`, `det`, `slogdet` and batched `inv` compile (up to 32 rows), including `det`'s backward at singular points (LCD-942, LCD-946).
+
+- `lucid.compile` lowers entrywise p-norms (`p > 0`) with the same range-safe formula as eager, so compiled norms of very small or large values stay accurate (LCD-955, LCD-1015).
+
+- `lucid.repeat_interleave(repeats)` with one 1-D `int32` or `int64` tensor repeats each index `i` `repeats[i]` times (`[1, 2, 3]` gives `[0, 1, 1, 2, 2, 2]`), with `output_size`, as the reference framework does (LCD-1215).
+
+- `lucid.linspace` takes complex ends and answers a complex tensor (LCD-1177).
+
+- `quantile` and `nanquantile` differentiate a `q` tensor that requires grad. Only `"linear"` depends on it; the other rules leave `q.grad` as `None` (LCD-1176).
+
+- `outer`, `ger`, `addr`, `matmul`, `mm`, `bmm`, `mv`, `addmm`, `baddbmm`, `einsum`, `cov` and `corrcoef` run on complex tensors on the CPU, through Accelerate's complex GEMM (LCD-1070).
+
+- On the CPU, complex tensors now work with `pow` and its gradient, `log`, `masked_fill`, `where` (complex128), the gradients of `where` and `masked_fill`, and `inner` / `tensordot` (complex128) (LCD-1070).
+
+- Metal: `lucid.scatter_reduce(..., reduce="prod")` on a complex64 tensor no longer raises "GPU scatter does not yet support complex64". The product runs in a deterministic kernel that folds the updates in index order, so duplicate indices, `include_self` and inf/NaN products match the CPU result and the reference. The other complex scatter modes (`scatter`, `scatter_add`, `index_add`) already answered on Metal; `amax`/`amin` stay refused for complex on every device, as in the reference. (LCD-1138)
+
+- `lucid.lerp`, `Tensor.lerp` and `lerp_` take complex tensors, on CPU and Metal, with a real or complex number as the weight or a complex weight tensor. The form is chosen by the weight's magnitude, and the gradient conjugates the coefficient (LCD-1079).
+
+- `nextafter` works on float16 and bfloat16, on CPU and Metal, bit for bit with the reference (LCD-1104).
+
+- `lucid.diffeq.RightHandSide` and `lucid.diffeq.State` name the types of a solver's `f` and `y`, and `odeint(options={"host_time": True})` passes the time to `func` as a Python `float`, so it can branch on it without reading the device (LCD-1262).
+
+- `lucid.diffeq.canonical_method(method, *, fixed_step=False)` returns the registered spelling of an ODE method name (case, `_` and `-` ignored) and refuses an unknown one, or an adaptive one with `fixed_step=True`; `odeint` and the other entry points read names through it (LCD-1168)
+
+- `linalg.solve_triangular` accepts complex64 and complex128 on both devices, with the conjugate-transpose gradients (LCD-1070).
 
 - `F.conv_transpose1d`, `F.conv_transpose2d` and `F.conv_transpose3d` take int64 operands on CPU and Metal, wrapping at 64 bits. int8, int16 and int32 still raise `NotImplementedError` (LCD-1059).
 
@@ -896,297 +93,268 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `F.linear` and `F.bilinear` take int8, int16, int32 and int64 operands on CPU and Metal, wrapping at the operand width. Compiled code runs them eagerly (LCD-1059).
 
-- `lucid.models`: the JiT family (Li and He, arXiv:2511.13720), a plain pixel-space Transformer that predicts the clean image. Nine variants (`jit_base_16/32/64`, `jit_large_16/32`, `jit_huge_16/32`, `jit_giant_16/32`), each with a `_gen` model carrying the velocity-space loss and the Heun or Euler sampler with interval guidance. `pretrained=True` loads the authors' weights for the B, L and H models at 256 and 512 pixels (MIT, hosted under `lucid-dl`); no autoencoder is needed to get images (LCD-1234).
-
-- `postprocess` for MaskFormer and Mask2Former, with semantic, instance and panoptic modes. `MaskClassificationOutput` is the shared output type, and Mask2Former's `forward` now returns the per-query logits in `Mask2FormerOutput` (LCD-1227).
-
-- `lucid.repeat_interleave(repeats)` with one 1-D `int32` or `int64` tensor repeats each index `i` `repeats[i]` times (`[1, 2, 3]` gives `[0, 1, 1, 2, 2, 2]`), with `output_size`, as the reference framework does (LCD-1215).
-
-- `engine.compile.live_executable_count()` answers how many compiled graph executables the process holds. (LCD-1114)
-
 - `multi_margin_loss` and `multilabel_margin_loss` take a 0-d input, one sample of one class. `poisson_nll_loss(full=True)` takes a complex input beside a real target (LCD-1184).
-
-- Documentation for 19 public functions that had none anywhere, among them `softmax`, `abs`, `pow` and `round`. An alias such as `lucid.multiply` shows the text of the op it names (LCD-1187).
-
-- `lucid.linspace` takes complex ends and answers a complex tensor (LCD-1177).
 
 - `sigmoid` and `silu` take complex64 and complex128 (Metal: complex64), with gradients. `sigmoid` stays finite for a large real part of either sign (LCD-1150).
 
-- `lucid.peft` has the reference members it still lacked: `CPTEmbedding.set_updated_tokens`, `get_epsilon`, `get_projection` and `calculate_loss`; `CartridgeEncoder.embedding`; `AdaLoraModel.resize_state_dict_by_rank_pattern`; `subtract_mutated_init` on the LoRA and AdaLoRA tuners; `PolyModel.generate` and `XLoraModel.generate`; and `prepare_inputs_for_generation` on the causal and sequence-to-sequence wrappers (LCD-968).
-
-- `quantile` and `nanquantile` differentiate a `q` tensor that requires grad. Only `"linear"` depends on it; the other rules leave `q.grad` as `None` (LCD-1176).
-
-- `NeuralODEConfig.solver_steps` sets the uniform steps of every solve, training and sampling alike, and `log_prob` / `bits_per_dim` of Flow Matching and Rectified Flow take `steps=`, as `sample` does (LCD-1173)
-
-- `lucid.diffeq.canonical_method(method, *, fixed_step=False)` returns the registered spelling of an ODE method name (case, `_` and `-` ignored) and refuses an unknown one, or an adaptive one with `fixed_step=True`; `odeint` and the other entry points read names through it (LCD-1168)
-
-- expose Tracer.is_constant for a value kept past the call
-
-- compile training-mode batch norm through lucid.compile
-
-- lu_factor emitter; slogdet and det compile (LCD-942)
-
-- record perf ceilings from many hosted runs (LCD-867)
-
-- batched inv and rank-safe det cofactor to 32 (LCD-946)
-
-- scaffold 20 more methods, 5 LoRA option classes (LCD-822)
-
-- time the first run of an executable (LCD-847)
-
-- the DeLoRA tuner, a bounded low-rank update (LCD-823)
-
-- the GraLoRA tuner, block-wise low-rank updates (LCD-823)
-
-- the HiRA tuner, a Hadamard high-rank update (LCD-823)
-
-- the GLoRA tuner, corrections to weight and bias (LCD-823)
-
-- the DEFT tuner, a residual subspace projection (LCD-823)
-
-- the PEANuT tuner, a network that reads the weight (LCD-823)
-
-- Uni-LoRA, every LoRA factor read out of one vector (LCD-824)
-
-- PVeRA, VeRA with a sampled Gaussian latent (LCD-824)
-
-- TinyLoRA, a trained vector beside the frozen SVD (LCD-824)
-
-- Lily, shared low-rank adapters mixed by a router (LCD-824)
-
-- the RoAd tuner, rotating pairs of output features (LCD-825)
-
-- the PSOFT tuner, orthogonal tuning of the principal subspace (LCD-825)
-
-- the OSF tuner, training low singular directions (LCD-825)
-
-- the FRoD tuner, sparse rotation on a shared basis (LCD-825)
-
-- export LoraRuntimeConfig from lucid.peft (LCD-959)
-
-- the BEFT tuner, a trained output bias (LCD-826)
-
-- the Super-Tuning tuner, top-magnitude entries (LCD-826)
-
-- the WaveFT tuner, wavelet-basis update (LCD-826)
-
-- the Cartridge tuner and its four utilities (LCD-826)
-
-- the AdaMSS tuner and its subspace allocation (LCD-828)
-
-- PeftModel's missing reference members, and a gate (LCD-958)
-
-- stackable layers for nine Linear classes (LCD-964)
-
-- config-base reference members (LCD-968)
-
-- file an adapter on a stack as the single-method layout
-
-- tuners declare mixed=True; merge order is a tuner hook
-
-- MixedModel stacks the adapters of several methods
-
-- PeftMixedModel and get_peft_model(mixed=True) (LCD-966)
-
-- config readers dispatch, from_pretrained checks (LCD-968)
-
-- tuner-base inject_adapter and get_model_config (LCD-968)
-
-- Arrow routing and create_arrow_model (LCD-983)
-
-- Actor can read the released bounded-normal head (LCD-950)
-
-- opt-in fan-in truncated-normal dense init (LCD-993)
-
-- scaled p_norm emitter and VJP, range-safe norm (LCD-955)
-
-- audit every perf ceiling, refuse blind lowering (LCD-947)
-
-- bind the executable byte estimate and cap (LCD-1008)
-
-- compiled quasi-norm p_norm emitter and VJP (LCD-1015)
-
-- route a Metal quasi-norm trace to the p_norm node (LCD-1015)
-
-- refuse bool where the reference CPU refuses it (LCD-1013)
-
-- schema-declared bool refusal in SchemaGuard (LCD-1020)
-
-- inspect physical operations during Metal lowering (LCD-1043)
-
-- OpSchema declares integer refusals, one guard enforces
-
-- refuse a GPU result whose bytes disagree with its shape
-
-- `outer`, `ger`, `addr`, `matmul`, `mm`, `bmm`, `mv`, `addmm`, `baddbmm`, `einsum`, `cov` and `corrcoef` run on complex tensors on the CPU, through Accelerate's complex GEMM (LCD-1070).
-
-- On the CPU, these run on complex tensors and no longer raise `NotImplementedError` (LCD-1070):
-  - `pow` with complex operands, and its gradient;
-  - `log` of a complex tensor;
-  - `masked_fill` on a complex tensor;
-  - `where` on complex128;
-  - the gradients of `where` and `masked_fill`;
-  - `inner` and `tensordot` on complex128.
-
-- `linalg.solve_triangular` accepts complex64 and complex128 on both devices, with the conjugate-transpose gradients (LCD-1070).
-
-- `generate()` of the decoder-only models (GPT, GPT-2) takes `attention_mask`, keyword-only and shaped like `input_ids`, of any dtype: a value above 0.5 is a real token, as `forward` reads a mask. A left-padded batch of unequal prompts now decodes each row as that prompt would alone. The mask grows one kept column per generated token, and rows are positioned by `cumsum(mask) - 1` with masked slots at 0, as the reference does. Refused: a mask on a model whose `forward` takes none (`TypeError`), a mask of the wrong shape or device (`ValueError`), and a mask with `cache_implementation="compiled"` (`NotImplementedError`) (LCD-1110).
-- `GPTModel`, `GPTLMHeadModel`, `GPT2Model` and `GPT2LMHeadModel` `forward` take `position_ids` (keyword-only), as the reference's do (LCD-1110).
-- `T5ForSeq2SeqLM.generate` and `TransformerForSeq2SeqLM.generate` take `max_new_tokens`, counting the tokens after the start token. It wins over `max_length`, as in decoder-only `generate` (LCD-1110).
-
-- `ModelOutput.get(key, default=None)`, with `dict.get` semantics: a field that is `None` is not a key (LCD-1111).
-- `PretrainedModel.resize_token_embeddings(new_num_tokens=None, pad_to_multiple_of=None, mean_resizing=True)` for GPT, GPT-2, BERT, RoFormer, T5 and the Transformer, with the reference's signature: keeps the rows the table has, re-binds a tied head and fits its vocabulary-sized bias (new entries zero), resizes an untied head, updates `config.vocab_size`, and returns the new `nn.Embedding`. `new_num_tokens=None` keeps the size; `pad_to_multiple_of` rounds it up (a non-positive-int raises `ValueError`). With `mean_resizing=True` each new row, and each new entry of an untied head's own bias, is drawn from a normal fitted to the old ones (mean, covariance scaled by 1e-9, or just the mean where it is not positive definite; bias: mean and standard deviation); `False` uses the family's own initialiser. The draw follows `lucid.manual_seed` (LCD-1111).
-- `PretrainedModel.get_output_embeddings()`: the `Linear` that scores the vocabulary (`lm_head`, BERT's `cls.predictions.decoder`), or `None` (LCD-1111).
-- `from_pretrained(name_or_path, *, strict=True, ignore_mismatched_sizes=False, **config_overrides)` on `PretrainedModel` and every `AutoModelFor*` class: keywords change config fields (only fields: an unknown one raises `TypeError`); `ignore_mismatched_sizes=True` keeps a mismatched weight's fresh initialisation and a warning names it. A registered name given overrides builds the model at that config and takes the published weights that fit (LCD-1111).
-
-- `CLIPModel` and `CLIPForZeroShotImageClassification` now support `get_input_embeddings()`, `set_input_embeddings()`, and `resize_token_embeddings()`, declaring `_input_embeddings = "textual.token_embedding"` and initializing newly added rows at CLIP's `std=0.02` when `mean_resizing=False`. Callers growing the vocabulary must keep `[EOS]` as the highest token id in each caption because CLIP locates `[EOS]` with `argmax` (LCD-1120).
-
-- **Config domains, second pass (LCD-1132).** Every zoo config now refuses a float field outside its meaning and a special-token id outside the vocabulary, at construction rather than at the first forward or train step. One shared check per class in `lucid.models._utils._common`: `check_probability` (`[0, 1]`: IoU and score thresholds, positive fractions, discounts, EMA rates), `check_open_probability` (`(0, 1)`: `focal_prior_prob`), `check_positive` / `check_non_negative` (eps, ratios, scales, temperatures, weights) and `check_finite` (a location such as a log-normal mean), plus `check_token_ids` for `pad`, `bos`, `eos` and `decoder_start` ids. The float classification of all ~300 float sites is recorded, with a reason per field, in `lucid/test/unit/models/test_models_config_domain_sweep.py`, which probes `nan`, `inf`, `-inf` and the out-of-range values of each class and fails if a float field is added without a class.
-
-- The JEPA family (I-JEPA, V-JEPA), the four YOLO generations and the R-CNN family now share one validator each (`vision/_common/_jepa.py`, `_yolo.py`, `_rcnn.py`), DreamerV1/V2/V3 share `check_imagination_agent`, and the VAE, VQ-VAE and U-Net stride/GroupNorm rules go through `check_sample_tiles` / `check_unet_group_widths`. The inline `%` checks of V-JEPA, V-JEPA2, I-JEPA, V-JEPA2-AC, CLIP, Genie, Stable Diffusion, DreamerV3, VAE, VQ-VAE, RealNVP, NICE, Drifting and RoFormer now go through `check_divisible`; only the messages change.
-
-- `PretrainedModel.resize_token_embeddings(new_num_tokens, pad_to_multiple_of, mean_resizing, **token_ids)` takes the config's special-token id fields (`bos_token_id`, `eos_token_id`, `pad_token_id`; T5 also `decoder_start_token_id`) as keywords, validated together with the new size in one config replace on the model and the trunk inside it. A shrink below a configured id is still refused, with the model untouched, but the refusal now names every stranded id and the keyword that moves it, so a default GPT-2 (`bos = eos = 50256`) can be shrunk with `resize_token_embeddings(n, bos_token_id=..., eos_token_id=...)`. The three reference parameters are unchanged; the id keywords are an addition (the reference's config is mutable and range-checks no ids) (LCD-1151).
-
-- Metal: `lucid.scatter_reduce(..., reduce="prod")` on a complex64 tensor no longer raises "GPU scatter does not yet support complex64". The product runs in a deterministic kernel that folds the updates in index order, so duplicate indices, `include_self` and inf/NaN products match the CPU result and the reference. The other complex scatter modes (`scatter`, `scatter_add`, `index_add`) already answered on Metal; `amax`/`amin` stay refused for complex on every device, as in the reference. (LCD-1138)
-
-- `lucid.lerp`, `Tensor.lerp` and `lerp_` take complex tensors, on CPU and Metal, with a real or complex number as the weight or a complex weight tensor. The form is chosen by the weight's magnitude, and the gradient conjugates the coefficient (LCD-1079).
-
 - `var`, `std`, `var_mean`, `std_mean`, `logaddexp`, `logsumexp`, `logcumsumexp`, and in `nn.functional` `conv1d` to `conv3d`, `conv_transpose1d` to `conv_transpose3d`, `bilinear`, `fold`, `unfold` and `rms_norm` take complex64 and complex128 (Metal: complex64), with gradients (LCD-667).
 
-- `l1_loss`, `mse_loss` with a weight, `smooth_l1_loss` with `beta=0`, `poisson_nll_loss`, `gaussian_nll_loss` with a tensor `var` and the triplet margin losses take a complex pair, as the reference does. A complex `mse_loss` without a weight and `smooth_l1_loss` with `beta > 0` raise `NotImplementedError`, where they raised `TypeError` (LCD-667).
+- Documentation for 19 public functions that had none anywhere, among them `softmax`, `abs`, `pow` and `round`. An alias such as `lucid.multiply` shows the text of the op it names (LCD-1187).
 
-- `nextafter` works on float16 and bfloat16, on CPU and Metal, bit for bit with the reference (LCD-1104).
-
-### Performance
-
-- half-precision attention training now takes float32's time and transient memory for the backward (sequence length 4096, head width 64: 843 to 1686 MB) (LCD-1257).
-
-- `kl_divergence` of Beta, Dirichlet (up to 64 components) and Gamma on Metal, in float32, runs one native kernel per call that evaluates only each element's own form; forward + backward of 1e5 elements is 0.4-0.8x the time of the closed form used before the accuracy fixes (it was 2.2-3.9x). `lucid.compile`, `create_graph` backwards and more than 64 components keep the plain-op form (LCD-1050).
-
-- `kl_divergence` of `Beta`, `Dirichlet` and `Gamma` on the CPU (eager, float32 and float64) runs in engine kernels that compute only each element's own branch. It had become 1.7x to 4.7x slower when the KL was made accurate (LCD-1051); forward plus backward is now 0.1x to 0.5x of the time it took before that change (1e5 elements, M-series laptop). Values and gradients are those of the plain-op form, which `lucid.compile`, Metal, `create_graph` backward and parameters outside 1e-12..1e12 (Dirichlet, Beta) or 1e-18..1e18 (Gamma), including zero, infinite, NaN and negative ones, still use (LCD-1050).
-
-- `lucid.where` over tensors of one dtype costs about 2 us a call instead of 9 on small CPU inputs (LCD-1228).
-
-- CPU max and average pool backwards run in parallel, and the max pool forward picks the winner of a small window without branching. Values, indices and gradients are bit-identical to before. On an M4 Max, forward plus backward goes from 7.6 to 1.5 ms for a 3x3 average pool and from 3.8 to 1.9 ms for a 3x3 max pool (LCD-1183).
-
-- `max_pool{1,2,3}d` with a dilation or `return_indices=True` runs in one engine kernel instead of a composite of windows. On an M4 Max the forward of a dilated 2-D pool goes from 36.7 to 0.37 ms on Metal and from 35.6 to 1.4 ms on the CPU; with indices the CPU goes from 55.6 to 3.1 ms (LCD-1164).
-
-- CPU max and average pooling use one parallel kernel each for 1, 2 and 3 spatial dimensions: 23.5 to 3.0 ms and 7.4 to 0.63 ms forward for a 3x3 window. `drop_block_mask` finds its blocks with a separable running maximum, so its cost no longer grows with the block area (LCD-1164).
-
-- CPU `F.normalize` over one `dim` and Global Response Normalization run their forward and backward in parallel and vectorised. On an M4 Max, `F.normalize` of a 64x256x28x28 input over its channels takes 0.79 ms instead of 15.4 (backward 2.7 instead of 17.9), and GRN of 32x64x56x56 takes 0.33 ms instead of 3.3 (backward 1.3 instead of 7.1). Results do not depend on the core count. They differ from before by rounding: float32 GRN gradients are closer to the exact value, and `F.normalize` with a non-integer order such as 1.3 is within 2.8 ulp, up from 1.5 (LCD-1153).
-
-- Drop the redundant Python `contiguous` call in `Tensor.copy_` so non-contiguous views pack straight into dense destinations (64 MiB `x.copy_(y.t())` peak rise drops from 64.16 MB to 0.11 MB on Mac Studio, and broadcast `x.copy_(y)` from 128.16 MB to 64.14 MB), while hardening overlapping CPU strided copies, `memmove` self-copies, Metal `SharedStorage` isolation, `write_into_shared` packing, and `assign_from` leaf tracking, and correcting six stale GPU-private engine comments (LCD-1016).
-- pool the MAE sets without rank-6 views
-- group_norm works at rank 2, not (N, G, C/G, H, W)
-- run rank-5+ elementwise ops behind rank<=4 views
-- run rank-5+ permute, softmax and matmul at rank<=4
-- materialise rank-5+ graph outputs at rank 4
-- rank-5+ attention, wide-consumer guard (LCD-923, 925)
-- norm and pool3d emitters follow rank-canon (LCD-927)
-- rank short sort axes, not MPSGraph argSort (LCD-926)
-
-- rank-canon data movement and rank-5 feeds (LCD-928)
-
-- lstsq solves a full-rank matrix by QR (LCD-941)
-
-- skip cdist's scale on in-range CPU magnitudes (LCD-952)
-
-- sweep a leading-axis p-norm by rows (LCD-1003)
-
-- fast CPU p-norm for p = 1/2 and flat slices (LCD-1009)
-
-- upload into an MLX-owned buffer, pack in place (LCD-1012)
-
-- the bool pow check costs one dtype read (LCD-1020)
-
-- pow unwraps the base only for the in-place check (LCD-1020)
-
-- dispatch real log1p through native vector kernels (LCD-1034)
-
-- cut the gamma-family densities' cost (LCD-1050)
-
-- saddle pmf reads S(n) from the series (LCD-1050)
-
-- one Lanczos sum, exact lgamma zeros, cheaper digamma
-
-- gamma family reads the positive-domain lgamma
-
-- The dtype refusals of `gather`, `take`, `take_along_dim`, `complex`, `heaviside`, `polar` and the other ops that check an operand's dtype read a new engine property, `TensorImpl.dtype_code` (a plain int, about 0.07 µs per read), instead of the enum `dtype.value` (about 0.29 µs, because each read builds an enum object). This wins back the per-call cost of the LCD-1075 refusals: gather -0.27 µs, take -0.30 µs, complex -0.50 µs on the same engine. Engine ABI 60 (LCD-1099).
-
-- `~OpScope` no longer reads a thread-local on every op when no tracer is open: the LCD-1045 exit hook is gated on a process-wide count of threads that have one installed, and the thread-local read is kept out of line. The untraced destructor is `adrp / ldr / cbnz` again, with no call into the TLV thunk (LCD-1125).
-
-- **CPU BatchNorm forward runs its channels in parallel.** The per-channel loop is unchanged, so outputs are identical (LCD-1140).
-
-- **CPU BatchNorm / GroupNorm backward 5-7x faster (LCD-1140).** The CPU backward was one serial scalar loop per channel with the grad-mask tests inside the element loop. It is now two vDSP reductions and one elementwise pass per plane, spread over channels (BatchNorm) or (sample, group) units (GroupNorm) with `parallel_for`. Results are bit-for-bit the same at any core count; f32 differs from the old kernel by a few ulp (the sums are float vDSP blocks added in double instead of one double accumulator). Kernel-only on an M1 Pro, f32 backward: `[32, 64, 56, 56]` 7.8 -> 1.15 ms, `[16, 64, 112, 112]` 14.4 -> 1.9 ms, `[16, 512, 7, 7]` 0.455 -> 0.08 ms. On the Mac Studio, Python-level forward+backward is 3.1-4.4x faster and at or below the reference's time (`[16, 512, 7, 7]` 0.54 -> 0.17 ms vs 0.23 ms).
-
-- **Metal convolution weight gradient and overlapping max/avg-pool backward (LCD-1141).** MLX's own weight gradient is a convolution of the input with the output gradient whose "kernel" is the whole output map, so its implicit GEMM reduces `batch * prod(out)` values into a tiny `Cout * Cin * prod(K)` result: a few threadgroups each running one very long serial loop (the ResNet stem was 11.4 ms against the reference's 2.3, a 3x3 body layer 2.8 against 0.76, a 1x1 stride-2 projection 0.91 against 0.24). For a one-group convolution `gpu_conv_weight_grad` now writes the same sum as one matrix product over an im2col view of the padded input (`dW = gᵀ · patch`, any stride, padding and dilation, 1-3 spatial dimensions), which Metal's matmul splits along the reduction, wherever that wins: 1x1 kernels, the 7x7 stem, strided or dilated kernels above 8192 reduced values, and stride-1 kernels whose weight has at most 64k elements. Larger stride-1 weights (128 -> 128 at 28x28, 256 -> 256 at 14x14), grouped convolutions and conv-transpose keep MLX's convolution, which is faster there. The im2col matrix is built a slice of the batch at a time (at most 256 MiB each, summed in float32 for half inputs). Max and average pooling backward with overlapping, padded or ceil-mode windows no longer scatter with `scatter_add`: a Metal gather kernel (one thread per input element, deterministic) sums the gradient of every window that covers it, routing a max pool by the saved argmax so ties go where the forward put them. Kernel-level, MLX-only microbenchmarks on an M1 Pro (fp32, best of 9): stem weight gradient 18.4 -> 4.8 ms, `[8, 8, 32, 32]` dilated 3x3 17.1 -> 4.0 ms, 1x1 stride 2 1.7 -> 0.5 ms, stem max-pool backward at `[16, 64, 112, 112]` 4.6 -> 1.2 ms. Mac Studio (M4 Max): the ResNet-18 Metal training step (B16, 224, SGD) went from 68.0 to 49.6 ms, 2.15x -> 1.58x the reference's time on the same machine (the per-layer cells of `tools/bench_conv_pool_metal.py` do not force the lazy graph yet, LCD-1148).
-
-- **CPU reductions run on every core (LCD-1142).** `sum`, `mean`, `prod`, `amax`, `amin`, `var` and `argmax` / `argmin` (and so `max(dim)` / `min(dim)`) on the CPU were single-threaded, so a 16M-element `sum` moved about 100 GB/s where the reference moved 250, and `argmax(dim=0)` of `[4096, 4096]` took 70 ms against the reference's 14. On the Mac Studio, `sum`/`mean` now run at 1.08–1.10x the reference (was 2.4x), `sum(dim=0)` at 0.67x, and `argmax(dim=0)` of `[4096, 4096]` takes 0.48 ms. Reductions of about half a million elements or more now hand fixed-size tiles and blocks to `parallel_for`. The result is the same at any core count: a strided axis is folded in row order inside each task's tile of output columns (the same bits as the serial loop), and a contiguous row longer than 2^18 elements is summed in fixed 2^18-element blocks joined first to last in a double, a function of the row length alone. Rows of 2^18 elements or fewer and every strided reduction are bit-for-bit what they were; a longer row differs from the old single `vDSP_sve` pass by a few ulp and is no less accurate, because the block sums are joined in double.
-
-- **`argmax` / `argmin` along a strided axis sweep whole rows.** Instead of walking one element per cache line, the kernel keeps a running best value and index per output column and updates them with a vector compare and select, in parallel over the outer extent. Ties still name the first index, and a NaN still wins with the first NaN's index. A contiguous float row now finds its extreme with the vector reduction and locates it with a vectorised scan.
-
-- **CPU `int64` `sum` / `amax` / `amin` and `var` over adjacent axes are parallel too.** `int64` sums still wrap exactly. `var` keeps its double accumulators and two-pass (mean, then squared deviations) definition, now widened on the NEON units instead of one element at a time.
-
-- parallel int64 reductions and a fast adjacent-axis variance
-
-- `_C.engine` CPU norm kernels (`backend/cpu/Norm.cpp`): move the frozen-BatchNorm (eval) forward and backward, the GroupNorm forward and the BatchNorm training forward off serial scalar loops onto the vDSP plane reductions, parallel `cpu::parallel_for` cells and vectorised affine passes that the BatchNorm and GroupNorm backward gained in LCD-1140. A BatchNorm channel's work is now cut into blocks of the batch (a 64-channel tile for `[N, C]`, so BatchNorm1d no longer pays one vDSP call per element), and the blocks are folded in a fixed order, so a layer with three channels (the stem) uses every core and every result is bitwise identical for any core count and independent of how many other channels share the layer. The forward's mean and variance are a corrected two-pass (a rough mean, then the exact correction about it), so a float32 mean at 100 is rounded once instead of losing a step or more to float block sums; GroupNorm keeps its double-accurate statistics. On a loaded M1 Pro the eval backward at `[32, 64, 56, 56]` fell from 7.4 to under 1 ms, the GroupNorm forward from 12.5 to under 1 ms and the `[4096, 256]` BatchNorm forward and backward from 4.8 and 3.0 to 0.3 ms (Python-level before, kernel-only after; Studio figures pending) (LCD-1145).
-
-- Metal `max_pool1d/2d/3d` and `avg_pool1d/2d/3d` forward is one kernel per op instead of a materialised `as_strided` window tensor reduced by MLX (and, for max, a nine-slice `where` chain over it to find each winner's index). The ResNet-18 stem max pool forward (`[16, 64, 112, 112]`, 3x3 stride 2 pad 1) was 11.0 ms on the Mac Studio against the reference's 0.34 ms, and the 2x2 tiling pool 2.8 ms against 0.35; they are now 0.52 ms and 0.44 ms (at the reference), the stem avg pool 0.88 → 0.38 ms, and a ResNet-18 batch-16 training step 50.1 → 39.0 ms (1.58× → 1.25× the reference, Mac Studio M4 Max, load 3.5) (LCD-1161). Values are bit-identical (a maximum is one of the inputs), ties still go to the first maximum in row-major window order, a NaN still beats every number and the first NaN wins, padding is skipped, and `ceil_mode`, `count_include_pad` and half-precision accumulation (float32 window sums) are unchanged. Empty tensors, windows of more than 256 elements and dtypes other than float16/bfloat16/float32 (max also int8..int64) keep the previous formulation.
-
-- `roi_align` (Fast / Faster / Mask R-CNN) no longer keeps a graph per box: it is one autograd node. Forward and backward of 200 boxes on 256 channels peak at 0.22 GB instead of 3.25 GB on the CPU (0.31 GB instead of 3.26 GB on Metal); on an idle M4 Max forward plus backward is 1.45x as fast on Metal and 1.05x on the CPU. Values are unchanged; feature gradients differ only by summation order (LCD-1203).
-
-- Mask R-CNN training runs the mask head on the positive RoIs only. Loss and gradients are unchanged; with `targets`, the rows of `pred_masks` for background RoIs are now zero. One 64x64 training step peaks at 0.24 GB instead of about 6 GB (LCD-1203).
-
-- Pickling or saving a Metal tensor makes one host copy instead of two. (LCD-1016)
-
-- `lucid.erfc` runs as one native kernel per device, for the value and the first gradient, where it ran about 35 engine operations. It is within 5.5 units in the last place in float32 and 3.6 in float64, a little tighter than before, so the last bits of a result can change. Compiled traces and second derivatives use the plain form as before. (LCD-1209)
-
-- rank pass covers detach, sorts and unbind (LCD-920)
-
-### Tooling
-
-- The commit gate checks nine more rules: H2, H8, H9, S7, S8, S9, strict `xfail` pins, out-of-scope names, and the docs site's wording. H6 also sees the other GPU vendor's name inside an identifier. Sites that predate a check are dated exemptions, and one that no longer matches anything fails. H2 has none left: every engine import is bound as `_C_{name}` (LCD-841).
-- The phase gate's `core:rest` job spends much less time in two test files. Tests that collect garbage in loops freeze the heap that predates their module, and each rules-audit control mutation runs only the test it names. The job's limit is 80 minutes, up from 60 (LCD-1178).
-
-- `tools/bench_vs_ref.py`: a Lucid-versus-reference benchmark for the performance gates (`python -m tools.bench_vs_ref`). It times four model workloads (ResNet-18 train step, GPT-2-small-shape train step, ViT-B/16 inference, a small GPT) and the conv2d, batch_norm, matmul, scaled-dot-product attention, layer_norm, softmax, reduction and strided-argmax micro workloads on `cpu` and `metal`, each framework in a fresh process, three rounds alternating who goes first, reporting the median of the round medians with the machine load. The table is sorted by ratio with cells over 1.5x flagged; `--json` saves a run and `--compare BASELINE` exits non-zero when a cell got more than `--threshold` worse (judged by ratio, so the reference's own drift cancels). Without the reference installed it prints Lucid's times alone and exits 0 (LCD-1143).
-- Guards for the trace-node unwind: Python tests for the three `quantized_matmul` refusals and two real nested-scope refusals (`einsum`, one erasing the refused node from the middle of the vector), a source scan that pins every raw `on_op_enter` caller, and gtest cases for `PendingNode` / `OpScopeFull` (refusal, nested, mid-vector erase, mint during another exception's unwind). Adds `compile::TracerInstall` (RAII install/restore) for callers that need a tracer without a bare `set_current_tracer` (LCD-1125).
-- Extract CI crash-report parsing into `tools/ci_crash_report.py` (with unit tests in `lucid/test/unit/test_ci_crash_report.py`) and wire it into `phase-gate` in `.github/workflows/ci.yml`: always print hex `imageOffset` alongside symbol names, print the main thread's top 15 frames when a non-main thread faults, and upload every `.ips` written during the job as a 7-day CI artifact on failure (LCD-1022).
-- record that 1055fa3b9 moves no binary interface
-
-- The footprint tests in `test_cache_memory.py` no longer fail about half the time on a loaded machine. The cache did evict; Metal returned the memory of the released executables 2–13 s later, after the tests' fixed 3 s sleep. They now wait until the release the assertion needs has arrived, against the lowest footprint seen, with the threshold unchanged and larger graphs (LCD-1112).
-- The zoo's accept-side config guard (`test_the_zoo_matrix_shrunken_config_is_not_refused`) replays the compile-matrix shrink over every registered default in every domain, not only vision (LCD-1113).
+- Set `LUCID_STRICT_INDEX=1` to make an out-of-range index raise `IndexError` on Metal as it does on the CPU, including in the Python-side index checks; compiled calls that index run eagerly under it. The default behaviour on Metal is unchanged (LCD-892, LCD-991).
 
 ### Changed
 
+- **Behaviour change:** the MeanFlow package moved from `lucid.models.generative.mean_flow` to `lucid.models.generative.meanflow`, and its registry `family` is `"meanflow"`. The factories (`mean_flow_base_2` and the others), `model_type` and the weight names are unchanged, so saved configurations and weights still load.
+
+- **Behaviour change:** a count, bound or dimension argument of a tensor or random factory (`zeros`, `eye`, `randint`, `linspace`, `Tensor.new_*` and the rest) given as an int8, int16 or int32 tensor is read as a full-width integer, so bounds checks no longer wrap. A bool tensor, a float or complex tensor, and a tensor with several elements are refused (LCD-1064).
+
+- **Behaviour change:** `equalize` is non-differentiable: its output never requires grad. It used to carry a partial gradient for flat channels only (LCD-897).
+
+- **Behaviour change:** `lucid.get_default_device()` returns a `lucid.device`, not a `str`. `nn.Parameter()` and `nn.Buffer()` with no data now allocate on the default device (LCD-857).
+
+- **Behaviour change:** an integer or bool tensor is now refused, with the reference's error class, by the ops that refuse it in the reference, instead of being promoted to float32. This covers reductions (`mean`, `var`, `std`, `nanmean`, `quantile`), activations and softmax, normalisation, adaptive pools, `interpolate`, `grid_sample`, dropout in training, random samplers, most `linalg` functions, and integer operands of losses (`NotImplementedError` or `DtypeMismatch`, not `TypeError`). `one_hot` takes int64 only, `masked_select` takes a bool mask only, and `scaled_dot_product_attention` refuses an integer mask. Cast with `x.float()` (LCD-1026).
+
+- **Behaviour change:** `kron`, `hstack`, `vstack` and `block_diag` rank 0-d operands as the reference does, which changes some result dtypes: `kron` of a 0-d int16 and an int8 vector no longer wraps (it gave -127 for 3969), and a 0-d int16 beside an int8 vector in `block_diag` now gives int8 (LCD-1060).
+
+- **Behaviour change:** `Tensor.dot`, `linalg.dot` and `vdot` accept 1-D tensors only; a pair of 2-D tensors was answered as a matrix product. Use `matmul` or `mm`. `inner` with a 0-d operand of another dtype now works (LCD-1061).
+
+- **Behaviour change:** `outer`, `ger`, `addr` and `linalg.outer` refuse a vector that is not 1-D with `ShapeMismatch`, a `RuntimeError`, naming the operand; `addr` also refuses an accumulator with more than 2 dimensions (LCD-1061).
+
+- **Behaviour change:** a scale factor (`alpha`, `value`, `weight`) that the tensor's element type cannot hold raises `RuntimeError` ("value cannot be converted to type ... without overflow") instead of wrapping, becoming inf or leaking `OverflowError`. This covers `add`, `sub`, `rsub`, `addmm`, `addmv`, `addbmm`, `baddbmm`, `addr`, `addcmul`, `addcdiv`, `lerp` and `index_add` (LCD-1078).
+
+- **Behaviour change:** `pow` of a complex64 tensor at a zero base on Metal now gives the reference's special values (`0 ** 0` is `nan+nanj`, `0 ** -1` is `inf+nanj`), matching the CPU; it gave 0 for every exponent. Metal `pow` costs about 1.5 to 1.7x the bare operation (LCD-1082).
+
+- **Behaviour change:** on float16 and bfloat16, `addmm`, `addbmm`, `baddbmm`, `addcmul`, `addcdiv` and `lerp` compute in float32 and round once, as the reference does, so results change (`addmm(bfloat16, alpha=300.7)` is now 604, was 600). The GEMM forms run as float32 matrix products, which uses more memory and is slower on Metal (LCD-1087).
+
+- **Behaviour change:** a 0-d tensor passed as a scale factor (`alpha`, `beta`, `value`) is read as a number, so it no longer promotes the result type. A tensor with dimensions, a tensor that requires grad, or a non-number raises `TypeError`. To keep a learnable scale, multiply explicitly (`x + alpha * y`) (LCD-1088).
+
+- **Behaviour change:** `lerp` uses the reference's two formulas (chosen by the weight), so `lerp(a, b, 1) == b` holds exactly and some last bits and infinite-operand results change, on CPU and Metal alike. A tensor weight costs more (1M float32 on CPU: 0.56 to 1.6 ms) (LCD-1101).
+
+- **Behaviour change:** integer and real scalar arguments across the library are read by one set of rules that matches the reference. A 0-d or small integer tensor and NumPy integers are read as their value (they used to be computed in their own narrow width: `cov(correction=int8(1))` over 200 samples gave 666650 instead of 3350). A Python `bool`, a float or a string where an integer is expected raises `TypeError` (`unsqueeze(True)` and `zeros(True)` were accepted). Integers beyond 64 bits raise `TypeError` or `ValueError`, and `multinomial` range errors are `InvalidArgument` (LCD-1064, LCD-1122, LCD-1128).
+
+- **Behaviour change:** `lucid.histogram` and `histogramdd` refuse float16 and bfloat16 inputs, and `histogramdd` answers in its input's dtype and device (it returned float64) (LCD-1066).
+
+- **Behaviour change:** `quantile` / `nanquantile` refuse complex and half-precision inputs and a `q` outside [0, 1] (`q=-1` returned the second-largest element) (LCD-1066).
+
+- **Behaviour change:** an in-place write into a tensor that is in the autograd graph keeps it there, as the reference does: `copy_`, `fill_`, `zero_` and the in-place comparison and logical ops no longer drop `grad_fn`, so a later `backward` no longer raises. `fill_`, `index_fill_` and `index_fill` now pass the gradient to a 0-d value tensor, and refuse a value tensor with dimensions (LCD-1130).
+
+- **Behaviour change:** on the CPU, complex multiply and divide follow the reference's formulas at infinite and NaN operands (NaN where it gave infinity), `number / complex_tensor` is computed as a reciprocal (`nan+nanj` at a zero divisor), and `reciprocal` of a complex CPU tensor works (LCD-1091).
+
+- **Behaviour change:** complex `asinh`, `acosh` and `atanh` return the principal value on the CPU and for complex128. 35 of 72 test points were wrong before; large negative inputs gave `-inf` and `atanh(±1)` gave NaN. CPU `acosh` of a complex tensor no longer raises (LCD-1136, LCD-1149).
+
+- **Behaviour change:** Metal complex64 `a / b`, `reciprocal`, `sqrt` and `rsqrt` give the reference's values at infinite, NaN and zero operands, and are accurate and no longer overflow for operands near 1e±20 (they were off by up to 18%) (LCD-1137).
+
+- **Behaviour change:** `lucid.finfo` of float16, bfloat16 and float32 returns the exact IEEE values, which differ from before in the 3rd to 9th digit (LCD-1156).
+
+- **Behaviour change:** a complex tensor raised to 0, 1, 2, 3, -1, -2, 0.5 or -0.5 follows the reference's rules in every spelling (`pow(zeros, 0)` was `nan+nanj`, now `1+0j`), with matching gradients; `float_power(x, number)` keeps the number a scalar (LCD-1090).
+
+- **Behaviour change:** `quantile` / `nanquantile` take `q` as a number or a 0-d or 1-D tensor of the input's dtype and device; a list or tuple now raises `TypeError` (LCD-1135).
+
+- **Behaviour change:** `histogram`, `histogramdd`, `histogram2d` and `histc` place samples that lie on a bin edge as the reference does, count past 2**24 samples per bin, widen a zero-width range to `(v - 0.5, v + 0.5)`, no longer count NaN in the first bin, and accept empty input. `histogram2d` is about 2x slower at a million samples (LCD-1133).
+
+- **Behaviour change:** `linspace` and `logspace` round every point as the reference does (`linspace(0, 1, 11, dtype=float64)[6]` is exactly 0.6) and raise `RuntimeError` for an end the dtype cannot hold (`linspace(0, 200, 3, dtype=int8)` gave `[0, 100, -56]`) (LCD-1172).
+
+- **Behaviour change:** integer `arange` gives the reference's elements and length, and raises for a step that points away from `end`, a value the type cannot hold, or an int64 step that truncates to 0. Integer `logspace` saturates on overflow (LCD-1175).
+
+- **Behaviour change:** more ops refuse a bool tensor where the reference's CPU does (`mean`, `std`, `var`, `quantile`, `cov`, `corrcoef`, `gradient`, `frexp` and others), in every spelling (LCD-1013).
+
+- **Behaviour change:** `addcmul`, `addcdiv` and `addr` multiply the scalar into the first factor first, as the reference does. The last bit of many results changes, and results near the end of the range overflow where the reference overflows (LCD-1102).
+
+- **Behaviour change:** `lucid.transpose(x)` and `x.transpose()` raise `TypeError`. Write `x.T` to reverse every axis, or name two: `x.transpose(0, 1)` (LCD-1200).
+
+- **Behaviour change:** `scatter_reduce` and `scatter_reduce_` require `reduce`; write `reduce="sum"` for the old default. `reduce="mean"` on a bool tensor raises `NotImplementedError`; reduce `x.int()` instead (LCD-1200).
+
+- **Behaviour change:** `tril_indices` and `triu_indices` require `col` (`tril_indices(n, n)` for a square matrix), and `histogramdd` requires `bins` (`bins=10` for the old default) (LCD-1200).
+
+- **Behaviour change:** assigning a list, tuple, range or array by index (`x[0:2] = [1, 2]`) raises `TypeError`; write `x[0:2] = lucid.tensor([1, 2])`. An int8 tensor took `[128, 128]` and wrapped it (LCD-1200).
+
+- **Behaviour change:** a complex or bool `dx` in `trapezoid` / `cumulative_trapezoid` and a complex input to `frexp` raise `RuntimeError`, and a complex `eps` in `pairwise_distance` raises `TypeError` (LCD-1200).
+
+- **Behaviour change:** `polar` of float16 and `linalg.householder_product` of float16 or bfloat16 raise `NotImplementedError` outside autocast; cast with `x.float()` (LCD-1200).
+
+- **Behaviour change:** `arange` raises `RuntimeError` (was `TypeError`) for an argument with an imaginary part, and reads one whose imaginary part is 0 as a float (LCD-1200).
+
+- **Behaviour change:** a Python number that an integer dtype cannot hold now raises a plain `RuntimeError` wherever it is written or clamped with (`fill_`, `full`, `tensor`, assignment, `masked_fill`, `where`, `clamp`, `pad`, `arange` and others) instead of saturating or wrapping. Code that caught `OverflowError` or `ValueError` there must catch `RuntimeError`. Out-of-range finite numbers into float32, float64 or half fills raise too (LCD-1065).
+
+- **Behaviour change:** `view_as_real` and `imag` of a real tensor raise the dtype error (a `RuntimeError` and a `TypeError`) instead of `NotImplementedError`; `bincount` of a bool, float or complex tensor raises `NotImplementedError` instead of `TypeError`; an orthogonal polynomial with a complex degree raises `NotImplementedError` (LCD-1065).
+
+- **Behaviour change:** `complex` of bfloat16 operands raises the dtype error (a `RuntimeError` and a `TypeError`) instead of answering complex64, and `polar` of bfloat16 likewise outside a CPU autocast; under CPU autocast `polar` runs in float32 and answers complex64 (LCD-1104).
+
+- **Behaviour change:** `dim` is now required, and `None` is refused, for `cumsum`, `cumprod`, `cummax`, `cummin`, `softmax`, `log_softmax`, `logsumexp` (function and `Tensor` method) and `Tensor.cumsum_` / `Tensor.cumprod_`, as in the reference. Pass `dim=-1`, or `dim=tuple(range(x.ndim))` for `logsumexp`. `nn.functional.softmax` and `log_softmax` still accept no `dim`, with a warning (LCD-1193).
+
+- **Behaviour change:** a Python int outside int64 assigned into a tensor (`x[0] = 2**63`), or given to an integer `lucid.tensor` or `full`, raises `ValueError`. It raised `OverflowError` or was stored as another number (LCD-1184).
+
+- **Behaviour change:** a complex operand given to a loss or a real-variable special function with no complex kernel raises `NotImplementedError` instead of `TypeError` (LCD-1184).
+
+- **Behaviour change:** `atan2` of a complex operand raises `NotImplementedError`, as in the reference. It returned meaningless values (LCD-1182).
+
+- **Behaviour change:** `isclose` and `allclose` raise `RuntimeError` for a negative or NaN `rtol` or `atol` (LCD-1170).
+
+- **Behaviour change:** a Python int outside `[-2**63, 2**64)` used as a scalar operand, fill value or bound raises `OverflowError`; it was read as a float (LCD-1086).
+
+- **Behaviour change:** `full`, `full_like`, `Tensor.new_full`, `arange` and the `base` of `logspace` raise `TypeError` for a tensor that requires grad. They read it as a number and dropped its gradient without a word (LCD-1176).
+
+- **Behaviour change:** out-of-place `masked_fill` and `index_fill` on an integer or bool tensor raise `RuntimeError` for a value that requires grad while autograd records. The in-place forms still answer (LCD-1176).
+
+- **Behaviour change:** `lerp` of two ends with different dtypes raises `DtypeMismatch` (a `RuntimeError`), as the reference does. An integer end beside a floating one raised `NotImplementedError`; two integer ends still do (LCD-1079).
+
+- **Behaviour change:** a tensor that requires grad raises `TypeError` where an op takes a plain number: activation slopes and thresholds, dropout probabilities, normalisation `eps` / `momentum`, loss margins, `linalg` norm orders and tolerances, `isclose` tolerances, the `histc` range, window shapes, `nn.init` arguments, `pad` values, `quantile`'s `q` and the like. The tensor used to be read as a number and its gradient dropped in silence. One that does not require grad is still read (LCD-1174)
+
+- **Behaviour change:** `masked_fill` refuses a value tensor with dimensions, a value outside the range of the tensor's dtype (a number wrapped or became infinity before; `index_fill` judges a tensor value the same way) and a GPU value for a CPU tensor. `F.hardtanh_` with `min_val > max_val` fills `max_val` instead of raising (LCD-1174)
+
+- **Behaviour change:** a complex Python scalar handed to an op that stores or compares it follows the reference, on CPU and Metal (LCD-1080).
+    - Stored into a tensor (`full`, `full_like`, `new_full`, `masked_fill`, `fill_`, `nn.init.constant_`, `scatter` with a number, `pad_packed_sequence(padding_value=)`, item assignment, and the in-place forms): `0j` is stored as zero, and a value with an imaginary part raises `RuntimeError` on a real tensor (it was a `TypeError`). A complex tensor now takes one in `fill_`, `scatter` and `pad_packed_sequence` too.
+    - `index_fill` on a real tensor raises `RuntimeError` for any complex value, `0j` included. `F.pad(value=)` and `pad_sequence(padding_value=)` still raise `TypeError`, now naming the argument.
+    - `clamp` / `clip` on a floating tensor, `leaky_relu`, `elu`, `celu`, `softplus`, `hardshrink`, `softshrink` and `threshold` read `0j` as `0.0` and raise `RuntimeError` for `1j`. `clamp` on other dtypes, `clamp_min` and `clamp_max` keep refusing a complex bound with `NotImplementedError`.
+
+- **Behaviour change:** `check_token_ids` raises `TokenIdRangeError`, a `ValueError`, naming every id it refuses (LCD-1151).
+
+- **Behaviour change:** `max(a, b)` and `min(a, b)` with a tensor second argument are told apart from the `dim` forms by type, as in the reference. A lone tensor in the second position, including a 0-d integer one, is now `other`, not an axis; `other` with `dim` or `keepdim` raises `TypeError` (LCD-1073).
+
+- **Behaviour change:** a complex `alpha`, `beta`, `value` or `weight` on a tensor that cannot hold it raises instead of dropping the imaginary part, and `rsub` follows the same `alpha` rule as `sub` (default `alpha` is now `1`) (LCD-1076).
+
+- **Behaviour change:** `polar`, `cdist`, `grid_sample`, `linalg.cross`, `heaviside`, `complex`, `linalg.vecdot`, `linalg.solve` and `linalg.householder_product` refuse two tensor operands of different dtypes with `DtypeMismatch` (a `RuntimeError` and a `TypeError`) (LCD-1075).
+
+- **Behaviour change:** `take_along_dim` and `take` read int64 positions only, and `gather` reads int32 or int64; other index dtypes raise `DtypeMismatch` (LCD-1075).
+
+- **Behaviour change:** `ldexp` refuses a bool exponent beside a real floating input with `NotImplementedError` (LCD-1075).
+
+- **Behaviour change:** `linear`, `bilinear`, convolutions and dropout refuse a bool tensor with the reference's error classes (LCD-1025).
+
+- **Behaviour change:** losses, `rms_norm`, `tanhshrink` and `linalg.vander` refuse a bool operand with the reference's error class (`RuntimeError` or `NotImplementedError`, not `TypeError`); a bool loss target beside a floating input is a dtype mismatch (LCD-1024).
+
+- **Behaviour change:** loss class weights must have the input's dtype, `ctc_loss` lengths must be integers, and `poisson_nll_loss` follows the reference's bool rules.
+
+- **Behaviour change:** `F.max_pool1d(..., return_indices=True)` and `nn.MaxPool1d(return_indices=True)` accept integer inputs and return int64 indices (they raised `NotImplementedError`) (LCD-1066).
+
+- **Behaviour change:** `F.grid_sample` and `F.affine_grid` refuse complex inputs; they silently used the real part (LCD-1066).
+
+- **Behaviour change:** losses (`l1_loss`, weighted `mse_loss`, `smooth_l1_loss` with `beta=0`, `poisson_nll_loss`, `gaussian_nll_loss` with a tensor `var`, triplet margin) accept complex pairs, as the reference does. Complex `mse_loss` without a weight and `smooth_l1_loss` with `beta > 0` now raise `NotImplementedError` instead of `TypeError` (LCD-667).
+
+- **Behaviour change:** `lucid.nn.functional.prelu` refuses the weight shapes the reference refuses (two or more dimensions, more than one slope for a 0-d input, a count other than the number of channels) with `RuntimeError`. A `(1,)` weight beside a 0-d input returns shape `()` (LCD-1214).
+
+- **Behaviour change:** `multi_margin_loss` and `multilabel_margin_loss` count a hinge only when it compares above 0, as the reference does, so a NaN score adds nothing where the loss was NaN. Check the input with `lucid.isnan` to catch one (LCD-1213).
+
+- **Behaviour change:** `soft_margin_loss` raises `RuntimeError` for a complex target beside a real input (was `NotImplementedError`) (LCD-1213).
+
+- **Behaviour change:** `hardtanh` of an integer tensor refuses a NaN, infinite or larger-than-int64 bound, and `softshrink` refuses a NaN or infinite `lambd`, both with `ValueError` (LCD-1192).
+
+- **Behaviour change:** `multilabel_soft_margin_loss` refuses a 0-d input. `cross_entropy` raises `IndexError` for one, unless the target is a 0-d integer or bool, and `nll_loss` judges the input's rank before the target's dtype (LCD-1085).
+
+- **Behaviour change:** a complex operand raises `NotImplementedError` in `relu`, `relu6`, `leaky_relu`, `elu`, `celu`, `selu`, `mish`, `hardswish`, `hardsigmoid`, `rrelu`, `prelu`, `gelu`, `softplus`, `softmax`, `log_softmax`, `softmin`, `round`, `floor`, `ceil`, `trunc`, `sign` and `frac`, on both devices, as in the reference. Metal used to answer most of them (LCD-1150).
+
+- **Behaviour change:** a dilated max pool of an integer 1-D input without `return_indices` is refused, as the undilated one is (LCD-1164).
+
+- **Behaviour change:** `nn.LogSigmoid` refuses bool and integer inputs, as `F.logsigmoid` does; it answered in float32. `F.logsigmoid` names itself in the refusal of a bool tensor (LCD-1176).
+
+- **Behaviour change:** `binary_cross_entropy_with_logits` returns the target's dtype: float32 input with a float16 target gives float16 (LCD-1074).
+
+- **Behaviour change:** `binary_cross_entropy` and `nn.BCELoss` refuse a floating target of another dtype than the input (`DtypeMismatch`); under autocast a mixed pair is still accepted (LCD-1074).
+
+- **Behaviour change:** `linalg.solve`, `solve_ex`, `tensorsolve` and `householder_product` raise `DtypeMismatch` for operands of different dtypes. `solve_triangular` now reads `B` in `A`'s dtype (LCD-940).
+
+- **Behaviour change:** `linalg.householder_product` refuses an input with more columns than rows (LCD-940).
+
+- **Behaviour change:** `special.multigammaln` refuses a bool input (LCD-1020).
+
+- **Behaviour change:** `linalg.cross` refuses two operands of different dtypes on every rank and device (LCD-1060).
+
+- **Behaviour change:** `linalg.householder_product`, `linalg.inv` (empty bool or integer matrix) and `linalg.cross` (bool pair) now refuse bool or integer operands on every path instead of computing a result (LCD-1105).
+
+- **Behaviour change:** `linalg.solve`, `pinv(hermitian=True)`, `matrix_rank(hermitian=True)` and `lstsq` report a bad dtype with the reference's error class and check order (`DtypeMismatch` or `NotImplementedError`) (LCD-1105).
+
+- **Behaviour change:** `lucid.linalg.householder_product` of a wide input, more reflectors than columns or mismatched shapes raises `RuntimeError` (`ShapeMismatch`), not `ValueError` (LCD-1214).
+
+- **Behaviour change:** the order-0 norm (`lucid.linalg.norm` and `vector_norm` with `ord=0`, `pairwise_distance` and `dist` with `p=0`) now has a graph when `x` requires grad: `backward()` runs and leaves `x.grad` at `None` instead of raising (LCD-1215).
+
+- **Behaviour change:** the `linalg` factorisations, `solve`, `inv`, `det` and their variants refuse a bool operand with `RuntimeError` (several raised `NotImplementedError`), and `isin` refuses complex operands (LCD-1116, LCD-1071).
+
+- **Behaviour change:** `linalg.matrix_rank` and `cond` raise a `RuntimeError` that is also a `ValueError` for a shape or order they cannot take. An out-of-range pivot in `lu_solve`, `lu_unpack` and `ldl_solve` raises a `RuntimeError` that is also the class raised before (LCD-1180).
+
+- **Behaviour change:** `linalg.ldl_solve`, `lu_solve` (adjoint path) and `lstsq` refuse a right-hand side of another dtype. Some shapes used to be answered (LCD-1096, LCD-1097).
+
+- **Behaviour change:** `linalg.inv` and `inv_ex` refuse an empty non-square matrix, `multi_dot` refuses operands of more than two dimensions, and `lu_solve` refuses unbatched pivots beside a batched factor on the adjoint path (LCD-1117).
+
+- **Behaviour change:** `linalg.solve_triangular`, `lu_solve` and `ldl_solve` need a right-hand side with at least two dimensions. For a vector `b`, pass `b.unsqueeze(-1)` and `squeeze(-1)` the result. `linalg.solve`, `solve_ex` and `lstsq` still take vectors (LCD-1083).
+
+- **Behaviour change:** `Poisson`, `Binomial`, `NegativeBinomial` and `Multinomial` built with `validate_args=False` score counts below the support as their formula does (finite), not `-inf` with a `nan` slope. With validation on the value is still refused (LCD-1214).
+
+- **Behaviour change:** `kl_divergence` of a Dirichlet of event size 1 against one of size K reads it as K equal components. It answered a negative KL, as the reference does (LCD-1051).
+
+- `kl_divergence` of Beta, Dirichlet and Gamma laws costs about 1.7 to 2.6x as much per call in float32 (up to 4.7x in float64 on the CPU) for the accuracy fixes; later engine kernels recover most of it (see Performance). Dirichlet laws of mixed float dtypes are computed in the promoted dtype (LCD-1051).
+
+- **Behaviour change:** `lucid.compile` no longer compiles `nn.LSTM`. A forward pass that uses one runs eagerly as a whole and the fallback report says why. The LSTM takes 1.0 to 2.0x as long, and the other layers of that pass lose compilation too (LCD-1195).
+
+- **Behaviour change:** `lucid.coreml.export` refuses an int16 power with a tensor exponent (`predict` could hang on some GPUs) and an int8 or int16 `dot` too long to sum exactly (LCD-1248).
+
+- **Behaviour change:** a partial merge that LN tuning cannot apply is now refused, where it silently changed the output (LCD-971).
+
+- **Behaviour change:** `prepare_inputs_for_generation` on a PEFT model whose base has no such method raises `NotImplementedError` instead of `AttributeError` (LCD-968).
+
+- **Behaviour change:** `lucid.peft` treats BERT's and RoFormer's masked-LM decoder as the output head, so `target_modules="all-linear"` leaves an untied one unadapted (LCD-1111).
+
+- `DriftingOutput` gains `drift_energy` (the logged scale and raw drift energies, in the model's dtype). `guidance_scale` is validated in one place, and the sample queue refuses a sample of another device or dtype (LCD-919).
+
+- **Behaviour change:** `efficientdet_d7` uses the paper's B6 backbone, so it builds 51.5M parameters instead of 74.3M (LCD-884).
+
+- **Behaviour change:** DreamerV3's continuous actor uses the released bounded-normal head (different standard deviation range, no truncation, small initial output scale). `DreamerV3Config` gains `actor_max_std` and `actor_outscale` (LCD-950).
+
+- **Behaviour change:** DreamerV3 dense layers start as in the released code (fan-in truncated normal, zero biases). Set `dense_init="default"` for the previous initialisation (LCD-993).
+
+- **Behaviour change:** a negative `max_new_tokens` raises `ValueError` on every `generate`; decoder-only models returned the prompt unchanged (LCD-1110).
+
+- **Behaviour change:** vision, detection and segmentation configs now refuse, at construction and by field name, values their model cannot build or would silently change: non-divisible image sizes and head counts, the wrong number of stages, negative block counts, `num_classes` or `in_channels` below 1, and unknown layout names (CSPNet `stem_pool`, `block_type`, MobileNetV3 `variant`, UNet `block` and others). They used to fail later, build an empty stack, or silently build another layout (LCD-1109, LCD-1113).
+
+- **Behaviour change:** `generate` validates its sampling arguments and raises `ValueError` (`temperature > 0`, `top_k` positive or 0 for off, `top_p` in [0, 1], `repetition_penalty > 0`, known `cache_implementation`). `top_k=0` no longer crashes and `top_p=0.0` keeps the most likely token instead of sampling uniformly (LCD-1108).
+
+- **Behaviour change:** ViT, I-JEPA and CLIP raise `ValueError` for an image that is not exactly `image_size` square; ViT silently cropped up to `patch_size - 1` border pixels (LCD-1107).
+
+- **Behaviour change:** Swin zero-pads an image whose side is not a multiple of `patch_size`, as the reference does, instead of dropping border pixels. Inputs on the patch grid are unchanged (LCD-1115).
+
+- **Behaviour change:** the DETR, MaskFormer, R-CNN, CLIP, ScoreSDE, Stable Diffusion and DIAMOND configs refuse a negative count, a zero width or heads that do not divide the width at construction (LCD-1118).
+
+- **Behaviour change:** model zoo configs refuse at construction every count, width and dropout-family rate the model cannot run with (-1 and 0 were accepted in many integer fields; rates outside [0, 1)) (LCD-1129).
+
+- **Behaviour change:** Rectified Flow and Flow Matching configs that name a GroupNorm group count that does not divide a layer width are refused when the config is made, not when the model is built (LCD-1147).
+
+- **Behaviour change:** GroupNorm group counts are checked when a config is built (DDPM, NCSN, Score SDE, DIAMOND, MaskFormer, Mask2Former). Models that silently lowered the group count no longer do (LCD-1157).
+
+- **Behaviour change:** attention head counts of the generative U-Nets and the RefineNet cascade count are checked when a config is built. Every newly refused config already failed to build or run (LCD-1162).
+
+- **Behaviour change:** a misspelt string option in a model config (`act_fn`, `beta_schedule`, `prediction_type`, `solver` options, `hidden_act`, `action_space`, NCSN `backbone` and others) is refused when the config is built; it used to select a default branch silently (LCD-1165).
+
+- **Behaviour change:** generative models use the `act_fn` their config names (DDPM, NCSN, Score SDE and Flow Matching always built SiLU), and configs refuse values their network would ignore. If you trained with another `act_fn` set, load those weights with `act_fn="silu"` (LCD-1166).
+
+- **Behaviour change:** Flow Matching and Rectified Flow run the solver their config names (a misspelt or implicit solver sampled with Euler, and Rectified Flow ignored `solver`), and an unknown solver is refused (LCD-1168).
+
+- **Behaviour change:** every zoo config now refuses a float setting outside its meaning (probabilities, thresholds, positive values, `nan`, `inf`) and a special-token id outside the vocabulary. `TransformerConfig` ids index the decoder vocabulary; BERT and RoFormer still accept a negative `pad_token_id`. All registered presets still build (LCD-1132).
+
 - **Behaviour change:** detection models in float16 or bfloat16 return `pred_boxes`, `proposals` and postprocessed `boxes` in float32 (LCD-1264).
 
-- **Behaviour change:** `extended_attention_mask` returns `-inf` at masked positions, not `-1e4`, and a row whose mask keeps nothing attends as if it had no mask. A float mask counts as "keep" above 0.5 (LCD-1251).
+- **Behaviour change:** `extended_attention_mask` returns `-inf` at masked positions, not `-1e4`; a row whose mask keeps nothing attends as if it had no mask, and a float mask counts as "keep" above 0.5 (LCD-1251).
 
 - **Behaviour change:** resizing the vocabulary raises `NotImplementedError`, before anything changes, when the output head is quantized or held by an adapter that cannot follow (DoRA, a merged adapter, other tuners). It used to leave the head at its old width (LCD-1255).
 
-- **Behaviour change:** JiT, DIAMOND, Rectified Flow and Score-SDE solve their ODEs with `lucid.diffeq`, as Flow Matching and Neural ODE do. JiT's `sampling_method` and `method` take any fixed-step method. Score-SDE's `generate(method="ode", steps=n)` takes `n` steps; it took `n - 1` and raised for `steps=1` (LCD-1262).
+- **Behaviour change:** JiT, DIAMOND, Rectified Flow and Score SDE solve their ODEs with `lucid.diffeq`, as Flow Matching and Neural ODE do. JiT's `sampling_method` and `method` take any fixed-step method. Score SDE's `generate(method="ode", steps=n)` takes `n` steps (it took `n - 1` and raised for `steps=1`) (LCD-1262).
 
-- **Behaviour change:** `box_area`, `box_iou` and `generalized_box_iou` return float32 for half-precision boxes, and an int32 area for int8 and int16 boxes; the anchor generators return float32 or wider anchors for half-precision feature maps (LCD-1258).
+- **Behaviour change:** `box_area`, `box_iou` and `generalized_box_iou` return float32 for half-precision boxes, and an int32 area for int8 and int16 boxes; anchor generators return float32 or wider anchors for half-precision feature maps (LCD-1258).
 
-- **Behaviour change:** across that pair the default `strict=True` accepts an absent or unused head and warns, `AutoModel.from_pretrained` returns the backbone of a task folder, and a checkpoint in which no weight name matches the model raises (LCD-1247).
+- **Behaviour change:** loading a task checkpoint into its backbone, or a backbone checkpoint into a task model, with the default `strict=True` accepts an absent or unused head and warns; `AutoModel.from_pretrained` returns the backbone of a task folder; and a checkpoint in which no weight name matches the model raises (LCD-1247).
 
 - **Behaviour change:** `generate` without a `pad_token_id` pads finished rows with the first end token, as the reference does, and warns for a batch without `attention_mask`. GPT-2 rows now end in 50256, not 0 (LCD-1250).
 
 - **Behaviour change:** `generate` raises `ValueError` when the prompt already fills `max_length`, and refuses an end, pad or start token id that is not an integer inside the vocabulary (LCD-1252).
 
-- **Behaviour change:** `lucid.coreml.export` refuses an int16 power with a tensor exponent, because `predict` could hang on some GPUs, and an int8 or int16 `dot` that is too long to sum exactly (LCD-1248).
-
-- **Behaviour change:** `addcmul`, `addcdiv` and `addr` multiply the scalar into the first factor first, as the reference does. The last bit of many results changes, and results near the end of the range overflow where the reference overflows (LCD-1102).
-
 - **Behaviour change:** `PretrainedModel.from_pretrained` prefers an existing directory over a registered model name, as the `AutoModelFor*` classes do. A missing directory is reported as such (LCD-1245).
 
 - **Behaviour change:** loading a `config.json` that holds none of the config's fields raises. It used to build the default config (LCD-1243).
 
-- **Behaviour change:** the YOLOv2 training loss follows `yolov2.cfg`: every term is summed and divided by the batch size only, object confidence weighs 5, classes use softmax cross-entropy, and the last of several objects on one predictor is its target. `YOLOV2Config.lambda_coord` and `lambda_noobj` default to 1.0. Loss values are far larger than before, so retune the learning rate (LCD-1240).
+- **Behaviour change:** the YOLOv2 training loss follows `yolov2.cfg`: terms are summed and divided by the batch size only, object confidence weighs 5, classes use softmax cross-entropy, and the last of several objects on one predictor is its target. `YOLOV2Config.lambda_coord` and `lambda_noobj` default to 1.0. Loss values are far larger, so retune the learning rate (LCD-1240).
 
-- **Behaviour change:** the YOLOv3 box loss is half the squared error with darknet's gradient on the box centre, and `lambda_coord` and `lambda_noobj` now apply, with a default of 1.0. A saved YOLOv2 or YOLOv3 config that holds the old 5.0 and 0.5 keeps them and warns when it loads (LCD-1240).
+- **Behaviour change:** the YOLOv3 box loss is half the squared error with darknet's gradient on the box centre, and `lambda_coord` and `lambda_noobj` now apply (default 1.0). A saved YOLOv2 or YOLOv3 config with the old 5.0 and 0.5 keeps them and warns when it loads (LCD-1240).
 
-- **Behaviour change:** the YOLOv3 and YOLOv4 training losses are summed over objects and anchors and divided by the batch size only, as darknet does. Loss values and gradients are larger than before, so a learning rate tuned on an earlier release needs another look (LCD-1235).
+- **Behaviour change:** the YOLOv3 and YOLOv4 training losses are summed over objects and anchors and divided by the batch size only, as darknet does. Loss values and gradients are larger, so revisit a learning rate tuned on an earlier release (LCD-1235).
 
 - **Behaviour change:** `YOLOV4Config.lambda_noobj` defaults to 1.0, as in `yolov4.cfg` (LCD-1235).
 
@@ -1218,21 +386,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Behaviour change:** the YOLOv4 loss is divided by the number of images. A batch of one is unchanged; larger batches gave a loss and gradient that many times larger, so a learning rate tuned around that needs rescaling (LCD-1224).
 
-- **Behaviour change:** `lucid.linalg.householder_product` of a wide input, more reflectors than columns or mismatched shapes raises `RuntimeError` (`ShapeMismatch`), not `ValueError` (LCD-1214).
-
-- **Behaviour change:** `lucid.nn.functional.prelu` refuses the weight shapes the reference framework refuses (two or more dimensions; more than one slope for a 0-d input; a count other than the number of channels, where a 1-D input has one channel) with `RuntimeError`. A `(1,)` weight beside a 0-d input returns shape `()` (LCD-1214).
-
-- **Behaviour change:** `Poisson`, `Binomial`, `NegativeBinomial` and `Multinomial` built with `validate_args=False` score counts below the support as their formula does (finite, with a finite slope), not `-inf` with a `nan` slope. With validation on such a value is still refused (LCD-1214).
-
-- **Behaviour change:** the order-0 norm (`lucid.linalg.norm(x, ord=0)` and `lucid.linalg.vector_norm(x, ord=0)`, and `pairwise_distance` / `dist` with `p=0`) now has a graph when `x` requires grad, as the reference framework's does: `backward()` runs and leaves `x.grad` at `None` instead of raising (LCD-1215).
-
-- **Behaviour change:** Mask R-CNN read the first image's feature levels for every image in a batch when it re-aligned the masks on the final boxes, so the masks of the second and later images were wrong. Each image now reads its own features (LCD-1220).
+- **Behaviour change:** Mask R-CNN used the first image's feature levels for every image in a batch when it re-aligned masks on the final boxes, so masks of later images were wrong. Each image now uses its own features (LCD-1220).
 
 - **Behaviour change:** Faster R-CNN and Mask R-CNN clip boxes to `image_sizes` before they remove empty boxes and run NMS. A detection lying in the padding of a batch is now dropped; it used to come back with no area and its score (LCD-1222).
 
 - **Behaviour change:** R-CNN and Fast R-CNN `postprocess` drop boxes without area before NMS, as Faster R-CNN does (LCD-1222).
-
-- `FastRCNNForObjectDetection.postprocess` takes `proposals` as optional and falls back to `output.proposals` (LCD-1222).
 
 - **Behaviour change:** Mask R-CNN pastes masks the way the reference does (a border cell around the mask, the box grown to match and truncated), so the pixels at a mask's edge differ. A box without area gets an empty mask (LCD-1222).
 
@@ -1248,242 +406,533 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Behaviour change:** DiT, MeanFlow and TVM drop class labels to the null token only in training mode. A loss computed after `model.eval()` now uses the labels you pass. To get an unconditional loss in eval mode, pass `labels=None`, or the null index `num_classes` for every sample. The random stream of a training step is unchanged; an eval-mode forward no longer draws the dropout numbers, so a seeded eval loss differs from before. (LCD-1217)
 
-- **Behaviour change:** DreamerV2 and DreamerV3 world-model wrappers keep their slow-critic update count in the state dict, as the buffers `slow_target_updates` and `slow_critic_updates`. A checkpoint saved before this change still loads, with `strict=True` too, and counts as already updated: the first update follows the restored slow critic and no longer copies the live head over it. A checkpoint saved by this version has a key that older releases do not know; load it there with `strict=False`. (LCD-1218)
+- **Behaviour change:** DreamerV2 and DreamerV3 world-model wrappers keep their slow-critic update count in the state dict (`slow_target_updates`, `slow_critic_updates`). Older checkpoints still load and count as already updated; a new checkpoint needs `strict=False` to load in an older release (LCD-1218).
 
 - **Behaviour change:** YOLOv1 and YOLOv2 `postprocess` takes `image_sizes=[(height, width), ...]`, one per image and required, as YOLOv3 and YOLOv4 do. The old `image_size` argument is gone: for a batch of equal images write `[(height, width)] * batch`. Boxes are clipped to the image and detections come back best score first. A list whose length is not the batch size raises `ValueError` in all YOLO versions. (LCD-1219)
 
 - **Behaviour change:** EfficientDet's batch norms use `eps=1e-3` and `momentum=0.01`, as the paper trains them, where they used `1e-5` and `0.1`. No pretrained weights are published for EfficientDet. Weights you trained with the old constants will give slightly different outputs in eval mode; to reproduce them, set `eps=1e-5` on each `BatchNorm2d` in `model.modules()`. (LCD-1219)
 
-- **Behaviour change:** `lucid.transpose(x)` and `x.transpose()` raise `TypeError`. Write `x.T` to reverse every axis, or name two: `x.transpose(0, 1)` (LCD-1200).
-
-- **Behaviour change:** `scatter_reduce` and `scatter_reduce_` require `reduce`; write `reduce="sum"` for the old default. `reduce="mean"` on a bool tensor raises `NotImplementedError`; reduce `x.int()` instead (LCD-1200).
-
-- **Behaviour change:** `tril_indices` and `triu_indices` require `col` (`tril_indices(n, n)` for a square matrix), and `histogramdd` requires `bins` (`bins=10` for the old default) (LCD-1200).
-
-- **Behaviour change:** assigning a list, tuple, range or array by index (`x[0:2] = [1, 2]`) raises `TypeError`; write `x[0:2] = lucid.tensor([1, 2])`. An int8 tensor took `[128, 128]` and wrapped it (LCD-1200).
-
-- **Behaviour change:** a complex or bool `dx` in `trapezoid` / `cumulative_trapezoid` and a complex input to `frexp` raise `RuntimeError`, and a complex `eps` in `pairwise_distance` raises `TypeError` (LCD-1200).
-
-- **Behaviour change:** `polar` of float16 and `linalg.householder_product` of float16 or bfloat16 raise `NotImplementedError` outside autocast; cast with `x.float()` (LCD-1200).
-
-- **Behaviour change:** `arange` raises `RuntimeError` (was `TypeError`) for an argument with an imaginary part, and reads one whose imaginary part is 0 as a float (LCD-1200).
-
-- **Behaviour change:** `multi_margin_loss` and `multilabel_margin_loss` count a hinge only when it compares above 0, as the reference does, so a NaN score adds nothing where the loss was NaN. Check the input with `lucid.isnan` to catch one (LCD-1213).
-
-- **Behaviour change:** `soft_margin_loss` raises `RuntimeError` for a complex target beside a real input (was `NotImplementedError`) (LCD-1213).
-
 - **Behaviour change:** `MaskFormerForSemanticSegmentation` takes `targets` as a list with one `{"labels": (M,), "masks": (M, H, W)}` per image, the format Mask2Former takes, instead of `{"masks": (B, H, W)}`. Convert a class map into one mask per class present; an ignored pixel is a pixel in no mask. Loss and gradients are unchanged (LCD-1206).
 
 - **Behaviour change:** the `VQVAEModel` and `VQVAEForImageGeneration` forward refuses sides that are not a multiple of `2 ** num_downsample_layers`, where `VQVAEModel` returned a reconstruction smaller than its input (LCD-1206).
 
-- **Behaviour change:** `lucid.utils.rollout.rollout` now stores each reward, action and discount with the observation it arrives with, and keeps the final observation: an episode of `n` environment steps has `n + 1` entries, the first with a zero action, reward `0` and discount `1` (`rewards[t]` was the reward of the step taken from `observations[t]`). `Episode.num_steps`, `SequenceReplay` capacity and `steps` count these entries; `max_steps` still counts environment steps. Code that feeds an `Episode` to `DIAMONDForWorldModeling.reward_end_loss` must now pass `actions[:, 1:]` and `rewards[:, 1:]`. (LCD-951)
+- **Behaviour change:** DreamerV3 imagination and its replayed-critic term read `r_{t+1}` and the continuation of `s_{t+1}` for state `s_t`, as the released implementation does. A batch in the old alignment must be shifted (LCD-951).
 
-- **Behaviour change:** DreamerV3 imagination and its replayed-critic term now read `r_{t+1}` and the continuation of `s_{t+1}` for state `s_t`, and weight a state by the continuations up to and including its own arrival, as the released implementation does. A batch in the old alignment must be shifted. (LCD-951)
-
-- **Behaviour change:** every detector (R-CNN, Fast/Faster/Mask R-CNN, YOLO v1–v4, EfficientDet, DETR, Mask2Former, MaskFormer) now raises `ValueError` for a target it used to train on silently: a class id outside its range, a box/label count mismatch, a non-finite, zero-size or inverted box, non-integer labels, a missing key. The message names the image, the value and the valid range. (LCD-1201)
+- **Behaviour change:** every detector (R-CNN, Fast/Faster/Mask R-CNN, YOLO v1 to v4, EfficientDet, DETR, Mask2Former, MaskFormer) now raises `ValueError` for a target it used to train on silently: a class id outside its range, a box/label count mismatch, a non-finite, zero-size or inverted box, non-integer labels, a missing key. The message names the image, the value and the valid range. (LCD-1201)
 
 - **Behaviour change:** MaskFormer refuses a class-map id of `num_classes` or above (255 stays the ignore value when `num_classes <= 255`; negative ids stay ignored). (LCD-1201)
 
 - **Behaviour change:** GPT and GPT-2 sequence classifiers raise `ValueError` for a batch of more than one row with neither `attention_mask` nor `config.pad_token_id`. (LCD-1204)
 
-- **Behaviour change:** a Python number that an integer dtype cannot hold is now refused wherever it is written or clamps with (`fill_`, `full`, `full_like`, `new_full`, `tensor`, assignment, `masked_fill`, `where`, `index_fill`, `scatter_`, `fill_diagonal_`, `clamp`, `nn.functional.pad`, `arange`) instead of saturating or wrapping into another number. The refusal is a plain `RuntimeError`, as the reference's: code that caught `OverflowError` or `ValueError` from `tensor`, `full`, assignment or `arange` for such a number (NaN and infinity into an integer dtype included) must catch `RuntimeError`. A float32 / float64 destination refuses a finite number past its range the same way, and so do half fills, where they used to store infinity; `where` on a half dtype still stores infinity (LCD-1065).
+- **Behaviour change:** a continuous flow with a fixed-step `solver` (`"euler"`, `"rk4"`, ...) and no step count raises `ValueError`. It used to cross the whole flow in one step, in sampling, likelihood and Neural ODE training. Pass `steps=` to `sample` / `generate` / `reflow_pairs` / `log_prob` / `bits_per_dim` of Flow Matching and Rectified Flow, or set `solver_steps` in `NeuralODEConfig`; a saved Neural ODE `config.json` with a fixed-step solver needs it too. `steps=1` still gives the one-step sample (LCD-1173)
 
-- **Behaviour change:** `view_as_real` and `imag` of a real tensor raise the dtype error (a `RuntimeError` and a `TypeError`) instead of `NotImplementedError`; `bincount` of a bool, float or complex tensor raises `NotImplementedError` instead of `TypeError`; an orthogonal polynomial with a complex degree raises `NotImplementedError` (LCD-1065).
+- **Behaviour change:** `GPT2Config.bos_token_id` and `eos_token_id` are range-checked against `vocab_size`: `GPT2Config(vocab_size=32)` now raises. Pass ids inside the vocabulary or `None` (LCD-1146).
 
-- **Behaviour change:** `complex` of bfloat16 operands raises the dtype error (a `RuntimeError` and a `TypeError`) instead of answering complex64, and `polar` of bfloat16 likewise outside a CPU autocast; under CPU autocast `polar` runs in float32 and answers complex64 (LCD-1104).
+- **Behaviour change:** `reset_classifier(n)` raises `ValueError` for `n < 1` instead of building a zero-width head (LCD-1106).
 
-- **Behaviour change:** `dim` is now required, and `None` is refused, for `cumsum`, `cumprod`, `cummax`, `cummin`, `softmax`, `log_softmax`, `logsumexp` (function and `Tensor` method) and `Tensor.cumsum_` / `Tensor.cumprod_`, as in the reference. Code that relied on the old defaults passes `dim=-1` (`cumsum`, `cumprod`, `cummax`, `cummin`, `softmax`, `log_softmax`) or `dim=tuple(range(x.ndim))` (`logsumexp`). (LCD-1193)
+- **Behaviour change:** `TransformerModel.get_output_embeddings()` returns `None`, like every backbone, instead of the target embedding table, which is `tgt_tok_emb` (LCD-1111).
 
-- The type stubs state the default each parameter actually has instead of `...`. (LCD-1193)
+- `python -m lucid.benchmarks.run_all` is stricter: `--check` prints baseline notes, counts metrics with no baseline, gates GPT-2 decode timings, exits 2 when nothing could be compared and 4 on an unclassified metric (`--strict` exits 3 when anything went uncompared); `--suite <name> --save` merges into the existing baseline (LCD-1159, LCD-1160, LCD-1169, LCD-1171).
 
-- **Behaviour change:** `lucid.compile` no longer lowers `nn.LSTM`. A forward pass that uses one runs eagerly as a whole, and the fallback report says why. The LSTM takes 1.0-2.0x as long as the old lowering did, and the other layers of that forward pass lose compilation too. Training steps already ran eagerly (LCD-1195).
+- **Behaviour change:** `lucid.utils.rollout.rollout` stores each reward, action and discount with the observation it arrives with and keeps the final observation: an episode of `n` steps has `n + 1` entries. `Episode.num_steps` and `SequenceReplay` count these entries. Code that feeds an `Episode` to `DIAMONDForWorldModeling.reward_end_loss` must pass `actions[:, 1:]` and `rewards[:, 1:]` (LCD-951).
 
-- **Behaviour change:** the `linalg` factorisations, `solve`, `inv`, `det` and their variants refuse a bool operand with `RuntimeError`, where several raised `NotImplementedError`. `isin` refuses complex operands (LCD-1116, LCD-1071).
+- **Behaviour change:** the engine extension no longer exposes `engine.transpose` or the unused `compile_fused_training_step`, `OptimizerSpec`, `OptimizerKind` and `use_manual_vjp*` bindings. The public Python API is unchanged (LCD-1189).
 
-- **Behaviour change:** `linalg.matrix_rank` and `cond` raise a `RuntimeError` that is also a `ValueError` for a shape or order they cannot take. An out-of-range pivot in `lu_solve`, `lu_unpack` and `ldl_solve` raises a `RuntimeError` that is also the class raised before (LCD-1180).
+### Fixed
 
-- **Behaviour change:** `hardtanh` of an integer tensor refuses a NaN, infinite or larger-than-int64 bound, and `softshrink` refuses a NaN or infinite `lambd`, both with `ValueError` (LCD-1192).
+- Core ML export of `~x` on integers gives `-1 - x`; it failed with a raw compile error (LCD-1254).
 
-- Compiled complex `log10` runs eagerly, and compiled complex `exp2` is lowered instead of falling back (LCD-1167).
+- an exported causal attention no longer attends to later positions when the visible scores are below -1e4 (LCD-1268).
 
-- **Behaviour change:** a Python int outside int64 assigned into a tensor (`x[0] = 2**63`), or given to an integer `lucid.tensor` or `full`, raises `ValueError`. It raised `OverflowError` or was stored as another number (LCD-1184).
+- causal attention with a cache offset or an `attn_mask` now exports to Core ML, and a float16 `amax` / `amin` over a slice that is all infinite returns that infinity instead of 65504 (LCD-1268).
 
-- **Behaviour change:** a complex operand given to a loss or a real-variable special function with no complex kernel raises `NotImplementedError` instead of `TypeError` (LCD-1184).
+- turning on `lucid.use_deterministic_algorithms` no longer serves a program that was compiled with it off.
 
-- **Behaviour change:** `atan2` of a complex operand raises `NotImplementedError`, as in the reference. It returned meaningless values (LCD-1182).
+- a compiled `(a + b) - a` keeps the rounding of the sum also through a reshape or transpose, on complex64, when a term is computed twice, and in float16 and bfloat16 (LCD-1038).
 
-- **Behaviour change:** `kl_divergence` of a Dirichlet of event size 1 against one of size K reads it as K equal components. It answered a negative KL, as the reference does (LCD-1051).
+- `lucid.cdist` and `pdist` with `p=0` are on the graph and `backward` leaves zero gradients; `pdist` of fewer than two rows no longer drops the graph (LCD-1229).
+
+- Operands of mixed dtypes are ranked before they are cast, so the result dtype matches the reference. `special.gammainc` and `gammaincc` of an integer beside a float16 or bfloat16 answer in that half dtype. `addcmul(int32, bool, bool)` is int32, not int64. `trapezoid` and `cumulative_trapezoid` of an integer `y` beside a half `x` are half. `poisson_nll_loss` of an integer input and a 0-d float64 target is float64 (LCD-1089, LCD-1100, LCD-1103).
+
+- `cosine_similarity` takes an integer or bool operand beside a floating one. Only a pair with no floating member, or a complex one, is refused (LCD-1084).
+
+- `quantile` and `nanquantile` take the upper sample at the ceiling of the position, computed in the input's precision. With `interpolation="higher"` or `"midpoint"`, a position that lands on a sample answered the next sample, or the mean with it. Infinite samples are mixed as the reference mixes them (LCD-1176).
+
+- `multinomial(input, num_samples)` reads a small integer tensor `num_samples` without wrapping the category count (200 categories read as -56 in int8), and refuses a bool, float or multi-element value by name, as the reference does (LCD-1121).
+
+- `fmax` / `fmin` return `+0` and `-0` for a signed-zero tie, as the reference does (LCD-929).
+
+- Norms of very small or very large float32 values on Metal (`vector_norm`, Frobenius `matrix_norm`, `F.normalize`, `cdist` with `p != 2`) no longer flush to 0 or overflow (LCD-944).
+
+- `cdist` and `pdist` with `p=2` no longer return 0 for rows near 1e-20 or NaN for rows near 1e25 (LCD-952).
+
+- A compiled Metal program keeps the range-safe p-norm (it flushed small slices to 0 where eager did not), and very high-dimensional `p < 1` norm gradients no longer overflow or become NaN (LCD-955, LCD-1017).
+
+- Gradients of `div` and `reciprocal` no longer come back as 0 or NaN when the divisor is very large or very small (about 1e19 or 1e-19 in float32), eager and compiled, including mixed half and float32 operands (LCD-998, LCD-1004).
+
+- `linalg.vector_norm` with any `p > 0` other than 1 keeps correct values and first and second derivatives for very small and very large inputs on CPU and Metal. Second derivatives could be NaN or infinite, including when one entry was 0, and `0 < p < 1` gradients could be 0 on Metal (LCD-1003, LCD-1009, LCD-1018, LCD-1027).
+
+- `topk` refuses a bool tensor for both `largest=True` and `largest=False`, and CPU `argmax` / `argmin` on bool name the cast to use (LCD-1011, LCD-1013).
+
+- `asinh`, `acosh` and `atanh` are accurate across their whole range: `asinh(-1e5)` was `-inf` and `asinh(1e-8)` was 0. The `acosh` slope is finite below -1, so masking it with `where` no longer gives NaN gradients (LCD-1028).
+
+- `log1p`, `logaddexp`, `atan2` and `hypot` give correct gradients and second derivatives at their edges (near 0, along axes, at infinities) (LCD-1029).
+
+- `searchsorted` and `bucketize` promote two different dtypes as the reference does and accept Python numbers, and `isin` puts a Python number or list on the other operand's device (it raised on Metal).
+
+- `lucid.multiply`, `divide`, `true_divide`, `subtract` and `arctan2` accept a Python number first, like `mul`, `div`, `sub` and `atan2`.
+
+- Integer matrix multiplication is exact and wraps like the reference on CPU and Metal. It went through floating point: on Metal, int8 results saturated at 127, and long int32 or int64 sums lost low bits (LCD-1067).
+
+- Bool outer products work again after the integer matrix-multiply change (LCD-1067).
+
+- `lerp` and `addr` rank a 0-d operand as the reference does (`lerp` with a 0-d weight of another dtype no longer raises), and `column_stack` accepts 0-d inputs (LCD-1068, LCD-1069).
+
+- `addr` keeps a complex `alpha` on a complex accumulator with real vectors; the imaginary part was lost.
+
+- `max(a, b)` and `min(a, b)`, and the methods `Tensor.max(other)` and `Tensor.min(other)`, with a tensor second argument (positional or `other=`), failed with "item() can only be called on a tensor with one element". They now return the elementwise maximum or minimum, exactly `maximum(a, b)` / `minimum(a, b)`: same promotion, broadcasting, NaN propagation and gradient (LCD-1073).
+
+- `index_add` casts a float `alpha` to an integer tensor's dtype, as the reference does; it raised `DtypeMismatch`. `lerp` with a zero-imaginary complex weight on a float tensor now answers; it raised `TypeError` (LCD-1076).
+
+- `addmm`, `addmv`, `addbmm` and `baddbmm` accept a bool `alpha` / `beta` (1 or 0); they raised "Boolean alpha only supported for Boolean results." `index_add` on a bool tensor accepts a float or complex `alpha` and reads it as `alpha != 0` (LCD-1078).
+
+- `sub` and `rsub` range-check the negated `alpha`, as the reference does: `128` is an int8 alpha for `sub`, and `-128` is refused (LCD-1078).
+
+- The in-place pow overflow refusal names the reference's C++ type (`int8_t`, `c10::Half`) instead of the engine enum (`I8`, `F16`) (LCD-1078).
+
+- `trapezoid` and `cumulative_trapezoid` accept a 0-d `x` (LCD-1075).
+
+- CPU integer arithmetic wraps in the dtype's width with defined behaviour, and `neg`, `abs`, `square` and `trace` of int64 are exact (they went through float64) (LCD-1123).
+
+- A tensor whose graph was cut (for example by `copy_` of a constant) is a leaf again, so `requires_grad_(True)` works and a later `backward` no longer fails (LCD-1124).
+
+- Integer and real scalar arguments that were silently wrapped or truncated now raise or are read correctly in `unsqueeze`, `cat`, `topk`, `Tensor.size`, `lucid.fft`, `nn.Conv*`, `func.vmap` / `jacrev` `chunk_size`, losses' `ignore_index`, pooling and shuffle factors and `multi_head_attention_forward`. `special.polygamma`, `multigammaln` and `diff` with a huge integer raise instead of hanging (LCD-1128).
+
+- The CPU now supports complex64 and complex128 for `square`, `sqrt`, `rsqrt`, `exp`, the trigonometric and hyperbolic functions, their inverses and `log2` (they raised `NotImplementedError`) (LCD-1136).
+
+- The gradient of a complex `scatter_reduce(..., reduce="prod")` is conjugated like every other complex gradient (LCD-1138).
+
+- Complex `neg` and the complex gradients of `div`, `mul`, `reciprocal`, `log`, `exp`, `sqrt` and `abs` now match the reference's signs of zero, infinities and NaNs (LCD-1139).
+
+- Complex `sqrt` / `rsqrt` match the reference bit for bit on the CPU, and complex gradients of the trigonometric family, `sgn`, `angle` and small integer powers agree with the reference at zeros, infinities and NaN (LCD-1163).
+
+- `isclose` / `allclose` on int32 and int64 no longer wrap the difference, so `2**31 - 1` and `-2**31` are not "close" (LCD-1048).
+
+- A few complex and bool arguments of `masked_fill`, `hardtanh_`, `rrelu`, `scatter` and `softplus` answer or refuse as the reference does (LCD-1174).
+
+- `scatter_reduce` with `amax`, `amin` or `prod` takes int64 tensors on Metal (LCD-1185).
+
+- `trapezoid` of zero samples keeps an integer `y`'s dtype. `trapezoid` and `cumulative_trapezoid` check the dimension and the bool dtypes in the reference's order (LCD-1184).
+
+- `lucid.tensor` of a very large Python int with a floating or bool dtype answers, or raises `OverflowError`, where it leaked `struct.error` (LCD-1184).
+
+- On Metal, a one-element complex tensor made from a scalar (`full`, `full_like`, `where`, `masked_fill`, a `keepdim` reduction) answered its real part from `.imag`. `abs`, `angle` and their gradients followed it, and `t.imag.fill_(v)` or `t.imag = v` overwrote the real part (LCD-1199).
+
+- A NaN scalar bound makes `clamp`, `clip`, `clamp_min`, `clamp_max`, `hardtanh` and `clip_grad_value_` answer NaN on the CPU, in a compiled program and in a Core ML export, as on Metal. They ignored the bound. `hardshrink` with a NaN threshold keeps every element instead of zeroing it (LCD-1192).
+
+- Complex `exp2`, `expm1`, `log10`, `log1p` and `sinc` answer the reference's values and gradients at signed zeros, infinities and NaN. The gradients of complex `asinh`, `acosh` and `atanh` follow the reference's formula there, except where that formula reads the wrong side of a branch cut, cancels or overflows (LCD-1167).
+
+- `gather`, `take_along_dim` without a dim and the `scatter` family accept an index with no element whatever its dtype (LCD-1100).
+
+- The gradient of a float16 `digamma` just above -1 is `-inf`, where it was -1.002 (LCD-1211).
+
+- `scaled_dot_product_attention` in float16 and bfloat16 computes its scores and softmax in float32 on every route (plain, dropout, `need_weights`, `create_graph=True`, compiled). On Metal, bfloat16 gradients were off by up to 14 %, and float16 returned NaN once a score passed 65504 (LCD-1257).
+
+- `binary_cross_entropy_with_logits` on CPU no longer reads past the end of a broadcast `weight` or `pos_weight` in its backward, and the engine loss and bilinear kernels refuse a vector of the wrong shape (LCD-1249).
+
+- `F.linear` takes every bias shape the reference takes, such as `()` and `(1,)`, for matrix and vector weights. A vector weight no longer accepts a bias with a single axis longer than 1 (LCD-1242).
+
+- `F.bilinear` refuses a bias whose first dimension is not `out_features`. On CPU it used to read past the end of a shorter one (LCD-1242).
+
+- `interpolate` (linear, bilinear, trilinear, bicubic) computes sample weights from exact positions, rounded once, on CPU, Metal and in compiled code; on long axes this is closer to the exact value than the reference, so the last digits can differ from it. The volumetric `affine_grid` uses the same pixel centres as the 2-D one (LCD-1177).
+
+- `F.linear` takes a 1-D weight and returns `input @ weight`, with a bias where the reference takes one (LCD-1237).
+
+- `F.normalize` with `p < 1` returned `nan` gradients at zero elements (every element at `p=0`, whose value was also wrong for a single `dim`) (LCD-1229).
+
+- `nn.functional.linear` takes complex operands on the CPU, forward and backward (LCD-1150).
+
+- A dilated max pool window that holds no input element answers `-inf` with index `-1`, instead of a value from elsewhere in the input. CPU max pooling of `int64` keeps every bit of a value above 2**53 (LCD-1164).
+
+- `nn.LogSigmoid` stays finite for large negative inputs, where it returned `-inf`. It now calls `F.logsigmoid` (LCD-1176).
+
+- An empty `nn.Parameter()` or `nn.Buffer()` takes the default dtype instead of float32 (LCD-924).
+
+- Parameter gradient hooks survive `Module.to`, `.half()`, `.metal()` and `param.data = ...`. They were silently lost (LCD-962).
+
+- `F.normalize` gradients stay finite for rows near 1e25 or 1e-25, in eager and under `create_graph=True`, and a row below `eps` gets the reference's gradient (LCD-994, LCD-996).
+
+- A refused `dropout` inside a compile trace no longer stops the rest of the trace from being recorded (LCD-1042).
+
+- `mse_loss`, `l1_loss` and `smooth_l1_loss` rank a 0-d operand as a dimensioned one after broadcasting, as the reference does. A float32 scalar beside a float16 vector now gives float32 (was float16) (LCD-1074).
+
+- `cosine_similarity` broadcasts its operands before taking the norms. `cosine_similarity(tensor(0.5), tensor([1., 2.]), dim=0)` is now `0.9487` (was `1.342`), and a 0-d operand beside a matrix with `dim=1` no longer raises (LCD-1074).
+
+- `gaussian_nll_loss` ranks a 0-d `var` as the reference does (LCD-1074).
+
+- `F.pad` with `mode="reflect"` or `"replicate"` takes a complex tensor that requires a gradient, on the CPU and Metal (LCD-1188).
+
+- Global response normalisation of a very small input (around 1e-20 with a tiny `eps`) no longer answers half the value and a NaN gradient on Metal, eager or compiled (LCD-1179).
+
+- `F.pad` on the CPU takes a complex tensor with a nonzero `value`, and keeps the sign of `value=-0.0`, as Metal does (LCD-1127).
+
+- `elu`, `selu` and `celu` keep small negative inputs, eager and compiled; `elu(-1e-8)` answered 0. The second derivative of `softplus` and `logsigmoid` is no longer 0 where the sigmoid had rounded to 1, from 17 on in float32. Compiled `softplus`, `logsigmoid` and `mish` no longer answer 0 or infinity at arguments where eager is finite and nonzero (LCD-1031).
+
+- Eager Metal `softplus`, `logsigmoid` and `mish` lost up to 40% of a result near 1e-7. They are now within 4 ulp, gradients included, and correctly rounded in float16 and bfloat16. The pass forward and back through `mish` takes about 1.7x as long, 0.42 ms for 1e6 float32 elements on an M4 Max (LCD-1196).
+
+- `gelu(approximate="tanh")` keeps its negative tail: `gelu(-5)` is -2.29e-7, not -0. `logaddexp2` keeps its digits when one operand is far below the other, where it was up to 16 ulp off (LCD-1196).
+
+- `binary_cross_entropy_with_logits` no longer answers a zero loss and a zero gradient for a target of 0 at a large negative logit; at -30 the loss is 9.4e-14. Forward and backward take 1.3x (CPU) to 1.7x (Metal) as long (LCD-1196).
+
+- `F.normalize` and `F.cosine_similarity` of an all-zero float16 vector answer 0 on both devices, as in float32; Metal answered `nan`. (LCD-1205)
+
+- `nn.functional.cosine_embedding_loss` answers a complex target, as the reference does (LCD-1065).
+
+- `erf` and the exact GELU on Metal were up to 13 ulp off for 0.93 < |x| < 1.5. They are now within about 1 ulp (LCD-1198).
+
+- `mish`'s derivative on the CPU, and under `create_graph`, was up to 11 ulp off near x = 9 (LCD-1198).
+
+- `nn.functional.prelu` and `nn.PReLU` pass the weight as the input's slope where the input is exactly 0 or NaN; they passed half of it at 0 and `1 + weight` at NaN. An infinite weight beside a positive input no longer gives NaN (LCD-1213).
+
+- `margin_ranking_loss` passes the gradient of a pair that sits exactly on the margin, which it dropped, and none at a NaN input (LCD-1213).
+
+- `logsigmoid` no longer turns linear below -20, so its second derivative there is right, and 2-D `affine_grid` base coordinates are rounded once on CPU, Metal and compiled (LCD-1031, LCD-1177).
+
+- An infinite incoming gradient through `lucid.linalg.norm` no longer turns every entry into `nan`; the rescaling factor takes no gradient (LCD-1214).
+
+- `lucid.special.polygamma` is accurate to a few epsilons for large arguments (hundreds to thousands of epsilons before for order 8 in `float32` at `1e5`), and `float32` orders of 35 and above no longer answer `nan` (LCD-1214).
+
+- `linalg.ldl_solve`, `lu_solve`, `solve`, `solve_ex`, `lstsq` and `multi_dot` refuse a wrong operand with the reference's exception class and wording, in its order of checks. `lu_solve` with a 0-d or 1-D factor no longer raises a raw `IndexError` (LCD-1092, LCD-1093, LCD-1096, LCD-1097).
+
+- `linalg.det`, `slogdet`, `ldl_factor`, `ldl_factor_ex`, `matrix_exp`, `pinv`, `matrix_norm`, `lu`, `lu_factor` and `lu_factor_ex` judge a wrong shape before a wrong dtype; `eig` and `eigvals` judge the dtype first, as the reference does (LCD-1092).
+
+- `linalg.lu`, `lu_factor` and `lu_factor_ex` answer an empty bool or integer matrix, and `multi_dot` answers an empty bool pair (LCD-1117).
+
+- `linalg.slogdet` no longer overflows or underflows with the determinant (it returned `(0, -inf)` for an 80x80 SPD matrix), its `backward` no longer raises `LinAlgError` on near-singular input, and compiled `det` / `slogdet` agree with eager on singular matrices (LCD-939, LCD-946, LCD-954).
+
+- `linalg.vector_norm` and the Frobenius norm no longer return 0 for tiny float32 values on the CPU (LCD-940).
+
+- `linalg.eigh` / `eigvalsh` read `UPLO` in either case, and `householder_product` accepts fewer reflectors than columns (`k <= n`) (LCD-940).
+
+- `linalg.lu` and `lu_factor` accept rectangular matrices, with gradients. A backward through the extra columns of a complete QR of a tall matrix now raises instead of returning a wrong gradient (LCD-940).
+
+- `linalg.lstsq` no longer treats some nearly rank-deficient matrices as full rank under a user `rcond` (LCD-941, LCD-945).
+
+- The derivatives of `spherical_bessel_j0`, `bessel_j0` (float64 curvature) and `erfcx` are exact at and near the origin (LCD-1030).
+
+- The incomplete gamma functions keep accuracy where the two arguments are close (LCD-1034).
+
+- Complex inverse hyperbolic functions return the principal value on Metal (LCD-1036).
+
+- `linalg.solve_triangular` refuses a non-square A, a B whose rows (columns with `left=False`) do not fit A, and batches that do not broadcast with the reference's class, message and order of checks (LCD-1083).
+
+- `linalg.lu`, `lu_factor`, `lu_solve`, `ldl_factor` and `ldl_solve` accept complex matrices, forward and backward (`ldl_factor` with `hermitian=True` still refuses complex), and complex `gather`, `diagonal` and `index_select` can be differentiated on the CPU (LCD-1098).
+
+- `lucid.erfc` in float64 is accurate to a few ulp over its whole range, and `special.erfcx` below 2 with it. It was off by up to about 25,000 ulp just below 3 (LCD-1032).
+
+- The window functions (`lucid.signal.windows`, `lucid.*_window`) compute in float64 and round once, so each sample is within 0.5 ulp of the exact value. Samples can differ from earlier releases in the last bits (LCD-1177).
+
+- `linalg.solve` casts both operands under autocast, `lu_solve(adjoint=True)` returns float32 there, and `linalg.eigh` and `eigvalsh` answer an empty bool or integer batch (LCD-1180).
+
+- Float32 `erfc` and its gradient are accurate to about 6 units in the last place (120 before), and half dtypes round the float32 answer once. On an M4 Max the forward pass is about 1.2x slower and forward plus backward about 1.4x. (LCD-1209)
+
+- `digamma` is within a few epsilons of `max(|psi|, 1)` on the positive line in float64 (25 before, near 0.6) and float32; float64 trigamma likewise (16 before). (LCD-1208)
+
+- `special.polygamma` of order 2 and above is accurate to about 3 float64 eps on [0.05, 12], where it was 22 to 29 eps off (LCD-1210).
+
+- `Kumaraswamy.cdf` has the reference framework's slope at `value = 1` instead of `nan` (LCD-1214).
+
+- Several `lucid.distributions` results no longer lose all accuracy near the edges: the Tanh and correlation-Cholesky transforms (inverse and log-determinant, off by many nats for saturated values), `Exponential.cdf`, `LogNormal.variance`, `Geometric.sample` (every sample was `-inf` for very small `p`), and `lucid.logcumsumexp` (LCD-1035).
+
+- A distribution parameter given as a Python number now takes the tensor parameter's dtype instead of being rounded to float32 first (a float64 `Binomial` could score 2.23 for -8.28) (LCD-1040).
+
+- `StudentT` log-probability, entropy and gradients are accurate for large degrees of freedom (LCD-1037).
+
+- Broadcasting distribution parameters no longer creates NaN beside an infinity, ties the parameters to the autograd graph, or breaks `deepcopy` (LCD-1037).
+
+- Densities and entropies of the Gamma, Beta, F, Binomial, InverseGamma, Kumaraswamy and Multinomial families stay accurate for large parameters (float32 `Beta(1e6, 1e6)` at 0.5 gave 9.0 for 7.03) (LCD-1041, LCD-1050).
+
+- Gamma entropy gradients are accurate for shapes between 1 and 10 (LCD-1053).
+
+- `kl_divergence` between Beta, Dirichlet and Gamma laws keeps its accuracy for close and for distant parameters, with accurate gradients; it could be off by more than its own size or negative (LCD-1051, LCD-1190).
+
+- The gradient of `log_prob` with respect to a concentration of Gamma, InverseGamma, Chi2, Beta and Dirichlet keeps its digits below 10 (up to 59 eps before, 9 after, for concentrations in [1, 10)). Values are unchanged bit for bit. Beta and Dirichlet forward plus backward on the CPU is about 12% slower. (LCD-1054)
+
+- `kl_divergence` between Beta, Dirichlet, Gamma, Chi2 and InverseGamma laws no longer returns NaN, in value or slope, for parameters at the edges of the dtype: a subnormal parameter (which the GPU reads as 0), a mean that underflows, a value that overflows. The answer is the finite value or the signed infinity. (LCD-1194)
+
+- `kl_divergence(Beta(...), Beta(...))` and the Dirichlet one returned a negative number (-62.7 for 1e27) when one concentration was tiny beside a huge one. (LCD-1194)
+
+- A small Beta / Dirichlet divergence between laws of small total keeps its digits (worst float64 case on a grid of totals 0.1 to 100: 3.2e5 eps before, 619 after). (LCD-1194)
+
+- `Beta` / `Dirichlet` log densities no longer answer NaN when a concentration's share of the total underflows, and a KL gradient no longer answers NaN where trigamma overflows. (LCD-1209)
+
+- The `cdf` of `Gamma`, `InverseGamma`, `Kumaraswamy`, `LogNormal` and `Pareto` has slope 0 below the support when validation is off, where several gave NaN (LCD-1212).
+
+- `max` / `min` / `amax` / `amin` backward follows the reference when a slice contains NaN; it returned zeros.
+
+- A tensor hook that was removed no longer counts as a hook, so a write after it no longer sends a compiled call to eager.
+
+- The gradient of `max` / `min` / `amax` / `amin` over many tied float16 or bfloat16 values no longer sums past one, and the sign of a zero result matches the reference (LCD-879).
+
+- A custom `autograd.Function` output that is not stored densely (a transpose, for example) keeps its saved buffer alive. Gradients were silently wrong, for example with `lstsq` of a wide matrix (LCD-948).
+
+- Accumulating a gradient that itself requires grad under inference mode no longer leaves grad mode switched off afterwards (LCD-1042).
+
+- `masked_fill` passes the gradient to its value tensor (it was `None` with no error), and `local_response_norm`, `lp_pool` and `normalize` differentiate their tensor arguments too (LCD-1174).
+
+- An infinite or NaN gradient arriving where a function is flat gives 0, as in the reference, instead of NaN: `relu6`, `hardsigmoid`, `hardswish`, `hardtanh`, `clamp`, `maximum`, `minimum`, `max()` / `min()` over every element, `trace`, `diagonal`, `diag_embed`, max pooling, `embedding_bag(mode="max")`, `grid_sample` with zero padding, `huber_loss` and `smooth_l1_loss`, in eager, `create_graph` and compiled steps, and the ignored rows of an unreduced `cross_entropy` / `nll_loss`. A zero gradient there is `+0`. `maximum`, `minimum` and `clamp` cost 1.13-1.18x backward (LCD-1212).
+
+- `huber_loss` and `smooth_l1_loss` pass a NaN input on as a NaN gradient, where they gave a finite one (LCD-1212).
+
+- A compiled function no longer reuses a program traced under `autocast("cpu")` for a call under `autocast("metal")` of the same dtype, or the reverse (LCD-1259).
+
+- A compiled function retraces after the default dtype or default device changes, so a factory in the forward that names neither follows the new default (LCD-1259).
+
+- A `lucid.compile` program given a complex64 operand no longer aborts the process. It did for `cumsum`, `cumprod`, `sort`, `argsort`, `topk`, `tile`, `Tensor.repeat`, `scatter`, pooling, and group and batch normalization. Others compiled to a different answer from eager (`clamp`, `tanh`, `div`, `log`, `sqrt` and more). Such a call now runs eagerly, with the usual fallback warning (LCD-1181).
+
+- A compiled training step whose gradient crosses a complex value runs eagerly. One case, a cast to real, compiled to a wrong gradient. `compiled_step`, which has no eager fallback, raises for such a model (LCD-1181).
+
+- An op that is refused while `lucid.compile` or Core ML export is tracing no longer leaves a half-recorded node in the trace. A caller that catches the refusal now compiles without falling back to eager (LCD-1045, LCD-1125, LCD-1134).
+
+- A compiled QR factorisation scales each column first. Float32 columns near 1e-25 or 1e20 silently lost the lower triangle of R (LCD-862).
+
+- `lucid.compile` and compiled training steps no longer freeze state that the forward changes: an attribute or buffer that is rebound (a recurrent state, an EMA, a cached feature, a history grown by `cat`) used to answer every later call from the first call's tensor. Such a call now runs eagerly (LCD-903, LCD-992).
+
+- Compiled calls no longer bake in values that must stay live: a tensor derived or read with `item()` from outside the call (closure, global or attribute), a write that accumulates into a tensor the call keeps, and a value computed on another thread. `compiled_decode_step` and `compiled_step` also carry the writes to outside tensors, including batch norm and tracked instance norm statistics (LCD-853, LCD-877).
+
+- A segmented training step leaves `.grad` as `None` for a parameter the loss never reaches, as eager does. It stored zeros, so weight decay and momentum moved the parameter (LCD-899).
+
+- When a traced forward raises, or a compile attempt is refused or fails its first run, the module's state (batch norm statistics and counters, attributes, buffers, `.grad`) is put back before the eager call, so nothing is applied twice (LCD-990, LCD-992).
+
+- `lucid.compile` finds modules held by a bound method or callable object; their batch norm counter stayed at 1 (LCD-919).
+
+- A segmented training step no longer stays eager for good after one refused compile; the verdict is kept per input signature.
+
+- Compiled `maximum`, `minimum`, `clamp`, `relu`, `relu6`, `hardsigmoid`, `normalize`, `cummax`, `cummin` and max pooling keep NaN as eager does, and a compiled max pool keeps a window that is all `-inf` at `-inf` instead of 0 (LCD-916).
+
+- Compiled `leaky_relu`, `elu`, `selu` and `hardswish` gradients pick the same side as eager at their kinks, and `hardswish` no longer gives a NaN gradient at infinity.
+
+- A node hook on a traced value now sends the call to eager. The hook was silently never run by the compiled backward.
+
+- The compiled-executable cache is keyed by the compile settings too, so changing a `LUCID_COMPILE_*` or manual-VJP variable no longer reuses a program built under the old value (LCD-922, LCD-932).
+
+- The first run of a compiled program is now timed (`LUCID_COMPILE_FIRST_RUN_TIMEOUT_S`, default 120 s, 0 turns it off), and a first run that fails or hangs inside the Metal graph compiler answers eagerly instead of raising or freezing the process. A process that gave up on a first run exits cleanly (LCD-847, LCD-938, LCD-1019, LCD-1023).
+
+- A forward that branches on a tensor's version counter now runs eagerly; the compiled program kept the branch taken at trace time (LCD-986).
+
+- Compiled executables no longer grow memory without bound: each cache is limited by entry count and estimated bytes (`LUCID_COMPILE_MAX_SIGNATURES`, `LUCID_COMPILE_MAX_SIGNATURE_BYTES`, `LUCID_COMPILE_MAX_CACHE_BYTES`) (LCD-1000, LCD-1008).
+
+- Compiled graphs no longer simplify away floating-point rounding terms: `(a + b) - a` style expressions (used by `log1p`, `asinh`, `atanh` and compensated sums) returned the term instead of the rounding error, so compiled `log1p(1e-8)` was 0 (LCD-1033, LCD-1038).
+
+- A compiled Metal program with a zero-size operand no longer returns one element too many (`maximum` of shapes `(0,)` and `(1,)`, integer `pow`, shifts) (LCD-1062).
+
+- The engine type stubs name classes where they really are, so type checkers, `inspect.signature` and `typing.get_type_hints` work across `lucid.compile` and `lucid.coreml` (LCD-1186).
+
+- A compiled `tanh` keeps small inputs: `tanh(1e-9)` was 0 and `tanh(1e-7)` 40% off. It also keeps the sign of -0, is NaN for NaN, and is exactly 1 where it saturates, so the compiled gradient there is 0. Compiled `tanhshrink`, and the gradients of compiled `mish` and tanh-approximate `gelu`, are right for the same reason (LCD-1191).
+
+- A compiled `nn.LSTM` lost small states, up to 1% at inputs of 1e-2 and everything at 1e-9. It now answers exactly as eager does, because it runs eagerly (LCD-1195).
+
+- The compiled tanh GELU lost most of its digits for negative inputs (3e4 ulp at x = -3) and compiled `mish` gradients were up to 16 ulp off. A compiled recurrent step with either also trains about 2.4x faster on an M1 Pro (LCD-1198).
+
+- A compiled training step gives eager's gradient for `asinh`, `acosh` and `atanh` at NaN, at the poles, at infinity and outside the domain, where it gave 0 or NaN. The slope of `acosh` at -1 is `+inf`, as in the reference (it was `-inf`), and its second derivative at -1 and 1 is `-inf` and `+inf` (it was NaN) (LCD-1197).
+
+- A compiled training step gives eager's gradient for `i0`, `special.entr`, `special.erfcx`, `special.ndtri`, `special.bessel_y0` / `bessel_y1` and the `modified_bessel_k0` / `k1` family at NaN, infinities, poles and outside the domain, where it gave 0 or NaN. A compiled `i0` step takes about 1.8 times as long (LCD-1211).
+
+- A compiled training step gives eager's gradient for `lgamma`, `digamma` and `special.polygamma` at their poles, and for the Beta, Gamma and related densities where a share underflows, where it gave 0 or NaN. A compiled `digamma` step on Metal takes about 1.1 times as long; `lgamma`, `polygamma`, Gamma and Beta steps are faster (LCD-1211).
+
+- Compiled complex `log10` runs eagerly, and compiled complex `exp2` compiles instead of falling back (LCD-1167).
 
 - `exp` of a complex64 tensor compiles, with eager Metal's values, instead of falling back to eager (LCD-1182).
 
-- `kl_divergence` of Beta, Dirichlet and Gamma laws costs about 1.7 to 2.6 times as much per call in float32, and up to 4.7 times in float64 on the CPU, for the accuracy above. Dirichlet laws of mixed float dtypes are computed in the promoted dtype throughout (LCD-1051).
+- int8 and int16 results of an exported Core ML package wrap as eager does, and saturate when converted from a float (LCD-1248).
 
-- `logsigmoid` no longer turns linear below -20, so its second derivative there is the true one. The base coordinates of a 2-D `affine_grid` are the exact values rounded once on the CPU, on Metal and compiled (LCD-1031, LCD-1177).
+- `F.pad` on integer and bool tensors exports a Core ML package that loads (LCD-1248).
 
-- **Behaviour change:** `isclose` and `allclose` raise `RuntimeError` for a negative or NaN `rtol` or `atol` (LCD-1170).
-- **Behaviour change:** a Python int outside `[-2**63, 2**64)` used as a scalar operand, fill value or bound raises `OverflowError`; it was read as a float (LCD-1086).
-- **Behaviour change:** `multilabel_soft_margin_loss` refuses a 0-d input. `cross_entropy` raises `IndexError` for one, unless the target is a 0-d integer or bool, and `nll_loss` judges the input's rank before the target's dtype (LCD-1085).
-- **Behaviour change:** a complex operand raises `NotImplementedError` in `relu`, `relu6`, `leaky_relu`, `elu`, `celu`, `selu`, `mish`, `hardswish`, `hardsigmoid`, `rrelu`, `prelu`, `gelu`, `softplus`, `softmax`, `log_softmax`, `softmin`, `round`, `floor`, `ceil`, `trunc`, `sign` and `frac`, on both devices, as in the reference. Metal used to answer most of them (LCD-1150).
-- **Behaviour change:** `prepare_inputs_for_generation` on a PEFT model whose base has no such method raises `NotImplementedError` instead of `AttributeError` (LCD-968).
-- **Behaviour change:** a dilated max pool of an integer 1-D input without `return_indices` is refused, as the plain one is (LCD-1164).
-- **Behaviour change:** `linalg.ldl_solve`, `lu_solve` (adjoint path) and `lstsq` refuse a right-hand side of another dtype. Some shapes used to be answered (LCD-1096, LCD-1097).
-- **Behaviour change:** `linalg.inv` and `inv_ex` refuse an empty non-square matrix, `multi_dot` refuses operands of more than two dimensions, and `lu_solve` refuses unbatched pivots beside a batched factor on the adjoint path (LCD-1117).
-- **Behaviour change:** `full`, `full_like`, `Tensor.new_full`, `arange` and the `base` of `logspace` raise `TypeError` for a tensor that requires grad. They read it as a number and dropped its gradient without a word (LCD-1176).
+- An int32 input passed straight to a Core ML output no longer saturates past 2**23 (LCD-1248).
 
-- **Behaviour change:** out-of-place `masked_fill` and `index_fill` on an integer or bool tensor raise `RuntimeError` for a value that requires grad while autograd records. The in-place forms still answer (LCD-1176).
+- `lucid.coreml.export` refuses `linear`, `matmul`, `conv`, `bilinear`, `tensordot` and `prod` over integers with `UnsupportedOp`. Core ML computes them in float32, so results past 2**24 were rounded and results past int32 saturated. Cast to a float first to export (LCD-1244).
 
-- **Behaviour change:** `nn.LogSigmoid` refuses bool and integer inputs, as `F.logsigmoid` does; it answered in float32. `F.logsigmoid` names itself in the refusal of a bool tensor (LCD-1176).
+- `CoreMLModel.predict` warns when an integer input passes 2**24. Core ML integers are promised exact only within ±2**24, because some chips compute them in float32 (LCD-1244).
 
-- **Behaviour change:** `lerp` of two ends with different dtypes raises `DtypeMismatch` (a `RuntimeError`), as the reference does. An integer end beside a floating one raised `NotImplementedError`; two integer ends still do (LCD-1079).
+- `CoreMLModel.predict` raises `ValueError` for an int64 input outside int32. It used to wrap (LCD-1244).
 
-- **Behaviour change:** a tensor that requires grad raises `TypeError` where an op takes a plain number: activation slopes and thresholds, dropout probabilities, normalisation `eps` / `momentum`, loss margins, `linalg` norm orders and tolerances, `isclose` tolerances, the `histc` range, window shapes, `nn.init` arguments, `pad` values, `quantile`'s `q` and the like. The tensor used to be read as a number and its gradient dropped in silence. One that does not require grad is still read (LCD-1174)
+- Core ML sparsification and pruning masks work on float16 and bfloat16 weights (LCD-1066).
 
-- **Behaviour change:** `masked_fill` refuses a value tensor with dimensions, a value outside the range of the tensor's dtype (a number wrapped or became infinity before; `index_fill` judges a tensor value the same way) and a GPU value for a CPU tensor. `F.hardtanh_` with `min_val > max_val` fills `max_val` instead of raising (LCD-1174)
+- DoRA returned NaN for a weight row or channel that is all zero (e.g. BERT's tied decoder). Such a unit is now a plain LoRA unit, and `merge(safe_merge=True)` accepts the layer (LCD-1263).
 
-- **Behaviour change:** `arange` raises for a `step` that points away from `end` (it returned an empty tensor), for an argument its type cannot hold, and for an int64 `step` that truncates to 0 (LCD-1175)
+- OFT with `coft=True, eps=0` and CPT with a projection epsilon of 0 returned NaN (LCD-1263).
 
-- **Behaviour change:** `linspace` and `logspace` raise `RuntimeError` for an end their dtype cannot hold: a finite number past its range, or inf / NaN for an integer dtype. They returned wrapped or meaningless values, e.g. `linspace(0, 200, 3, dtype=int8)` gave `[0, 100, -56]`. Over an infinite span the last point is NaN instead of `end` (LCD-1172)
+- `PeftModel.num_parameters` left out the prompt encoder of prompt-learning adapters (LCD-1263).
 
-- **Behaviour change:** a complex Python scalar handed to an op that stores or compares it follows the reference, on CPU and Metal (LCD-1080).
-  - Stored into a tensor (`full`, `full_like`, `new_full`, `masked_fill`, `fill_`, `nn.init.constant_`, `scatter` with a number, `pad_packed_sequence(padding_value=)`, item assignment, and the in-place forms): `0j` is stored as zero, and a value with an imaginary part raises `RuntimeError` on a real tensor (it was a `TypeError`). A complex tensor now takes one in `fill_`, `scatter` and `pad_packed_sequence` too.
-  - `index_fill` on a real tensor raises `RuntimeError` for any complex value, `0j` included. `F.pad(value=)` and `pad_sequence(padding_value=)` still raise `TypeError`, now naming the argument.
-  - `clamp` / `clip` on a floating tensor, `leaky_relu`, `elu`, `celu`, `softplus`, `hardshrink`, `softshrink` and `threshold` read `0j` as `0.0` and raise `RuntimeError` for `1j`. `clamp` on other dtypes, `clamp_min` and `clamp_max` keep refusing a complex bound with `NotImplementedError`.
+- `PeftModel.generate` on an X-LoRA model works with the default arguments, where it raised `ValueError` after the first step. It runs without a KV cache, whatever `use_cache` says (LCD-968).
 
-- **Behaviour change:** a continuous flow with a fixed-step `solver` (`"euler"`, `"rk4"`, ...) and no step count raises `ValueError`. It used to cross the whole flow in one step, in sampling, likelihood and Neural ODE training. Pass `steps=` to `sample` / `generate` / `reflow_pairs` / `log_prob` / `bits_per_dim` of Flow Matching and Rectified Flow, or set `solver_steps` in `NeuralODEConfig`; a saved Neural ODE `config.json` with a fixed-step solver needs it too. `steps=1` still gives the one-step sample (LCD-1173)
+- Adapters on a half-precision base are float32 for IA3, LoHa, LoKr, LN tuning, trainable tokens and X-LoRA too; their updates were lost under SGD or became NaN under Adam on Metal (LCD-956).
 
-- **Behaviour change:** `histogramdd` and `histogram2d` widen a zero-width range to `(v - 0.5, v + 0.5)` (it was `(v, v + 1)`, and an explicit `lo == hi` was refused), and `density=True` divides by the counted total instead of the number of samples. They accept an empty input, raise `ValueError` for a non-finite or reversed range, and no longer count a NaN sample in the first bin. `histogram2d` edges can differ from before by one unit in the last place (LCD-1133)
+- Two active OFT adapters on an `nn.Linear` now merge to the same function the adapted forward computes (LCD-957).
 
-- **Behaviour change:** `FlowMatchingConfig`, `NeuralODEConfig` and `RectifiedFlowConfig` refuse an unknown `solver` when they are made. Sampling with `steps=N` runs the solver asked for, so a config that names one of the methods above now samples with it; an adaptive solver other than the default `"dopri5"` raises `ValueError` and lists the fixed-step methods. `"dopri5"` with `steps=N` still means Euler (LCD-1168).
+- Prefix tuning works on models whose attention head width is not hidden size / heads (T5-3B, T5-11B) and on encoder-decoders with more decoder layers than encoder layers; the first forward failed with a shape mismatch (LCD-958).
 
-- **Behaviour change:** `quantile` / `nanquantile` (and the Tensor methods) refuse a list or tuple `q` (TypeError), and a `q` tensor with more than one dimension or with another dtype or device than the input (RuntimeError). Write `q=lucid.tensor([0.25, 0.75], dtype=x.dtype)` in place of `q=[0.25, 0.75]` (LCD-1135).
+- A failed adapter load or add takes back the layers it had inserted into the model (LCD-972).
 
-- **Behaviour change:** a generative config refuses a value its network would ignore. DiT, DIAMOND, Drifting, MeanFlow, TVM and Stable Diffusion accept `act_fn` `"silu"` / `"swish"` only; DiT and Stable Diffusion accept `prediction_type="epsilon"` only; `NCSNConfig(backbone="refinenet")` needs `act_fn="elu"`, the activation it has always built. A DDPM, NCSN (`ddpm_unet`), Score SDE or Flow Matching config that names another activation now builds it: weights trained under such a config were trained with SiLU, so load them with `act_fn="silu"`. Every registered factory keeps its parameter names, shapes and dtypes (81 compared) (LCD-1166).
+- A layer merged for one of two active adapters keeps applying the other one. It ran the base layer alone, so the second adapter silently stopped contributing (LCD-971).
 
-- **Behaviour change:** `NCSNConfig(backbone="refinnet")` used to build the DDPM U-Net (the model reads `if backbone == "refinenet" ... else`); it is refused with `NCSNConfig: backbone must be one of ('ddpm_unet', 'refinenet'), got 'refinnet'`. The same refusal now covers every other mode field below. No registered factory sets a value outside its set, and each factory keeps its `state_dict` keys, shapes, dtypes and parameter count bit for bit (502 factories compared before and after) (LCD-1165).
+- An adapter added on top of merged adapters starts from the un-merged weights (DoRA norms, PiSSA and OLoRA residuals were computed from the merged sum), and the merge is restored exactly (LCD-975).
 
-- **Behaviour change:** a DDPM-family config whose stem width `resnet_groups` does not divide used to build with a silently changed group count on the first norms; it is now refused at config time, for example `DDPMConfig(base_channels=8, channel_mult=(2, 2), resnet_groups=16)` raises `DDPMConfig: base_channels (8) must be divisible by resnet_groups (16)`. Every registered factory of the three families is unchanged (state_dict keys, shapes and dtypes, parameter counts and a seeded CPU forward hash are identical before and after) (LCD-1157).
+- EVA initialisation works when it redistributes ranks: a changed rank no longer raises "Adapter already exists", rank 0 removes only the EVA adapter and leaves other adapters on the layer, saved rank patterns load again, and an all-zero result is refused (LCD-977, LCD-979, LCD-982).
 
-- `python -m lucid.benchmarks.run_all --suite <name> --save` now merges into `baseline/baseline.json`: it replaces that suite's `<name>/*` entries and keeps every other suite's entries and provenance. `--suite all --save` still writes a fresh file. The file gains a per-suite `suites` stamp (commit, date, machine); the top-level `commit` / `date` / `machine` stay as the most recent save's stamp. A partial save refuses (exit 2, file untouched) when the suite produced no results, produced keys outside `<name>/`, or the existing file is not a baseline (LCD-1159).
+- `lucid.peft`'s PEANuT `gelu_fast` activation cancelled for negative inputs; it now calls the GELU op (LCD-1198).
 
-- **Behaviour change:** results differ at zero, infinite and NaN elements of a complex tensor raised to 0, 1, 2, 3, -1, -2, 0.5 or -0.5 (CPU and Metal); Metal now agrees with the reference there because the powers -1, -2, ±0.5 are `ComplexDiv.h`'s reciprocal/rsqrt/sqrt (LCD-1137). At a pole the derivative of `x ** -1` follows the reciprocal's (`-inf+nanj` at 0 on the CPU, was `nan+nanj`). Finite elements are unchanged to rounding (LCD-1090).
+- Boxes from a half-precision detector are no longer rounded to the model dtype, which moved them by up to about 10 px in bfloat16 for YOLOv3 and YOLOv4 (LCD-1264).
 
-- `check_token_ids` raises `TokenIdRangeError` (a `ValueError`) naming every id it refuses, instead of only the first (LCD-1151).
+- Faster and Mask R-CNN no longer round proposals to bfloat16 before NMS and RoIAlign (LCD-1261).
 
-- **Behaviour change:** the Python-float values of `eps` / `max` / `min` / `tiny` / `smallest_normal` for those three dtypes change in the 3rd-9th significant digit (at most 2.6e-6 relative). Code that compared them to the old rounded literals, or printed them, sees the new exact numbers. Every value still rounds to the same number in its own dtype, so tensor arithmetic that used them is unchanged. `randint`/`random_` bounds checks for floating dtypes now use the exact largest finite value (the `from=... is out of bounds ... least value is ...` message quotes it) (LCD-1156).
+- CvT's last LayerNorm now transfers between a classifier checkpoint and a backbone checkpoint (LCD-1260).
 
-- **Behaviour change:** configs that Rectified Flow or Flow Matching could not build before (GroupNorm raised at construction) are now refused with a `ValueError` naming the width and the group count, from `RectifiedFlowConfig(...)`, `FlowMatchingConfig(...)` and `create_model(..., **overrides)`. Every config that built before still builds, with an identical `state_dict` and forward output (LCD-1147).
+- The model zoo's attention hid padded and future tokens with a finite penalty (-1e4, or -100 in Swin and Mask2Former), so large scores let them change the output. A hidden position now has a weight of exactly zero, in GPT, GPT-2, BERT, RoFormer, T5, Transformer, Swin, MaxViT and Mask2Former (LCD-1251).
 
-- **Behaviour change:** Metal complex64 `sqrt` and `rsqrt` are accurate at finite operands where `|imag| << |real|`: MLX computed the small part as `sqrt((|z| - Re z) / 2)`, which cancels (relative error up to 1.4e-4 on normal samples; now 1.3e-7, as the reference). Metal complex64 `a / b` and `reciprocal` no longer overflow, underflow or lose accuracy when `|b|^2` leaves float32 (operands near 1e+-20 were NaN or off by up to 18%; now within 2e-7 of the reference), because the divisor is scaled by its larger lane before it is squared. A complex quotient by a real-valued divisor `n + 0j` is `a * (1 / n)`, as in the reference, so it can differ from `a / n` by one ulp. Finite quotient and reciprocal results are otherwise unchanged to rounding, and a 16M-element complex64 quotient, reciprocal, sqrt and rsqrt run within 2% of the MLX primitive they replace. `cumprod` of a complex64 Metal tensor with an infinite lane stays NaN where the reference gives `inf+nanj` (still a strict expected failure). (LCD-1137).
+- `generate(cache_implementation="static")` no longer raises, and `"compiled"` no longer returns other tokens, under prompt tuning, P-tuning, prefix tuning and multitask prompt tuning, for causal and T5 models. The caches and the position limit count the rows the adapter adds; `max_cache_len` still counts the sequence only (LCD-1253).
 
-- **Behaviour change:** `GPT2Config.bos_token_id` and `eos_token_id` are now range-checked against `vocab_size` like every other text config, so `GPT2Config(vocab_size=32)` (and `create_model("gpt2_small_lm", vocab_size=32)`) raises `ValueError: GPT2Config: bos_token_id must be a token id in [0, 32), got 50256` where it built a model whose ids pointed past its table. The default stays the published `<|endoftext|>` row, 50256, and does not follow `vocab_size`: a config with a smaller vocabulary passes ids inside it, or `None` (`create_model("gpt2_small_lm", vocab_size=32, bos_token_id=None, eos_token_id=None)`). This removes the one named exemption LCD-1132 left (`unchecked_token_ids` stays on `LanguageModelConfig` as an empty mechanism, and the sweep test asserts no config uses it). The 50-odd tests, doctests and benchmark configs that shrink the vocabulary now name their ids; `resize_token_embeddings` of a default GPT-2 below 50257 rows is refused the same way and leaves the model untouched (LCD-1146).
+- Prompt tuning and P-tuning read the model's current token table after `set_input_embeddings` or `resize_token_embeddings`, and so does the gradient-checkpointing hook (LCD-1256).
 
-- **Behaviour change:** complex `acosh` on the CPU now answers instead of raising `sqrt: dtype not supported`. Its composite (`log(x + sqrt(x*x - 1))`) lands on the other sheet for `Re z < 0`; LCD-1149 routes the CPU through the principal value, and the two land together. (LCD-1136).
+- `resize_token_embeddings` and `set_input_embeddings` resize an output head that has LoRA adapters or is held in `modules_to_save`, with every saved copy, and keep a tie (LCD-1255).
 
-- **Behaviour change:** results of complex `asinh` / `acosh` / `atanh` on the CPU (and `complex128`) change for `Re z < 0`, for large negative `Re z`, on the cuts and at `atanh(±1±0j)` (now `±inf ± 0j` instead of NaN); `asinh(nan ± i·inf)` takes the sign of its infinite real part from the imaginary part, as the reference does, on Metal as well (LCD-1149).
+- A float16 or bfloat16 flow model is integrated in float32. With 512 bfloat16 Euler steps the state of Flow Matching, Rectified Flow and Neural ODE did not move (LCD-1262).
 
-- **Behaviour change:** a config that carries a value outside its class is now a `ValueError` where it used to build (for example `nan` or `inf` in a threshold or epsilon, a negative `layer_norm_eps`, `mlp_ratio=0`, `iou_thresh=1.5`, `focal_prior_prob=1.0`, a `pad_token_id`, `bos_token_id` or `eos_token_id` that is not a row of the embedding table). `check_positive` and `check_non_negative` also refuse `inf` for every caller. Negative `pad_token_id` stays legal for BERT and RoFormer, whose embedding takes it as `padding_idx` counting from the end; `GPT2Config.bos_token_id` / `eos_token_id` were the one named exemption until LCD-1146 range-checked them too. `TransformerConfig` ids index the decoder vocabulary. CLIP's `logit_scale_init` is the temperature and must be positive. `NICEConfig.sample_size` is still derived from `input_dim` (`(1, input_dim)`) and is still a constructor parameter, as in the last release: leaving it out or passing exactly the derived value works, any other value is a `ValueError` (it used to be overwritten without a word), and `dataclasses.replace(cfg, input_dim=n)` / `create_model("nice_mnist", input_dim=n)` re-derive it. `ModelConfig.from_dict` skips derived (`init=False`) fields. `FlowMatchingConfig` refuses a `resnet_groups` that does not divide every stage width. (LCD-1132.) All 502 registered presets still construct and every layer-summary tree is identical to main's.
+- `ScoreSDEForImageGeneration.log_likelihood` no longer adds gradients to the model's parameters, and works under `no_grad` (LCD-1262).
 
-- **Behaviour change:** `2.5 / a` (and `(1+2j) / a`, `lucid.div(2.5, a)`, `lucid.divide(2.5, a)`, `lucid.true_divide(2.5, a)`) for a complex tensor `a` is `a.reciprocal() * number`, so at a zero divisor it is `nan+nanj`, not `inf+nanj`; `lucid.reciprocal` of a complex CPU tensor now works instead of raising. On the CPU stream a complex product or quotient with an infinite or NaN lane now gives NaN where it gave an infinity (`(inf+infj) * (inf+nanj)` is `nan+nanj`, was `inf+infj`; `(inf+infj) / (0+1j)` is `nan+nanj`, was `inf-infj`), and a complex `cumprod` starts from `1 * x`, so `cumprod([inf+0j])` is `inf+nanj`, as in the reference. Finite operands are unchanged to rounding. The element-wise loops now vectorise, since the libc++ operator's NaN test and recovery branch are gone (LCD-1091).
+- Detection in float16 and bfloat16 (`.half()` and autocast): box areas, IoU, encoding, anchors and FPN levels are computed in float32, so a large box no longer gives NaN IoU, a surviving NMS duplicate, or a wrong anchor, proposal or level. YOLOv2 and MaskFormer losses are no longer infinite or NaN (LCD-1258).
 
-- **Behaviour change:** a tensor that requires grad and has been written in place by a graph-less source (`copy_` / `fill_` / `zero_` of a constant, the in-place comparison and logical ops) stays a non-leaf tensor with `requires_grad=True` and a `grad_fn`; before, it became a leaf with `requires_grad=False` and a later `backward()` through it raised. `Tensor.fill_`, `Tensor.index_fill_` and `index_fill` raise `RuntimeError` for a value tensor with more than zero dimensions (a one-element 1-d tensor used to be accepted by `fill_`). The engine's `TensorImpl.assign_from` binding raises for a graph-less source written into a tracked tensor (the Python writers never reach that case) (LCD-1130).
+- Areas of int8 and int16 boxes no longer overflow (LCD-1258).
 
-- **Behaviour change:** `F.max_pool1d(..., return_indices=True)` (and `F.max_pool1d_with_indices`, `nn.MaxPool1d(return_indices=True)`) with an integer input now answers where it raised `NotImplementedError` (LCD-1066).
+- `from_pretrained` loads the backbone's weights when a task checkpoint goes into its backbone or a backbone checkpoint into a task model. With `strict=False` it used to load nothing and say nothing (LCD-1247).
 
-- **Behaviour change:** `F.grid_sample` with a complex `input` or `grid`, and `F.affine_grid` with a complex `theta`, now raise instead of answering a real-valued result built from the real part (LCD-1066).
+- `eos_token_id` takes a list, tuple, set or 1-D integer tensor in `generate` and in the text configs, and a row stops at any of them. A list used to be ignored, so generation never stopped (LCD-1250).
 
-- **Behaviour change:** `lucid.histogram` / `lucid.histogramdd` with a float16 or bfloat16 input, `lucid.quantile` / `lucid.nanquantile` with a complex or half input, and `q` outside `[0, 1]` now raise where they answered; `lucid.histogramdd` returns its input's dtype and device (LCD-1066).
+- `static` and `compiled` caches accept every length `dynamic` does, and the Transformer refuses a cache longer than its position table (LCD-1252).
 
-- **Behaviour change:** where an op reads an integer argument, a Python `bool`, a float and a string raise `TypeError`, as the reference does. Before, `unsqueeze(True)`, `transpose(x, True, 0)`, `topk(x, True)`, `Tensor.size(True)`, `cross_entropy(..., ignore_index=True)` and `nn.init.dirac_(groups=True)` read the bool as 1, and `sum_to_size(1.5, 3)` dropped the float. `linspace`/`logspace` `steps` no longer accept a one-element 1-D tensor, a 0-d NumPy array or an `__index__` object. A size beyond int64 in `zeros`, `ones`, `empty`, `full`, `rand` and the other size-list factories is a `TypeError` (was `ValueError` after LCD-1122). A `bool` tensor as an integer is a `TypeError` for a plain parameter and `InvalidArgument` for a size/index one (LCD-1128).
-- `linalg.lu_factor`, `lu_factor_ex`, `lu` and `lu_solve` take `complex64` and `complex128`, forward and backward, on the CPU (Accelerate `?getrf`/`?getrs`) and on Metal (the linalg MLX-on-CPU carve-out, `complex64` only). The gradients use the conjugate transpose, as the reference does. `ldl_factor`, `ldl_factor_ex` and `ldl_solve` take complex for `hermitian=False` (`?sytrf`, `A = L D Lᵀ`); `hermitian=True` on a complex matrix raises `NotImplementedError` naming the missing `?hetrf` (tracked in LCD-1131), and a complex `ldl_factor` result has no derivative, as in the reference (LCD-1098).
-- **Behaviour change:** configs that used to construct now raise `ValueError`: `-1` was accepted in 96 integer fields across 30 configs and `0` in 181 fields across 45 (BERT, GPT, GPT-2, RoFormer, Transformer, T5, DiT, MeanFlow, TVM, DDPM, NCSN, ScoreSDE, Flow Matching, Rectified Flow, RealNVP, EfficientDet, EfficientFormer, FCN, InceptionNeXt, PVT, YOLOv3/v4 strides and anchors, Faster/Mask R-CNN, Mask2Former, …); dropout-family rates outside `[0, 1)` (including `1.0` and `NaN`) in about 35 vision configs plus the text and generative ones; a Mask2Former Swin width its head count does not divide. Zero stays legal where it means "none" (a zero-depth stage, `num_encoder_layers=0`, `phi=0`), and all 502 registered default configs construct. Internal: `check_patch_grid` takes the config class name first, and `validate_fpn_rcnn_config` loses its unused `fpn_levels=` (LCD-1129).
-- **Behaviour change:** where these ops read an integer argument, a Python `bool`, a float, a floating tensor and a tensor with several elements raise `TypeError`, and a one-element `bool` tensor raises `InvalidArgument`, as the reference does. Before, some were accepted: `bincount(minlength=True)` returned a result, `histogram2d`/`histogramdd(bins=)` misread a float or tensor, the pooling and convolution arguments passed a `bool` or float to the engine, and `linalg.matrix_power(x, True)` returned a result. An integer outside the 64-bit range is a `ValueError` (was a binding `TypeError`). `multinomial` range errors are `InvalidArgument` (still a `ValueError`) (LCD-1122).
-- **Behaviour change:** a count, bound or size argument of the tensor and random factories (`zeros`, `full`, `eye`, `linspace`, `randperm`, `randint`, …) that is a Python bool, a bool tensor or a float tensor now raises (`TypeError`, or `InvalidArgument` for a bool tensor), as the reference does. Before, `zeros(True)` built shape `(1,)` and `zeros(lucid.tensor(3.0))` shape `(3,)` (LCD-1064).
-- **Behaviour change:** the R-CNN, DETR-family, CLIP, ScoreSDE, Stable Diffusion and DIAMOND configs now raise `ValueError` at construction for a negative count, a zero width or attention heads that do not divide the model width; before, such a config was accepted and failed later in the model or built a degenerate one (LCD-1118).
-- one spelling for which grads backward wants (LCD-839)
-- import the LU helpers from their module; type the QR tail (LCD-940)
-- attest asks the stamp why an engine is unfit (LCD-881)
-- _delta imports the adapter dtype from its owner (LCD-823)
-- lift AdaLoRA's importance and budget curve (LCD-828)
-- remove the pending-tuner stand-in machinery (LCD-828)
-- Uni-LoRA's index helpers are private (LCD-958)
-- stackability is declared per class, not inherited
-- type the api-data object loader without Any (LCD-969)
-- share the adapter load flows between wrappers (LCD-966)
-- drop the api-data builder's worker pool (LCD-970)
-- get_peft_config is a call to from_peft_type (LCD-968)
-- one owner for shared-table training (LCD-961)
-- SHiRA, Super-Tuning, TinyLoRA use buffer_keys (LCD-967)
-- seed _svd_lowrank with its own generator (LCD-967)
-- one owner for refusing a trace (LCD-986)
-- drop dead NameError arms from STRING reads (LCD-989)
-- sort folds via axis_bands, nil-idx guard (LCD-1002)
-- bool guard tests the impl type, not isinstance (LCD-1013)
-- split bool refusal by owner, add composites (LCD-1020)
-- drop the duplicate concat binding
-- key the dtype refusals by (op, role) and cover integers
-- an integer (or bool) tensor is now refused, with the reference's error class, by every op the reference refuses it for, instead of being promoted to float32 (LCD-1026). Message: `<op> does not accept int32 — cast to a floating dtype, e.g. x.float()`. This covers:
-  - reductions: `mean`, `var`, `std`, `nanmean`, `std_mean`, `var_mean`, `quantile`, `nanquantile`;
-  - the softmax family and activations: silu, gelu, elu, selu, celu, leaky_relu, mish, softplus, hardswish, hardsigmoid, rrelu, prelu, glu, hardshrink, softshrink, gumbel_softmax;
-  - norms: layer, group, batch, instance, rms; `local_response_norm` still answers int64;
-  - pools: `max_pool1d`, adaptive pools, `avg_pool*` at int8–32, `max_unpool*`;
-  - `unfold` / `fold`, `interpolate` / `upsample*`, `grid_sample`, `affine_grid` (`ValueError`), and the integer table of `embedding_bag`;
-  - dropout while training with p > 0;
-  - `multinomial`, `poisson`, `bernoulli`, `histogram` / `histogramdd`, `frexp`, `polar`, `special.gammainc` / `gammaincc` (an integer pair), `nn.init.orthogonal_` / `sparse_`, `Tensor.cauchy_` / `exponential_`;
-  - linalg: `det`, `inv`, `solve`, `cholesky`, `qr`, `svd`, `eig`, `pinv`, `vecdot`, `matrix_exp`, `ldl_solve`, and the rest.
-  Related changes:
-  - `one_hot` takes int64 only.
-  - `masked_select` takes a bool mask only.
-  - The `attn_mask` of `scaled_dot_product_attention` may not be an integer.
-  - An integer loss operand was a `TypeError`. It is now `NotImplementedError` for kernel losses and `DtypeMismatch` for the rest. `except TypeError` no longer catches the `NotImplementedError` cases.
-  - `utils.transforms` resamplers keep an integer label mask in its own dtype. Labels below 2**24 are exact.
-  - Mixup and CutMix accept int8–32 labels.
-  - The engine's duplicate `concat` binding is gone. ABI 59.
-- name ShapelessFused in AxisIndex, drop the alias
-- column_stack lifts a 0-d or 1-D input in one pass
-- Tensor.dot, lucid.linalg.dot and lucid.vdot refuse operands that are not 1-D with ShapeMismatch ("1D tensors expected, but got 2D and 2D tensors"), as the reference does. A pair of 2-D tensors used to be answered as a matrix product; use matmul or mm for that (LCD-1061).
-- outer, ger and addr refuse a vector that is not 1-D with ShapeMismatch ("Expected 1-D argument vec1, but got 2-D"), and addr refuses an accumulator of more than 2 dimensions. Before, they raised a LucidError or broadcast to a result of the wrong rank (LCD-1061).
-- block_diag ranks its operands as given, as the reference does: a 0-d int16 beside an int8 vector now answers int8, not int16 (LCD-1060).
-- drop the unused mlx compile include (LCD-1072)
-- build the input dtype cast through fresh (LCD-1072)
-- `max` / `min` tell the tensor-second-argument form apart from the `dim` overloads by type, as the reference does. These raise TypeError:
-  - `other` combined with `dim` or `keepdim`;
-  - a `dim=` tensor other than a 0-d integer one;
-  - any tensor as `keepdim`;
-  - an `other=` that is not a tensor;
-  - a number as `input` (this was an AttributeError) (LCD-1073).
-- A lone tensor in the second position of `max` / `min`, including a 0-d integer tensor, is now the `other` operand. A 0-d integer tensor there used to be an axis through `__index__`. It is still an axis as `dim=`, or in the second place when `keepdim` follows: `max(x, dim=tensor(0))`, `max(x, tensor(0), True)` (LCD-1073).
-- `binary_cross_entropy_with_logits` returns the target's dtype, as the reference does: a float32 input with a float16 target gives float16 (was float32) (LCD-1074).
-- `binary_cross_entropy` and `nn.BCELoss` refuse a floating target of another dtype than the input (`DtypeMismatch`), as the reference does. Inside autocast the policy table owns the dtypes, and a mixed pair is still accepted (LCD-1074).
-- A complex `alpha`, `beta`, `value` or `weight` on a tensor that cannot hold it now raises, instead of silently dropping its imaginary part (LCD-1076).
-  - `add`, `sub`, `rsub`, `subtract` and their method and in-place forms raise by type, `0j` included: `RuntimeError: For non-complex input tensors, argument alpha must not be a complex number.` for a floating result, and `...integral input tensors... must not be a floating point number.` for a bool or integer result.
-  - `addmm`, `addmv`, `addbmm`, `baddbmm`, `addr`, `addcmul`, `addcdiv`, `lerp` and `index_add` read a scalar with no imaginary part as its real part. A scalar with one raises `RuntimeError: value cannot be converted to type <T> without overflow`.
-- `addcmul` and `addcdiv` with a complex `value` that has no imaginary part keep a real tensor real; they used to promote the result to complex (LCD-1076).
-- `rsub` scales through the same `alpha` rule as `sub`: a float, complex or bool `alpha` on an integer tensor is refused as `sub` refuses it, where it used to be promoted or accepted. Its default `alpha` is `1`, not `1.0` (LCD-1076).
-- every engine forward checks that its result's storage holds its shape's bytes before handing it back; a short result is an error rather than a silent out-of-bounds read. Engine shape messages now spell a shape as `[2, 3]` (LCD-1072).
-- **Behaviour change:** `linalg.solve_triangular`, `linalg.lu_solve` and `linalg.ldl_solve` need a right-hand side `B` of at least two dimensions, as the reference does. A 1-D (or 0-d) `B` was solved as a vector and now raises: `ShapeMismatch` (a `RuntimeError` and a `ValueError`) reading `linalg.solve_triangular: The input tensor B must have at least 2 dimensions.` (`lu_solve` alike; `ldl_solve` raises the reference's `IndexError`). To migrate, pass one column: `lu_solve(LU, pivots, b.unsqueeze(-1))`, then `.squeeze(-1)` the answer. `linalg.solve`, `solve_ex` and `lstsq` still read a vector `B` (LCD-1083).
-- `reset_classifier(n)` raises `ValueError` for `n < 1`; it used to build a zero-width head (LCD-1106).
-- **Behaviour change:** a negative block count (`depth`, `depths`, encoder/decoder layer counts, `block_config`, …) or an unknown CSPNet `stem_pool`/`block_type` raises `ValueError` when the config is constructed; before, it built a model with an empty stack or the other layout (LCD-1113).
-- **Behaviour change:** ViT, I-JEPA and CLIP raise `ValueError` for an image whose side is not exactly `image_size`; before, a side up to `patch_size - 1` larger was silently cropped (LCD-1107).
-- **Behaviour change:** `lerp` on Metal answers as the reference's CPU kernel does, not its `mps` one, which uses the single formula for every weight; one op now gives the same answer on both devices. A tensor-valued weight costs eight elementwise ops instead of four (1M float32 on CPU: 0.56 ms to 1.6 ms); a Python-number weight is as fast or faster (1024 float32 on CPU: 12 µs to 9 µs) (LCD-1101).
-- **Behaviour change:** `num_classes` and `in_channels` must be at least 1 on every vision, detection and segmentation config. Before, `num_classes=0` built a zero-width head and a negative value raised an engine `InvalidArgument`. EfficientNet, MobileNet, UNet, AttentionUNet, VGG and others also refuse non-positive widths, including a `width_mult` or `depth_mult` of 0, which used to be silently floored. `MobileNetV3Config.variant`, `UNetConfig.dim` and `block`, `AttentionUNetConfig.spatial_dims`, `SENetConfig.block_type` and `SKNetConfig.block_type` and `FCNConfig.backbone` refuse an unknown value. Before, an unknown value silently selected the other layout (LCD-1109).
+- T5 and Transformer `generate` refuse a source that is not 2-D integer ids, an empty source and a mask of the wrong shape by name (LCD-1252).
 
-- Half-precision `addmm`, `addbmm` and `baddbmm` multiply in float32, so a half GEMM becomes a float32 GEMM. That costs more memory and lower Metal throughput, and buys the reference's single rounding. `addbmm` rounds once, where the reference's CPU kernel rounds after each batch: 1-2 half ulp apart (LCD-1087).
+- A saved `yolo_v3_tiny` loads through `AutoModelForObjectDetection` (LCD-1246).
 
-- `polar`, `cdist`, `grid_sample`, `linalg.cross`, `heaviside` and `complex` refuse two tensor operands of different dtypes, as the reference does. This holds for any shapes, including a 0-d operand beside a vector. They raise `DtypeMismatch` (a `RuntimeError` and a `TypeError`) reading `<op>: expected <a> and <b> to have the same dtype, but found float32 and float16`. Before, `polar(float32, float16)`, `heaviside` of two dtypes, `complex(float32, float16)` and `complex(int, float)` were answered, and `grid_sample` raised a plain `TypeError`. One owner now holds the rule: `lucid._ops._bool_refusal.PAIRS` with `refuse_unlike`. Dtype names in these messages drop the `lucid.` prefix (LCD-1075).
-- `linalg.vecdot` (a 0-d operand beside a vector included), `linalg.solve` and `linalg.householder_product` take the same pair rule from the same owner: two dtypes raise `DtypeMismatch`. Before, `vecdot(x_float16, 0-d float32)` answered in float16. `householder_product` checks its shapes before the dtypes, as the reference does, and judges the pair after the autocast cast. So a float32 input beside a float16 tau is accepted under CPU autocast and answers float32. `vecdot` moves to `lucid/linalg/_vecdot.py` and is re-exported from `lucid.linalg` (LCD-1075).
-- `take_along_dim(x, indices, dim)` and `take` read int64 positions only, as the reference does; a bool, int8, int16 or int32 index raises `DtypeMismatch`. `gather` reads int32 or int64. A bool, int8 or int16 index raises `DtypeMismatch`, and so does a flat `take_along_dim(x, indices)` with one. `gather` answers an index with no element whatever its dtype, as the reference does (LCD-1075).
-- `ldexp(input, other)` refuses a bool `other` beside a real floating `input` with `NotImplementedError`, as the reference does. An integer, bool or complex `input` still answers (LCD-1075).
-- **Behaviour change:** a scale factor that is a tensor with a dimension, a tensor that requires grad, or a value that is not a number (a str, None or a list) raises `TypeError: <op>(): argument '<name>' must be Number, not <type>`, as the reference does. Before, such values were accepted or gave `expected Tensor or Number`. To migrate a learnable 0-d scale, multiply by it explicitly (`x + alpha * y`) (LCD-1088).
-- **Behaviour change:** `linalg.householder_product` (batched, fewer reflectors, or zero reflectors), `linalg.inv` (empty square integral/bool matrix), and `linalg.cross` (bool pair) now refuse bool/integral operands rather than computing a result, matching the reference; `linalg.solve`, `linalg.inv`, `linalg.pinv(..., hermitian=True)`, `linalg.matrix_rank(..., hermitian=True)`, and `linalg.lstsq(..., rcond=...)` match the reference's refusal class (`DtypeMismatch` vs `NotImplementedError`) and check order (LCD-1105).
-- **Behaviour change:** `TransformerModel.get_output_embeddings()` returns `None`, as every trunk does, instead of the target-side embedding table; the table is `tgt_tok_emb`. The method is now `PretrainedModel.get_output_embeddings`, which names the output head (LCD-1111).
-- **Behaviour change:** `lucid.peft` now sees BERT's and RoFormer's masked-LM decoder as the output head, so `target_modules="all-linear"` leaves an untied one unadapted, as it already did for `lm_head` (LCD-1111).
-- `is_model` takes `name: object` (it answers `False` for anything that is not a registered name); a `pathlib.Path` given to `from_pretrained` now reaches the directory branch (LCD-1111).
-- **Behaviour change:** Swin's patch-embedding stem zero-pads right and bottom when height or width is not a multiple of `patch_size`, matching the `transformers` reference instead of silently dropping border pixels; inputs already on the patch grid are bit-identical (LCD-1115).
-- JEPA and CLIP configs use the shared range checks
-- The backward of `linalg.eig` and `eigvals` forms its complex products with one `matmul` each instead of four real products. The whole backward is 6–22% faster on the CPU (n = 2: 332 → 258 µs, n = 64: 1833 → 1725 µs) and 5–12% on Metal (LCD-1079).
-- The gamma-family `kl_divergence` rules live in a module of their own, `lucid/distributions/_stirling_kl.py`. (LCD-1194)
-- The engine no longer binds `transpose`, nor `compile_fused_training_step`, `OptimizerSpec`, `OptimizerKind`, `use_manual_vjp`, `use_manual_vjp_require` and `use_manual_vjp_debug` under `compile`. Nothing in Lucid called them, and the Python API is unchanged. (LCD-1189)
-- rename the mean_flow folder to meanflow
+- FCN, U-Net and Attention U-Net with `num_classes=1` train on binary masks. The loss was always zero (LCD-1241).
+
+- YOLOv4 training assigns each object to its best of all nine priors and to every other prior of shape IoU above 0.213, weighs the box term by 0.07, and uses darknet's box gradients clipped at 5. The loss no longer turns into `nan` with float16 heads at large logits, or into `inf` on a large float16 batch (LCD-1235).
+
+- Faster and Mask R-CNN sample the same number of regions from an image without objects as from one with objects. Such an image used to send all its proposals to the loss (LCD-1238).
+
+- R-CNN computes its classifier loss on 32 positive and 96 background proposals per image (new `batch_size_per_image`, `positive_fraction`) instead of on every proposal (LCD-1238).
+
+- EfficientDet training gives every object its best anchor, also when that anchor already matched another object (LCD-1239).
+
+- BERT, RoFormer and Transformer token classifiers with `num_labels=1` train by mean squared error over the tokens that are not ignored. The loss was always zero (LCD-1236).
+
+- VAE and VQ-VAE with `recon_loss="bce"` now compute the cross-entropy from logits. A confidently wrong pixel gets its gradient, and float16 no longer gives NaN (LCD-1225).
+
+- The `ModelOutput.to_tuple` and Dreamer docstring examples now run correctly; the Dreamer ones clear gradients before `backward` (LCD-1224, LCD-1226).
+
+- Declared parameter counts of the CSPNet, CoAtNet and EfficientFormer backbone factories now count the model without the classifier head, and the DreamerV3 docs say that its sizes are the paper's rounded names (LCD-884).
+
+- `reset_classifier(n)` on zoo classifiers keeps the old head's dtype and device, updates `config.num_classes`, resizes the auxiliary heads of GoogLeNet and Inception v3, and now works for SENet, I-JEPA, V-JEPA, V-JEPA 2 and InceptionNeXt (LCD-1106).
+
+- The patch-size messages of DiT, MeanFlow, TVM and Drifting say when a latent size is not a multiple of the patch (LCD-1107).
+
+- `create_model` and `list_models` raise `TypeError` for a non-string name, task or family, `is_model` answers `False`, a `pathlib.Path` works in `from_pretrained`, and `ModelOutput` no longer reports dict methods such as `"keys"` as entries (LCD-1111).
+
+- `set_input_embeddings` updates `config.vocab_size`, so a saved copy loads back (LCD-1111).
+
+- `generate` on an empty batch runs to the length cap with or without an EOS id (LCD-1111).
+
+- Loading a checkpoint into the wrong class or size gives a short error that counts the mismatches and names the class it was saved from, instead of hundreds of lines (LCD-1111).
+
+- `resize_token_embeddings` pads the row named by the config's pad id, including a negative id or a moved `pad_token_id` (LCD-1158).
+
+- GPT and GPT-2 classifiers with `pad_token_id` and no attention mask pool the last non-pad token, not the last position. (LCD-1204)
+
+- float16 no longer returns NaN or inf from `nn.VectorQuantizer` perplexity, the discretized Gaussian likelihood, DIAMOND reward sampling, the diffusion flow path at t=1, and YOLOv4 CIoU. (LCD-1205)
+
+- Fast R-CNN and Mask R-CNN train through an image with no objects. (LCD-1202)
+
+- Attention U-Net 3-D accepts an odd side on every axis; its decoder padded height and width only (LCD-1206).
+
+- A zoo model given an image size it cannot take raises a `ValueError` that names the model, the size and what it accepts, instead of failing inside a convolution, a pooling layer or a concatenation. This covers the CNN classifiers with a smallest side, U-Net and Attention U-Net, YOLO v1 to v3-tiny, Fast R-CNN, the diffusion and flow U-Nets, NCSN, Stable Diffusion, VQ-VAE, Dreamer v1 to v3, PlaNet and DIAMOND. Sizes that worked still work (LCD-1206).
+
+- Score SDE `generate(steps=0)` ran the default number of steps. A `steps` below 1 now raises `ValueError`, as DiT, MeanFlow and TVM do. (LCD-1219)
+
+- Per-class suppression of detections keeps classes apart when a box has negative coordinates; before, such a box could remove one of another class. (LCD-1219)
+
+- `from_pretrained`, the `AutoModelFor*` classes, `AutoConfig` and `ModelConfig.load` read a folder downloaded from the `lucid-dl` hub. Its nested `config.json` used to be ignored, and a model of default size was built. A folder whose config disagrees with its checkpoint warns once, and is refused if a weight would have another size (LCD-1243).
+
+- `save_pretrained` into a folder that holds the other weight format removes that file, so the earlier weights no longer load in place of the new ones. A failed save keeps the old model whole or installs the new weights, and symbolic links and file permissions are kept (LCD-1245).
+
+- `Episode` can be copied, `_replace`d and built with `_make` again on Python 3.14.0 and 3.14.1. `len(episode)` is now the field count; use `num_steps` for the number of steps (LCD-869).
+
+- Importing a `lucid.benchmarks` script no longer puts the `lucid/` directory on `sys.path`, where `import einops` found `lucid.einops` (LCD-931).
+
+- `inspect.signature` works on `lucid.from_numpy` and the NumPy conversion protocol; it raised `NameError` without NumPy imported (LCD-987, LCD-989).
+
+- The vision transforms work on bool masks and integer label masks again after those dtypes were refused by `interpolate` and `grid_sample`; labels keep their dtype (exact below 2**24). Mixup and CutMix accept int8 to int32 labels (LCD-1020).
+
+- `lucid.benchmarks` now forces Metal results before stopping the clock, so Metal training-step timings no longer measure the forward pass alone or unevaluated graphs (LCD-1148, LCD-1154).
+
+- `import lucid.diffeq` no longer changes the calling thread's `decimal` precision (LCD-1156).
+
+- `help()` shows the documentation of every public function and `Tensor` method. 171 functions, `sum` among them, and 120 methods had an empty `__doc__` at run time. Runtime text and type stubs are now one text. Several statements in it were wrong and are corrected: `repeat` repeats elements, `kthvalue` returns values and indices, and many examples showed output that did not match (LCD-1187).
+
+- Type stubs: `mypy --strict` accepts complex scalar arguments where the call runs on complex tensors (`lucid.rsub` excepted), and stubs show each parameter's real default instead of `...` (LCD-1081, LCD-1193).
+
+- Empty tensors no longer crash or trigger undefined behaviour inside the CPU engine (empty views, empty LSTM batches, empty complex inputs, dropout on empty dimensions, `pad`, `repeat`, `stack`, `eye`, `sdpa` and more) (LCD-1047, LCD-1119, LCD-1126).
+
+- The engine now checks that each result's storage matches its shape, so a short result is an error instead of an out-of-bounds read. Shape messages spell shapes as `[2, 3]` (LCD-1072).
+
+### Performance
+
+- compiled `sort`, `argsort`, `topk`, `unbind`, `unfold`, `detach`, `contiguous`, `nan_to_num` and `normalize` on tensors of rank 5 or more run at the speed of their rank-4 forms, 25 to 2700 ms down to 0.3 to 2 ms on an M4 Max (LCD-920).
+
+- Moving or copying tensors uses far less memory and fewer host copies: a CPU to Metal move no longer snapshots the source (8 new 8.4 MB tensors grew the process 4.45x their size before), Metal tensors no longer hold a CPU buffer for life, `copy_` from a non-contiguous view packs directly into the destination (a 64 MiB copy peaks 0.11 MB higher instead of 64.16 MB), and pickling a Metal tensor makes one host copy instead of two (LCD-1012, LCD-1016).
+
+- `lucid.where` over tensors of one dtype costs about 2 us a call instead of 9 on small CPU inputs (LCD-1228).
+
+- CPU `cdist` and p-norms are faster: the range scaling is skipped when values are in range, leading-axis norms sweep by rows, and `p = 1/2` has a fast path (LCD-952, LCD-1003, LCD-1009).
+
+- Real `log1p` runs on native vector kernels (LCD-1034).
+
+- CPU reductions (`sum`, `mean`, `prod`, `amax`, `amin`, `var`, `argmax`, `argmin`, integer ones included) run on every core. `argmax(dim=0)` of a 4096x4096 tensor takes 0.48 ms on an M4 Max instead of 70 ms. Very long rows differ from before by a few ulp (LCD-1142).
+
+- `lucid.erfc` runs as one native kernel per device instead of about 35 engine operations; the last bits of a result can change (LCD-1209).
+
+- Half-precision attention training now takes float32's time and temporary memory in the backward (at sequence length 4096 and head width 64: 843 to 1686 MB) (LCD-1257).
+
+- CPU max and average pool backwards run in parallel, and the max pool forward picks the winner of a small window without branching. Values, indices and gradients are bit-identical to before. On an M4 Max, forward plus backward goes from 7.6 to 1.5 ms for a 3x3 average pool and from 3.8 to 1.9 ms for a 3x3 max pool (LCD-1183).
+
+- `max_pool{1,2,3}d` with a dilation or `return_indices=True` runs in one engine kernel instead of a composite of windows. On an M4 Max the forward of a dilated 2-D pool goes from 36.7 to 0.37 ms on Metal and from 35.6 to 1.4 ms on the CPU; with indices the CPU goes from 55.6 to 3.1 ms (LCD-1164).
+
+- CPU max and average pooling use one parallel kernel each for 1, 2 and 3 spatial dimensions: 23.5 to 3.0 ms and 7.4 to 0.63 ms forward for a 3x3 window. `drop_block_mask` finds its blocks with a separable running maximum, so its cost no longer grows with the block area (LCD-1164).
+
+- CPU `F.normalize` over one `dim` and Global Response Normalization run forward and backward in parallel. On an M4 Max, `F.normalize` of a 64x256x28x28 input takes 0.79 ms instead of 15.4 (backward 2.7 instead of 17.9). Results can differ from before by rounding (LCD-1153).
+
+- CPU BatchNorm and GroupNorm run in parallel. Backward is 5 to 7x faster (`[32, 64, 56, 56]` float32: 7.8 to 1.15 ms on an M1 Pro), and the eval, BatchNorm training and GroupNorm forward paths are much faster. Results do not depend on the core count; float32 differs by a few ulp (LCD-1140, LCD-1145).
+
+- Metal convolution weight gradients and overlapping max / average pool backward are much faster: a ResNet-18 training step (batch 16, 224 px, SGD) on an M4 Max went from 68.0 to 49.6 ms (LCD-1141).
+
+- Metal max and average pooling forward is one kernel per op: the ResNet-18 stem max pool went from 11.0 to 0.52 ms and a ResNet-18 batch-16 training step from 50.1 to 39.0 ms on an M4 Max (LCD-1161).
+
+- `linalg.lstsq` solves full-rank matrices by QR instead of two SVDs; it was 4 to 17x slower than the reference (LCD-941).
+
+- `lgamma` and `digamma` are cheaper and `lgamma` is exact at its zeros.
+
+- The backward of `linalg.eig` and `eigvals` is 6 to 22% faster on the CPU and 5 to 12% faster on Metal (LCD-1079).
+
+- `kl_divergence` of Beta, Dirichlet (up to 64 components) and Gamma on Metal, in float32, runs one native kernel per call that evaluates only each element's own form; forward + backward of 1e5 elements is 0.4-0.8x the time of the closed form used before the accuracy fixes (it was 2.2-3.9x). `lucid.compile`, `create_graph` backwards and more than 64 components keep the plain-op form (LCD-1050).
+
+- `kl_divergence` of `Beta`, `Dirichlet` and `Gamma` on the CPU (eager, float32 and float64) runs in engine kernels that compute only each element's own branch. It had become 1.7x to 4.7x slower when the KL was made accurate (LCD-1051); forward plus backward is now 0.1x to 0.5x of the time it took before that change (1e5 elements, M-series laptop). Values and gradients are those of the plain-op form, which `lucid.compile`, Metal, `create_graph` backward and parameters outside 1e-12..1e12 (Dirichlet, Beta) or 1e-18..1e18 (Gamma), including zero, infinite, NaN and negative ones, still use (LCD-1050).
+
+- Gamma-family densities are cheaper to evaluate (LCD-1050).
+
+- Compiled Metal programs no longer slow down badly on tensors of rank 5 or more. Reductions, elementwise ops, permute, softmax, matmul, attention, norms, 3-D pooling, sorting, indexing, `repeat` / `tile` and graph outputs now run at rank 4 or lower (examples from the measurements: a compiled `x * w` of 136 ms, 50x eager; a compiled sort of 140 ms against 1.3 ms eager) (LCD-914, LCD-921, LCD-923 to LCD-928, LCD-995, LCD-997, LCD-1014).
+
+- `roi_align` (Fast, Faster and Mask R-CNN) is one autograd node: 200 boxes on 256 channels peak at 0.22 GB instead of 3.25 GB on the CPU, and forward plus backward is 1.45x as fast on Metal (M4 Max) (LCD-1203).
+
+- Mask R-CNN training runs the mask head on positive RoIs only; a 64x64 training step peaks at 0.24 GB instead of about 6 GB. With `targets`, background rows of `pred_masks` are now zero (LCD-1203).
 
 ---
 
