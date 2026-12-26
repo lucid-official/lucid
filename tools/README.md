@@ -56,7 +56,7 @@ with `gap` is enforced only partly.
   it claims, which the controls and `tools/test_rules.py` answer.
 - A CI level is proven only by its name in `scripts/ci_full.sh` or a workflow, outside
   a comment (or by `tools.rules run --level ci`). A job with `if: false` still passes;
-  LCD-841 owes the rest. `.pre-commit-config.yaml` counts for nothing: it never runs.
+  LCD-841 owes the rest.
 - A test node is proven to run and pass, not to contain an assertion. An empty body
   passes.
 - `pending = "LCD-n"` is checked for shape; the tracker is out of reach.

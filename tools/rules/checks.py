@@ -22,8 +22,7 @@ WORKERS: Final = 4
 _TIMEOUT: Final = 600
 # ``git hash-object -t tree /dev/null``: what a tree is measured from when all of it counts.
 EMPTY_TREE: Final = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
-# Where a CI claim has to name a check.  ``.pre-commit-config.yaml`` is not here: it
-# named mypy and ruff at commit for years and never ran.  Naming is all this proves.
+# Where a CI claim has to name a check.  Naming is all this proves.
 _CI_FILES: Final = ("scripts/ci_full.sh", ".github/workflows/*.yml")
 # What stands for every check of a level.  ``--staged``, because without it a blob reader
 # skips; the refs, because without them the push gate has nothing to judge and passes.

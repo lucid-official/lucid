@@ -28,6 +28,12 @@ Each rule is a property of one source file, so each is checked per file
 * **H9** (``variadic-stub``) — a stub declares no ``**`` parameter and no
   untyped ``*`` parameter (``*args``, or annotated ``object`` or ``Any``).  A
   typed, named variadic such as ``*tensors: Tensor`` is a true variadic.
+* **H10** (``size-suffix``) — under ``lucid/models/``, no factory given
+  ``@register_model`` and no name in an ``__all__`` spells a size as a
+  letter: ``t``, ``s``, ``b``, ``m``, ``l`` or ``xl`` as a ``_``-separated
+  part of the name (``swin_t``, ``vit_l_16``).  Sizes are spelled out.  A
+  letter joined to digits is a name of its own and is not read: ``b0`` of
+  EfficientNet, the parameter counts of ``t5_3b`` and ``dreamer_v3_12m``.
 * **S8** (``private-example``) — no docstring example imports a private
   ``lucid._`` name.
 * **T-XFAIL** (``xfail-pin``) — a test under ``lucid/test/`` pins a deferred
@@ -114,6 +120,8 @@ _OUT_OF_SCOPE = re.compile(
     ),
     re.IGNORECASE,
 )
+_MODELS_PREFIX = "lucid/models/"
+_SIZE_LETTERS = frozenset({"t", "s", "b", "m", "l", "xl"})
 # A docstring line that imports from Tier 3, ``lucid._*``.
 _PRIVATE_IMPORT = re.compile(
     r"^\s*(?:(?:>>>|\.\.\.)\s+)?"
@@ -312,6 +320,8 @@ class _Rules:
                 yield Violation(path, node.lineno, "ref-import", ast.unparse(node))
         if not full:
             return
+        if path.startswith(_MODELS_PREFIX):
+            yield from _size_suffixes(path, tree)
         if path.endswith(".pyi"):
             yield from _stub_variadics(path, tree)
         if path.startswith(TEST_PREFIX) and "xfail" in source:
@@ -401,6 +411,35 @@ def _stub_variadics(path: str, tree: ast.Module) -> Iterator[Violation]:
         for parameter in hidden:
             symbol = f"{scope}({parameter})"
             yield Violation(path, node.lineno, "variadic-stub", symbol, symbol)
+
+
+def _size_suffixes(path: str, tree: ast.Module) -> Iterator[Violation]:
+    """H10: a factory or an exported name that abbreviates its size."""
+    names: list[tuple[str, int]] = []
+    for node in _module_level(tree.body):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            if any(_registers(d) for d in node.decorator_list):
+                names.append((node.name, node.lineno))
+        elif (
+            isinstance(node, (ast.Assign, ast.AnnAssign, ast.AugAssign))
+            and node.value is not None
+            and any(isinstance(t, ast.Name) and t.id == "__all__" for t in _targets(node))
+        ):
+            names.extend(
+                (constant.value, constant.lineno)
+                for constant in ast.walk(node.value)
+                if isinstance(constant, ast.Constant) and isinstance(constant.value, str)
+            )
+    for name, line in names:
+        if _SIZE_LETTERS.intersection(name.lower().split("_")):
+            text = f"{name}: spell the size out (tiny, small, base, medium, large, xlarge)"
+            yield Violation(path, line, "size-suffix", text, name)
+
+
+def _registers(decorator: ast.expr) -> bool:
+    func = decorator.func if isinstance(decorator, ast.Call) else decorator
+    name = func.attr if isinstance(func, ast.Attribute) else getattr(func, "id", "")
+    return name == "register_model"
 
 
 def _xfail_pins(path: str, tree: ast.Module) -> Iterator[Violation]:

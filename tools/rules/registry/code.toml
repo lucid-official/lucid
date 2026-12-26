@@ -71,6 +71,11 @@ kind = "pytest"
 nodes = ["lucid/test/unit/test_source_rules.py::test_the_tree_holds[variadic-stub]"]
 trigger = ["lucid/**", "tools/**"]
 
+[check.test-h10]
+kind = "pytest"
+nodes = ["lucid/test/unit/test_source_rules.py::test_the_tree_holds[size-suffix]"]
+trigger = ["lucid/**", "tools/**"]
+
 [check.test-s8]
 kind = "pytest"
 nodes = ["lucid/test/unit/test_source_rules.py::test_the_tree_holds[private-example]"]
@@ -450,6 +455,51 @@ check = ["test-h6"]
 nodes = [
     "lucid/test/unit/test_source_rules.py::test_each_new_rule_reports_its_violation[h6-suffix]",
     "lucid/test/unit/test_source_rules.py::test_each_new_rule_reports_its_violation[h6-constant]",
+]
+
+[[rule]]
+id = "H10"
+statement = """
+A model factory or an exported model name spells its size out: tiny, small, base, medium, large
+or xlarge, never `_t`, `_s`, `_b`, `_m`, `_l` or `_xl`."""
+why = "An abbreviated size reads as a different model and cannot be guessed from the paper."
+scope = ["lucid/models/**/*.py"]
+doc = "models"
+gap = """
+It reads functions decorated with register_model and the strings of __all__. A size letter joined \
+to digits or to the family name passes, as paper names need (efficientnet_b0, t5_3b), and so does \
+a name registered by calling register_model on an existing function."""
+enforce = [
+    { level = "commit", check = "source-rules-staged" },
+    { level = "push", check = "source-rules" },
+    { level = "test", check = "test-h10" },
+]
+
+[[rule.control]]
+kind = "seed"
+check = ["source-rules-staged", "source-rules"]
+tree = ["lucid/test/_fixtures/ref_framework.py"]
+path = "lucid/models/_seed.py"
+clean = "@register_model()\ndef swin_tiny(): ...\n"
+text = "@register_model()\ndef swin_t(): ...\n"
+expect = '\[size-suffix\]'
+
+[[rule.control]]
+kind = "seed"
+check = ["source-rules-staged", "source-rules"]
+tree = ["lucid/test/_fixtures/ref_framework.py"]
+path = "lucid/models/_seed.py"
+clean = "__all__ = ['vit_large_16']\n"
+text = "__all__ = ['vit_l_16']\n"
+expect = '\[size-suffix\]'
+
+[[rule.control]]
+kind = "pytest"
+check = ["test-h10"]
+nodes = [
+    "lucid/test/unit/test_source_rules.py::test_each_new_rule_reports_its_violation[h10-factory]",
+    "lucid/test/unit/test_source_rules.py::test_each_new_rule_reports_its_violation[h10-middle]",
+    "lucid/test/unit/test_source_rules.py::test_each_new_rule_reports_its_violation[h10-export]",
 ]
 
 [[rule]]

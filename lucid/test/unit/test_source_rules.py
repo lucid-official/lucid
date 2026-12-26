@@ -19,7 +19,7 @@ whole tree.
 * **dead-path** — no comment, docstring, C++ or Markdown line names a
   ``lucid.`` path that is gone.  The deleted Metal view layer was still
   named as the live owner of Metal views in nine places (LCD-587).
-* **H2, H9, S8, T-XFAIL, P-OUT-OF-SCOPE, D-WEB-WORDS** — see the tool's
+* **H2, H9, H10, S8, T-XFAIL, P-OUT-OF-SCOPE, D-WEB-WORDS** — see the tool's
   docstring.  Sites that predate a check are its dated ``EXEMPTIONS``.
 """
 
@@ -266,6 +266,21 @@ _NEW_BROKEN: dict[str, tuple[str, str, str]] = {
         "class C:\n    def f(self, *args: object) -> None: ...\n",
         "variadic-stub",
     ),
+    "h10-factory": (
+        "lucid/models/vision/x/_pretrained.py",
+        '@register_model(task="base")\ndef swin_t(): ...\n',
+        "size-suffix",
+    ),
+    "h10-middle": (
+        "lucid/models/vision/x/_pretrained.py",
+        "@register_model()\ndef vit_l_16(): ...\n",
+        "size-suffix",
+    ),
+    "h10-export": (
+        "lucid/models/__init__.py",
+        '__all__ = ["resnet_18", "convnext_xl"]\n',
+        "size-suffix",
+    ),
     "s8-doctest": (
         "lucid/x.py",
         'def f() -> None:\n    """\n    >>> from lucid._C import engine\n    """\n',
@@ -295,6 +310,12 @@ _NEW_BROKEN: dict[str, tuple[str, str, str]] = {
 }
 _NEW_CLEAN = [
     ("lucid/x.py", "from lucid._C import engine as _C_engine\n"),
+    (
+        "lucid/models/__init__.py",
+        '__all__ = ["yolo_v3_tiny", "efficientnet_b0", "t5_3b", "dreamer_v3_12m"]\n',
+    ),
+    ("lucid/models/vision/x/_model.py", "def _head_s(): ...\ndef block_b(): ...\n"),
+    ("lucid/x.py", '__all__ = ["swin_t"]\n'),
     ("lucid/x.py", "import lucid._C.engine as _C_engine\n"),
     ("lucid/x.pyi", "def f(*tensors: int) -> None: ...\n"),
     ("lucid/x.py", "def f(*args: object, **kwargs: object) -> None: ...\n"),
@@ -326,6 +347,7 @@ def test_the_new_rules_leave_a_near_miss_alone(path: str, source: str) -> None:
     [
         "engine-alias",
         "variadic-stub",
+        "size-suffix",
         "private-example",
         "xfail-pin",
         "out-of-scope",
