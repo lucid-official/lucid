@@ -22,6 +22,7 @@ GOLDEN_CONFIG = {
     "alora_invocation_tokens": None,
     "alpha_pattern": {},
     "arrow_config": None,
+    "astra_config": None,
     "auto_mapping": None,
     "base_model_name_or_path": None,
     "bias": "none",

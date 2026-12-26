@@ -192,6 +192,42 @@ class LoraGAConfig:
 
 
 @dataclass
+class AstraConfig:
+    r"""Configuration for Astra initialisation (:func:`preprocess_astra`).
+
+    Astra takes the factors of each adapted layer from the eigenvectors of the
+    covariance of the layer's output over calibration data.
+
+    Parameters
+    ----------
+    cache_file : str, optional
+        Where the eigenvalues and eigenvectors are kept.  A file that exists is
+        read instead of running the model; otherwise it is written.
+    covariance_file : str, optional
+        Where the covariance matrices are kept, so that adapters of another rank
+        can be built from the same data.  They are as large as the model.
+    verbose : bool, default=False
+        Print each layer as its eigenvectors are computed.
+    use_float16_for_covariance : bool, default=False
+        Accumulate the covariance in half precision.
+    prune_temporary_fields : bool, default=True
+        Nothing temporary is left on the modules here, so it has no effect.
+
+    Examples
+    --------
+    >>> from lucid.peft.tuners.lora import AstraConfig
+    >>> AstraConfig().cache_file is None
+    True
+    """
+
+    cache_file: str | None = None
+    covariance_file: str | None = None
+    verbose: bool = False
+    use_float16_for_covariance: bool = False
+    prune_temporary_fields: bool = True
+
+
+@dataclass
 class LoftQConfig:
     r"""Configuration stub for LoftQ quantisation-aware LoRA initialisation.
 
@@ -287,6 +323,7 @@ class _LoraFields(_TargetedConfig):
     loftq_config: dict[str, object] = field(default_factory=dict)
     eva_config: EvaConfig | None = None
     corda_config: object | None = None
+    astra_config: AstraConfig | None = None
     lora_ga_config: LoraGAConfig | None = None
     use_dora: bool = False
     velora_config: VeloraConfig | None = None
@@ -377,8 +414,13 @@ class LoraConfig(_LoraFields, peft_type=PeftType.LORA):
         trained from them is relative to that rewritten base — save one
         with ``save_pretrained(..., path_initial_model_for_weight_conversion=)``
         to get a plain LoRA of twice the rank that fits the original base;
-        they apply to ``nn.Linear`` targets only.  ``"eva"``, ``"corda"``, ``"loftq"`` and
-        the reference's other initialisations raise ``NotImplementedError``.
+        they apply to ``nn.Linear`` targets only.  ``"astra"`` (Liu et al., 2025) takes
+        the factors from the eigenvectors of each layer's output covariance over
+        calibration data — run ``lucid.peft.tuners.lora.preprocess_astra`` first; it
+        rewrites the base weight too.  ``"nora"`` (Liu et al., 2024) is the default
+        with each column of :math:`A` scaled to unit length.  ``"eva"`` needs
+        ``eva_config``; ``"corda"``, ``"loftq"`` and the reference's other
+        initialisations raise ``NotImplementedError``.
     layers_to_transform : int or list of int, optional
         Adapt only these layer indices (the number after the layer list's
         name, ``transformer.h.3.attn`` → 3).  Applies to modules matched
@@ -413,6 +455,9 @@ class LoraConfig(_LoraFields, peft_type=PeftType.LORA):
     corda_config : object, optional
         CorDA initialisation is not implemented.  Accepted at the reference's default only:
         any other value raises ``NotImplementedError``.
+    astra_config : AstraConfig, optional
+        Used with ``init_lora_weights="astra"``; a default one is made (with a warning)
+        if it is left out.
     lora_ga_config : object, optional
         LoRA-GA initialisation is not implemented.  Accepted at the reference's default only:
         any other value raises ``NotImplementedError``.
@@ -513,6 +558,7 @@ class LoraConfig(_LoraFields, peft_type=PeftType.LORA):
         "target_parameters": _optional_strings,
         "lora_bias": _check_bool,
         "eva_config": _subconfig(EvaConfig),
+        "astra_config": _subconfig(AstraConfig),
         "lora_ga_config": _subconfig(LoraGAConfig),
         "velora_config": _subconfig(VeloraConfig),
         "monteclora_config": _subconfig(MontecloraConfig),
@@ -545,6 +591,24 @@ class LoraConfig(_LoraFields, peft_type=PeftType.LORA):
         elif self.init_lora_weights != "eva" and self.eva_config is not None:
             warnings.warn(
                 "`eva_config` specified but will be ignored when `init_lora_weights` is not 'eva'.",
+                stacklevel=3,
+            )
+        if self.init_lora_weights == "astra":
+            if self.target_parameters:
+                raise ValueError(
+                    "`target_parameters` is not supported with Astra, please use `target_modules` "
+                    "instead."
+                )
+            if self.astra_config is None:
+                warnings.warn(
+                    "`init_lora_weights` is 'astra' but `astra_config` is not specified. Using "
+                    "default Astra config.",
+                    stacklevel=3,
+                )
+                self.astra_config = AstraConfig()
+        elif self.astra_config is not None:
+            warnings.warn(
+                "`astra_config` specified but will be ignored when `init_lora_weights` is not 'astra'.",
                 stacklevel=3,
             )
         if self.init_lora_weights != "lora_ga" and self.lora_ga_config is not None:

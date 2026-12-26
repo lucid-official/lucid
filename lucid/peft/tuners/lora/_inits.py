@@ -40,6 +40,9 @@ _PLANNED: Final = {
     "mica": "it is not implemented",
 }
 
+#: Where :func:`preprocess_astra` leaves a layer's eigenvectors until ``get_peft_model`` uses them.
+_ASTRA_VECTORS: Final = "_peft_astra_eigenvectors"
+
 _PISSA_ITERATIONS: Final = re.compile(r"pissa_niter_(\d+)")
 
 #: The axis a factor is stacked along to add a rank: ``lora_A`` along its rows, ``lora_B`` along its columns.
@@ -129,12 +132,15 @@ class _Init(ABC):
                 f"{type(layer).__name__} does not hold as a dense (out, in) matrix; use True, "
                 "False or 'gaussian'"
             )
-        biggest = min(layer.weight.shape)
+        bound, biggest = self._largest_rank(layer)
         if r > biggest:
             raise ValueError(
-                f"init_lora_weights={self.value!r} needs r <= min(out_features, in_features) = "
-                f"{biggest}, got r={r}"
+                f"init_lora_weights={self.value!r} needs r <= {bound} = {biggest}, got r={r}"
             )
+
+    def _largest_rank(self, layer: LoraLayer) -> tuple[str, int]:
+        """The largest rank a factorisation of ``layer``'s weight has, and what the number is."""
+        return "min(out_features, in_features)", min(layer.weight.shape)
 
     @abstractmethod
     def apply(self, layer: LoraLayer, adapter: str) -> None:
@@ -244,6 +250,30 @@ class _Gaussian(_Init, init="gaussian"):
     @override
     def apply(self, layer: LoraLayer, adapter: str) -> None:
         layer._reset_factors(adapter, gaussian=True)
+
+
+class _Nora(_Init, init="nora"):
+    r"""``"nora"``: the default :math:`A` with each column scaled to unit length, zero :math:`B`.
+
+    A column of :math:`A` is what one input feature contributes to the ``r``
+    hidden values, so every input starts with the same weight (Liu et al.,
+    2024, arXiv:2410.21228 — NoRA).
+    """
+
+    __slots__ = ()
+
+    @property
+    @override
+    def value(self) -> str:
+        return self.spelling
+
+    @override
+    def apply(self, layer: LoraLayer, adapter: str) -> None:
+        layer._reset_factors(adapter, gaussian=False)
+        with lucid.no_grad():
+            for a, _ in layer._factor_pairs(adapter):
+                length = linalg.norm(a, dim=0, keepdim=True).clamp(min=1e-6)
+                a.copy_(a / length)
 
 
 def _widen(weight: Tensor) -> Tensor:
@@ -462,6 +492,61 @@ class _LoraGa(_Factorising, init="lora_ga"):
             base_layer.__dict__.pop("_peft_loraga_config", None)
 
 
+class _Astra(_Factorising, init="astra"):
+    r"""``"astra"``: the factors span the leading directions of the layer's own outputs.
+
+    :func:`preprocess_astra` leaves on the layer the :math:`r` eigenvectors
+    :math:`V` of the covariance of its output over calibration data.  Then
+    :math:`B = V`, :math:`A = V^\top W` and the base becomes :math:`W - s\,BA`,
+    so the adapted layer starts as the original (Liu et al., 2025,
+    arXiv:2502.13479 — Astra).  The base weight is **changed in place**.
+    """
+
+    __slots__ = ()
+
+    @property
+    @override
+    def value(self) -> str:
+        return self.spelling
+
+    @override
+    def _largest_rank(self, layer: LoraLayer) -> tuple[str, int]:
+        return "out_features", int(layer.weight.shape[0])
+
+    @override
+    def apply(self, layer: LoraLayer, adapter: str) -> None:
+        stored = layer.get_base_layer().__dict__
+        vectors = stored.get(_ASTRA_VECTORS)
+        if vectors is None:
+            raise ValueError(
+                "no eigenvectors for this layer: please run `preprocess_astra` first, with the "
+                "same model and config as `get_peft_model`"
+            )
+        if not isinstance(vectors, Tensor):
+            raise TypeError(f"the eigenvectors must be a Tensor, got {type(vectors).__name__}")
+        if layer.weight.dtype not in (lucid.float32, lucid.float16, lucid.bfloat16):
+            raise TypeError(
+                "Please initialize Astra under float32, float16, or bfloat16. "
+                "Subsequently, re-quantize the residual model to help minimize quantization errors."
+            )
+        spec = layer._specs[adapter]
+        expected = (int(layer.weight.shape[0]), spec.r)
+        if tuple(vectors.shape) != expected:
+            raise ValueError(
+                f"Matrix V size mismatch: {tuple(vectors.shape)} vs. {expected}. Please make sure "
+                "the `lora_config` and `model` argument of `preprocess_astra` is consistent with "
+                "`get_peft_model`."
+            )
+        if not bool(lucid.isfinite(vectors).all().item()):
+            raise ValueError("Invalid value found in matrix V.")
+        with lucid.no_grad():
+            weight = _widen(layer.weight)
+            lora_b = vectors.to(device=weight.device, dtype=lucid.float32)
+            lora_a = lora_b.mT @ weight
+            _install(layer, adapter, lora_a, lora_b, weight - spec.scaling * (lora_b @ lora_a))
+        del stored[_ASTRA_VECTORS]
+
+
 def _check_convertible(trained: LoraConfig, initial: LoraConfig) -> None:
     """Raise ``ValueError`` unless ``trained`` can become a plain LoRA against ``initial``."""
     if trained.use_dora:
@@ -557,12 +642,14 @@ def _check_init(name: str, value: object) -> bool | str:
 
 # The strategies are reached through ``_Init.of``, by the spelling each registers under.
 __all__ = [
+    "_Astra",
     "_Default",
     "_Eva",
     "_Factorising",
     "_Gaussian",
     "_Init",
     "_LoraGa",
+    "_Nora",
     "_Olora",
     "_Pissa",
     "_Random",

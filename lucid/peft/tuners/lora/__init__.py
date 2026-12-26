@@ -21,7 +21,8 @@ the method (its config under ``PeftType.LORA``, its tuner and layers), which is 
 """
 
 from lucid.peft.tuners.lora._attention import MultiheadAttention
-from lucid.peft.tuners.lora._config import LoraRuntimeConfig
+from lucid.peft.tuners.lora._astra import preprocess_astra
+from lucid.peft.tuners.lora._config import AstraConfig, LoraRuntimeConfig
 from lucid.peft.tuners.lora._conv import (
     Conv1d,
     Conv2d,
@@ -48,4 +49,6 @@ __all__ = [
     "MultiheadAttention",
     "ParamWrapper",
     "LoraRuntimeConfig",
+    "AstraConfig",
+    "preprocess_astra",
 ]
