@@ -339,9 +339,10 @@ public:
 
     // Called once per in-place write, with the tensor the user wrote.  Autograd
     // follows the write in ``writer``'s alias group only.  The other members of
-    // its family read the new bytes with the graph they had, while the trace
-    // has one value for each: if one of them is in a graph, or the value copied
-    // in is, the trace is unsupported.
+    // its family read the new bytes with the graph they had, and a stranded
+    // view (TensorImpl::is_stranded) of the same group changes its graph, while
+    // the trace has one value for each: if such a member is in a graph, or the
+    // value copied in is, the trace is unsupported.
     void refuse_write_across_groups(const TensorImpl& writer, const TensorImpl& value);
 
     // ``view`` reads the buffer :meth:`on_inplace_write` was just told of,

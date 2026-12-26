@@ -88,7 +88,7 @@ def _built(alias: str, write: str) -> _Model:
     return _Model(alias, write).to(COMPILE_DEVICE)
 
 
-def _answers(model: _Model, entry: str, compiled: bool) -> list[list[float]]:
+def _answers(model: nn.Module, entry: str, compiled: bool) -> list[list[float]]:
     optimizer = lucid.optim.SGD(model.parameters(), lr=0.01)
     if compiled and entry == "make_step":
         call = lucid.compile.make_step(model, lambda out: out.sum())
@@ -163,3 +163,47 @@ def test_an_alias_or_a_write_alone_stays_compiled(
     step = lucid.compile.make_step(model, lambda out: out.sum())
     step(lucid.full((4,), 2.0, device=COMPILE_DEVICE)).backward()
     assert not step.eager_only
+
+
+#: What is written after ``y.detach_()``: ``y`` itself, a view made before it,
+#: a second such view, or one made after.
+_TARGETS = ("base", "view", "second_view", "view_made_after")
+
+
+class _DetachedBase(nn.Module):
+    def __init__(self, target: str, sliced: bool, grad: bool) -> None:
+        super().__init__()
+        self.target, self.sliced, self.grad = target, sliced, grad
+        self.w = nn.Parameter(lucid.tensor([1.0, 2.0, 3.0, 4.0]))
+
+    def forward(self, x: Tensor) -> Tensor:
+        y = x * self.w
+        view, second = y.reshape(4), y[0:3]
+        y.detach_()
+        written = {"base": y, "view": view, "second_view": second, "view_made_after": y.reshape(4)}[
+            self.target
+        ]
+        with lucid.set_grad_enabled(self.grad):
+            if self.sliced:
+                written[0:2].zero_()
+            else:
+                written.mul_(3.0)
+        return view * self.w + y + (second * self.w[0:3]).sum()
+
+
+@pytest.mark.parametrize("entry", ["make_step", "fused_step", "compile"])
+@pytest.mark.parametrize("grad", [True, False], ids=["recorded", "no_grad"])
+@pytest.mark.parametrize("sliced", [False, True], ids=["whole", "sliced"])
+@pytest.mark.parametrize("target", _TARGETS)
+def test_a_write_after_the_base_is_detached_answers_as_eager_does(
+    target: str, sliced: bool, grad: bool, entry: str
+) -> None:
+    _C_engine.compile.session_cache_clear()
+
+    def built() -> _DetachedBase:
+        return _DetachedBase(target, sliced, grad).to(COMPILE_DEVICE)
+
+    want = _answers(built(), entry, compiled=False)
+    got = _answers(built(), entry, compiled=True)
+    for have, expected in zip(got, want, strict=True):
+        assert have == pytest.approx(expected, rel=1e-5)

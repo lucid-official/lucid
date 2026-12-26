@@ -404,7 +404,9 @@ void Tracer::refuse_write_across_groups(const TensorImpl& writer, const TensorIm
         return;
     const auto members = writer.live_views();
     if (std::any_of(members.begin(), members.end(), [&](const TensorImplPtr& member) {
-            return member->alias_group() != writer.alias_group() &&
+            // A view its base left (``detach_``) keeps its graph, and a write
+            // in its own group takes it off in eager only.
+            return (member->alias_group() != writer.alias_group() || member->is_stranded()) &&
                    (value.requires_grad() || member->requires_grad() || member->grad_fn());
         }))
         mark_unsupported(kUntrackedWrite);
