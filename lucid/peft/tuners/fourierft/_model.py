@@ -7,14 +7,13 @@ from typing import ClassVar, override
 import lucid.nn as nn
 from lucid.peft._config import PeftType, _TargetedConfig
 from lucid.peft._targeting import _pattern_value
-from lucid.peft.tuners._plan import _Target
-from lucid.peft.tuners._support import _ConfigTuner, _reset_fan_in_fan_out
+from lucid.peft.tuners._support import _PerModuleTuner, _reset_fan_in_fan_out
 from lucid.peft.tuners.fourierft._config import FourierFTConfig
 from lucid.peft.tuners.fourierft._defaults import FOURIERFT_DEFAULT_TARGET_MODULES
 from lucid.peft.tuners.fourierft._layer import FourierFTLayer
 
 
-class FourierFTModel(_ConfigTuner, peft_type=PeftType.FOURIERFT):
+class FourierFTModel(_PerModuleTuner, peft_type=PeftType.FOURIERFT):
     r"""A model with FourierFT layers in it, and the tools to take them out again.
 
     Modules named by ``config`` are wrapped in a
@@ -70,6 +69,7 @@ class FourierFTModel(_ConfigTuner, peft_type=PeftType.FOURIERFT):
         _reset_fan_in_fan_out(stored)
         return stored
 
+    @override
     @staticmethod
     def _config_for(config: _TargetedConfig, key: str) -> _TargetedConfig:
         """``config`` with the ``n_frequency`` the module named ``key`` is given (``n_frequency_pattern``, else the default)."""
@@ -80,17 +80,3 @@ class FourierFTModel(_ConfigTuner, peft_type=PeftType.FOURIERFT):
             if count == config.n_frequency
             else dataclasses.replace(config, n_frequency=count)
         )
-
-    @override
-    @classmethod
-    def _create_new_module(
-        cls, config: _TargetedConfig, adapter_name: str, target: _Target
-    ) -> nn.Module:
-        return super()._create_new_module(
-            cls._config_for(config, target.full_name), adapter_name, target
-        )
-
-    @override
-    @classmethod
-    def _add_to_layer(cls, config: _TargetedConfig, adapter_name: str, target: _Target) -> None:
-        super()._add_to_layer(cls._config_for(config, target.full_name), adapter_name, target)

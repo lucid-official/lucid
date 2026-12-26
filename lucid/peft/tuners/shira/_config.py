@@ -6,7 +6,14 @@ from dataclasses import dataclass, field
 from typing import ClassVar, override
 
 from lucid._tensor.tensor import Tensor
-from lucid.peft._config import PeftType, _Check, _check_bool, _check_rank, _TargetedConfig
+from lucid.peft._config import (
+    PeftType,
+    _Check,
+    _check_bool,
+    _check_rank,
+    _optional_seed,
+    _TargetedConfig,
+)
 from lucid.peft.tuners.shira._mask import random_mask
 
 #: A mask function: ``mask_fn(base_layer, r, **options)`` → the ``(d_out, d_in)`` 0/1 mask.
@@ -16,14 +23,6 @@ MaskFn = Callable[..., Tensor]
 def _check_mask_type(name: str, value: object) -> str:
     if not isinstance(value, str):
         raise TypeError(f"`{name}` must be a str, got {value!r}")
-    return value
-
-
-def _check_seed(name: str, value: object) -> int | None:
-    if value is None:
-        return None
-    if isinstance(value, bool) or not isinstance(value, int):
-        raise TypeError(f"`{name}` must be an int or None, got {value!r}")
     return value
 
 
@@ -107,7 +106,7 @@ class ShiraConfig(_TargetedConfig, peft_type=PeftType.SHIRA):
     _field_checks: ClassVar[dict[str, _Check]] = {
         "r": _check_rank,
         "mask_type": _check_mask_type,
-        "random_seed": _check_seed,
+        "random_seed": _optional_seed,
         "fan_in_fan_out": _check_bool,
         "init_weights": _check_bool,
     }

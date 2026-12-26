@@ -46,6 +46,8 @@ from lucid.peft import (
     PeftType,
     RandLoraConfig,
     RandLoraModel,
+    PacaConfig,
+    PacaModel,
     ShiraConfig,
     ShiraModel,
     VBLoRAConfig,
@@ -69,6 +71,7 @@ from lucid.peft.tuners.lokr import LoKrLayer
 from lucid.peft.tuners.miss import MissLayer
 from lucid.peft.tuners.oft import OFTLayer
 from lucid.peft.tuners.randlora import RandLoraLayer
+from lucid.peft.tuners.paca import PacaLayer
 from lucid.peft.tuners.shira import ShiraLayer
 from lucid.peft.tuners.vblora import VBLoRALayer
 from lucid.peft.tuners.vera import VeraConfig, VeraLayer, VeraModel
@@ -264,6 +267,28 @@ def _c3a(targets: tuple[str, ...], random: bool, **kw: object) -> C3AConfig:
     )
 
 
+def _paca(targets: tuple[str, ...], random: bool, **kw: object) -> PacaConfig:
+    return PacaConfig(
+        r=2,
+        random_seed=7,
+        target_modules=list(targets),
+        init_weights=not random,
+        **kw,  # type: ignore[arg-type]
+    )
+
+
+def _paca_tensors() -> dict[str, lucid.Tensor]:
+    """The file of ``_paca``: two columns of each weight and the change to them."""
+    lucid.manual_seed(7)
+    made: dict[str, lucid.Tensor] = {}
+    for index, (out, inn) in {0: (8, 6), 2: (4, 8)}.items():
+        made[f"{_PREFIX}{index}.paca_delta"] = (
+            lucid.randint(-2, 3, (out, 2)).to(lucid.float32) * 0.5
+        )
+        made[f"{_PREFIX}{index}.paca_indices"] = lucid.tensor([1, inn - 1], dtype=lucid.int64)
+    return made
+
+
 def _shira_tensors() -> dict[str, lucid.Tensor]:
     """The file of ``_shira``: values for the first ``r (d_out + d_in)`` entries of each weight, row-major."""
     lucid.manual_seed(7)
@@ -456,6 +481,20 @@ _METHODS = [
         tensors=_shira_tensors,
     ),
     _Method(
+        "paca",
+        PeftType.PACA,
+        _paca,
+        PacaModel,
+        PacaLayer,
+        {
+            f"{_PREFIX}0.paca_delta": (8, 2),
+            f"{_PREFIX}0.paca_indices": (2,),
+            f"{_PREFIX}2.paca_delta": (4, 2),
+            f"{_PREFIX}2.paca_indices": (2,),
+        },
+        tensors=_paca_tensors,
+    ),
+    _Method(
         "c3a",
         PeftType.C3A,
         _c3a,
@@ -570,7 +609,7 @@ class TestForward:
                 for t in (
                     *("ia3_", "hada_", "lokr_", "lora_", "vera_lambda"),
                     *("oft_", "boft_", "hra_", "fourierft_", "ln_tuning_"),
-                    *("miss_", "randlora_", "vblora_", "shira_", "c3a_"),
+                    *("miss_", "randlora_", "vblora_", "shira_", "c3a_", "paca_"),
                 )
             )
             for n in trainable
@@ -941,6 +980,25 @@ _REFERENCE_CONFIGS: dict[str, dict[str, object]] = {
         "target_modules": ["0", "2"],
         "task_type": None,
     },
+    "paca": {
+        "auto_mapping": None,
+        "base_model_name_or_path": "tiny",
+        "exclude_modules": None,
+        "inference_mode": True,
+        "init_weights": True,
+        "layers_pattern": None,
+        "layers_to_transform": None,
+        "modules_to_save": None,
+        "paca_alpha": 8,
+        "paca_indices_pattern": {},
+        "peft_type": "PACA",
+        "peft_version": "0.22.0",
+        "r": 2,
+        "random_seed": 7,
+        "revision": None,
+        "target_modules": ["0", "2"],
+        "task_type": None,
+    },
     "c3a": {
         "auto_mapping": None,
         "base_model_name_or_path": "tiny",
@@ -1175,6 +1233,13 @@ def _reference_forward(
             rows = t[p + "vera_lambda_b"].unsqueeze(-1) * t["base_model.vera_B"][:out, :3]
             columns = t[p + "vera_lambda_d"].unsqueeze(-1) * t["base_model.vera_A"][:3, :inn]
             delta = rows @ columns
+        elif method.name == "paca":
+            # The change goes into its two columns, scaled by paca_alpha / r = 8 / 2.
+            change = lucid.zeros(*net[index].weight.shape)
+            columns = t[p + "paca_indices"].tolist()
+            for k, column in enumerate(columns):
+                change[:, column] = t[p + "paca_delta"][:, k]
+            delta = change * (8 / 2)
         elif method.name == "loha":
             delta = (t[p + "hada_w1_a"] @ t[p + "hada_w1_b"]) * (
                 t[p + "hada_w2_a"] @ t[p + "hada_w2_b"]

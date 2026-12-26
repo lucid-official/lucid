@@ -88,6 +88,7 @@ _NOT_MIXED: dict[PeftType, str] = {
     PeftType.ADAPTION_PROMPT: "attends to a prompt inside one attention module and holds one adapter",
     PeftType.LN_TUNING: "swaps a norm layer for a trained copy, so no layer stands on it and one adapter",
     PeftType.TRAINABLE_TOKENS: "rewrites the table rows it reads from its own base weight, so a layer beneath is dropped",
+    PeftType.PACA: "the reference does not mix it",
     PeftType.POLY: "routes low-rank skills per input, which no change of the weight holds",
     PeftType.LILY: "routes low-rank experts per input through tables the tuner shares",
     **dict.fromkeys(

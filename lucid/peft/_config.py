@@ -73,7 +73,7 @@ class PeftType(enum.StrEnum):
     ``TRAINABLE_TOKENS``, the prompt-learning methods (``PROMPT_TUNING``,
     ``MULTITASK_PROMPT_TUNING``, ``PREFIX_TUNING``, ``P_TUNING``, ``CPT``), the adaption prompt
     (``ADAPTION_PROMPT``) and the routing and mixing methods (``POLY``, ``XLORA``).  The other
-    nineteen are the methods the reference library added since (``DELORA`` … ``ADAMSS``; see
+    twenty are the methods the reference library added since (``DELORA`` … ``ADAMSS``; see
     :mod:`lucid.peft.tuners`).  ``SHADOW`` is refused for good: building it raises
     ``NotImplementedError``.  A file that names a type no config reads raises
     ``NotImplementedError``.
@@ -125,6 +125,7 @@ class PeftType(enum.StrEnum):
     SHADOW = "SHADOW"
     SUPERTUNING = "SUPERTUNING"
     DEFT = "DEFT"
+    PACA = "PACA"
 
 
 #: A file that names no ``peft_type`` is read as the one method v1 implements.
@@ -261,6 +262,15 @@ def _check_auto_mapping(name: str, value: object) -> dict[str, str] | None:
 def _check_str(name: str, value: object) -> str:
     if not isinstance(value, str):
         raise TypeError(f"`{name}` must be a str, got {value!r}")
+    return value
+
+
+def _optional_seed(name: str, value: object) -> int | None:
+    """A seed: any ``int`` (``bool`` excluded), or ``None``."""
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise TypeError(f"`{name}` must be an int or None, got {value!r}")
     return value
 
 

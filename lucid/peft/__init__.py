@@ -1,4 +1,4 @@
-r"""``lucid.peft`` — parameter-efficient fine-tuning: LoRA and 44 other adapter methods, with one API.
+r"""``lucid.peft`` — parameter-efficient fine-tuning: LoRA and 45 other adapter methods, with one API.
 
 Fine-tuning a pretrained model end to end updates, stores and ships every
 weight.  LoRA (Hu et al., 2021) freezes them and learns, beside each
@@ -53,7 +53,8 @@ by family:
   ``C3AConfig`` / ``C3AModel``), MiSS (one matrix shared across the shards of
   a weight, ``MissConfig`` / ``MissModel``), Bone (the method MiSS replaced,
   kept to read old adapter files, ``BoneConfig`` / ``BoneModel``) and SHiRA (a
-  sparse subset of the weight itself, ``ShiraConfig`` / ``ShiraModel``).
+  sparse subset of the weight itself, ``ShiraConfig`` / ``ShiraModel``) and PaCA
+  (the change of a few input columns of the weight, ``PacaConfig`` / ``PacaModel``).
 * **Scaling and selective tuning** — a small part of the model itself.
   (IA)^3 (a learned rescaling vector per layer, ``IA3Config`` /
   ``IA3Model``), LN tuning (a trainable copy of each chosen normalisation
@@ -315,6 +316,7 @@ from lucid.peft.tuners.p_tuning import (
     PromptEncoderConfig,
     PromptEncoderReparameterizationType,
 )
+from lucid.peft.tuners.paca import PacaConfig, PacaModel
 from lucid.peft.tuners.peanut import PeanutConfig, PeanutModel
 from lucid.peft.tuners.poly import PolyConfig, PolyModel
 from lucid.peft.tuners.prefix_tuning import PrefixEncoder, PrefixTuningConfig
@@ -406,6 +408,7 @@ __all__ = [
     "LilyConfig",
     "MontecloraConfig",
     "OSFConfig",
+    "PacaConfig",
     "PeanutConfig",
     "PsoftConfig",
     "PveraConfig",
@@ -452,6 +455,7 @@ __all__ = [
     "HiraModel",
     "LilyModel",
     "OSFModel",
+    "PacaModel",
     "PeanutModel",
     "PsoftModel",
     "PveraModel",

@@ -368,6 +368,7 @@ REFERENCE_PEFT_TYPES = {
     PeftType.MISS: "MISS",
     PeftType.RANDLORA: "RANDLORA",
     PeftType.TRAINABLE_TOKENS: "TRAINABLE_TOKENS",
+    PeftType.PACA: "PACA",
     PeftType.SHIRA: "SHIRA",
     PeftType.C3A: "C3A",
     PeftType.ADAMSS: "ADAMSS",

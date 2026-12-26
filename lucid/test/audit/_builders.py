@@ -71,6 +71,7 @@ from lucid.peft import (
     PveraConfig,
     RandLoraConfig,
     RoadConfig,
+    PacaConfig,
     ShiraConfig,
     SupertuningConfig,
     TinyLoraConfig,
@@ -190,6 +191,7 @@ _EXAMPLE_CONFIGS: dict[PeftType, Callable[[], PeftConfig]] = {
     PeftType.VBLORA: lambda: VBLoRAConfig(
         r=2, num_vectors=4, vector_length=1, topk=2, target_modules=["0", "2"]
     ),
+    PeftType.PACA: lambda: PacaConfig(r=2, random_seed=0, target_modules=["0", "2"]),
     PeftType.SHIRA: lambda: ShiraConfig(r=1, random_seed=0, target_modules=["0", "2"]),
     PeftType.C3A: lambda: C3AConfig(block_size=1, target_modules=["0", "2"]),
     PeftType.POLY: lambda: PolyConfig(r=2, n_tasks=2, n_skills=2, target_modules=["0", "2"]),

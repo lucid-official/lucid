@@ -370,3 +370,30 @@ class _ConfigTuner[C: _TargetedConfig = _TargetedConfig](_BaseTuner[C]):
         return []
 
     _default_parameters: ClassVar[Mapping[str, frozenset[str]]] = _NO_PARAMETERS
+
+
+class _PerModuleTuner(_ConfigTuner):
+    """A ``_ConfigTuner`` whose layers read a config made for the module they sit on.
+
+    A subclass gives ``_config_for``: the method's config as the module of that name takes it
+    (a per-module count from a pattern, a seed of its own).
+    """
+
+    @staticmethod
+    @abstractmethod
+    def _config_for(config: _TargetedConfig, key: str) -> _TargetedConfig:
+        """``config`` as the module named ``key`` reads it."""
+
+    @override
+    @classmethod
+    def _create_new_module(
+        cls, config: _TargetedConfig, adapter_name: str, target: _Target
+    ) -> nn.Module:
+        return super()._create_new_module(
+            cls._config_for(config, target.full_name), adapter_name, target
+        )
+
+    @override
+    @classmethod
+    def _add_to_layer(cls, config: _TargetedConfig, adapter_name: str, target: _Target) -> None:
+        super()._add_to_layer(cls._config_for(config, target.full_name), adapter_name, target)

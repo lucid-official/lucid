@@ -24,8 +24,8 @@ The methods, by family:
   ``randlora`` (shared random bases, a full-rank update) and ``vblora`` (a shared vector bank).
 * **Structured and sparse updates** — a weight update with a fixed structure other than low rank:
   ``fourierft`` (a few frequency coefficients), ``c3a`` (block-circulant blocks), ``miss`` (shared
-  matrix shards), ``bone`` (the method MiSS replaced, kept to read old adapter files) and ``shira``
-  (a sparse subset of the weight itself).
+  matrix shards), ``bone`` (the method MiSS replaced, kept to read old adapter files), ``shira``
+  (a sparse subset of the weight itself) and ``paca`` (a few input columns of the weight).
 * **Routing and mixing** — several low-rank adapters combined per task or per token: ``poly``
   (low-rank skills mixed by a per-task router) and ``xlora`` (LoRA experts weighed per token by a
   classifier on the hidden states).
@@ -80,6 +80,7 @@ from lucid.peft.tuners import (
     oft,
     osf,
     p_tuning,
+    paca,
     peanut,
     poly,
     prefix_tuning,
@@ -131,6 +132,7 @@ __all__ = [
     "oft",
     "osf",
     "p_tuning",
+    "paca",
     "peanut",
     "poly",
     "prefix_tuning",
