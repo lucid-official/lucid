@@ -17,6 +17,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- detection in float16 and bfloat16 (`.half()` and autocast): box areas, IoU, encoding, anchors and FPN levels are computed in float32, so a large box no longer gives NaN IoU, a surviving NMS duplicate, or a wrong anchor, proposal or level. YOLOv2 and MaskFormer losses are no longer infinite or NaN (LCD-1258).
+
+- areas of int8 and int16 boxes no longer overflow (LCD-1258).
+
 - `scaled_dot_product_attention` in float16 and bfloat16 computes its scores and softmax in float32 on every route (plain, dropout, `need_weights`, `create_graph=True`, compiled). On Metal, bfloat16 gradients were off by up to 14 %, and float16 returned NaN once a score passed 65504 (LCD-1257).
 
 - `from_pretrained` loads the backbone's weights when a task checkpoint goes into its backbone or a backbone checkpoint into a task model. With `strict=False` it used to load nothing and say nothing (LCD-1247).
@@ -830,14 +834,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Per-class suppression of detections keeps classes apart when a box has negative coordinates; before, such a box could remove one of another class. (LCD-1219)
 
-- do box arithmetic wider than half precision (LCD-1258)
-
-- sum mask pixels in float32 under half precision
-
-- keep a half model's loss in half when its targets are half
-
-- choose YOLOv1's responsible predictor from wide boxes
-
 ### Added
 
 - `F.conv_transpose1d`, `F.conv_transpose2d` and `F.conv_transpose3d` take int64 operands on CPU and Metal, wrapping at 64 bits. int8, int16 and int32 still raise `NotImplementedError` (LCD-1059).
@@ -1105,6 +1101,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The zoo's accept-side config guard (`test_the_zoo_matrix_shrunken_config_is_not_refused`) replays the compile-matrix shrink over every registered default in every domain, not only vision (LCD-1113).
 
 ### Changed
+
+- **Behaviour change:** `box_area`, `box_iou` and `generalized_box_iou` return float32 for half-precision boxes, and an int32 area for int8 and int16 boxes; the anchor generators return float32 or wider anchors for half-precision feature maps (LCD-1258).
 
 - **Behaviour change:** across that pair the default `strict=True` accepts an absent or unused head and warns, `AutoModel.from_pretrained` returns the backbone of a task folder, and a checkpoint in which no weight name matches the model raises (LCD-1247).
 
@@ -1421,8 +1419,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The backward of `linalg.eig` and `eigvals` forms its complex products with one `matmul` each instead of four real products. The whole backward is 6–22% faster on the CPU (n = 2: 332 → 258 µs, n = 64: 1833 → 1725 µs) and 5–12% on Metal (LCD-1079).
 - The gamma-family `kl_divergence` rules live in a module of their own, `lucid/distributions/_stirling_kl.py`. (LCD-1194)
 - The engine no longer binds `transpose`, nor `compile_fused_training_step`, `OptimizerSpec`, `OptimizerKind`, `use_manual_vjp`, `use_manual_vjp_require` and `use_manual_vjp_debug` under `compile`. Nothing in Lucid called them, and the Python API is unchanged. (LCD-1189)
-- leave the instance postprocess sums as they were
-
 ---
 
 ## [3.16.4] — 2026-11-07
