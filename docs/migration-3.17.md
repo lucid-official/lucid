@@ -176,6 +176,17 @@ No entry is filed under autograd alone. These affect it:
 - `prepare_inputs_for_generation` raises `NotImplementedError`, not `AttributeError`, when the base lacks it (LCD-968).
 - `target_modules="all-linear"` now treats BERT's and RoFormer's masked-LM decoder as the output head and leaves an untied one unadapted (LCD-1111). Name it explicitly if you want it adapted.
 
+`lucid.peft` now follows release 0.22.0 of the reference adapter library (LCD-1266):
+
+- **Unfit adapter keys warn.** `from_pretrained` and `load_adapter` used to raise `ValueError` for unexpected keys; missing keys already only warned. Both now warn. Pass `strict_adapter_check="error"` to raise a `RuntimeError` for either. `set_peft_model_state_dict` returns both lists without raising or warning; a shape mismatch still raises. `load_adapter` lists only the adapter's own keys in `missing_keys`, not the base model's.
+- **`peft_model.set_adapter(["a", "b"])` raises `TypeError`.** Use `peft_model.base_model.set_adapter(["a", "b"])`.
+- **`prepare_model_for_kbit_training`**: the third argument is now `activation_checkpointing_kwargs`. `gradient_checkpointing_kwargs=` still works and warns.
+- **`LoraConfig` and `AdaLoraConfig` have a new field**, `astra_config`, between `corda_config` and `lora_ga_config`. Positional arguments from `lora_ga_config` on shift by one. Calls with keywords are not affected.
+- **`pre_classifier` is trained and saved** with the classifier when you wrap a model that has one with a classification `task_type`. Adapters saved without it load as they did.
+- **`pissa`, `olora` and `lora_ga` refuse a tied weight.** They used to change the other module that shares it. Untie the weights first. They also refuse to start while adapters are merged; call `unmerge_adapter()` first.
+- **Loading another method's config** through `LoraConfig.from_pretrained` or `from_dict` returns that method's config class. It used to raise `NotImplementedError`.
+- **Attention adapters from the reference older than 0.22.0**: `lora_B` of an `nn.MultiheadAttention` `out_proj` is doubled by `from_pretrained` and `load_adapter`, with a warning, because its scale was wrong there. A file whose writer cannot be told raises, and the message says how to mark it. Adapters saved by Lucid load as they did.
+
 ## Model zoo
 
 ### Configs and inputs that are now refused
