@@ -94,50 +94,28 @@ public:
             if (ax < 0) ax += (std::int64_t)ndim;
             if (ax < 0 || ax >= (std::int64_t)ndim)
                 return false;
+            // Only the rolled axis is sliced, so a symbolic batch on another one is
+            // kept whole.  A symbolic rolled axis has no length to split at.
             std::int64_t dim = cur.shape[(NSUInteger)ax].longLongValue;
-            if (dim <= 0) continue;
+            if (dim == 0 || (*shifts)[i] == 0) continue;
+            if (dim < 0) return false;
             std::int64_t s = (*shifts)[i] % dim;
             if (s < 0) s += dim;
             if (s == 0) continue;
 
-            NSMutableArray<NSNumber*>* starts_tail =
-                [NSMutableArray arrayWithCapacity:ndim];
-            NSMutableArray<NSNumber*>* ends_tail =
-                [NSMutableArray arrayWithCapacity:ndim];
-            NSMutableArray<NSNumber*>* strides =
-                [NSMutableArray arrayWithCapacity:ndim];
-            NSMutableArray<NSNumber*>* starts_head =
-                [NSMutableArray arrayWithCapacity:ndim];
-            NSMutableArray<NSNumber*>* ends_head =
-                [NSMutableArray arrayWithCapacity:ndim];
-            for (NSUInteger d = 0; d < ndim; ++d) {
-                std::int64_t dim_d = cur.shape[d].longLongValue;
-                [strides addObject:[NSNumber numberWithLongLong:1]];
-                if ((std::int64_t)d == ax) {
-                    [starts_tail addObject:[NSNumber numberWithLongLong:dim - s]];
-                    [ends_tail addObject:[NSNumber numberWithLongLong:dim]];
-                    [starts_head addObject:[NSNumber numberWithLongLong:0]];
-                    [ends_head addObject:[NSNumber numberWithLongLong:dim - s]];
-                } else {
-                    [starts_tail addObject:[NSNumber numberWithLongLong:0]];
-                    [ends_tail addObject:[NSNumber numberWithLongLong:dim_d]];
-                    [starts_head addObject:[NSNumber numberWithLongLong:0]];
-                    [ends_head addObject:[NSNumber numberWithLongLong:dim_d]];
-                }
-            }
             MPSGraphTensor* tail = [graph sliceTensor:cur
-                                              starts:starts_tail
-                                                ends:ends_tail
-                                             strides:strides
-                                                name:nil];
+                                            dimension:(NSInteger)ax
+                                                start:(NSInteger)(dim - s)
+                                               length:(NSInteger)s
+                                                 name:nil];
             MPSGraphTensor* head = [graph sliceTensor:cur
-                                              starts:starts_head
-                                                ends:ends_head
-                                             strides:strides
-                                                name:nil];
+                                            dimension:(NSInteger)ax
+                                                start:0
+                                               length:(NSInteger)(dim - s)
+                                                 name:nil];
             cur = [graph concatTensors:@[tail, head]
-                            dimension:(NSInteger)ax
-                                 name:nil];
+                             dimension:(NSInteger)ax
+                                  name:nil];
         }
         ctx.bind(node.outputs[0].id, (__bridge void*)(cur));
         return true;
