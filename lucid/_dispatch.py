@@ -267,11 +267,12 @@ def _scalar_impl(
 ) -> _C_engine.TensorImpl:
     """``x`` as a 0-d impl of ``dt`` on ``device`` — where a scalar crosses.
 
-    A complex number is assembled from its parts through the engine's
-    ``complex`` op, and an integer bound for an integer dtype goes in
+    A complex value is assembled from its parts through the engine's
+    ``complex`` op (Metal's ``full`` gives an infinity a NaN imaginary
+    part), and an integer bound for an integer dtype goes in
     exactly; everything else is a ``full`` of the float value.
     """
-    if isinstance(x, complex):
+    if isinstance(x, complex) or _promotion.is_complex(dt):
         part = _C_engine.Dtype.F64 if dt == _C_engine.Dtype.C128 else _C_engine.Dtype.F32
         out = _C_engine.complex(
             _C_engine.full([], x.real, part, device), _C_engine.full([], x.imag, part, device)

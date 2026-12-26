@@ -75,3 +75,47 @@ def test_shapes_that_do_not_broadcast_are_refused(device: str) -> None:
     x = lucid.ones(2, device=device)
     with pytest.raises(RuntimeError):
         lucid.where(c, x, lucid.ones(3, device=device))
+
+
+_BIG = float(2**63)
+
+
+@pytest.mark.parametrize("swap", [False, True], ids=["input", "other"])
+@pytest.mark.parametrize("dtype", [lucid.float16, lucid.float32, lucid.complex64], ids=str)
+def test_an_int_past_int64_keeps_its_sign(
+    device: str, ranked: list[int], dtype: lucid.dtype, swap: bool
+) -> None:
+    """It went through an int64 of its own first, and came back as -2**63."""
+    c = lucid.tensor([swap, not swap], device=device)
+    branches = (2**63, lucid.ones(2, dtype=dtype, device=device))
+    out = lucid.where(c, *(branches[::-1] if swap else branches))
+    want = float("inf") if dtype == lucid.float16 else _BIG
+    assert out.dtype == dtype
+    assert out.tolist() == [1.0, want]
+    assert len(ranked) == 1
+
+
+def test_two_numbers_take_the_dtype_the_device_holds(device: str) -> None:
+    c = lucid.tensor([True, False], device=device)
+    before = lucid.get_default_dtype()
+    lucid.set_default_dtype(lucid.float64)
+    try:
+        out = lucid.where(c, 1.5, 2)
+    finally:
+        lucid.set_default_dtype(before)
+    assert out.dtype == (lucid.float32 if device == "metal" else lucid.float64)
+    assert out.device.type == device
+    assert out.tolist() == [1.5, 2.0]
+    assert lucid.where(c, 1, True).dtype == lucid.int64
+    assert lucid.where(c, False, True).dtype == lucid.bool_
+
+
+@pytest.mark.parametrize("value", [float("inf"), -float("inf"), 3, True, 2**70 * 1.0])
+def test_a_real_number_beside_a_complex_tensor_has_no_imaginary_part(
+    device: str, value: float
+) -> None:
+    """Metal gave an infinity a NaN imaginary part."""
+    z = lucid.zeros(2, dtype=lucid.complex64, device=device)
+    want = complex(value, 0.0)
+    assert (z + value).tolist() == [want] * 2
+    assert lucid.where(z.real == 0, value, z).tolist() == [want] * 2

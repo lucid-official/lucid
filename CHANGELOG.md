@@ -918,6 +918,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - name make_step in every compiled_step refusal (LCD-1275)
 
+- one conversion for the numbers of a where (LCD-1278)
+
 ### Performance
 
 - `asinh`, `acosh` and `atanh` compute their values in one native kernel each instead of a chain of ops (LCD-1057).

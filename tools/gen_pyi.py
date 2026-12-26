@@ -1011,6 +1011,7 @@ def _tensor_method_sig(entry: object) -> str:
 
     assert isinstance(entry, OpEntry)
     name = entry.method_name
+    assert name is not None, f"{entry.name} has no Tensor method"
     n = entry.n_tensor_args
 
     if n == -1:

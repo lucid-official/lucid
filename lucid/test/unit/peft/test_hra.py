@@ -15,6 +15,7 @@ import lucid
 import lucid.nn as nn
 from lucid.peft import HRAConfig, HRAModel, PeftModel, get_peft_model
 from lucid.peft.tuners import hra
+from lucid.peft.tuners.hra._householder import _Householder
 from lucid.test.unit.peft._parity import adapter_library, gap
 
 
@@ -223,3 +224,22 @@ def test_the_config_file_has_the_references_keys() -> None:
     assert all(
         ours[k] == (sorted(v) if isinstance(v, set) else v) for k, v in theirs.items() if k in ours
     )
+
+
+@pytest.mark.parametrize("kind", ["random", "repeated", "zero"])
+@pytest.mark.parametrize("size", [1, 2, 3, 8])
+@pytest.mark.parametrize("rank", [1, 2, 4, 10])
+def test_gram_schmidt_is_orthogonal_past_the_size(kind: str, size: int, rank: int) -> None:
+    """A vector the earlier ones span has no direction left: it gave NaN, or rounding noise."""
+    lucid.manual_seed(0)
+    vectors = lucid.randn(size, rank)
+    if kind == "repeated":
+        vectors = vectors[:, :1].expand(size, rank).clone()
+    elif kind == "zero":
+        vectors = vectors * 0
+    vectors = vectors.detach().requires_grad_(True)
+    product = _Householder.product(vectors, gram_schmidt=True)
+    assert (product @ product.mT - lucid.eye(size)).abs().max().item() < 1e-4
+    (product * lucid.randn(size, size)).sum().backward()
+    assert vectors.grad is not None
+    assert bool(vectors.grad.isfinite().all())

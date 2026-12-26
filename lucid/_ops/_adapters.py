@@ -22,6 +22,7 @@ from lucid._dispatch import (
     _promote_impls,
     _refuse_bool_subtraction,
     _scalar_base_power,
+    _scalar_impl,
     _scalar_power,
     _unwrap,
     _unwrap_or_scalar,
@@ -1124,6 +1125,31 @@ def _where_of_one_dtype(condition: object, input: object, other: object) -> _Imp
     return None
 
 
+def _where_branches(
+    c: _Impl, input: TensorOrScalar | complex, other: TensorOrScalar | complex
+) -> list[_Impl]:
+    """The two branches of a select under ``c`` at their common dtype, a number as a 0-d tensor."""
+    branches = [
+        b if isinstance(b, _promotion.NUMBER) else _unwrap(b)
+        for b in (_promotion.as_number(input), _promotion.as_number(other))
+    ]
+    holder = next((b for b in branches if isinstance(b, _Impl)), c)
+    # Two numbers take the condition's device, which Metal's lack of float64 narrows them by;
+    # a bool condition ranks below every number.
+    dtype = _promotion.result_type(*branches, *([c] if holder is c else []))
+    # A half result takes any float, past its range as an infinity, as the reference's does.
+    checked = not _promotion.is_half(dtype)
+    chosen = []
+    for branch in branches:
+        if isinstance(branch, _Impl):
+            chosen.append(branch if branch.dtype == dtype else _C_engine.astype(branch, dtype))
+            continue
+        if checked:
+            cast_scalar(dtype, branch, read=ScalarRead.OP_MATH)
+        chosen.append(_scalar_impl(branch, dtype, holder.device))
+    return chosen
+
+
 def _where_adapter(
     condition: Tensor,
     input: TensorOrScalar | complex | None = None,
@@ -1154,28 +1180,7 @@ def _where_adapter(
     c = _unwrap(condition)
     if c.dtype != _C_engine.Bool:
         c = _C_engine.astype(c, _C_engine.Bool)
-    # Tensor is a TYPE_CHECKING-only name here, so the test is for
-    # scalar-ness rather than for the wrapper type.
-    input = _promotion.as_number(input)
-    other = _promotion.as_number(other)
-    ref_impl = c
-    for branch in (input, other):
-        if not isinstance(branch, _promotion.NUMBER):
-            ref_impl = _unwrap(branch)
-            break
-    branches = (input, other)
-    dtype = _promotion.result_type(
-        *(b if isinstance(b, _promotion.NUMBER) else _unwrap(b) for b in branches)
-    )
-    # A half result takes any float, past its range as an infinity, as the reference's does.
-    if not _promotion.is_half(dtype):
-        for branch in branches:
-            if isinstance(branch, _promotion.NUMBER):
-                cast_scalar(dtype, branch, read=ScalarRead.OP_MATH)
-    x_impl, y_impl = _promote_impls(
-        [_unwrap_or_scalar(input, ref_impl), _unwrap_or_scalar(other, ref_impl)]
-    )
-    return _C_engine.where(c, x_impl, y_impl)
+    return _C_engine.where(c, *_where_branches(c, input, other))
 
 
 def _nonzero_adapter(a_impl: _Impl, *, as_tuple: bool = False) -> _Impl | tuple[_Impl, ...]:

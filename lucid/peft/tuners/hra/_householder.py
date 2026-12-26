@@ -10,6 +10,7 @@ after Gram-Schmidt has made the vectors orthonormal — the single product
 import lucid
 import lucid.linalg as linalg
 from lucid._tensor.tensor import Tensor
+from lucid.peft.tuners._ratio import _over_norm
 
 
 class _Householder:
@@ -17,13 +18,22 @@ class _Householder:
 
     @staticmethod
     def orthonormal(vectors: Tensor) -> Tensor:
-        """The columns of ``vectors`` orthonormalised by Gram-Schmidt, in order (each against the ones before it)."""
+        """The columns of ``vectors`` orthonormalised by Gram-Schmidt, in order (each against the ones before it).
+
+        A column the earlier ones span, up to rounding, has no direction of its own and becomes
+        zero, a reflection that changes nothing; so does every column past the size ``d``.
+        """
         columns: list[Tensor] = []
+        rounding = 10.0 * lucid.finfo(vectors.dtype).eps
         for i in range(vectors.shape[1]):
             column = vectors[:, i : i + 1]
+            spanned = rounding * linalg.vector_norm(column.detach())
             for earlier in columns:
                 column = column - (earlier.mT @ column) * earlier
-            columns.append(column / linalg.vector_norm(column))
+            if i > 0:
+                own = linalg.vector_norm(column.detach()) > spanned
+                column = lucid.where(own, column, 0.0) if i < vectors.shape[0] else column * 0.0
+            columns.append(_over_norm(column, linalg.vector_norm(column)))
         return lucid.cat(columns, dim=1)
 
     @classmethod
