@@ -402,6 +402,7 @@ class FasterRCNNForObjectDetection(ObjectDetectionModel):
                 # alone.  Without this the box head's gradient reaches
                 # rpn.bbox_pred through the coordinates it was handed.
                 props = decode_boxes(dl_t.detach(), anc_t, (1.0, 1.0, 1.0, 1.0))
+                props = props.to(dl_t.dtype)  # proposals are predictions
                 props = clip_boxes_to_image(props, image_size)
                 boxes_parts.append(props)
                 scores_parts.append(F.sigmoid(sc_t))

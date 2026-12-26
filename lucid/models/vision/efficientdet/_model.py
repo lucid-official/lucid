@@ -53,6 +53,7 @@ import math
 import lucid
 import lucid.nn as nn
 import lucid.nn.functional as F
+from lucid._dtype import _float32_or_wider
 from lucid._tensor.tensor import Tensor
 from lucid.models._utils._common import host_floats, host_ints, host_rows, make_divisible
 from lucid.models._tasks import ObjectDetectionModel
@@ -822,6 +823,7 @@ class EfficientDetForObjectDetection(ObjectDetectionModel):
         all_boxes_parts: list[Tensor] = []
         for b in range(B):
             boxes_b = decode_boxes(all_deltas[b], all_anchors)  # (A, 4)
+            boxes_b = boxes_b.to(all_deltas.dtype)  # boxes are predictions
             boxes_b = clip_boxes_to_image(boxes_b, (iH, iW))
             all_boxes_parts.append(boxes_b.unsqueeze(0))
         all_boxes: Tensor = lucid.cat(all_boxes_parts, dim=0)  # (B, A, 4)
@@ -917,7 +919,10 @@ class EfficientDetForObjectDetection(ObjectDetectionModel):
             if pos_idx:
                 pos_t = lucid.tensor(pos_idx, device=dev).long()
                 gt_rows = host_rows(gt_boxes[:, :4])
-                gt_boxes_pos = lucid.tensor(gt_rows, dtype=dt, device=dev)[pos_gt]
+                # Ground truth keeps its pixels: the encoder and the loss
+                # take it wide beside half predictions.
+                work = _float32_or_wider(dt)
+                gt_boxes_pos = lucid.tensor(gt_rows, dtype=work, device=dev)[pos_gt]
                 anc_pos = all_anchors[pos_t]  # (P, 4)
                 tgt_d = encode_boxes(gt_boxes_pos, anc_pos)
                 pred_d = all_deltas[b][pos_t]  # (P, 4)
@@ -928,7 +933,7 @@ class EfficientDetForObjectDetection(ObjectDetectionModel):
         norm = float(n_positive) + 1.0
         cls_l = lucid.cat([l.reshape(1) for l in cls_sums]).sum() / norm
         reg_l = (
-            lucid.cat([l.reshape(1) for l in reg_sums]).sum() / (norm * 4.0)  # per coord.
+            (lucid.cat([l.reshape(1) for l in reg_sums]).sum() / (norm * 4.0)).to(dt)
             if reg_sums
             else all_logits.new_zeros()
         )

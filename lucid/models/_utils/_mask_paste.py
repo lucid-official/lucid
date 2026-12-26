@@ -3,6 +3,7 @@ r"""Putting a mask head's RoI grids back onto the image."""
 import lucid
 import lucid.nn.functional as F
 from lucid._tensor.tensor import Tensor
+from lucid.models._utils._box_dtype import _box_coords
 from lucid.models._utils._common import host_rows
 
 
@@ -56,9 +57,9 @@ def paste_masks_in_image(
     side = int(masks.shape[-1])
     scale = float(side + 2) / side
     padded = F.pad(masks, (1, 1, 1, 1))
-    xyxy = boxes[:, :4]
-    # Grown in the boxes' own precision, so that truncation lands where the
-    # reference's does.
+    # Grown wide: half would move the truncated edge by whole pixels on a
+    # large image.
+    xyxy = _box_coords(boxes[:, :4])
     centre = (xyxy[:, 2:4] + xyxy[:, 0:2]) * 0.5
     half = (xyxy[:, 2:4] - xyxy[:, 0:2]) * 0.5 * scale
     grown = lucid.cat([centre - half, centre + half], dim=1)

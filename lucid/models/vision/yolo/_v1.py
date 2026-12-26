@@ -38,6 +38,7 @@ from typing import TYPE_CHECKING, ClassVar, cast, override
 import lucid
 import lucid.nn as nn
 import lucid.nn.functional as F
+from lucid._dtype import _float32_or_wider
 from lucid._tensor.tensor import Tensor
 from lucid.models._base import ModelConfig
 from lucid.models._meta import model_family_meta
@@ -517,6 +518,7 @@ class YOLOForObjectDetection(_YOLODetector):
         C = cfg.num_classes
         H, W = image_size
         dev, dt = raw.device, raw.dtype
+        work = _float32_or_wider(dt)  # ground truth keeps its pixels
         cell_w = W / S
         cell_h = H / S
 
@@ -524,8 +526,8 @@ class YOLOForObjectDetection(_YOLODetector):
         cls_preds = raw[..., B_boxes * 5 :].reshape(S * S, C)
         pred_conf = box_preds[:, 4]
 
-        scale = lucid.tensor([W, H, W, H], dtype=dt, device=dev)
-        gt_xyxy = target["boxes"].to(device=dev, dtype=dt) * scale
+        scale = lucid.tensor([W, H, W, H], dtype=work, device=dev)
+        gt_xyxy = target["boxes"].to(device=dev, dtype=work) * scale
         M = int(gt_xyxy.shape[0])
         if M == 0:
             return (cfg.lambda_noobj * (pred_conf**2).sum()).reshape(1)
@@ -595,7 +597,9 @@ class YOLOForObjectDetection(_YOLODetector):
             + cfg.lambda_noobj * loss_conf_n
             + loss_cls
         )
-        return img_loss.reshape(1)
+        # The dtype of a term the ground truth does not enter, which is what a
+        # sum of half predictions gives in the mode in force.
+        return img_loss.reshape(1).to(loss_conf_n.dtype)
 
     @override
     def _class_probabilities(self, logits: Tensor) -> Tensor:

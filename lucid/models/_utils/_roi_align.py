@@ -7,6 +7,7 @@ from typing import override
 import lucid
 from lucid._tensor.tensor import Tensor
 from lucid.autograd import Function, FunctionCtx
+from lucid.models._utils._box_dtype import _box_coords
 from lucid.models._utils._common import host_rows
 
 
@@ -130,7 +131,8 @@ def _plan_roi_align(
         if int(roi_boxes.shape[0]) == 0:
             continue
         # Sample positions are host data: every box's corners in one read.
-        corners = host_rows(roi_boxes[:, :4] * spatial_scale - offset)
+        # Scaled wide: half holds a 1000 px coordinate to half a pixel.
+        corners = host_rows(_box_coords(roi_boxes[:, :4]) * spatial_scale - offset)
 
         # Boxes with the same (ry, rx) have equally shaped grids.
         grids: dict[tuple[int, int], list[tuple[int, list[float], list[float]]]] = {}

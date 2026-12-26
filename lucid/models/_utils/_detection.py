@@ -15,7 +15,9 @@ from typing import cast, final, override
 import lucid
 import lucid.nn as nn
 import lucid.nn.functional as F
+from lucid._dtype import _float32_or_wider
 from lucid._tensor.tensor import Tensor
+from lucid.models._utils._box_dtype import _as_coded, _box_coords
 from lucid.models._utils._common import host_floats, host_ints, host_rows
 from lucid.models._utils._roi_align import _inverse
 from lucid.models._utils._roi_align import roi_align as roi_align
@@ -39,8 +41,7 @@ def box_area(boxes: Tensor) -> Tensor:
     Returns
     -------
     Tensor
-        Shape ``(N,)``.  Element ``i`` is
-        ``(x2_i - x1_i) * (y2_i - y1_i)``.
+        Shape ``(N,)`` areas; half boxes give float32, int8 and int16 int32.
 
     Examples
     --------
@@ -50,6 +51,7 @@ def box_area(boxes: Tensor) -> Tensor:
     >>> box_area(boxes).tolist()
     [100.0, 100.0]
     """
+    boxes = _box_coords(boxes)
     return (boxes[:, 2] - boxes[:, 0]) * (boxes[:, 3] - boxes[:, 1])
 
 
@@ -67,7 +69,7 @@ def box_iou(boxes1: Tensor, boxes2: Tensor) -> Tensor:
     -------
     Tensor
         Shape ``(N, M)``.  Entry ``(i, j)`` is the intersection-over-union
-        of ``boxes1[i]`` and ``boxes2[j]``, in ``[0, 1]``.
+        of ``boxes1[i]`` and ``boxes2[j]``, in ``[0, 1]``, float32 or wider.
 
     Examples
     --------
@@ -80,6 +82,7 @@ def box_iou(boxes1: Tensor, boxes2: Tensor) -> Tensor:
     The two overlap on a 5x5 corner against a union of 175, which is the
     0.1429 off the diagonal.
     """
+    boxes1, boxes2 = _box_coords(boxes1), _box_coords(boxes2)
     area1 = box_area(boxes1)  # (N,)
     area2 = box_area(boxes2)  # (M,)
 
@@ -123,7 +126,7 @@ def generalized_box_iou(boxes1: Tensor, boxes2: Tensor) -> Tensor:
     Returns
     -------
     Tensor
-        Shape ``(N, M)`` GIoU matrix in :math:`[-1, 1]`.
+        Shape ``(N, M)`` GIoU in :math:`[-1, 1]`, of :func:`box_iou`'s dtype.
 
     References
     ----------
@@ -142,6 +145,7 @@ def generalized_box_iou(boxes1: Tensor, boxes2: Tensor) -> Tensor:
     enclosing box is what gives a gradient to boxes that do not overlap
     at all, where plain IoU is flat at zero.
     """
+    boxes1, boxes2 = _box_coords(boxes1), _box_coords(boxes2)
     area1 = box_area(boxes1)  # (N,)
     area2 = box_area(boxes2)  # (M,)
 
@@ -328,7 +332,7 @@ def encode_boxes(
     Returns
     -------
     Tensor
-        Shape ``(N, 4)`` regression targets.
+        Shape ``(N, 4)`` targets in the operands' promoted dtype.
 
     Examples
     --------
@@ -345,15 +349,15 @@ def encode_boxes(
     """
     wx, wy, ww, wh = weights
 
-    ref = box_xyxy_to_cxcywh(reference_boxes)
-    pro = box_xyxy_to_cxcywh(proposals)
+    ref = box_xyxy_to_cxcywh(_box_coords(reference_boxes))
+    pro = box_xyxy_to_cxcywh(_box_coords(proposals))
 
     dx = wx * (ref[:, 0] - pro[:, 0]) / pro[:, 2].clamp(min=1e-6)
     dy = wy * (ref[:, 1] - pro[:, 1]) / pro[:, 3].clamp(min=1e-6)
     dw = ww * lucid.log(ref[:, 2] / pro[:, 2].clamp(min=1e-6))
     dh = wh * lucid.log(ref[:, 3] / pro[:, 3].clamp(min=1e-6))
 
-    return lucid.stack([dx, dy, dw, dh], dim=1)
+    return _as_coded(lucid.stack([dx, dy, dw, dh], dim=1), reference_boxes, proposals)
 
 
 def decode_boxes(
@@ -383,7 +387,7 @@ def decode_boxes(
     Returns
     -------
     Tensor
-        Shape ``(N, 4)`` decoded boxes in xyxy format.
+        Shape ``(N, 4)`` xyxy boxes in the operands' promoted dtype.
 
     Examples
     --------
@@ -403,7 +407,7 @@ def decode_boxes(
     """
     wx, wy, ww, wh = weights
 
-    anc = box_xyxy_to_cxcywh(anchors)
+    anc = box_xyxy_to_cxcywh(_box_coords(anchors))
     acx = anc[:, 0]
     acy = anc[:, 1]
     aw = anc[:, 2]
@@ -424,7 +428,7 @@ def decode_boxes(
     x2 = pred_cx + pred_w / 2.0
     y2 = pred_cy + pred_h / 2.0
 
-    return lucid.stack([x1, y1, x2, y2], dim=1)
+    return _as_coded(lucid.stack([x1, y1, x2, y2], dim=1), deltas, anchors)
 
 
 # ---------------------------------------------------------------------------
@@ -684,15 +688,12 @@ class AnchorGenerator(nn.Module):
             List of (H_l × W_l × A_l, 4) anchor tensors, one per level.
         """
         assert len(feature_maps) == len(self._cell_anchors)
-        # Device and dtype follow the feature maps, so anchors stay co-located
-        # with — and as wide as — the predictions they are matched against.
         all_anchors: list[Tensor] = []
         for feat, base, stride in zip(feature_maps, self._cell_anchors, strides, strict=True):
             fH = int(feat.shape[2])
             fW = int(feat.shape[3])
-            all_anchors.append(
-                self._grid_anchors((fH, fW), stride, base, device=feat.device.type).to(feat.dtype)
-            )
+            anchors = self._grid_anchors((fH, fW), stride, base, device=feat.device.type)
+            all_anchors.append(anchors.to(_float32_or_wider(feat.dtype)))  # never half
         return all_anchors
 
 
@@ -1071,7 +1072,7 @@ class RPN(nn.Module):
                 topk_dl = dl[topk_idx]
                 topk_anc = level_anchors[topk_idx]
 
-                props = decode_boxes(topk_dl, topk_anc)
+                props = decode_boxes(topk_dl, topk_anc).to(topk_dl.dtype)
                 props = clip_boxes_to_image(props, image_size)
 
                 keep_small = remove_small_boxes(props, self.min_size)
@@ -2158,9 +2159,9 @@ class _ReferenceAnchorGenerator(nn.Module):
             for r in range(gh)
             for c in range(gw)
         ]
-        # (G, 4), in ``like``'s device and dtype: the reference casts so.
-        shifts_t = lucid.tensor(shifts, dtype=like.dtype, device=like.device)
-        base_dev = base.to(device=like.device, dtype=like.dtype)
+        wide = _float32_or_wider(like.dtype)  # bfloat16 is 2 px off at 640 px
+        shifts_t = lucid.tensor(shifts, dtype=wide, device=like.device)
+        base_dev = base.to(device=like.device, dtype=wide)
         grid = shifts_t[:, None, :] + base_dev[None, :, :]
         return grid.reshape(-1, 4)
 
@@ -2183,7 +2184,6 @@ def _fpn_level_for_boxes(
     clamped to ``[k_min, k_max]`` then shifted to a 0-based level index.
     """
     eps = 1e-6
-    area = (boxes[:, 2] - boxes[:, 0]) * (boxes[:, 3] - boxes[:, 1])
     # ``eps`` belongs *outside* the log, as Eq. 1 and the docstring above
     # both write it and as the reference's ``LevelMapper`` applies it: its
     # job is to stop a box that lands exactly on a level boundary from
@@ -2191,7 +2191,7 @@ def _fpn_level_for_boxes(
     # instead shifts every box's scale slightly, which changes the boundary
     # itself.  The lower clamp keeps a degenerate (zero-area) box out of
     # log2(0) now that eps no longer covers for it.
-    s = area.clamp(min=0.0).sqrt().clamp(min=1e-12)
+    s = box_area(boxes).clamp(min=0.0).sqrt().clamp(min=1e-12)
     lvl = lucid.floor(float(canonical_level) + lucid.log2(s / float(canonical_scale)) + eps)
     lvl = lvl.clamp(float(k_min), float(k_max))
     return (lvl - float(k_min)).long()

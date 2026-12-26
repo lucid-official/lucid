@@ -72,6 +72,7 @@ from typing import TYPE_CHECKING, ClassVar, final, override
 import lucid
 import lucid.nn as nn
 import lucid.nn.functional as F
+from lucid._dtype import _float32_or_wider
 from lucid._tensor.tensor import Tensor
 from lucid.models._meta import model_family_meta
 from lucid.models._output import ObjectDetectionOutput
@@ -626,8 +627,9 @@ class YOLOV2ForObjectDetection(_YOLODetector):
         raw_r = raw.reshape(B_batch, A, 5 + C, fH, fW).permute(0, 3, 4, 1, 2)
         n_pred = fH * fW * A
         flat = raw_r.reshape(B_batch, n_pred, 5 + C)
-        # The matching IoU is a target, so it is decoded without gradient.
-        boxes = self._decode_boxes(raw_r.detach(), image_size)
+        # The matching IoU is a target, so it is decoded without gradient, and
+        # wide: a half head would overflow exp() and round large coordinates.
+        boxes = self._decode_boxes(raw_r.detach().to(_float32_or_wider(raw.dtype)), image_size)
         boxes = boxes.reshape(B_batch, n_pred, 4)
 
         parts = [
@@ -659,10 +661,11 @@ class YOLOV2ForObjectDetection(_YOLODetector):
         stride_h = H / fH
         stride_w = W / fW
         dev, dt = pred.device, pred.dtype
+        work = _float32_or_wider(dt)  # ground truth keeps its pixels
         n_pred = int(pred.shape[0])
 
-        scale = lucid.tensor([W, H, W, H], dtype=dt, device=dev)
-        gt_xyxy = target["boxes"].to(device=dev, dtype=dt) * scale
+        scale = lucid.tensor([W, H, W, H], dtype=work, device=dev)
+        gt_xyxy = target["boxes"].to(device=dev, dtype=work) * scale
         M = int(gt_xyxy.shape[0])
 
         # Per-predictor best IoU against every GT in this image.  darknet's
@@ -685,13 +688,12 @@ class YOLOV2ForObjectDetection(_YOLODetector):
         # whose shape best matches the GT's (IoU of centred boxes).
         col = (gt_cx / stride_w).floor().clamp(0.0, float(fW - 1))
         row = (gt_cy / stride_h).floor().clamp(0.0, float(fH - 1))
-        aw = lucid.tensor([a[0] * stride_w for a in cfg.anchors], dtype=dt, device=dev)
-        ah = lucid.tensor([a[1] * stride_h for a in cfg.anchors], dtype=dt, device=dev)
-        inter = lucid.minimum(gt_w[:, None], aw[None, :]) * lucid.minimum(
-            gt_h[:, None], ah[None, :]
-        )
-        union = (gt_w * gt_h)[:, None] + (aw * ah)[None, :] - inter
-        best_a = (inter / union.clamp(min=1e-6)).argmax(dim=1)  # (M,)
+        aw = lucid.tensor([a[0] * stride_w for a in cfg.anchors], dtype=work, device=dev)
+        ah = lucid.tensor([a[1] * stride_h for a in cfg.anchors], dtype=work, device=dev)
+        # Shape IoU is the IoU of boxes that share a corner.
+        shapes = lucid.stack([gt_w * 0.0, gt_h * 0.0, gt_w, gt_h], dim=1)
+        priors = lucid.stack([aw * 0.0, ah * 0.0, aw, ah], dim=1)
+        best_a = box_iou(shapes, priors).argmax(dim=1)  # (M,)
         idx = ((row * float(fW) + col) * float(A)).long() + best_a  # (M,)
 
         # darknet's region layer assigns (not adds) its deltas, so of several

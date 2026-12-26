@@ -913,9 +913,9 @@ def _yolov4_loss(
         fW = int(raw.shape[3])
 
         raw_r = raw.reshape(B, nA, 5 + C, fH, fW).permute(0, 1, 3, 4, 2)
-        # The ignore mask compares the boxes this head actually predicts —
-        # scale_x_y included — with the GTs; a selection, so no gradient.
-        _, pred_boxes, _ = _decode_predictions(raw.detach(), anchors_wh, stride)
+        # The ignore mask only selects: decoded wide, without gradient.
+        wide = raw.detach().to(_float32_or_wider(raw.dtype))
+        _, pred_boxes, _ = _decode_predictions(wide, anchors_wh, stride)
 
         for b in range(B):
             gt_boxes = targets[b]["boxes"]

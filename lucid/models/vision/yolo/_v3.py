@@ -626,7 +626,7 @@ def _ignore_mask(pred_boxes: Tensor, gt_boxes: Tensor, thresh: float) -> Tensor:
     n_pred = int(pred_boxes.shape[0])
     if int(gt_boxes.shape[0]) == 0:
         return pred_boxes.new_zeros(n_pred)
-    gt = gt_boxes.to(device=pred_boxes.device, dtype=pred_boxes.dtype)
+    gt = gt_boxes.to(device=pred_boxes.device)  # box_iou widens; never narrow it
     return (box_iou(pred_boxes, gt).max(dim=1).values > thresh).to(pred_boxes.dtype)
 
 
@@ -723,9 +723,9 @@ def _yolov3_loss(
         # Reshape raw → (B, nA, 5+C, fH, fW) → (B, nA, fH, fW, 5+C)
         raw_r = raw.reshape(B, nA, 5 + C, fH, fW).permute(0, 1, 3, 4, 2)
 
-        # The ignore mask compares *decoded* predictions with the GTs; it is
-        # a selection, so the boxes carry no gradient.
-        _, pred_boxes, _ = _decode_predictions(raw.detach(), anchors_wh, stride)
+        # The ignore mask only selects: decoded wide, without gradient.
+        wide = raw.detach().to(_float32_or_wider(raw.dtype))
+        _, pred_boxes, _ = _decode_predictions(wide, anchors_wh, stride)
 
         for b in range(B):
             gt_boxes = targets[b]["boxes"]  # (M, 4) xyxy pixels
