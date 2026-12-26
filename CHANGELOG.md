@@ -17,6 +17,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- a compiled function no longer reuses a program traced under `autocast("cpu")` for a call under `autocast("metal")` of the same dtype, or the reverse (LCD-1259).
+
+- a compiled function retraces after the default dtype or default device changes, so a factory in the forward that names neither follows the new default (LCD-1259).
+
+- DoRA returned NaN for a weight row or channel that is all zero (e.g. BERT's tied decoder). Such a unit is now a plain LoRA unit, and `merge(safe_merge=True)` accepts the layer (LCD-1263).
+
+- OFT with `coft=True, eps=0` and CPT with a projection epsilon of 0 returned NaN (LCD-1263).
+
+- `PeftModel.num_parameters` left out the prompt encoder of prompt-learning adapters (LCD-1263).
+
+- the model zoo's attention hid padded and future tokens with a finite penalty (-1e4, or -100 in Swin and Mask2Former), so large scores let them change the output. A hidden position now has a weight of exactly zero, in GPT, GPT-2, BERT, RoFormer, T5, Transformer, Swin, MaxViT and Mask2Former (LCD-1251).
+
 - `generate(cache_implementation="static")` no longer raises, and `"compiled"` no longer returns other tokens, under prompt tuning, P-tuning, prefix tuning and multitask prompt tuning, for causal and T5 models. The caches and the position limit count the rows the adapter adds; `max_cache_len` still counts the sequence only (LCD-1253).
 
 - prompt tuning and P-tuning read the model's current token table after `set_input_embeddings` or `resize_token_embeddings`, and so does the gradient-checkpointing hook (LCD-1256).
@@ -844,20 +856,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Per-class suppression of detections keeps classes apart when a box has negative coordinates; before, such a box could remove one of another class. (LCD-1219)
 
-- key executables on both devices' autocast and the defaults
-
-- never divide by a zero norm in DoRA, OFT and CPT (LCD-1263)
-
-- count the prompt encoder in num_parameters (LCD-1263)
-
-- hide attention positions with -inf, not -1e4 (LCD-1251)
-
-- type the attention bias dtype as DTypeLike (LCD-1251)
-
-- -inf masks in T5, BERT causal and Transformer (LCD-1251)
-
-- cut the causal keep-mask in a form Core ML can export (LCD-1251)
-
 ### Added
 
 - `lucid.diffeq.RightHandSide` and `lucid.diffeq.State`, the types of a solver's `f` and `y` (LCD-1262).
@@ -1129,6 +1127,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The zoo's accept-side config guard (`test_the_zoo_matrix_shrunken_config_is_not_refused`) replays the compile-matrix shrink over every registered default in every domain, not only vision (LCD-1113).
 
 ### Changed
+
+- **Behaviour change:** `extended_attention_mask` returns `-inf` at masked positions, not `-1e4`, and a row whose mask keeps nothing attends as if it had no mask. A float mask counts as "keep" above 0.5 (LCD-1251).
 
 - **Behaviour change:** resizing the vocabulary raises `NotImplementedError`, before anything changes, when the output head is quantized or held by an adapter that cannot follow (DoRA, a merged adapter, other tuners). It used to leave the head at its old width (LCD-1255).
 
@@ -1451,7 +1451,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The backward of `linalg.eig` and `eigvals` forms its complex products with one `matmul` each instead of four real products. The whole backward is 6–22% faster on the CPU (n = 2: 332 → 258 µs, n = 64: 1833 → 1725 µs) and 5–12% on Metal (LCD-1079).
 - The gamma-family `kl_divergence` rules live in a module of their own, `lucid/distributions/_stirling_kl.py`. (LCD-1194)
 - The engine no longer binds `transpose`, nor `compile_fused_training_step`, `OptimizerSpec`, `OptimizerKind`, `use_manual_vjp`, `use_manual_vjp_require` and `use_manual_vjp_debug` under `compile`. Nothing in Lucid called them, and the Python API is unchanged. (LCD-1189)
-
 ---
 
 ## [3.16.4] — 2026-11-07
