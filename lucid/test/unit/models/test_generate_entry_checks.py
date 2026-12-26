@@ -5,6 +5,8 @@ cache accepts every length the dynamic one does, because the last token generate
 never fed back; and the source, its mask and the prompt are checked before any work.
 """
 
+from collections.abc import Callable
+
 import pytest
 
 import lucid
@@ -28,7 +30,8 @@ _EXTRA: dict[str, dict[str, object]] = {
     "gpt_lm": dict(bos_token_id=1),
     "gpt2_small_lm": dict(bos_token_id=1),
     "t5_small_seq2seq": dict(num_decoder_layers=1, head_dim=8),
-    "transformer_base_seq2seq": dict(num_decoder_layers=1),
+    # The default start token is the pad id, whose zero embedding gives all-zero logits.
+    "transformer_base_seq2seq": dict(num_decoder_layers=1, bos_token_id=1),
 }
 _CAUSAL = ["gpt_lm", "gpt2_small_lm"]
 _SEQ2SEQ = ["t5_small_seq2seq", "transformer_base_seq2seq"]
@@ -84,8 +87,10 @@ def test_every_cache_fills_the_position_table(name: str, cache: str, device: str
     # 20 prompt tokens and 5 new ones feed 24 positions: the last token is never fed.
     model = _build(name, device)
     prompt = _ones((1, 20), device)
-    dynamic = model.generate(prompt, max_new_tokens=5).tolist()
-    got = model.generate(prompt, max_new_tokens=5, cache_implementation=cache)
+    dynamic = model.generate(prompt, max_new_tokens=5, repetition_penalty=50.0).tolist()
+    got = model.generate(
+        prompt, max_new_tokens=5, repetition_penalty=50.0, cache_implementation=cache
+    )
     assert got.tolist() == dynamic
     with pytest.raises((ValueError, IndexError)):
         model.generate(prompt, max_new_tokens=6, cache_implementation=cache)
@@ -98,9 +103,10 @@ def test_max_cache_len_holds_what_is_fed_and_no_less(name: str, cache: str) -> N
     source = _ones((1, 4))
     # Causal: 4 + 6 - 1 = 9 positions.  Seq2seq: the start token + 6 - 1 = 6.
     fed = 9 if name in _CAUSAL else 6
-    kwargs = dict(max_new_tokens=6, cache_implementation=cache)
+    kwargs = dict(max_new_tokens=6, cache_implementation=cache, repetition_penalty=50.0)
     out = model.generate(source, max_cache_len=fed, **kwargs)
-    assert out.tolist() == model.generate(source, max_new_tokens=6).tolist()
+    dynamic = model.generate(source, max_new_tokens=6, repetition_penalty=50.0)
+    assert out.tolist() == dynamic.tolist()
     with pytest.raises(ValueError, match="max_cache_len"):
         model.generate(source, max_cache_len=fed - 1, **kwargs)
 
@@ -156,10 +162,10 @@ def test_prompt_tuning_with_one_virtual_token_keeps_its_static_slot() -> None:
 )
 @pytest.mark.parametrize("name", _MODELS)
 def test_a_prompt_that_is_no_batch_of_ids_is_refused(
-    name: str, make: object, error: type[Exception], message: str
+    name: str, make: Callable[[], object], error: type[Exception], message: str
 ) -> None:
     with pytest.raises(error, match=message):
-        _build(name).generate(make(), max_new_tokens=2)  # type: ignore[operator]
+        _build(name).generate(make(), max_new_tokens=2)
 
 
 @pytest.mark.parametrize("name", _MODELS)
@@ -172,3 +178,16 @@ def test_a_mask_of_the_wrong_shape_is_refused(name: str) -> None:
 def test_an_empty_batch_of_sources_still_has_an_empty_result(name: str) -> None:
     out = _build(name).generate(_ones((0, 3)), max_new_tokens=2)
     assert int(out.shape[0]) == 0
+
+
+@pytest.mark.parametrize("device", _DEVICES)
+def test_a_pre_broadcast_source_mask_reads_as_its_2d_form(device: str) -> None:
+    # T5 reads masks through ``extended_attention_mask``; the Transformer's encoder
+    # takes 2-D key padding only and says so itself.
+    model = _build("t5_small_seq2seq", device)
+    source = lucid.tensor([[3, 5, 7, 9]], dtype=lucid.int64, device=device)
+    mask = lucid.tensor([[1, 1, 1, 0]], dtype=lucid.int64, device=device)
+    kwargs = dict(max_new_tokens=6, repetition_penalty=50.0)
+    flat = model.generate(source, attention_mask=mask, **kwargs)
+    broad = model.generate(source, attention_mask=mask.reshape(1, 1, 1, 4), **kwargs)
+    assert broad.tolist() == flat.tolist()

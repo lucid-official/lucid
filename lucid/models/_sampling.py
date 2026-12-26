@@ -115,11 +115,18 @@ def _check_prompt_ids(name: str, ids: object) -> None:
         raise ValueError(f"generate(): {name} is empty, shape {tuple(ids.shape)}")
 
 
-def _check_attention_mask(name: str, ids: Tensor, attention_mask: Tensor | None) -> None:
-    """Refuse a padding mask that is not the shape, or on the device, of ``ids``."""
+def _check_attention_mask(
+    name: str, ids: Tensor, attention_mask: Tensor | None, *, pre_broadcast: bool = False
+) -> None:
+    """Refuse a padding mask that is not the shape, or on the device, of ``ids``.
+
+    With ``pre_broadcast`` a mask of rank above 2 keeps its shape unchecked: a model
+    that reads masks through ``extended_attention_mask`` takes one already broadcast.
+    """
     if attention_mask is None:
         return
-    if tuple(attention_mask.shape) != tuple(ids.shape):
+    owned_elsewhere = pre_broadcast and attention_mask.ndim > 2
+    if not owned_elsewhere and tuple(attention_mask.shape) != tuple(ids.shape):
         raise ValueError(
             f"generate(): attention_mask must have the shape of {name} "
             f"{tuple(ids.shape)}, got {tuple(attention_mask.shape)}"
@@ -167,8 +174,9 @@ class _SamplingParams:
       ``vocab_size``.
 
     ``eos_ids`` and ``pad_id`` are what the loops read.  With no ``pad_token_id``
-    the first end token pads, and ``pad_fallback`` when there is none either;
-    ``warn_unset_pad`` says to warn about the former, as the reference does for
+    the first end token pads, and ``pad_fallback`` when there is none either.
+    ``pad_warning_depth`` is the ``stacklevel`` that reaches the caller of
+    ``generate``; it is given to warn about the former, as the reference does for
     a batch with no attention mask.
     """
 
@@ -183,7 +191,7 @@ class _SamplingParams:
     cache_implementation: str
     vocab_size: int | None = None
     pad_fallback: int = 0
-    warn_unset_pad: bool = False
+    pad_warning_depth: int | None = None
     eos_ids: tuple[int, ...] | None = field(init=False)
     pad_id: int = field(init=False)
     #: ``(1, k)`` on ``dev`` when there are several end tokens, so a step compares on device.
@@ -202,13 +210,13 @@ class _SamplingParams:
             pad_id = self.pad_fallback
         else:
             pad_id = eos_ids[0]
-            if self.warn_unset_pad:
+            if self.pad_warning_depth is not None:
                 warnings.warn(
                     "generate(): neither attention_mask nor pad_token_id was given for a "
                     f"batched input; finished rows are padded with the end token {pad_id}. "
                     "Pass attention_mask if the prompts are padded.",
                     UserWarning,
-                    stacklevel=4,
+                    stacklevel=self.pad_warning_depth,
                 )
         eos_row = None
         if eos_ids is not None and len(eos_ids) > 1:

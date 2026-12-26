@@ -17,10 +17,12 @@ from lucid.models._sampling import (
     _SamplingParams,
     _check_attention_mask,
     _check_prompt_ids,
+    _check_token_range,
     _generation_vocab_size,
     _select_next_ondevice,
 )
 from lucid.models._utils._text import resolve_generation_length
+from lucid.models._utils._token_ids import one_token_id
 from lucid.models.text._common._config import LanguageModelConfig
 from lucid.utils.cache import DynamicCache, EncoderDecoderCache, StaticCache
 
@@ -43,19 +45,22 @@ def seq2seq_entry(
     max_cache_len: int | None,
     cache_implementation: str,
     fixed_positions: bool,
+    start_name: str,
+    start_token_id: object,
+    pads_with_start: bool,
     eos_token_id: int | Collection[int] | Tensor | None,
     pad_token_id: int | None,
-    pad_fallback: int,
     do_sample: bool,
     temperature: float,
     top_k: int | None,
     top_p: float | None,
     repetition_penalty: float,
-) -> tuple[int, _SamplingParams]:
-    """Check an encoder-decoder ``generate`` call; return the length cap and the sampling.
+) -> tuple[int, int, _SamplingParams]:
+    """Check an encoder-decoder ``generate`` call; return start id, length cap and sampling.
 
     The target starts as one token.  ``config`` fills in the end and pad ids the call
-    left out, then the first end token pads, then ``pad_fallback``.  A decoder with
+    left out, then the first end token pads, then the start token (``pads_with_start``)
+    or 0.  A decoder with
     ``fixed_positions`` keeps a static cache within its position table.
 
     Parameters
@@ -66,8 +71,12 @@ def seq2seq_entry(
         The ``(B, S)`` source and its padding mask.
     max_length, max_new_tokens, cache_implementation : int, int or None, str
         As for ``generate``.
-    eos_token_id, pad_token_id, pad_fallback : ids or None, int or None, int
-        The end and pad ids of the call, and the pad of last resort.
+    start_name, start_token_id : str, int
+        The first target token and the argument that names it.
+    pads_with_start : bool
+        Whether that token, not 0, is the pad of last resort.
+    eos_token_id, pad_token_id : ids or None, int or None
+        The end and pad ids of the call.
     do_sample, temperature, top_k, top_p, repetition_penalty : sampling knobs
         As for ``generate``.
     use_cache, max_cache_len, fixed_positions : bool, int or None, bool
@@ -75,8 +84,8 @@ def seq2seq_entry(
 
     Returns
     -------
-    tuple of (int, _SamplingParams)
-        The target length, start token included, and the sampling.
+    tuple of (int, int, _SamplingParams)
+        The start token, the target length (start included) and the sampling.
 
     Raises
     ------
@@ -88,19 +97,23 @@ def seq2seq_entry(
         or a knob or token id is out of range.
     """
     _check_prompt_ids("input_ids", input_ids)
+    vocab_size = _generation_vocab_size(config)
+    start = one_token_id("generate()", start_name, start_token_id)
+    _check_token_range(start_name, (start,), vocab_size)
     eos, pad = _generation_token_ids(config, eos_token_id, pad_token_id)
     sampling = _SamplingParams(
         do_sample=do_sample, temperature=temperature, top_k=top_k, top_p=top_p,
         repetition_penalty=repetition_penalty, eos_token_id=eos, pad_token_id=pad,
-        pad_fallback=pad_fallback, dev=input_ids.device.type,
-        cache_implementation=cache_implementation, vocab_size=_generation_vocab_size(config),
-        warn_unset_pad=int(input_ids.shape[0]) > 1 and attention_mask is None,
+        pad_fallback=start if pads_with_start else 0, dev=input_ids.device.type,
+        cache_implementation=cache_implementation, vocab_size=vocab_size,
+        # Up through the dataclass, this function, ``generate`` and ``no_grad``.
+        pad_warning_depth=7 if int(input_ids.shape[0]) > 1 and attention_mask is None else None,
     )  # fmt: skip
-    _check_attention_mask("input_ids", input_ids, attention_mask)
+    _check_attention_mask("input_ids", input_ids, attention_mask, pre_broadcast=True)
     cap = resolve_generation_length(max_length, max_new_tokens, 1, prompt_name="decoder_input_ids")
     if use_cache and cache_implementation in ("static", "compiled"):
         _validate_static_cache_bounds(config if fixed_positions else None, max_cache_len, cap)
-    return cap, sampling
+    return start, cap, sampling
 
 
 def seq2seq_generate(

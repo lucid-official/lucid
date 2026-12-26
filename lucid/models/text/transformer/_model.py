@@ -655,13 +655,12 @@ class TransformerForSeq2SeqLM(LanguageModelingModel):
         assert isinstance(self.config, TransformerConfig)
         cfg = self.config
         bos = bos_token_id if bos_token_id is not None else cfg.bos_token_id
-        if bos is None:
-            bos = 0
-        length_cap, sampling = seq2seq_entry(
+        start, length_cap, sampling = seq2seq_entry(
             cfg, input_ids, attention_mask, max_length=max_length,
             max_new_tokens=max_new_tokens, use_cache=use_cache, max_cache_len=max_cache_len,
             cache_implementation=cache_implementation, fixed_positions=True,
-            eos_token_id=eos_token_id, pad_token_id=pad_token_id, pad_fallback=0,
+            eos_token_id=eos_token_id, pad_token_id=pad_token_id, pads_with_start=False,
+            start_name="bos_token_id", start_token_id=0 if bos is None else bos,
             do_sample=do_sample, temperature=temperature, top_k=top_k, top_p=top_p,
             repetition_penalty=repetition_penalty,
         )  # fmt: skip
@@ -684,7 +683,7 @@ class TransformerForSeq2SeqLM(LanguageModelingModel):
             return self.lm_head(decoded[:, -1, :])  # (B, V)
 
         return seq2seq_generate(
-            next_logits, batch=int(input_ids.shape[0]), device=input_ids.device.type, start_token_id=bos,
+            next_logits, batch=int(input_ids.shape[0]), device=input_ids.device.type, start_token_id=start,
             max_length=length_cap, use_cache=use_cache, sampling=sampling,
             max_cache_len=max_cache_len,
         )  # fmt: skip

@@ -848,16 +848,15 @@ class T5ForSeq2SeqLM(LanguageModelingModel):
             A bad source, mask, id, length or knob (:func:`seq2seq_entry`), before encoding.
         """
         config = self.config
-        start = (
-            decoder_start_token_id
-            if decoder_start_token_id is not None
-            else config.decoder_start_token_id
-        )
-        length_cap, sampling = seq2seq_entry(
+        start = decoder_start_token_id
+        if start is None:
+            start = config.decoder_start_token_id
+        start, length_cap, sampling = seq2seq_entry(
             config, input_ids, attention_mask, max_length=max_length,
             max_new_tokens=max_new_tokens, use_cache=use_cache, max_cache_len=max_cache_len,
             cache_implementation=cache_implementation, fixed_positions=False,
-            eos_token_id=eos_token_id, pad_token_id=pad_token_id, pad_fallback=start,
+            eos_token_id=eos_token_id, pad_token_id=pad_token_id, pads_with_start=True,
+            start_name="decoder_start_token_id", start_token_id=start,
             do_sample=do_sample, temperature=temperature, top_k=top_k, top_p=top_p,
             repetition_penalty=repetition_penalty,
         )  # fmt: skip

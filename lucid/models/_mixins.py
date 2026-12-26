@@ -894,8 +894,7 @@ class CausalLMMixin:
             or out-of-vocabulary token id, a static cache too small, a sampling argument
             out of range or an unknown ``cache_implementation`` -- before any work.
         TypeError
-            Non-integer ``input_ids`` or token ids, or a ``forward`` with no
-            ``attention_mask``.
+            Non-integer ``input_ids`` or token ids, or ``forward`` takes no ``attention_mask``.
         NotImplementedError
             If ``attention_mask`` is given with ``cache_implementation="compiled"``.
 
@@ -933,7 +932,8 @@ class CausalLMMixin:
             do_sample=do_sample, temperature=temperature, top_k=top_k, top_p=top_p, dev=dev,
             repetition_penalty=repetition_penalty, eos_token_id=eos_token_id,
             pad_token_id=pad_token_id, cache_implementation=cache_implementation,
-            vocab_size=_generation_vocab_size(cfg), warn_unset_pad=B > 1 and attention_mask is None,
+            vocab_size=_generation_vocab_size(cfg),
+            pad_warning_depth=6 if B > 1 and attention_mask is None else None,  # to the caller
         )  # fmt: skip
 
         model = cast(nn.Module, self)

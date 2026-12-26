@@ -11,6 +11,7 @@ different path from the one-id comparison and both have to hold on each.
 """
 
 import warnings
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -37,7 +38,8 @@ _EXTRA: dict[str, dict[str, object]] = {
     "gpt_lm": dict(bos_token_id=1),
     "gpt2_small_lm": dict(bos_token_id=1),
     "t5_small_seq2seq": dict(num_decoder_layers=1, head_dim=8),
-    "transformer_base_seq2seq": dict(num_decoder_layers=1),
+    # The default start token is the pad id, whose zero embedding gives all-zero logits.
+    "transformer_base_seq2seq": dict(num_decoder_layers=1, bos_token_id=1),
 }
 _CAUSAL = ["gpt_lm", "gpt2_small_lm"]
 _SEQ2SEQ = ["t5_small_seq2seq", "transformer_base_seq2seq"]
@@ -109,12 +111,16 @@ def test_a_row_stops_at_any_of_the_end_ids(name: str, cache: str, device: str) -
     ids=["list", "tuple", "set", "tensor", "duplicates"],
 )
 @pytest.mark.parametrize("name", _MODELS)
-def test_every_collection_form_is_the_same_set_of_ends(name: str, form: object) -> None:
+def test_every_collection_form_is_the_same_set_of_ends(
+    name: str, form: Callable[[list[int]], object]
+) -> None:
     model = _build(name)
     base = _run(model, name)
-    ends = _two_ends(base, _prompt_length(name))
-    expected = _run(model, name, eos_token_id=ends)
-    assert _run(model, name, eos_token_id=form(ends)) == expected  # type: ignore[operator]
+    start = _prompt_length(name)
+    ends = _two_ends(base, start)
+    expected = _stopped(base, start, set(ends), 0)
+    assert expected != base
+    assert _run(model, name, eos_token_id=form(ends)) == expected
 
 
 @pytest.mark.parametrize("name", _MODELS)
@@ -201,13 +207,24 @@ def test_the_pad_warning_needs_a_batch_no_mask_and_an_end_id() -> None:
 
 
 @pytest.mark.parametrize("device", _DEVICES)
-def test_several_end_ids_sync_the_host_no_more_than_one(device: str, host_reads: object) -> None:
+def test_several_end_ids_sync_the_host_no_more_than_one(
+    device: str, host_reads: Callable[[Callable[[], object]], list[str]]
+) -> None:
     model = _build("gpt_lm", device)
-    one = host_reads(lambda: _run(model, "gpt_lm", device, eos_token_id=1))  # type: ignore[operator]
-    several = host_reads(  # type: ignore[operator]
-        lambda: _run(model, "gpt_lm", device, eos_token_id=[1, 2, 3])
-    )
-    assert len(several) <= len(one) + 1  # the result's own ``tolist``
+    base = _run(model, "gpt_lm", device)
+    # Ids the unstopped run never writes, so every variant takes the same steps.
+    unused = sorted(set(range(_V)) - {t for row in base for t in row})[:3]
+
+    def reads(end: object) -> int:
+        kwargs = {} if end is None else {"eos_token_id": end}
+        rows: list[list[list[int]]] = []
+        seen = host_reads(lambda: rows.append(_run(model, "gpt_lm", device, **kwargs)))
+        assert rows[0] == base
+        return len(seen)
+
+    none, one, several = reads(None), reads(unused[0]), reads(unused)
+    assert one == none + _NEW  # the stop test reads once a step
+    assert several == one
 
 
 @pytest.mark.parametrize("name", _MODELS)
@@ -235,6 +252,7 @@ def test_resize_moves_several_end_ids() -> None:
     with pytest.raises(ValueError, match="eos_token_id"):
         model.resize_token_embeddings(10)
     assert model.config.eos_token_id == (5, 20)
+    # The annotation is ``int | None`` (in ``_base.py``); the call takes several ids.
     model.resize_token_embeddings(10, eos_token_id=(5, 9))  # type: ignore[arg-type]
     assert model.config.eos_token_id == (5, 9)
 
@@ -260,3 +278,27 @@ def test_sampling_params_dedupe_in_order() -> None:
     )
     assert params.eos_ids == (7, 3)
     assert params.pad_id == 7
+
+
+@pytest.mark.parametrize("name", ["gpt_lm", "t5_small_seq2seq", "transformer_base_seq2seq"])
+def test_the_pad_warning_names_the_line_that_called_generate(name: str) -> None:
+    model = _build(name, pad_token_id=None)
+    with pytest.warns(UserWarning, match="padded with the end token") as caught:
+        model.generate(_ids(_PROMPT), max_new_tokens=2, eos_token_id=1)
+    assert [w.filename for w in caught] == [__file__]
+
+
+@pytest.mark.parametrize("device", _DEVICES)
+@pytest.mark.parametrize(
+    ("name", "argument"),
+    [("t5_small_seq2seq", "decoder_start_token_id"), ("transformer_base_seq2seq", "bos_token_id")],
+)
+@pytest.mark.parametrize(
+    ("value", "error"),
+    [(1000, ValueError), (_V, ValueError), (-1, ValueError), (1.5, TypeError), (True, TypeError)],
+)
+def test_a_start_id_that_names_no_token_is_refused(
+    name: str, argument: str, value: object, error: type[Exception], device: str
+) -> None:
+    with pytest.raises(error, match=argument):
+        _run(_build(name, device), name, device, **{argument: value})
