@@ -293,18 +293,22 @@ def references() -> dict[str, float]:
 
 
 def _loss(name: str, mode: str, dtype: lucid.dtype, device: str) -> Tensor:
+    """One training step; ``all-half`` casts the targets as well as the model."""
     _release()
     lucid.manual_seed(0)
     model = create_model(name, num_classes=3, **_DETECTORS[name]).to(device).train()
     lucid.manual_seed(1)
     side = _SIDES.get(name, _SIDE)
     x = lucid.randn(1, 3, side, side, device=device)
-    if mode == "half":
+    target = _targets(name, device)
+    if mode in ("half", "all-half"):
         model.to(dtype)
         x = x.to(dtype)
+    if mode == "all-half":
+        target = {k: v.to(dtype) if v.is_floating_point() else v for k, v in target.items()}
     lucid.manual_seed(2)
     with lucid.amp.autocast(device, enabled=mode == "autocast", dtype=dtype):
-        out = model(x, targets=[_targets(name, device)], **_proposals(name, device))
+        out = model(x, targets=[target], **_proposals(name, device))
     loss: Tensor = out.loss
     scaler = lucid.amp.GradScaler(enabled=mode == "autocast", init_scale=1.0)
     scaler.scale(loss).backward()
@@ -326,6 +330,16 @@ def test_half_training_losses_match_float32(
     index = 2 * (mode == "autocast") + _HALVES.index(half)
     assert loss.dtype == _LOSS_DTYPES[name][index]
     assert loss.item() == pytest.approx(references[name], rel=2e-2)
+
+
+@pytest.mark.parametrize(
+    "name", ["faster_rcnn_resnet50_fpn", "mask_rcnn_resnet50_fpn", "detr_resnet50"]
+)
+def test_half_targets_leave_the_loss_in_half(name: str, half: lucid.dtype) -> None:
+    device = _DEVICES[-1]
+    loss = _loss(name, "all-half", half, device)
+    assert loss.dtype == half
+    assert math.isfinite(loss.item())
 
 
 @pytest.mark.parametrize("mode", ["half", "autocast"])

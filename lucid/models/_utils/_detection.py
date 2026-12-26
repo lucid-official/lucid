@@ -1576,6 +1576,7 @@ def rpn_loss(
         if n_pos > 0:
             matched_gt = gt_boxes[matched[pos].long()]
             reg_targets = encode_boxes(matched_gt, anchors_cat[pos], (1.0, 1.0, 1.0, 1.0))
+            reg_targets = _as_coded(reg_targets, matched_gt, pred_deltas[b])
             reg_parts.append(
                 F.smooth_l1_loss(pred_deltas[b][pos], reg_targets, beta=1.0 / 9.0, reduction="sum")
             )
@@ -1584,10 +1585,9 @@ def rpn_loss(
         zero = objectness.new_zeros()
         return zero, zero
 
-    denom = float(n_sampled)
-    obj = lucid.cat([t.reshape(1) for t in obj_parts]).sum() / denom
+    obj = lucid.cat([t.reshape(1) for t in obj_parts]).sum() / n_sampled
     reg = (
-        lucid.cat([t.reshape(1) for t in reg_parts]).sum() / denom
+        lucid.cat([t.reshape(1) for t in reg_parts]).sum() / n_sampled
         if reg_parts
         else objectness.new_zeros()
     )

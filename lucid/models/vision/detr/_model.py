@@ -59,6 +59,7 @@ import lucid.nn.functional as F
 from lucid._tensor.tensor import Tensor
 from lucid.models._tasks import ObjectDetectionModel
 from lucid.models._output import ObjectDetectionOutput
+from lucid.models._utils._box_dtype import _as_coded
 from lucid.models._utils._detection import (
     _FrozenBatchNorm2d,
     _make_resnet_layer,
@@ -788,7 +789,7 @@ class DETRForObjectDetection(ObjectDetectionModel):
             n_match = len(pred_idx)
             diag = lucid.tensor([i * n_match + i for i in range(n_match)], device=dev).long()
             giou_diag = giou_mat.reshape(-1).index_select(0, diag)  # (P,)
-            giou_losses.append((1.0 - giou_diag).sum())
+            giou_losses.append(_as_coded((1.0 - giou_diag).sum(), pred_xyxy, gt_xyxy))
 
         denom_cls = max(cls_num, 1.0)
         denom_box = float(max(num_boxes, 1))

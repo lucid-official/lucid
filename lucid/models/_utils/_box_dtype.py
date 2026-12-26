@@ -27,6 +27,6 @@ def _box_coords(boxes: Tensor) -> Tensor:
 
 
 def _as_coded(result: Tensor, first: Tensor, second: Tensor) -> Tensor:
-    """A box coding computed wide, in the dtype its two operands promote to."""
+    """A coding or loss term computed wide, in its operands' promoted dtype."""
     out = lucid.promote_types(first.dtype, second.dtype)
     return result.to(out) if out in _HALF_DTYPES else result
