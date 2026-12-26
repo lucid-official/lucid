@@ -560,6 +560,25 @@ inline NSArray<NSArray<NSNumber*>*>* executable_target_shapes(CompiledExecutable
     return shapes;
 }
 
+// ``target`` with its symbolic batch read as ``logical``'s leading axis, or nil when it
+// is symbolic anywhere else or holds another number of elements than ``logical``.
+inline NSArray<NSNumber*>* named_result_shape(NSArray<NSNumber*>* target, const Shape& logical) {
+    NSMutableArray<NSNumber*>* shape = [NSMutableArray arrayWithArray:target];
+    std::int64_t natural_numel = 1;
+    for (NSUInteger a = 0; a < shape.count; ++a) {
+        if (shape[a].longLongValue < 0) {
+            if (a != 0 || logical.empty())
+                return nil;
+            shape[a] = [NSNumber numberWithLongLong:logical[0]];
+        }
+        natural_numel *= shape[a].longLongValue;
+    }
+    std::int64_t logical_numel = 1;
+    for (std::int64_t d : logical)
+        logical_numel *= d;
+    return natural_numel == logical_numel ? shape : nil;
+}
+
 // The shapes the executable's results are bound at: its own target shapes, which
 // may differ from the logical ``output_shapes`` in rank but never in numel.  A
 // rank-5+ output is named at rank 4 (``canonical_output`` in MpsBuilder.mm) so
@@ -569,8 +588,8 @@ inline NSArray<NSArray<NSNumber*>*>* executable_target_shapes(CompiledExecutable
 // under F16 (or reads the buffer wrongly), so the ``MPSGraphTensorData`` is
 // always created at this shape and only the host wrap uses the logical one.
 // A symbolic batch axis reads as the traced batch size.  Nil when the target shapes
-// are unknown, symbolic elsewhere or disagree with the logical numel: the caller then
-// binds every result at its logical shape.
+// are unknown; a result whose own target cannot be read that way (symbolic off axis 0,
+// or another numel) is bound at its logical shape, the others keep theirs.
 inline NSArray<NSArray<NSNumber*>*>* natural_result_shapes(CompiledExecutable* exe) {
     NSArray<NSArray<NSNumber*>*>* shapes = executable_target_shapes(exe);
     if (shapes == nil)
@@ -578,22 +597,8 @@ inline NSArray<NSArray<NSNumber*>*>* natural_result_shapes(CompiledExecutable* e
     NSMutableArray<NSArray<NSNumber*>*>* bound = [NSMutableArray arrayWithCapacity:shapes.count];
     for (std::size_t j = 0; j < shapes.count; ++j) {
         const Shape& logical = exe->output_shapes[j];
-        NSMutableArray<NSNumber*>* shape = [NSMutableArray arrayWithArray:shapes[j]];
-        std::int64_t natural_numel = 1;
-        for (NSUInteger a = 0; a < shape.count; ++a) {
-            if (shape[a].longLongValue < 0) {
-                if (a != 0 || logical.empty())
-                    return nil;
-                shape[a] = [NSNumber numberWithLongLong:logical[0]];
-            }
-            natural_numel *= shape[a].longLongValue;
-        }
-        std::int64_t logical_numel = 1;
-        for (std::int64_t d : logical)
-            logical_numel *= d;
-        if (natural_numel != logical_numel)
-            return nil;
-        [bound addObject:shape];
+        NSArray<NSNumber*>* named = named_result_shape(shapes[j], logical);
+        [bound addObject:named != nil ? named : shape_to_nsarray(logical)];
     }
     return bound;
 }

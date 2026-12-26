@@ -12,6 +12,7 @@ with the unrewritten one.
 
 import math
 import os
+import warnings
 from collections.abc import Callable
 from unittest import mock
 
@@ -21,12 +22,16 @@ import lucid
 import lucid.compile as lc
 import lucid.nn as nn
 import lucid.nn.functional as F
+import lucid.optim as optim
 from lucid._C import engine as _C_engine
-from lucid.compile import make_step
+from lucid.compile import fused_step, make_step
+from lucid.compile._core.fallback import CompileFallbackWarning
 from lucid.compile._core.trace_context import recording
+from lucid.compile._entry.decode_step import compiled_decode_step
 from lucid.test._fixtures.devices import metal_available
+from lucid.test.unit.compile.test_compiled_decode import _D, _L, _MaskedDecoder
 from lucid.test.unit.compile._helpers import COMPILE_DEVICE, to_metal
-from lucid.test.unit.compile._rank_twins import _filled
+from lucid.test.unit.compile._rank_twins import Side, _filled, emitted
 from lucid.test.unit.compile.test_rank_canonical_movement import (
     _TOL,
     _canon,
@@ -40,6 +45,7 @@ from lucid.test.unit.compile.test_rank_canonical_movement import (
     _same,
     _shape,
 )
+from lucid.utils.cache import StaticCache
 
 __all__ = ["_default_gate"]  # the autouse fixture that pins the lead gate
 
@@ -471,6 +477,98 @@ def test_a_symbolic_batch_rank_5_output(dtype: lucid.dtype, gate: str | None) ->
 
 
 @needs_metal
+def test_a_dynamic_output_is_named_at_rank_4_behind_its_batch() -> None:
+    """The result's type in the emitted graph: ``[-1, lead, a, b]``, not the rank-5 one."""
+    x = _on_metal(_filled((96, 3, 2, 4, 2)), lucid.float32)
+    nodes = emitted(Side(lambda t: t * 2.0, (x,)), "0", dynamic=True)
+    assert [shape for _, shape in nodes[0][3]] == [[-1, 6, 4, 2]]
+
+
+@needs_metal
+@pytest.mark.usefixtures("inference")
+def test_a_zero_batch_after_the_first_call_runs_eagerly() -> None:
+    """MPSGraph aborts the process on a zero-size buffer; every entry answers eagerly."""
+
+    def fn(t: lucid.Tensor) -> lucid.Tensor:
+        return t * 2.0
+
+    _C_engine.compile.session_cache_clear()
+    compiled = lc.compile(fn, dynamic=True)
+    for batch, inner in ((6, 3), (0, 3), (6, 0), (6, 3), (0, 3)):
+        x = _on_metal(lucid.ones(batch, inner, 2, 4, 2), lucid.float32)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", CompileFallbackWarning)
+            got = compiled(x)
+        assert tuple(got.shape) == (batch, inner, 2, 4, 2)
+        _same(got, fn(x), f"batch {batch}")
+
+
+@needs_metal
+@pytest.mark.usefixtures("inference")
+def test_a_zero_batch_is_refused_by_a_loaded_dynamic_executable(tmp_path: object) -> None:
+    compiled = lc.compile(lambda t: t * 2.0, dynamic=True)
+    compiled(_on_metal(lucid.ones(5, 3, 2, 4, 2), lucid.float32))
+    path = os.path.join(str(tmp_path), "zero")
+    assert lc.save_compiled(compiled, path) is True
+    restored = lc.load_compiled(path)
+    for shape in ((0, 3, 2, 4, 2), (5, 0, 2, 4, 2)):
+        with pytest.raises(ValueError, match="zero-size|expects shape"):
+            restored(_on_metal(lucid.zeros(*shape), lucid.float32))
+
+
+@needs_metal
+@pytest.mark.usefixtures("inference")
+def test_one_output_off_the_batch_axis_leaves_the_others_named() -> None:
+    """The gate keeps such a call static today; past it, each result binds by its own type."""
+
+    def fn(t: lucid.Tensor) -> tuple[lucid.Tensor, lucid.Tensor]:
+        return t * 2.0, t.transpose(0, 1) * 3.0
+
+    _C_engine.compile.session_cache_clear()
+    compiled = lc.compile(fn, dynamic=True)
+    x = _on_metal(_filled((96, 3, 2, 4, 2)), lucid.float16)
+    with mock.patch.object(type(compiled), "_want_symbolic", return_value=True):
+        for _ in range(2):
+            for got, want in zip(compiled(x), fn(x), strict=True):
+                _same(got, want, "two outputs")
+    (entry,) = [e for _, e in compiled._cache.items()]
+    assert entry.exe is not None
+
+
+@needs_metal
+@pytest.mark.parametrize("entry", ["make_step", "fused_step", "compiled_step"])
+@pytest.mark.parametrize("shape", [(0, 3, 2, 4, 2), (6, 0, 2, 4, 2)], ids=["batch", "inner"])
+def test_a_zero_size_second_call_of_a_step_does_not_abort(
+    entry: str, shape: tuple[int, ...]
+) -> None:
+    class _M(nn.Module):
+        def __init__(self) -> None:
+            super().__init__()
+            self.p = nn.Parameter(_on_metal(lucid.ones(4, 2), lucid.float32))
+
+        def forward(self, x: lucid.Tensor) -> lucid.Tensor:
+            return x * self.p
+
+    model = to_metal(_M())
+    if entry == "make_step":
+        step: Callable[[lucid.Tensor], object] = make_step(model, _square_sum, dynamic=True)
+    elif entry == "fused_step":
+        opt = optim.SGD(model.parameters(), lr=0.1)
+        step = fused_step(model, _square_sum, opt)
+    else:
+        step = lambda x: lc.compiled_step(model, x, _square_sum)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", CompileFallbackWarning)
+        for dims in ((6, 3, 2, 4, 2), shape, (6, 3, 2, 4, 2)):
+            x = _on_metal(lucid.ones(*dims), lucid.float32)
+            if entry == "compiled_step" and 0 in dims:  # no eager twin to fall back to
+                with pytest.raises(RuntimeError, match="zero-size"):
+                    step(x)
+            else:
+                step(x)
+
+
+@needs_metal
 @pytest.mark.usefixtures("inference")
 def test_a_symbolic_batch_aot_round_trip_of_a_rank_5_output(tmp_path: object) -> None:
     def fn(t: lucid.Tensor) -> lucid.Tensor:
@@ -517,3 +615,29 @@ def test_a_symbolic_batch_step_on_rank_5_matches_eager() -> None:
             want.backward()
             _close(loss, want, 3e-4, f"loss {batch}")
             _close(model.p.grad / 100.0, ref.p.grad / 100.0, 3e-3, f"grad {batch}")
+
+
+@needs_metal
+@pytest.mark.usefixtures("inference")
+def test_a_zero_batch_after_a_compiled_decode_step_does_not_abort() -> None:
+    """A batch-0 token on a warm step ends as the eager call does: an answer or an exception."""
+    lucid.manual_seed(0)
+    model = _MaskedDecoder().to(COMPILE_DEVICE).eval()
+    cache = StaticCache(_L)
+
+    def fwd(h: lucid.Tensor, cp: lucid.Tensor) -> lucid.Tensor:
+        return model(h, cache, cp)
+
+    step = compiled_decode_step(fwd, cache)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", CompileFallbackWarning)
+        for pos in range(3):
+            cp = lucid.tensor([pos], device=COMPILE_DEVICE).long()
+            step(lucid.ones(1, 1, _D, device=COMPILE_DEVICE), cp).eval()
+        empty = lucid.zeros(0, 1, _D, device=COMPILE_DEVICE)
+        cp = lucid.tensor([3], device=COMPILE_DEVICE).long()
+        try:
+            out = step(empty, cp)
+        except (RuntimeError, ValueError):
+            return
+        assert out.shape[0] == 0

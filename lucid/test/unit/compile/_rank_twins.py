@@ -82,7 +82,9 @@ EmittedNode = tuple[str, str, list[int], list[EmittedType]]
 OperationShape = tuple[str, tuple[tuple[EmittedType, ...], ...], tuple[EmittedType, ...]]
 
 
-def emitted(side: Side, gate: str | None = None, backward: bool = False) -> list[EmittedNode]:
+def emitted(
+    side: Side, gate: str | None = None, backward: bool = False, dynamic: bool = False
+) -> list[EmittedNode]:
     """Inspect the actual emitter graph for a forward or a single trainable operand."""
     with mock.patch.dict(os.environ):
         if gate is None:
@@ -95,7 +97,7 @@ def emitted(side: Side, gate: str | None = None, backward: bool = False) -> list
             return _C_engine.compile._inspect_emitted_operations(
                 graph, feeds, graph.ops[-1].outputs[0].id, [parameter]
             )
-        return _C_engine.compile._inspect_emitted_operations(graph, feeds)
+        return _C_engine.compile._inspect_emitted_operations(graph, feeds, dynamic_batch=dynamic)
 
 
 def operation_shapes(

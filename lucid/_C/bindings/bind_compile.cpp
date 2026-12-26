@@ -346,20 +346,21 @@ void bind_rank_canon(py::module_& m) {
         [](const lucid::compile::TraceGraph& graph,
            const std::unordered_map<lucid::compile::TensorId, lucid::TensorImplPtr>& feeds,
            std::optional<lucid::compile::TensorId> loss_id,
-           const std::vector<lucid::compile::TensorId>& param_ids) {
-            const lucid::compile::RankCanon canon(graph, feeds, false);
+           const std::vector<lucid::compile::TensorId>& param_ids, bool dynamic_batch) {
+            const lucid::compile::RankCanon canon(graph, feeds, dynamic_batch);
             std::vector<lucid::compile::EmittedOperation> operations;
             std::string error;
             lucid::compile::MpsBuilder builder(canon.graph(), feeds, &error, &operations);
             auto exe = lucid::compile::share_executable(
-                loss_id ? builder.compile_trace_with_backward(*loss_id, param_ids)
-                        : builder.compile_trace());
+                loss_id ? builder.compile_trace_with_backward(*loss_id, param_ids, dynamic_batch)
+                        : builder.compile_trace(dynamic_batch));
             if (!exe)
                 throw std::runtime_error(error);
             return operations;
         },
         py::arg("graph"), py::arg("external_feeds"), py::arg("loss_id") = std::nullopt,
         py::arg("param_ids") = std::vector<lucid::compile::TensorId>{},
+        py::arg("dynamic_batch") = false,
         "Inspect reachable Metal operations while lowering a trace, optionally with its "
         "gradients.");
     m.def(
