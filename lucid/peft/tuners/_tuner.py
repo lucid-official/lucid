@@ -453,7 +453,10 @@ class _BaseTuner[C: _TargetedConfig = _TargetedConfig](_AdapterHost, ABC):
         # Everything new to the tree is built before the first change to it; an
         # initialisation that rewrites the base weights is the one thing built
         # in place, so its targets' values are kept.
-        kept = _values_of(t.module for t in targets) if self._rewrites_base(stored) else []
+        rewrites = self._rewrites_base(stored)
+        if rewrites:
+            self._refuse_shared_weights(targets)
+        kept = _values_of(t.module for t in targets) if rewrites else []
         try:
             placements = self._new_slots(stored, adapter_name, targets, saved)
         except BaseException:
@@ -484,6 +487,26 @@ class _BaseTuner[C: _TargetedConfig = _TargetedConfig](_AdapterHost, ABC):
             if target.full_name not in names:
                 names.append(target.full_name)
         return injected
+
+    def _refuse_shared_weights(self, targets: list[_Target]) -> None:
+        """Refuse to rewrite a weight another module uses: the change would reach that one too."""
+        paths = _parameter_paths(self.model)
+        for target in targets:
+            base = (
+                target.module.get_base_layer()
+                if isinstance(target.module, _BaseTunerLayer)
+                else target.module
+            )
+            weight = getattr(base, "weight", None)
+            if weight is None:
+                continue
+            others = [p for p in paths[id(weight)] if not p.startswith(f"{target.key}.")]
+            if others:
+                raise ValueError(
+                    f"this initialisation rewrites the weight of {target.key!r}, which "
+                    f"{', '.join(map(repr, others))} shares, and would change that module too; "
+                    "untie the two first, or use another init_lora_weights"
+                )
 
     def _new_slots(
         self, config: C, adapter_name: str, targets: list[_Target], saved: list[str]

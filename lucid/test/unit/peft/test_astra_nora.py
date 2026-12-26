@@ -229,3 +229,51 @@ def test_nora_scales_columns_as_the_reference_does_and_the_file_is_read_both_way
 def test_an_astra_flag_that_is_not_a_bool_is_refused(flag: str) -> None:
     with pytest.raises(TypeError, match="must each be a bool"):
         AstraConfig(**{flag: "yes"})
+
+
+class TestAstraRefusals:
+    def test_loading_an_astra_adapter_does_not_warn(self, tmp_path: Path) -> None:
+        net, x = _net(), _data()
+        config = _config()
+        preprocess_astra(net, config, run_model=lambda: net(x))
+        get_peft_model(net, config).save_pretrained(tmp_path)
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            loaded = PeftModel.from_pretrained(_net(), tmp_path)
+        assert loaded.peft_config["default"].init_lora_weights == "astra"
+
+    @pytest.mark.parametrize("kind", ["cache_file", "covariance_file"])
+    def test_a_file_made_for_other_targets_is_named(self, tmp_path: Path, kind: str) -> None:
+        astra = AstraConfig(**{kind: str(tmp_path / "f.pt")})
+        net, x = _net(), _data()
+        preprocess_astra(
+            net, _config(target_modules=["0"], astra_config=astra), run_model=lambda: net(x)
+        )
+        with pytest.raises(ValueError, match="f.pt.*holds nothing for the module"):
+            preprocess_astra(_net(), _config(astra_config=astra))
+
+    def test_astra_cannot_start_a_second_adapter(self) -> None:
+        peft = get_peft_model(_net(), LoraConfig(r=2, target_modules=["0"]))
+        with pytest.raises(ValueError, match="cannot start an adapter beside another"):
+            peft.add_adapter("two", _config(target_modules=["0"]))
+
+
+@pytest.mark.parametrize("init", ["pissa", "olora", "astra"])
+@pytest.mark.parametrize("targets", [["0"], ["0", "2"]])
+def test_a_tied_weight_is_not_rewritten(init: str, targets: list[str]) -> None:
+    net = nn.Sequential(nn.Linear(8, 8), nn.ReLU(), nn.Linear(8, 8))
+    net[2].weight = net[0].weight
+    before = net[0].weight.clone()
+    config = LoraConfig(
+        r=2,
+        target_modules=targets,
+        init_lora_weights=init,
+        astra_config=AstraConfig() if init == "astra" else None,
+    )
+    if init == "astra":
+        x = lucid.randn(16, 8)
+        preprocess_astra(net, config, run_model=lambda: net(x))
+    with pytest.raises(ValueError, match="'0'.*'2.weight' shares"):
+        get_peft_model(net, config)
+    assert lucid.allclose(net[0].weight, before)
+    assert type(net[0]) is nn.Linear

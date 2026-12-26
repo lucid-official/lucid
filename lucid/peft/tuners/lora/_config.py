@@ -610,7 +610,12 @@ class LoraConfig(_LoraFields, peft_type=PeftType.LORA):
 
     @override
     def _load_fields(self) -> dict[str, object]:
-        return {"init_lora_weights": _Init.of(self.init_lora_weights).on_load().value}
+        fields: dict[str, object] = {
+            "init_lora_weights": _Init.of(self.init_lora_weights).on_load().value
+        }
+        if self.astra_config is not None:
+            fields["astra_config"] = None  # nothing is calibrated for factors a file holds
+        return fields
 
     def _check_arrow(self) -> None:
         """An Arrow router is neither DoRA nor built from an initialisation that reads or rewrites the base weight."""

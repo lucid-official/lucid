@@ -1,7 +1,7 @@
 r"""Astra's calibration pass (:func:`preprocess_astra`): eigenvectors of each target's output covariance."""
 
 import os
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 
 import lucid
 import lucid.linalg as linalg
@@ -74,7 +74,7 @@ def _covariances(
     path = astra.covariance_file
     if path is not None and _written(path):
         stored = _saved_tensors(path, next(iter(targets.values())).weight.device.type)
-        return {name: stored[name] for name in targets}
+        return {name: _held(stored, name, name, path) for name in targets}
     if run_model is None:
         raise ValueError(
             "run_model must be specified when covariance file and cache file aren't built."
@@ -125,6 +125,16 @@ def _leading_vectors(
         found[f"{name}.eigens.S"] = values.detach()
         found[f"{name}.eigens.V"] = vectors[:, -rank:].contiguous()
     return found
+
+
+def _held(saved: Mapping[str, Tensor], key: str, module: str, path: str | None) -> Tensor:
+    """``saved[key]``, the entry of ``module`` in the file ``path``."""
+    if key not in saved:
+        raise ValueError(
+            f"{path!r} holds nothing for the module {module!r}: it was made for other targets; "
+            "delete it, or name another file"
+        )
+    return saved[key]
 
 
 def preprocess_astra(
@@ -194,4 +204,5 @@ def preprocess_astra(
         if cache is not None:
             _save_tensors(found, cache)
     for name, module in targets.items():
-        module.__dict__[_ASTRA_VECTORS] = found[f"{name}.eigens.V"].to(module.weight.device)
+        vectors = _held(found, f"{name}.eigens.V", name, cache)
+        module.__dict__[_ASTRA_VECTORS] = vectors.to(module.weight.device)

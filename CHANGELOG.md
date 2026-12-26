@@ -916,6 +916,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - load adapters of 3.16.4 to the outputs they were saved with
 
+- refuse to rewrite a tied weight; clearer astra refusals
+
 ### Performance
 
 - `asinh`, `acosh` and `atanh` compute their values in one native kernel each instead of a chain of ops (LCD-1057).
