@@ -46,12 +46,16 @@
 #include "../../core/TensorImpl.h"
 #include "../../core/Validate.h"
 #include "../../kernel/NaryKernel.h"
+#include "../../ops/bfunc/Add.h"
 #include "../../ops/bfunc/Compare.h"
 #include "../../ops/bfunc/Div.h"
 #include "../../ops/bfunc/Mul.h"
+#include "../../ops/bfunc/Pow.h"
+#include "../../ops/bfunc/Sub.h"
 #include "../../ops/gfunc/Gfunc.h"
 #include "../../ops/ufunc/Arith.h"
 #include "../../ops/ufunc/Astype.h"
+#include "../../ops/ufunc/Discrete.h"
 #include "../../ops/ufunc/Exponential.h"
 #include "../../ops/ufunc/Predicate.h"
 #include "../../ops/ufunc/Reductions.h"
@@ -498,6 +502,64 @@ TensorImplPtr recorded_grad(const TensorImplPtr& A,
     return mul_op(mul_op(slope, pow_scalar_op(base, p - 1.0)), scale);
 }
 
+// A linear map for the recorded p-norm gradient: the value is ``x * a`` and the backward is
+// ``g * b``, ``a`` and ``b`` constants that broadcast into ``x``.  ``a != b`` moves a factor from
+// the backward to the value (``PNormBackward::apply_for_graph``); the recorded backward is the map
+// with the two swapped, so every derivative order moves it the other way again.  Not registered:
+// no public op builds it.
+class PNormScaleBackward : public FuncOp<PNormScaleBackward, 3> {
+public:
+    static const OpSchema schema_v1;
+    static constexpr GradReads<3> kGradReads{{{false, true, true}, {}, {}}};
+
+    std::vector<Storage> apply(Storage grad_out) override {
+        NoGradGuard ng;
+        using ::lucid::helpers::fresh;
+        auto g = fresh(std::move(grad_out), out_shape_, dtype_, device_);
+        auto b = fresh(Storage{saved_inputs_[2]}, input_shapes_[2], dtype_, device_);
+        return {mul_op(g, b)->storage(), Storage{}, Storage{}};
+    }
+
+    std::vector<TensorImplPtr> apply_for_graph(const TensorImplPtr& grad_out) override;
+};
+
+const OpSchema PNormScaleBackward::schema_v1{"p_norm_scale", 1,  AmpPolicy::KeepInput,
+                                             true,           "", true};
+
+// A null ``a`` is 1: the value is ``x`` itself, an alias with no pass over it.
+TensorImplPtr moved_factor(const TensorImplPtr& x, const TensorImplPtr& a, const TensorImplPtr& b) {
+    TensorImplPtr out, forward = a;
+    {
+        NoGradGuard ng;
+        if (a) {
+            out = mul_op(x, a);
+        } else {
+            out = TensorImpl::make_view(x, x->shape(), x->stride(), 0, /*join_family=*/false);
+            forward = ones_like_op(b);
+        }
+    }
+    kernel::NaryKernel<PNormScaleBackward, 3>::wire_autograd(std::make_shared<PNormScaleBackward>(),
+                                                             {x, forward, b}, out, true);
+    out->set_grad_output_nr(0);
+    return out;
+}
+
+std::vector<TensorImplPtr> PNormScaleBackward::apply_for_graph(const TensorImplPtr& grad_out) {
+    return {moved_factor(grad_out, saved_impl_inputs_[2], saved_impl_inputs_[1]), TensorImplPtr{},
+            TensorImplPtr{}};
+}
+
+// The power of two that brings each norm of ``n`` below 1 into [1, 2) (1 for a norm of 1 or
+// more, a zero or a non-finite one), its exponent at most ``max_exponent``.
+TensorImplPtr unit_factor(const TensorImplPtr& n, double max_exponent) {
+    NoGradGuard ng;
+    auto usable = where_op(isfinite_op(n), n, ones_like_op(n));
+    usable = masked_fill_op(usable, equal_op(usable, zeros_like_op(usable)), 1.0);
+    auto exponent = sub_op(zeros_like_op(usable), floor_op(log2_op(usable)));
+    exponent = clip_op(exponent, 0.0, max_exponent);
+    return pow_op(add_op(ones_like_op(n), ones_like_op(n)), exponent);
+}
+
 }  // namespace
 
 TensorImplPtr PNormBackward::grad_from(const TensorImplPtr& A,
@@ -539,8 +601,58 @@ std::vector<TensorImplPtr> PNormBackward::apply_for_graph(const TensorImplPtr& g
     const auto& A = saved_impl_inputs_[0];
     if (!A)
         ErrorBuilder("p_norm").fail("graph-mode backward is missing its saved input");
-    auto N = p_norm_op(A, p_, axis_, keepdims_);
-    return {zero_derivative_through(grad_from(A, N, grad_out), next_edges()[0])};
+    // A slice with a norm below 1 is differentiated as ``lambda * A``, ``lambda`` a power of two
+    // that brings its norm into [1, 2): the gradient is homogeneous of degree 0, so the value is
+    // the same, and the second derivative is ``H(A) w = H(lambda A) (lambda w)``.  The cotangent
+    // ``w`` must meet ``lambda`` before it meets the slope's ``|u|^(p-2)`` (1e-25 * 1e-20 is
+    // not a float32), and a subnormal slice must be out of the subnormals before anything
+    // divides by it.  So ``lambda`` is applied to the cotangent at the gradient's output (and
+    // taken from ``dN``, which it must not reach), and to the value, not the cotangent, at the
+    // input.  ``lambda`` can reach 1 / 1e-45, too much for a cotangent of 1, so the cotangent
+    // takes at most ``2^cot_exponent`` of it and the input's backward the rest, which is where a
+    // result past the dtype's range becomes a signed infinity.  Norms of 1 or more get factors
+    // of 1.  ``p = 1`` has no power of the ratio, and half dtypes have no room for the factor.
+    const bool wide = dtype_ == Dtype::F64;
+    if (p_ == 1.0 || (!wide && dtype_ != Dtype::F32) || compile::current_tracer()) {
+        auto N = p_norm_op(A, p_, axis_, keepdims_);
+        return {zero_derivative_through(grad_from(A, N, grad_out), next_edges()[0])};
+    }
+    const double max_exponent = wide ? 1022.0 : 126.0;
+    const double cot_exponent = wide ? 900.0 : 96.0;
+    const Shape& full = input_shapes_[0];
+    TensorImplPtr lambda, cot, rest, inverse_cot, eager_norm, subnormal;
+    {
+        NoGradGuard ng;
+        using ::lucid::helpers::fresh;
+        auto n = fresh(Storage{saved_output_}, out_shape_, dtype_, device_);
+        auto reduced = unit_factor(n, max_exponent);
+        auto capped = clip_op(reduced, 0.0, std::exp2(cot_exponent));
+        inverse_cot = div_op(ones_like_op(capped), capped);
+        lambda = keepdim_view(reduced, full, axis_, keepdims_);
+        cot = keepdim_view(capped, full, axis_, keepdims_);
+        rest = div_op(lambda, cot);
+        eager_norm = mul_op(n, reduced);
+        const double smallest =
+            wide ? std::numeric_limits<double>::min() : std::numeric_limits<float>::min();
+        subnormal = less_op(n, full_like_op(n, smallest));
+    }
+    auto scaled = moved_factor(A, lambda, rest);
+    auto N = p_norm_op(scaled, p_, axis_, keepdims_);
+    TensorImplPtr to_eager;
+    {
+        // The value of ``N`` is the forward's, times ``lambda``: the reduction of ``lambda * A``
+        // can differ from it in the last bit, and the recorded gradient is the eager one to the
+        // bit.  ``N + (target - N)`` is the target exactly; the slope is the reduction's.  A
+        // subnormal norm has lost bits the scaled reduction keeps, so it stays.
+        NoGradGuard ng;
+        auto diff = sub_op(eager_norm, N);
+        diff = masked_fill_op(diff, subnormal, 0.0);
+        to_eager = where_op(isfinite_op(diff), diff, zeros_like_op(diff));
+    }
+    N = add_op(N, to_eager);
+    auto dN = moved_factor(grad_out, TensorImplPtr{}, inverse_cot);
+    auto grad = moved_factor(grad_from(scaled, N, dN), TensorImplPtr{}, cot);
+    return {zero_derivative_through(grad, next_edges()[0])};
 }
 
 LUCID_REGISTER_OP(PNormBackward)

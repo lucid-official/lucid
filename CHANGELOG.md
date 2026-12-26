@@ -872,6 +872,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - keep softplus and elu wide, number every op's value (LCD-1038)
 
+- keep the p-norm second derivative in range (LCD-1027)
+
 ### Added
 
 - `lucid-audit --rules` runs the audit of the rule registry (LCD-841).

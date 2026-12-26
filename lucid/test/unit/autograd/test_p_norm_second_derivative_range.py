@@ -6,8 +6,11 @@ the cotangent ``w`` met ``|u|^(p-2)`` *before* the division by ``N`` that brings
 back: ``x = [1e20, 1e-10, 2e-10]``, ``p = 1.1``, ``w = 1e20`` formed ``1e20 * 1e27`` (past
 float32's 3.4e38) on the way to the answer 1e27 (``[-inf, nan, nan]`` on both streams).  The
 same class cut the quasi-norms ``0 < p < 1`` (``p = 0.9``: a slice of 1e5 spanning 35 decades).
-The recorded graph now takes the power in the slice's own unit (its smallest non-zero entry), so
+The recorded graph now takes the power in each entry's own unit, so
 the cotangent never grows on its way through the power.
+
+From ``p = 3`` up the same product underflowed on a tiny slice, and a subnormal slice gave NaN
+below ``p = 2`` (LCD-1027): a slice of norm below 1 is now differentiated in units of its norm.
 
 The closed forms are plain Python float64 from the float32 values read back from the leaf; a
 case whose closed form does not fit float32 is not asked for an answer.
@@ -89,14 +92,12 @@ def _relative_errors(got: list[float], want: list[float], scale: list[float]) ->
     return worst, True
 
 
-def _sweep(device: str, p: float, tol: float, smallest: float = 1e-30) -> int:
+def _sweep(device: str, p: float, tol: float) -> int:
     """Every (magnitude, span, cotangent scale) whose closed form fits float32: finite and within
     ``tol``.  Returns how many cases were checked."""
     checked = 0
     failures: list[str] = []
     for magnitude in MAGNITUDES:
-        if magnitude < smallest:
-            continue
         for span in SPANS:
             if magnitude * 10.0 ** (-span) < 3e-38:
                 continue
@@ -141,23 +142,71 @@ def test_below_one_the_second_derivative_matches_float64(device: str, p: float) 
 
 @pytest.mark.parametrize("p", ABOVE_TWO)
 def test_from_two_up_the_second_derivative_matches_float64(device: str, p: float) -> None:
-    """These orders' recorded graph was already ratios in [0, 1]: kept as it was.  Below 1e-5
-    the cotangent times ``|u|^(p-2)`` underflows (:func:`test_the_tiny_scale_underflow...`)."""
-    assert _sweep(device, p, 3e-5, smallest=1e-5) >= 60
+    """A slice of norm below 1 is differentiated in units of its own norm, so the cotangent
+    does not meet ``|u|^(p-2)`` as a tiny number (LCD-1027)."""
+    assert _sweep(device, p, 3e-5) >= 80
+
+
+@pytest.mark.parametrize("p", [3.0, 4.0, 6.0])
+def test_the_tiny_scale_slice_keeps_its_small_entries(device: str, p: float) -> None:
+    """LCD-1027: ``w * |u|^(p-2)`` is 1e-45 here, below float32's smallest normal."""
+    x = _slice(1e-25, 10)
+    w = [d * 1e-25 for d in DIRECTION]
+    want, scale = _hvp(lucid.tensor(x).tolist(), lucid.tensor(w).tolist(), p)
+    got = _second_derivative(device, p, x, w).tolist()
+    for i, (a, b) in enumerate(zip(got, want, strict=True)):
+        if abs(b) >= 1.2e-38:
+            assert abs(a - b) <= 3e-5 * scale[i], f"entry {i}: {a} vs {b}"
+
+
+#: ``float32`` subnormals: the gradient is finite, the second derivative is the unit slice's
+#: divided by 1e-40.
+SUBNORMAL = [1e-40, -1e-41, 2e-42]
+
+
+@pytest.mark.parametrize("cotangent", [1.0, 1e-10])
+@pytest.mark.parametrize("p", [0.5, 1.5, 1.9, 4.0])
+def test_a_subnormal_slice_has_no_nan_second_derivative(
+    device: str, p: float, cotangent: float
+) -> None:
+    """A result past float32 is an infinity of its sign, one inside it matches float64."""
+    w = [cotangent * d for d in (1.0, 1.0, 1.0)]
+    got = _second_derivative(device, p, SUBNORMAL, w).tolist()
+    assert not any(math.isnan(v) for v in got), got
+    if device != "cpu":  # Metal flushes a subnormal input to zero.
+        return
+    want, scale = _hvp(lucid.tensor(SUBNORMAL).tolist(), lucid.tensor(w).tolist(), p)
+    for i, (a, b) in enumerate(zip(got, want, strict=True)):
+        if abs(b) > 3.5e38:
+            assert a == math.copysign(math.inf, b), f"entry {i}: {a} vs {b}"
+        elif scale[i] <= F32_MAX:
+            assert abs(a - b) <= 1e-4 * scale[i] + 1e-44, f"entry {i}: {a} vs {b}"
 
 
 @pytest.mark.xfail(
     strict=True,
-    reason="LCD-1018 FOUND: from p = 3 up, a slice below ~1e-15 spanning 10+ decades loses the "
-    "small entries: w * |u|^(p-2) is below float32's smallest normal before the division by N",
+    reason="LCD-1027 FOUND: the CPU's p = 2 is not this kernel but sqrt(sum(x*x)) over x / max|x| "
+    "(lucid.linalg), whose two overflowing terms of a subnormal slice meet as inf - inf",
 )
-def test_the_tiny_scale_underflow_from_three_up_is_still_open(device: str) -> None:
-    x = _slice(1e-25, 10)
-    w = [d * 1e-25 for d in DIRECTION]
-    want, scale = _hvp(lucid.tensor(x).tolist(), w, 4.0)
-    got = _second_derivative(device, 4.0, x, w).tolist()
-    worst, finite = _relative_errors(got, want, scale)
-    assert finite and worst < 3e-5
+def test_the_cpu_euclidean_norm_of_a_subnormal_slice_is_still_open() -> None:
+    got = _second_derivative("cpu", 2.0, SUBNORMAL, [1.0] * 3).tolist()
+    assert not any(math.isnan(v) for v in got), got
+
+
+@pytest.mark.parametrize("p", [1.5, 3.0])
+def test_a_tiny_slice_and_a_large_one_in_one_batch(device: str, p: float) -> None:
+    """The unit is per slice: the row of norm above 1 is differentiated as before."""
+    rows = [_slice(1e-25, 10), _slice(1e5, 10)]
+    cot = [[d * 1e-25 for d in DIRECTION], [d * 1e5 for d in DIRECTION]]
+    leaf = lucid.tensor(rows, device=device, requires_grad=True)
+    norms = lucid.linalg.vector_norm(leaf, ord=p, dim=1, keepdim=True)
+    (g,) = grad(norms.sum(), [leaf], create_graph=True)
+    (hw,) = grad(g, [leaf], grad_outputs=lucid.tensor(cot, device=device))
+    for r, got in enumerate(hw.tolist()):
+        xs = lucid.tensor(rows[r]).tolist()
+        want, scale = _hvp(xs, lucid.tensor(cot[r]).tolist(), p)
+        worst, finite = _relative_errors(got, want, scale)
+        assert finite and worst < 5e-5, (r, got, want)
 
 
 @pytest.mark.parametrize("p", [1.1, 1.5, 1.9, 0.5, 0.9])
