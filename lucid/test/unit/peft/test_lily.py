@@ -237,7 +237,7 @@ class TestUpdate:
         x = lucid.randn(4, 6)
         with lucid.no_grad():
             only_a = peft(x)
-            peft.set_adapter(["a", "b"])
+            peft.base_model.set_adapter(["a", "b"])
             both = peft(x)
             assert not _same(both, only_a)
             peft.set_adapter("b")

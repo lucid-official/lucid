@@ -291,6 +291,7 @@ from lucid.peft.tuners.lora._config import (
     LoraGAConfig,
     LoraRuntimeConfig,
     replace_lora_weights_loftq,
+    replace_lora_weights_pissa,
 )
 from lucid.peft.tuners.lora._conversion import convert_to_lora, save_as_lora
 from lucid.peft.tuners.lora._eva import get_eva_state_dict, initialize_lora_eva_weights
@@ -498,6 +499,7 @@ __all__ = [
     "initialize_lora_eva_weights",
     "preprocess_loraga",
     "replace_lora_weights_loftq",
+    "replace_lora_weights_pissa",
     "save_as_lora",
     "set_peft_model_state_dict",
     "shift_tokens_right",

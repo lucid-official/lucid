@@ -317,7 +317,7 @@ class TestMerging:
         config = FrodConfig(sparse_rate=0.5, init_weights=False, target_modules=["0"])
         peft = get_peft_model(net, config, adapter_name="a")
         peft.add_adapter("b", config)
-        peft.set_adapter(["a", "b"])
+        peft.base_model.set_adapter(["a", "b"])
         layer = peft.base_model.model[0]
         weight = layer.base_layer.weight.clone()
         total = weight + layer.get_delta_weight("a") + layer.get_delta_weight("b")

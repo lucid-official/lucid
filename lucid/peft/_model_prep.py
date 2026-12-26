@@ -1,5 +1,6 @@
 """Steps taken on a base model before it is trained with an adapter: freezing, dtypes, shifted labels."""
 
+import warnings
 from typing import Final
 
 import lucid
@@ -161,11 +162,45 @@ def shift_tokens_right(
     return lucid.where(shifted == -100, pad_token_id, shifted)
 
 
+def _checkpointing_kwargs(
+    activation: dict[str, object] | None, gradient: dict[str, object] | None
+) -> dict[str, object]:
+    """The keyword arguments for checkpointing, from whichever of the two names was used."""
+    if gradient and activation:
+        raise ValueError(
+            "prepare_model_for_kbit_training: give activation_checkpointing_kwargs or its "
+            "older name gradient_checkpointing_kwargs, not both"
+        )
+    if gradient:
+        warnings.warn(
+            "gradient_checkpointing_kwargs is deprecated; use "
+            "activation_checkpointing_kwargs instead.",
+            FutureWarning,
+            stacklevel=3,
+        )
+        return gradient
+    return {"use_reentrant": False} if activation is None else activation
+
+
+def _enable_checkpointing(model: nn.Module, kwargs: dict[str, object]) -> None:
+    """Turn checkpointing on by whichever method ``model`` has for it, if any."""
+    for method, keyword in (
+        ("activation_checkpointing_enable", "activation_checkpointing_kwargs"),
+        ("gradient_checkpointing_enable", "gradient_checkpointing_kwargs"),
+    ):
+        enable = getattr(model, method, None)
+        if callable(enable):
+            enable(**{keyword: kwargs})
+            return
+
+
 def prepare_model_for_kbit_training(
     model: nn.Module,
     use_gradient_checkpointing: bool = True,
-    gradient_checkpointing_kwargs: dict[str, object] | None = None,
+    activation_checkpointing_kwargs: dict[str, object] | None = None,
     auto_clear_cache: bool = True,
+    *,
+    gradient_checkpointing_kwargs: dict[str, object] | None = None,
 ) -> nn.Module:
     r"""Freeze the base model, upcast its half-precision parameters to float32, and prepare quantized models for QLoRA.
 
@@ -176,9 +211,9 @@ def prepare_model_for_kbit_training(
     model is quantized (:class:`~lucid.nn.quantized.QuantizedLinearMLX`,
     :class:`~lucid.nn.quantized.Linear`, :class:`~lucid.nn.quantized.dynamic.Linear`, or
     ``is_loaded_in_4bit`` / ``is_loaded_in_8bit``) and ``use_gradient_checkpointing`` is
-    ``True``, input embeddings are configured to require gradients and
-    ``gradient_checkpointing_enable`` is invoked if the model provides it.  The model is
-    changed in place and returned.
+    ``True``, input embeddings are configured to require gradients and the model's
+    ``activation_checkpointing_enable``, or else ``gradient_checkpointing_enable``, is
+    invoked if it provides one.  The model is changed in place and returned.
 
     Parameters
     ----------
@@ -186,13 +221,16 @@ def prepare_model_for_kbit_training(
         The base model.
     use_gradient_checkpointing : bool, default=True
         When ``True`` on a quantized model, enable gradients on the input embeddings and
-        call ``model.gradient_checkpointing_enable`` if present.
-    gradient_checkpointing_kwargs : dict, optional
-        Keyword arguments forwarded to ``model.gradient_checkpointing_enable``; defaults to
-        ``{"use_reentrant": False}`` when ``None``.
+        turn activation checkpointing on if the model can.
+    activation_checkpointing_kwargs : dict, optional
+        Keyword arguments forwarded to the model's checkpointing method; ``None`` stands
+        for ``{"use_reentrant": False}``.
     auto_clear_cache : bool, default=True
         Release the Metal allocator's cached buffers after the casts, which return the
         memory the half-precision copies held.
+    gradient_checkpointing_kwargs : dict, optional
+        The older name of ``activation_checkpointing_kwargs``.  It still works, with a
+        ``FutureWarning``.
 
     Returns
     -------
@@ -201,6 +239,9 @@ def prepare_model_for_kbit_training(
 
     Raises
     ------
+    ValueError
+        Both ``activation_checkpointing_kwargs`` and ``gradient_checkpointing_kwargs``
+        are given.
     NotImplementedError
         ``model`` reports an external quantization scheme (``gptq``, ``aqlm``, ``eetq``, ``hqq``)
         that ``lucid.peft`` does not support.
@@ -221,6 +262,9 @@ def prepare_model_for_kbit_training(
             f"prepare_model_for_kbit_training: the model reports {unsupported}; lucid.peft does "
             "not support this quantization method"
         )
+    checkpointing = _checkpointing_kwargs(
+        activation_checkpointing_kwargs, gradient_checkpointing_kwargs
+    )
     is_quantized = _is_quantized_model(model)
     model.requires_grad_(False)
     for param in model.parameters():
@@ -228,14 +272,7 @@ def prepare_model_for_kbit_training(
             param.data = param.data.to(lucid.float32)
     if is_quantized and use_gradient_checkpointing:
         _enable_input_require_grads(model)
-        enable_gc = getattr(model, "gradient_checkpointing_enable", None)
-        if callable(enable_gc):
-            gc_kwargs = (
-                {"use_reentrant": False}
-                if gradient_checkpointing_kwargs is None
-                else gradient_checkpointing_kwargs
-            )
-            enable_gc(gradient_checkpointing_kwargs=gc_kwargs)
+        _enable_checkpointing(model, checkpointing)
     if auto_clear_cache:
         lucid.metal.empty_cache()
     return model

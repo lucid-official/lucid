@@ -482,7 +482,7 @@ class TestAdapters:
         with pytest.raises(ValueError, match="already exists"):
             peft.add_adapter("default", _METHODS["prompt"]("CAUSAL_LM"))
         with pytest.raises(ValueError, match="one adapter at a time"):
-            peft.set_adapter(["default", "default"])  # type: ignore[arg-type]
+            peft.base_model.set_adapter(["default", "default"])  # type: ignore[arg-type]
         with pytest.raises(ValueError, match="not found"):
             peft.set_adapter("missing")
         with pytest.raises(ValueError, match="does not exist"):

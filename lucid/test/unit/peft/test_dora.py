@@ -476,7 +476,7 @@ class TestModel:
         plain = peft(x)
         peft.set_adapter("dora")
         assert not _close(peft(x), plain)
-        peft.set_adapter(["plain", "dora"])
+        peft.base_model.set_adapter(["plain", "dora"])
         both = peft(x)
         peft.base_model.merge_adapter()
         assert _close(peft(x), both, atol=1e-4)
@@ -559,7 +559,7 @@ class TestCompile:
         x = lucid.randn(4, 6).to("metal")
         with lucid.no_grad():
             for active in ("plain", "dora", ["plain", "dora"], "plain"):
-                peft.set_adapter(active)
+                peft.base_model.set_adapter(active)
                 assert _close(compiled(x), peft(x), atol=1e-4), active
             peft.set_adapter("dora")
             eager = peft(x)

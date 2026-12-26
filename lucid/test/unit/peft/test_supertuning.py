@@ -243,7 +243,7 @@ class TestMerging:
         config = SupertuningConfig(sparsity=0.5, target_modules=["0"], init_weights=False)
         peft = get_peft_model(net, config)
         peft.add_adapter("b", config)
-        peft.set_adapter(["default", "b"])
+        peft.base_model.set_adapter(["default", "b"])
         layer = peft.base_model.model[0]
         x = lucid.randn(4, 6)
         with lucid.no_grad():

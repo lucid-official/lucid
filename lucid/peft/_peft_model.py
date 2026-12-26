@@ -478,9 +478,17 @@ class PeftModel(_AdaptedModel):
 
         Raises
         ------
+        TypeError
+            ``adapter_name`` is not one string.
         ValueError
             The model has no adapter of that name.
         """
+        if not isinstance(adapter_name, str):
+            raise TypeError(
+                "PeftModel.set_adapter only supports a single adapter name as a string. "
+                "To activate multiple adapters, use "
+                "model.base_model.set_adapter(adapter_names) if the PEFT method supports it."
+            )
         self.base_model.set_adapter(adapter_name, inference_mode)
 
     @override
@@ -742,6 +750,90 @@ class PeftModel(_AdaptedModel):
         True
         """
         return _DisabledAdapter(self)
+
+    def merge_adapter(
+        self, adapter_names: list[str] | None = None, safe_merge: bool = False, **kwargs: object
+    ) -> None:
+        r"""Fold the adapters into the base weights, keeping the adapter layers.
+
+        What the merge does, and what it refuses, is the method's:
+        ``base_model.merge_adapter``.
+
+        Parameters
+        ----------
+        adapter_names : list of str, optional
+            Adapters to merge; the active ones by default.
+        safe_merge : bool, default=False
+            Check every merged weight for NaN or inf before writing any.
+        **kwargs : object
+            None is accepted by the methods here.
+
+        Raises
+        ------
+        TypeError
+            The adapters are of a prompt-learning method or the adaption prompt, which
+            have nothing to merge, or a keyword argument is unknown.
+        RuntimeError
+            A base weight is shared with another module, or the adapter is disabled.
+
+        Examples
+        --------
+        >>> import lucid.nn as nn
+        >>> from lucid.peft import LoraConfig, get_peft_model
+        >>> peft = get_peft_model(nn.Sequential(nn.Linear(4, 4)),
+        ...                       LoraConfig(r=2, target_modules=["0"]))
+        >>> peft.merge_adapter()
+        >>> peft.base_model.model[0].merged_adapters
+        ['default']
+        >>> peft.unmerge_adapter()
+        >>> peft.base_model.model[0].merged_adapters
+        []
+        """
+        self._check_merge_allowed("merge_adapter", kwargs)
+        self.base_model.merge_adapter(adapter_names=adapter_names, safe_merge=safe_merge)
+
+    def unmerge_adapter(self, force_reshard: bool = False, **kwargs: object) -> None:
+        r"""Take the merged adapters out of the base weights again.
+
+        Parameters
+        ----------
+        force_reshard : bool, default=False
+            Kept for call compatibility with the reference, where it concerns sharded
+            training; nothing is sharded here, so it is ignored.
+        **kwargs : object
+            None is accepted by the methods here.
+
+        Raises
+        ------
+        TypeError
+            The adapters are of a prompt-learning method or the adaption prompt, or a
+            keyword argument is unknown.
+
+        Examples
+        --------
+        >>> from lucid import nn
+        >>> from lucid.peft import IA3Config, get_peft_model
+        >>> net = nn.Sequential(nn.Linear(6, 2))
+        >>> wrapped = get_peft_model(net, IA3Config(target_modules=["0"], feedforward_modules=[]))
+        >>> wrapped.unmerge_adapter()  # nothing merged: nothing to do
+        """
+        del force_reshard  # concerns sharded training only
+        self._check_merge_allowed("unmerge_adapter", kwargs)
+        self.base_model.unmerge_adapter()
+
+    def _check_merge_allowed(self, method: str, kwargs: dict[str, object]) -> None:
+        """Refuse a merge for the methods that have no weight to fold, and unknown arguments."""
+        config = next(iter(self.peft_config.values()))
+        if config.is_prompt_learning:
+            raise TypeError(
+                "Merging is not supported for prompt learning methods like " f"{config.peft_type}."
+            )
+        if config.is_adaption_prompt:
+            raise TypeError("Merging is not supported for adaption prompt.")
+        if kwargs:
+            raise TypeError(
+                f"PeftModel.{method} got unexpected keyword arguments: {sorted(kwargs)}"
+            )
 
     def merge_and_unload(
         self,

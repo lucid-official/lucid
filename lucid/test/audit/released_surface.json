@@ -5124,7 +5124,7 @@
   "lucid.peft.initialize_lora_eva_weights": {"params": ["a:model", "a:dataloader=", "a:eva_state_dict=", "a:forward_fn=", "a:prepare_model_inputs_fn=", "a:prepare_layer_inputs_fn=", "a:adapter_name=", "a:gather_distributed_inputs=", "a:show_progress_bar="]},
   "lucid.peft.inject_adapter_in_model": {"params": ["a:peft_config", "a:model", "a:adapter_name=", "a:low_cpu_mem_usage=", "a:state_dict="]},
   "lucid.peft.load_peft_weights": {"params": ["a:model_id", "a:device=", "a:key_mapping=", "w:hf_hub_download_kwargs"]},
-  "lucid.peft.prepare_model_for_kbit_training": {"params": ["a:model", "a:use_gradient_checkpointing=", "a:gradient_checkpointing_kwargs=", "a:auto_clear_cache="]},
+  "lucid.peft.prepare_model_for_kbit_training": {"params": ["a:model", "a:use_gradient_checkpointing=", "a:activation_checkpointing_kwargs=", "a:auto_clear_cache=", "k:gradient_checkpointing_kwargs="]},
   "lucid.peft.preprocess_loraga": {"params": ["a:model", "a:lora_config", "a:train_step", "a:cache_file="]},
   "lucid.peft.replace_lora_weights_loftq": {"params": ["a:peft_model", "a:model_path=", "a:adapter_name=", "a:callback="]},
   "lucid.peft.save_as_lora": {"params": ["a:path", "a:model", "a:rank", "a:adapter_name=", "a:progressbar=", "a:compile_kwargs="]},

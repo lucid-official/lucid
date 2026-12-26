@@ -133,7 +133,7 @@ def _what_the_new_adds(recipe: Recipe, model: PeftModel, device: str) -> lucid.T
     model.set_adapter("default")
     with lucid.no_grad():
         alone = recipe.call(model, lucid.float32, device)
-        model.set_adapter(["default", "b"])
+        model.base_model.set_adapter(["default", "b"])
         return recipe.call(model, lucid.float32, device) - alone
 
 
@@ -352,7 +352,7 @@ def test_the_row_gains_of_merged_dora_adapters_are_what_they_were_after_an_add(d
     model.add_adapter("two", _lora(use_dora=True))
     perturb_adapter(model, "one", seed=5)
     perturb_adapter(model, "two", seed=6)
-    model.set_adapter(["one", "two"])
+    model.base_model.set_adapter(["one", "two"])
     original = {n: p.detach().clone() for n, p in model.named_parameters() if "base_layer" in n}
     model.base_model.merge_adapter()
     layers = [layer for _, layer in _tuner_layers(model)]

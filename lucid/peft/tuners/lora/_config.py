@@ -288,6 +288,39 @@ def replace_lora_weights_loftq(
     )
 
 
+def replace_lora_weights_pissa(
+    peft_model: nn.Module,
+    model_path: str | None = None,
+    adapter_name: str = "default",
+    init_lora_weights: str = "pissa",
+) -> None:
+    r"""Refused with ``NotImplementedError``: 4-bit quantised LoRA layers are not implemented yet.
+
+    Provided for API parity with the reference adapter library.
+
+    Parameters
+    ----------
+    peft_model : nn.Module
+        Quantised PEFT model whose base and LoRA weights would be replaced.
+    model_path : str, optional
+        Path to the unquantised safetensors weights.
+    adapter_name : str, default="default"
+        Adapter name to update.
+    init_lora_weights : str, default="pissa"
+        ``"pissa"`` or ``"pissa_niter_<n>"``.
+
+    Raises
+    ------
+    NotImplementedError
+        Always raised; 4-bit quantised LoRA layers are not implemented yet.
+    """
+    del peft_model, model_path, adapter_name, init_lora_weights
+    raise NotImplementedError(
+        "replace_lora_weights_pissa requires 4-bit quantized LoRA layers, "
+        "which are not implemented in lucid.peft yet."
+    )
+
+
 @dataclass
 class _LoraFields(_TargetedConfig):
     """The fields of the reference's ``LoraConfig``, in its order, for the configs that extend it.
