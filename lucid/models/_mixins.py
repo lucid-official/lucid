@@ -978,7 +978,6 @@ class CausalLMMixin:
         if stop_len <= T_prompt:
             return input_ids
 
-
         finished: Tensor = lucid.zeros((B,), device=dev).bool()
         out_tokens: list[Tensor] = [input_ids[:, t] for t in range(T_prompt)]
 

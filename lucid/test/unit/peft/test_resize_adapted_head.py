@@ -1,8 +1,9 @@
 """``resize_token_embeddings`` follows an adapted output head, or refuses first (LCD-1255).
 
 A LoRA layer and ``modules_to_save`` hold linears as wide as the vocabulary; a resize
-widens them with the table.  A wrapper that cannot say which of its parts follow the
-vocabulary is refused before anything changes.
+widens them with the table.  An adapter or a quantized layer that cannot say which of its
+parts follow the vocabulary is refused before anything changes.  A head with neither is
+left to behave as it does on a plain model.
 """
 
 from collections.abc import Callable
@@ -16,11 +17,7 @@ from lucid.models import PretrainedModel, create_model
 from lucid.peft import IA3Config, LoraConfig, PeftConfig, PeftModel, get_peft_model
 
 _TINY = dict(
-    vocab_size=60,
-    hidden_size=16,
-    num_hidden_layers=1,
-    num_attention_heads=2,
-    intermediate_size=32,
+    vocab_size=60, hidden_size=16, num_hidden_layers=1, num_attention_heads=2, intermediate_size=32
 )
 _HOSTS = {
     "gpt": ("gpt_lm", "lm_head", "CAUSAL_LM"),
@@ -50,9 +47,7 @@ def _config(wrapper: str, head: str, task: str | None, **extra: object) -> PeftC
         return LoraConfig(r=2, target_modules=[head], task_type=task, **extra)
     # A second layer for LoRA to adapt, so there is an adapter besides the saved head.
     target = "q" if task == "SEQ_2_SEQ_LM" else "query" if task is None else "c_attn"
-    return LoraConfig(
-        r=2, target_modules=[target], modules_to_save=[head], task_type=task, **extra
-    )
+    return LoraConfig(r=2, target_modules=[target], modules_to_save=[head], task_type=task, **extra)
 
 
 def _shake(peft: PeftModel) -> None:
@@ -152,10 +147,8 @@ def _refusing(kind: str, tied: bool) -> PeftModel:
         config: PeftConfig = LoraConfig(r=2, target_modules=["decoder"], use_dora=True)
     elif kind == "ia3":
         config = IA3Config(target_modules=["decoder"], feedforward_modules=["decoder"])
-    elif kind == "merged":
+    else:
         config = LoraConfig(r=2, target_modules=["decoder"])
-    else:  # a module above the head is trained in full
-        config = LoraConfig(r=2, target_modules=["query"], modules_to_save=["cls"])
     peft = get_peft_model(model, config).eval()
     if kind == "merged":
         peft.merge_adapter()
@@ -176,7 +169,7 @@ def _refused(peft: PeftModel, call: Callable[[], object]) -> None:
 
 
 @pytest.mark.filterwarnings("ignore:modules_to_save")
-@pytest.mark.parametrize("kind", ["dora", "ia3", "merged", "subtree"])
+@pytest.mark.parametrize("kind", ["dora", "ia3", "merged"])
 def test_a_resize_of_a_head_that_cannot_follow_is_refused(kind: str) -> None:
     peft = _refusing(kind, tied=False)
     _refused(peft, lambda: peft.resize_token_embeddings(_NEW_SIZE))
@@ -184,8 +177,107 @@ def test_a_resize_of_a_head_that_cannot_follow_is_refused(kind: str) -> None:
 
 # A merged head cannot be tied: the merge would write the input table.
 @pytest.mark.filterwarnings("ignore:modules_to_save")
-@pytest.mark.parametrize("kind", ["dora", "ia3", "subtree"])
+@pytest.mark.parametrize("kind", ["dora", "ia3"])
 def test_a_tied_head_that_cannot_follow_refuses_a_new_table_too(kind: str) -> None:
     peft = _refusing(kind, tied=True)
     _refused(peft, lambda: peft.resize_token_embeddings(_NEW_SIZE))
     _refused(peft, lambda: peft.set_input_embeddings(nn.Embedding(_NEW_SIZE, 16)))
+
+
+class _Scaled(nn.Module):
+    """A head of the caller's own: no linear, no adapter."""
+
+    def forward(self, x: lucid.Tensor) -> lucid.Tensor:
+        return x * 2.0
+
+
+_PLAIN_HEADS: dict[str, Callable[[], nn.Module]] = {
+    "identity": nn.Identity,
+    "sequential": lambda: nn.Sequential(nn.Linear(16, 60)),
+    "custom": _Scaled,
+}
+
+
+@pytest.mark.parametrize("tied", [True, False])
+@pytest.mark.parametrize("kind", sorted(_PLAIN_HEADS))
+@pytest.mark.parametrize("family", ["gpt", "bert"])
+def test_a_head_the_caller_replaced_does_not_stop_a_new_table(
+    family: str, kind: str, tied: bool
+) -> None:
+    for swap in (False, True):
+        model = _model(family, tied)[0]
+        head = _PLAIN_HEADS[kind]()
+        holder = model if family == "gpt" else model.cls.predictions
+        setattr(holder, "lm_head" if family == "gpt" else "decoder", head)
+        if swap:
+            model.set_input_embeddings(nn.Embedding(_NEW_SIZE, 16))
+        else:
+            model.resize_token_embeddings(_NEW_SIZE)
+        assert model.config.vocab_size == _NEW_SIZE
+        assert model.get_input_embeddings().num_embeddings == _NEW_SIZE
+        if tied:  # bound as it stands, as ever
+            assert head.weight is model.get_input_embeddings().weight
+
+
+@pytest.mark.parametrize("tied", [True, False])
+def test_the_width_is_recorded_once_every_adapter_is_gone(tied: bool) -> None:
+    peft = _adapted("gpt", tied, "lora", "cpu")
+    peft.delete_adapter("default")
+    peft.resize_token_embeddings(_NEW_SIZE)
+    head = peft.get_base_model().lm_head
+    assert head.out_features == head.get_base_layer().out_features == _NEW_SIZE
+    peft.add_adapter("fresh", _config("lora", "lm_head", "CAUSAL_LM"))
+    peft.set_adapter("fresh")
+    assert _logits(peft, [2, 79], "cpu").shape[-1] == _NEW_SIZE
+
+
+@pytest.mark.filterwarnings("ignore:modules_to_save")
+@pytest.mark.parametrize("saved", ["cls", "cls.predictions"])
+@pytest.mark.parametrize("tied", [True, False])
+def test_every_saved_copy_above_the_head_is_resized(tied: bool, saved: str, device: str) -> None:
+    config = LoraConfig(r=2, target_modules=["query"], modules_to_save=[saved])
+    peft = get_peft_model(_model("bert", tied)[0], config)
+    peft.add_adapter("other", config)
+    _shake(peft)
+    peft = peft.eval().to(device)
+    before = {}
+    for name in ("default", "other"):
+        peft.set_adapter(name)
+        before[name] = _logits(peft, [2, 3], device)
+    peft.resize_token_embeddings(_NEW_SIZE)
+    for name in ("other", "default"):
+        peft.set_adapter(name)
+        after = _logits(peft, [2, 3], device)
+        assert after.shape[-1] == _NEW_SIZE
+        assert lucid.allclose(after[..., :60], before[name], atol=1e-4)
+    with peft.disable_adapter():
+        assert _logits(peft, [2, 79], device).shape[-1] == _NEW_SIZE
+    widths = {
+        tuple(value.shape)[0]
+        for key, value in peft.state_dict().items()
+        if key.endswith(("decoder.weight", "predictions.bias"))
+    }
+    assert widths == {_NEW_SIZE}
+    original = peft.get_base_model().cls.original_module if saved == "cls" else None
+    if tied and original is not None:
+        assert original.predictions.decoder.weight is peft.get_input_embeddings().weight
+
+
+@pytest.mark.parametrize("tied", [True, False])
+@pytest.mark.parametrize("kind", ["quantized", "quantized inside", "adapter inside"])
+def test_vocabulary_wide_state_that_cannot_resize_is_refused(kind: str, tied: bool) -> None:
+    model = _model("gpt", tied)[0]
+    quantized = nn.quantized.Linear(16, 60)
+    if kind == "quantized":
+        model.lm_head = quantized
+    elif kind == "quantized inside":
+        model.lm_head = nn.Sequential(quantized)
+    else:
+        model.lm_head = nn.Sequential(nn.Linear(16, 60))
+        config = IA3Config(target_modules=["lm_head.0"], feedforward_modules=["lm_head.0"])
+        model = get_peft_model(model, config)
+    table = model.get_input_embeddings()
+    with pytest.raises(NotImplementedError, match="unload or merge"):
+        model.resize_token_embeddings(_NEW_SIZE)
+    assert model.get_input_embeddings() is table
+    assert model.config.vocab_size == 60

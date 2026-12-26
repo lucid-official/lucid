@@ -753,7 +753,9 @@ class BERTForMaskedLM(LanguageModelingModel, MaskedLMMixin):
     def _tie_word_embeddings(self) -> None:
         # Bind the decoder weight to the input embedding matrix so the two
         # share storage and gradients.  HF does the same thing.
-        self.cls.predictions.tie_to(self._tied_projection(), self.bert.embeddings.word_embeddings.weight)
+        self.cls.predictions.tie_to(
+            self._tied_projection(), self.bert.embeddings.word_embeddings.weight
+        )
 
     @override
     def forward(
@@ -1189,7 +1191,9 @@ class BERTForPreTraining(SequenceClassificationModel, MaskedLMMixin):
 
     @override
     def _tie_word_embeddings(self) -> None:
-        self.cls.predictions.tie_to(self._tied_projection(), self.bert.embeddings.word_embeddings.weight)
+        self.cls.predictions.tie_to(
+            self._tied_projection(), self.bert.embeddings.word_embeddings.weight
+        )
 
     @override
     def forward(
@@ -1388,7 +1392,9 @@ class BERTForCausalLM(LanguageModelingModel):
 
     @override
     def _tie_word_embeddings(self) -> None:
-        self.cls.predictions.tie_to(self._tied_projection(), self.bert.embeddings.word_embeddings.weight)
+        self.cls.predictions.tie_to(
+            self._tied_projection(), self.bert.embeddings.word_embeddings.weight
+        )
 
     def _causal_attention_mask(
         self, attention_mask: Tensor | None, B: int, T: int, device: str

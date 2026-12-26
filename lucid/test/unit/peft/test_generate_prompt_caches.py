@@ -166,4 +166,3 @@ def test_an_adapter_that_adds_no_rows_leaves_the_cache_alone() -> None:
     expected = _generate(peft, "cpu", use_cache=False)
     for cache in _CACHES:
         assert _generate(peft, "cpu", cache_implementation=cache) == expected, cache
-

@@ -6,6 +6,7 @@ import warnings
 from abc import ABC
 from collections.abc import Mapping
 from dataclasses import asdict, fields, is_dataclass
+from functools import reduce
 from pathlib import Path
 from typing import ClassVar, Final, Self, override
 
@@ -21,10 +22,10 @@ from lucid.models._checkpoint import (
 from lucid.models._config_file import is_hub_document, load_hub, read_document, require_known_fields
 from lucid.models._embeddings import (
     InitTable,
+    OutputHead,
     VocabLinear,
     VocabSized,
-    WrappedProjection,
-    projection_linears,
+    output_head,
     resized_adapter_update,
     resized_embedding,
     resized_projection,
@@ -771,7 +772,8 @@ class PretrainedModel(nn.Module):
         ------
         NotImplementedError
             When the model has no embedding table: no declaration of its own and
-            no trunk under :attr:`base_model_prefix`.
+            no trunk under :attr:`base_model_prefix`; or for a tied head refused as
+            by :meth:`resize_token_embeddings`.  Nothing is changed.
         TypeError
             When ``value`` is not an :class:`~lucid.nn.Embedding`.
         ValueError
@@ -781,8 +783,9 @@ class PretrainedModel(nn.Module):
         -----
         Companion to :meth:`get_input_embeddings`.  A task wrapper makes the swap
         on its trunk.  A head tied to the table (``config.tie_word_embeddings``) is
-        re-bound to the new weight, with any vocabulary-sized bias fitted to it:
-        entries kept, new ones zero.  An untied head is left as it is.
+        re-bound to the new weight, any vocabulary-sized bias fitted to it (new
+        entries zero); its ``modules_to_save`` copies and adapter rows are resized,
+        keeping theirs.  An untied head, adapters and copies included, is left.
 
         ``config`` is frozen, so it is replaced: its ``vocab_size`` becomes the new
         row count, on this model and on the trunk inside it, and ``save_pretrained``
@@ -823,13 +826,10 @@ class PretrainedModel(nn.Module):
         >>> lm.set_input_embeddings(nn.Embedding(120, 16))
         >>> lm.lm_head.weight is lm.get_input_embeddings().weight
         True
-        >>> lm.config.vocab_size, lm.transformer.config.vocab_size
-        (120, 120)
-        >>> lm(ids).logits.shape
-        (1, 2, 120)
+        >>> lm.config.vocab_size, lm.transformer.config.vocab_size, lm(ids).logits.shape
+        (120, 120, (1, 2, 120))
 
-        A model with no embedding table keeps this base implementation and
-        refuses, rather than attach a module that nothing would read.
+        A model with no embedding table refuses, rather than attach an unread module.
 
         >>> lenet = create_model("lenet_5")
         >>> lenet.get_input_embeddings() is None
@@ -853,12 +853,12 @@ class PretrainedModel(nn.Module):
         plan = self._planned_configs(**owner._input_vocab_fields(value.num_embeddings))
         tied = getattr(self.config, "tie_word_embeddings", False)
         # An untied head is left as it is; a tied one brings its copies and adapter parts along.
-        followers = self._following_linears() if tied else []
+        head = self._following_head() if tied else None
         heads = self._resized_linears(
-            followers, value.num_embeddings, owner._init_token_table, mean_resizing=False
+            head, value.num_embeddings, owner._init_token_table, mean_resizing=False
         )
         self._swap_input_embeddings(owner, value, plan)
-        self._install_linears(heads, value.num_embeddings, mean_resizing=False)
+        self._install_linears(head, heads, value.num_embeddings, mean_resizing=False)
 
     def _swap_input_embeddings(
         self,
@@ -909,7 +909,9 @@ class PretrainedModel(nn.Module):
         Raises
         ------
         NotImplementedError
-            When the model has no token table.
+            When the model has no token table, or a head that would have to follow
+            is quantized or in an adapter that cannot resize (not plain LoRA or
+            ``modules_to_save``, or merged).  Nothing is changed.
         TypeError
             When ``new_num_tokens`` is not an ``int`` or ``None``, or a keyword is not one of
             the config's special-token id fields.
@@ -928,13 +930,15 @@ class PretrainedModel(nn.Module):
         * A head tied to it (``config.tie_word_embeddings``) is re-bound to the new
           weight, with any vocabulary-sized bias fitted to it, new entries zero.
         * An untied head that scores the same vocabulary is resized the same way, its
-          new rows and bias entries drawn as the table's are.
+          new rows and bias entries drawn as the table's are.  A LoRA head's adapters
+          get zero rows.  Every ``modules_to_save`` copy of a head is resized and keeps
+          its trained rows; under a tie only the original is bound to the table.
         * ``config.vocab_size`` is replaced, on this model and on the trunk inside it,
           so ``save_pretrained`` then ``from_pretrained`` round-trips, and so are any
           ``token_ids``, in the same step (alone, when the size is unchanged).
 
-        A model whose source and target vocabularies are separate tables (a translation
-        model built with ``share_embeddings=False``) resizes the source table only.
+        With separate source and target tables (``share_embeddings=False``), only the source
+        one is resized.
 
         Examples
         --------
@@ -946,13 +950,11 @@ class PretrainedModel(nn.Module):
         >>> table = lm.resize_token_embeddings(80)
         >>> table.weight.shape, lm.lm_head.weight is table.weight, lm.config.vocab_size
         ((80, 8), True, 80)
-        >>> table.weight[:60].tolist() == before
-        True
+        >>> assert table.weight[:60].tolist() == before
         >>> lm.resize_token_embeddings(pad_to_multiple_of=64).weight.shape
         (128, 8)
 
-        GPT-2's ``bos_token_id`` and ``eos_token_id`` are 50256, its last row, so a shrink is
-        refused until the call says where they move:
+        GPT-2's special tokens sit on its last row, so a shrink must say where they move:
 
         >>> gpt2 = create_model("gpt2_small", hidden_size=8, num_attention_heads=1,
         ...     num_hidden_layers=1, intermediate_size=16, max_position_embeddings=4)
@@ -1006,12 +1008,12 @@ class PretrainedModel(nn.Module):
             return old
         # A tied head is re-bound on a same-size swap too, so its wrapper has to allow that.
         tied = getattr(self.config, "tie_word_embeddings", False)
-        followers = [] if size == old.num_embeddings and not tied else self._following_linears()
+        head = None if size == old.num_embeddings and not tied else self._following_head()
         init = owner._init_token_table
         table = resized_embedding(old, size, init, padding_idx=padding, mean_resizing=mean_resizing)
-        heads = self._resized_linears(followers, size, init, mean_resizing=mean_resizing)
+        heads = self._resized_linears(head, size, init, mean_resizing=mean_resizing)
         self._swap_input_embeddings(owner, table, plan)
-        self._install_linears(heads, size, mean_resizing=mean_resizing)
+        self._install_linears(head, heads, size, mean_resizing=mean_resizing)
         return table
 
     def _resized_padding(self, old: nn.Embedding, size: int, config: ModelConfig) -> int | None:
@@ -1070,62 +1072,80 @@ class PretrainedModel(nn.Module):
                 err.fields,
             ) from err
 
-    def _following_linears(self) -> list[VocabLinear]:
-        r"""The linears of the output head that a new input table has to be followed by.
+    def _following_head(self) -> OutputHead | None:
+        r"""The output head's parts, when a new input table has to be followed by them.
 
-        All of an untied head's, and the copies and adapter parts of a tied one (its base
-        is re-bound).  Empty for a model with no head, or one that scores a vocabulary of
+        ``None`` for a model with no head, or an untied one that scores a vocabulary of
         its own.  A head that cannot be resized raises ``NotImplementedError`` here, before
         anything changes, including one that a tied table would be bound onto.
         """
         tied = getattr(self.config, "tie_word_embeddings", False)
-        follows = self._output_vocab_follows_input()
-        if not self._output_embeddings or not (tied or follows):
-            return []
-        linears = projection_linears(self, self._output_embeddings)
-        return [v for v in linears if follows and not (tied and v.role == "base")]
+        if not self._output_embeddings or not (tied or self._output_vocab_follows_input()):
+            return None
+        return self._walk_output_head()
+
+    def _walk_output_head(self) -> OutputHead:
+        r"""The parts of the output head, at the width the config has now."""
+        vocab: int = getattr(self.config, "vocab_size", 0)
+        return output_head(self, self._output_embeddings, vocab)
 
     def _resized_linears(
-        self,
-        linears: list[VocabLinear],
-        size: int,
-        init: InitTable,
-        *,
-        mean_resizing: bool,
+        self, head: OutputHead | None, size: int, init: InitTable, *, mean_resizing: bool
     ) -> list[tuple[VocabLinear, nn.Linear]]:
-        r"""The replacements, at ``size`` rows, of those of ``linears`` that are another size."""
+        r"""The replacements, at ``size`` rows, of ``head``'s linears that are another size.
+
+        All of an untied head's; of a tied one, the copies and adapter parts (its base is
+        re-bound to the table).
+        """
+        if head is None or not self._output_vocab_follows_input():
+            return []
+        tied = getattr(self.config, "tie_word_embeddings", False)
         return [
             (
                 v,
-                resized_adapter_update(v.linear, size)
-                if v.role == "update"
-                else resized_projection(v.linear, size, init, mean_resizing=mean_resizing),
+                (
+                    resized_adapter_update(v.linear, size)
+                    if v.role == "update"
+                    else resized_projection(v.linear, size, init, mean_resizing=mean_resizing)
+                ),
             )
-            for v in linears
-            if v.linear.out_features != size
+            for v in head.linears
+            if not (tied and v.role == "base") and v.linear.out_features != size
         ]
 
     def _install_linears(
-        self, heads: list[tuple[VocabLinear, nn.Linear]], size: int, *, mean_resizing: bool
+        self,
+        head: OutputHead | None,
+        heads: list[tuple[VocabLinear, nn.Linear]],
+        size: int,
+        *,
+        mean_resizing: bool,
     ) -> None:
         r"""Put ``heads`` in place, and fit what keeps the head's width beside them."""
-        if not heads:
+        if head is None or not (head.linears or head.wrappers):
             return
         for entry, linear in heads:
             entry.holder.register_module(entry.name, linear)
-        *parents, name = self._output_embeddings.split(".")
-        holder = self.get_submodule(".".join(parents))
-        head = holder._modules[name]
-        if isinstance(head, WrappedProjection):
-            head._lucid_fit_vocab(size)
-        # A tied head's bias is fitted as it is re-bound.
-        if not getattr(self.config, "tie_word_embeddings", False) and isinstance(holder, VocabSized):
-            holder.fit_vocab(size, mean_resizing=mean_resizing)
+        for wrapper in head.wrappers:
+            wrapper._lucid_fit_vocab(size)
+        # A tied head's bias gets zeros, as where it is re-bound.
+        tied = getattr(self.config, "tie_word_embeddings", False)
+        for owner in head.owners:
+            if isinstance(owner, VocabSized):
+                owner.fit_vocab(size, mean_resizing=mean_resizing and not tied)
 
     def _tied_projection(self) -> nn.Linear:
-        r"""The linear a tied input table is bound to: the head, or the base inside its wrapper."""
-        linears = projection_linears(self, self._output_embeddings)
-        return next(v.linear for v in linears if v.role == "base")
+        r"""The linear a tied input table is bound to: the head, or the original inside its wrappers.
+
+        A head that is not a linear (one the caller replaced) is bound as it stands.
+        """
+        linears = self._walk_output_head().linears
+        base = next((v.linear for v in linears if v.role == "base"), None)
+        if base is not None:
+            return base
+        *parents, name = self._output_embeddings.split(".")
+        head: nn.Linear = getattr(reduce(getattr, parents, self), name)
+        return head
 
     def _tie_word_embeddings(self) -> None:
         r"""Bind an output head's weight to the input embedding table.

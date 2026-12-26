@@ -12,7 +12,7 @@ that is the config's to say, and the caller passes it in.
 """
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Final, Literal, Protocol, TypeGuard, runtime_checkable
 
 import lucid
@@ -21,11 +21,12 @@ from lucid._tensor.tensor import Tensor
 from lucid.nn.functional._index_checks import _padding_row
 
 __all__ = [
+    "OutputHead",
     "VocabLinear",
     "VocabSized",
     "WrappedProjection",
     "fit_vocab_bias",
-    "projection_linears",
+    "output_head",
     "resized_adapter_update",
     "resized_embedding",
     "resized_projection",
@@ -106,8 +107,31 @@ class WrappedProjection(Protocol):
         ...
 
 
-def projection_linears(root: nn.Module, path: str) -> list[VocabLinear]:
-    """The linears of the output head at ``path`` in ``root``: the head itself, or those it wraps.
+@dataclass(frozen=True, slots=True)
+class OutputHead:
+    """What has to keep an output head's width: its linears, their wrappers and their owners.
+
+    Parameters
+    ----------
+    linears : list of VocabLinear
+        Every linear with a row per token, in the head or in a wrapper's copy of it.
+    wrappers : list of WrappedProjection
+        The wrappers met on the way, which record the width themselves.
+    owners : list of nn.Module
+        The modules that hold the head (one per copy), which may keep a bias beside it.
+    """
+
+    linears: list[VocabLinear] = field(default_factory=list)
+    wrappers: list[WrappedProjection] = field(default_factory=list)
+    owners: list[nn.Module] = field(default_factory=list)
+
+
+def output_head(root: nn.Module, path: str, vocab: int) -> OutputHead:
+    """The parts of the output head at ``path`` in ``root`` that keep the vocabulary's width.
+
+    Wrappers that say what they hold (:class:`WrappedProjection`) are walked through,
+    wherever on the path they stand.  A head that is neither a linear nor wrapped,
+    and holds no adapter or quantized layer, has no part here.
 
     Parameters
     ----------
@@ -115,38 +139,65 @@ def projection_linears(root: nn.Module, path: str) -> list[VocabLinear]:
         The model that holds the head.
     path : str
         The head's dotted path under ``root``.
+    vocab : int
+        The number of tokens the head scores now.
 
     Returns
     -------
-    list of VocabLinear
-        The head alone, or the parts its wrapper names.
+    OutputHead
+        The linears, wrappers and owners found.
 
     Raises
     ------
     NotImplementedError
-        The head, or a module above it, is wrapped in something that does not say which
-        of its parts follow the vocabulary.  Nothing is changed.
+        An adapter or a quantized layer that does not say which of its parts follow the
+        vocabulary holds a row per token.  Nothing is changed.
     """
-    *parents, name = path.split(".")
-    holder = root
-    for part in parents:
-        child = holder._modules.get(part)
-        if child is None:
-            break
-        holder = child
-    head = holder._modules.get(name)
-    if isinstance(head, nn.Linear):
-        return [VocabLinear(holder, name, "base")]
-    if isinstance(head, WrappedProjection):
-        parts = [VocabLinear(*part) for part in head._lucid_vocab_linears()]
-        for part in parts:
-            _ = part.linear  # refuses what is not a linear before anything changes
-        return parts
-    raise NotImplementedError(
-        f"the output head {path!r} of {type(root).__name__} is behind "
-        f"{type(holder if head is None else head).__name__}, which cannot be resized; "
-        f"unload or merge the adapter first"
+    names = path.split(".")
+    found = OutputHead(owners=[root] if len(names) == 1 else [])
+    _collect(found, root, names, "base", vocab)
+    return found
+
+
+def _collect(
+    found: OutputHead, holder: nn.Module, names: list[str], role: VocabRole, vocab: int
+) -> None:
+    """Add to ``found`` what stands at ``names`` under ``holder``, seen as ``role``."""
+    name, *rest = names
+    module = holder._modules.get(name)
+    if module is None:
+        return
+    if isinstance(module, WrappedProjection):
+        found.wrappers.append(module)
+        for inner, key, part in module._lucid_vocab_linears():
+            _collect(found, inner, [key, *rest], role if part == "base" else part, vocab)
+    elif not rest and isinstance(module, nn.Linear):
+        found.linears.append(VocabLinear(holder, name, role))
+    elif rest and not _is_opaque(module):
+        if len(rest) == 1:
+            found.owners.append(module)
+        _collect(found, module, rest, role, vocab)
+    elif _is_opaque(module) or any(
+        _is_opaque(inner) and _output_width(inner) == vocab for inner in module.modules()
+    ):
+        raise NotImplementedError(
+            f"resize_token_embeddings: {type(module).__name__} in the output head keeps a row "
+            f"per token inside an adapter or a quantized layer and cannot be resized; unload or "
+            f"merge the adapter first, or resize before quantizing"
+        )
+
+
+def _is_opaque(module: nn.Module) -> bool:
+    """Whether ``module`` is an adapter's layer or a quantized one, by what it is made of."""
+    return hasattr(module, "get_base_layer") or any(
+        cls.__module__.startswith("lucid.nn.quantized") for cls in type(module).__mro__
     )
+
+
+def _output_width(module: nn.Module) -> object:
+    """The ``out_features`` of ``module``, or of the layer an adapter wraps."""
+    base = getattr(module, "get_base_layer", None)
+    return getattr(module if base is None else base(), "out_features", None)
 
 
 def _parameter_pairs(
