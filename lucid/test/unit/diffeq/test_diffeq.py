@@ -2908,3 +2908,21 @@ def test_host_time_is_refused_where_the_time_must_be_a_tensor() -> None:
         diffeq.odeint(lambda t, y: -y, start, grid, options=on)
     with pytest.raises(TypeError, match="host_time"):
         diffeq.odeint(lambda t, y: -y, start, [0.0, 1.0], options={"host_time": 1})
+
+
+@pytest.mark.parametrize("where", ["options", "adjoint_options"])
+def test_the_adjoint_refuses_host_time_before_it_solves(where: str) -> None:
+    """Its backward pass differentiates in the time; it used to fail there."""
+    k = lucid.ones(1, requires_grad=True)
+    calls: list[object] = []
+
+    def field(t: lucid.Tensor, y: lucid.Tensor) -> lucid.Tensor:
+        calls.append(t)
+        return -k * y
+
+    given: dict[str, object] = {where: {"host_time": True}}
+    with pytest.raises(ValueError, match="host_time"):
+        diffeq.odeint_adjoint(
+            field, lucid.ones(1), [0.0, 1.0], adjoint_params=[k], **given  # type: ignore[arg-type]
+        )
+    assert not calls

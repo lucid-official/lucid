@@ -330,6 +330,17 @@ def _solve(
     return times.tie_outputs(ys, y0, probe)
 
 
+def _refuse_unsupported(event_fn: object, *options: dict[str, object] | None) -> None:
+    """Raise for what :func:`odeint` takes and the adjoint cannot, before any solve."""
+    if event_fn is not None:
+        raise NotImplementedError(
+            "odeint_adjoint does not support event_fn yet; use odeint for "
+            "event-free solves or track the gap in the diffeq roadmap"
+        )
+    if any(given and given.get("host_time") for given in options):
+        raise ValueError("odeint_adjoint differentiates in t, so it takes no 'host_time' option")
+
+
 def odeint_adjoint(
     func: Callable[..., object],
     y0: State,
@@ -400,7 +411,8 @@ def odeint_adjoint(
     TypeError
         If any entry of ``adjoint_params`` is not a tensor.
     ValueError
-        Anything :func:`odeint` rejects, on either solve.
+        Anything :func:`odeint` rejects, on either solve, and the
+        ``host_time`` option: the backward solve needs ``t`` as a tensor.
 
     Notes
     -----
@@ -435,12 +447,7 @@ def odeint_adjoint(
     --------
     lucid.diffeq.odeint : Direct differentiation; exact but memory-hungry.
     """
-    if event_fn is not None:
-        raise NotImplementedError(
-            "odeint_adjoint does not support event_fn yet; use odeint for "
-            "event-free solves or track the gap in the diffeq roadmap"
-        )
-
+    _refuse_unsupported(event_fn, options, adjoint_options)
     grid = _resolve_grid(t)
     _validate_method(method)  # fail fast on a bad name, before any integration
     params = _resolve_params(func, adjoint_params)
