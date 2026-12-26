@@ -918,6 +918,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - refuse to rewrite a tied weight; clearer astra refusals
 
+- only leave out pre_classifier when the loaded file lacks it
+
 ### Performance
 
 - `asinh`, `acosh` and `atanh` compute their values in one native kernel each instead of a chain of ops (LCD-1057).

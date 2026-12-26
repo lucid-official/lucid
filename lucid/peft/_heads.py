@@ -18,30 +18,26 @@ CLASSIFIER_HEADS: Final = ("classifier", "score", "pre_classifier")
 #: A span head: one start and one end logit per position.
 SPAN_HEADS: Final = ("qa_outputs",)
 
-#: While an adapter is being loaded, the heads its file holds; ``None`` otherwise.
-_HEADS_IN_FILE: ContextVar[frozenset[str] | None] = ContextVar("_HEADS_IN_FILE", default=None)
+#: A head that joined the list after adapters had been saved without it: a load adds it only
+#: if the file holds its weights, so such an adapter computes what it did.
+_ADDED_SINCE: Final = "pre_classifier"
+#: While an adapter is being loaded, whether its file holds that head; ``None`` otherwise.
+_FILE_HOLDS_IT: ContextVar[bool | None] = ContextVar("_FILE_HOLDS_IT", default=None)
 
 
 @contextmanager
 def _reading_heads(keys: Iterable[str]) -> Iterator[None]:
-    """Offer only the task heads the adapter file of these ``keys`` holds the weights of.
-
-    A file says which modules it trains in full; a head this release knows by one more
-    name than the release that wrote the file is not made up for it.
-    """
-    pattern = re.compile(
-        rf"(?:^|\.)({'|'.join((*CLASSIFIER_HEADS, *SPAN_HEADS))})"
-        r"(?:\.dense|\.out_proj)?\.weight$"
-    )
-    found = frozenset(match[1] for key in keys if (match := pattern.search(key)))
-    token = _HEADS_IN_FILE.set(found)
+    """Load the adapter file of these ``keys`` without making up a head it does not hold."""
+    pattern = re.compile(rf"(?:^|\.){_ADDED_SINCE}\.weight$")
+    token = _FILE_HOLDS_IT.set(any(pattern.search(key) for key in keys))
     try:
         yield
     finally:
-        _HEADS_IN_FILE.reset(token)
+        _FILE_HOLDS_IT.reset(token)
 
 
 def _offered(heads: tuple[str, ...]) -> tuple[str, ...]:
-    """``heads`` as a wrapper adds them now: all, or those the file being loaded holds."""
-    held = _HEADS_IN_FILE.get()
-    return heads if held is None else tuple(head for head in heads if head in held)
+    """``heads`` as a wrapper adds them now: all, or without the one the loaded file lacks."""
+    if _FILE_HOLDS_IT.get() is not False:
+        return heads
+    return tuple(head for head in heads if head != _ADDED_SINCE)
