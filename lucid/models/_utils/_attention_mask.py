@@ -12,15 +12,20 @@ boolean masks first and convert once: adding two finished masks would leave
 rows with no key.
 """
 
+from typing import TYPE_CHECKING
+
 import lucid
 from lucid._tensor.tensor import Tensor
 from lucid.nn.functional.attention import _keep_mask_to_additive
+
+if TYPE_CHECKING:
+    from lucid._types import DTypeLike
 
 __all__ = ["attention_bias"]
 
 
 def attention_bias(
-    keep: Tensor, *, within: Tensor | None = None, dtype: lucid.dtype = lucid.float32
+    keep: Tensor, *, within: Tensor | None = None, dtype: DTypeLike = lucid.float32
 ) -> Tensor:
     """``0`` where a query may attend, ``-inf`` where it may not.
 
@@ -32,7 +37,7 @@ def attention_bias(
     within : Tensor or None, optional, keyword-only
         Boolean mask every row is confined to, a causal triangle typically.
         Every one of its own rows must have a key.
-    dtype : lucid.dtype, optional, keyword-only
+    dtype : DTypeLike, optional, keyword-only
         Dtype of the result.
 
     Returns

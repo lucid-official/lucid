@@ -447,6 +447,7 @@ NAMES: dict[str, tuple[tuple[str, str, str | None], ...]] = {
         ("ModelConfig", "lucid.models._base", "ModelConfig"),
         ("PretrainedModel", "lucid.models._base", "PretrainedModel"),
     ),
+    "lucid.models._utils._attention_mask": (("DTypeLike", "lucid._types", "DTypeLike"),),
     "lucid.models._utils._common": (
         ("DataclassInstance", "_typeshed", "DataclassInstance"),
         ("Tensor", "lucid._tensor.tensor", "Tensor"),
