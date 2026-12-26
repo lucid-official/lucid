@@ -1738,11 +1738,23 @@
     },
     {
       "kind": "module",
+      "module": "lucid.models._utils._ode"
+    },
+    {
+      "kind": "module",
       "module": "lucid.models.generative._common._config"
     },
     {
       "kind": "module",
-      "module": "lucid.models.generative.flow_matching._model"
+      "module": "lucid.models.generative.diamond._model"
+    },
+    {
+      "kind": "module",
+      "module": "lucid.models.generative.jit._config"
+    },
+    {
+      "kind": "module",
+      "module": "lucid.models.generative.jit._model"
     },
     {
       "kind": "module",
@@ -1829,6 +1841,48 @@
     {
       "kind": "module",
       "module": "lucid.diffeq._solvers"
+    }
+  ],
+  "lucid.diffeq._typing.RightHandSide": [
+    {
+      "kind": "module",
+      "module": "lucid.diffeq"
+    },
+    {
+      "kind": "module",
+      "module": "lucid.diffeq._adaptive"
+    },
+    {
+      "kind": "module",
+      "module": "lucid.diffeq._adjoint"
+    },
+    {
+      "kind": "module",
+      "module": "lucid.diffeq._event"
+    },
+    {
+      "kind": "module",
+      "module": "lucid.diffeq._fixed"
+    },
+    {
+      "kind": "module",
+      "module": "lucid.diffeq._flatten"
+    },
+    {
+      "kind": "module",
+      "module": "lucid.diffeq._implicit"
+    },
+    {
+      "kind": "module",
+      "module": "lucid.diffeq._multistep"
+    },
+    {
+      "kind": "module",
+      "module": "lucid.diffeq._solvers"
+    },
+    {
+      "kind": "module",
+      "module": "lucid.diffeq._timegrad"
     }
   ],
   "lucid.distributions": [
