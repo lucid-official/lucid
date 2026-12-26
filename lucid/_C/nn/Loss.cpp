@@ -136,6 +136,35 @@ TensorImplPtr mse_loss_op(const TensorImplPtr& input, const TensorImplPtr& targe
 }
 LUCID_REGISTER_OP(MseLossBackward)
 
+namespace {
+
+// The kernels index a BCE weight element by element like ``input``, so one that
+// broadcasts is expanded first (which also sums its gradient back), and any
+// other shape is refused.
+TensorImplPtr broadcast_to_input(const TensorImplPtr& weight, const TensorImplPtr& input) {
+    return weight->shape() == input->shape() ? weight : broadcast_to_op(weight, input->shape());
+}
+
+// ``(N, *)``, the shape of one loss per sample of ``(N, C, *)`` logits.  The
+// class-loss kernels read one target per sample and one weight per class,
+// whatever the shapes they are handed, so both are checked here.
+Shape class_sample_shape(const std::string& op,
+                         const TensorImplPtr& input,
+                         const TensorImplPtr& target,
+                         const TensorImplPtr& weight_or_null) {
+    const Shape& in = input->shape();
+    Shape per_sample{in[0]};
+    per_sample.insert(per_sample.end(), in.begin() + 2, in.end());
+    if (target->shape() != per_sample)
+        throw ShapeMismatch(per_sample, target->shape(),
+                            op + ": target must be (N, *) for input (N, C, *)");
+    if (weight_or_null)
+        require_length(weight_or_null->shape(), in[1], op + ": weight");
+    return per_sample;
+}
+
+}  // namespace
+
 const OpSchema BCELossBackward::schema_v1{"bce_loss", 1, AmpPolicy::ForceFP32, true};
 
 TensorImplPtr BCELossBackward::forward(const TensorImplPtr& input,
@@ -153,6 +182,7 @@ TensorImplPtr BCELossBackward::forward(const TensorImplPtr& input,
     if (input->shape() != target->shape())
         throw ShapeMismatch(input->shape(), target->shape(),
                             "bce_loss: input/target shape mismatch");
+    const TensorImplPtr weight_full = broadcast_to_input(weight, input);
 
     OpScopeFull scope{schema_v1.name, input->device(), input->dtype(),
                       reduced_shape(input->shape(), reduction)};
@@ -161,7 +191,7 @@ TensorImplPtr BCELossBackward::forward(const TensorImplPtr& input,
 
     Storage out_storage =
         backend::Dispatcher::for_device(input->device())
-            .bce_loss(input->storage(), target->storage(), weight->storage(), input->shape(),
+            .bce_loss(input->storage(), target->storage(), weight_full->storage(), input->shape(),
                       input->dtype(), eps, static_cast<int>(reduction));
 
     auto out = helpers::fresh(std::move(out_storage), reduced_shape(input->shape(), reduction),
@@ -173,7 +203,7 @@ TensorImplPtr BCELossBackward::forward(const TensorImplPtr& input,
         bwd->eps_ = eps;
         bwd->orig_shape_ = input->shape();
         kernel::NaryKernel<BCELossBackward, 3>::wire_autograd(std::move(bwd),
-                                                              {input, target, weight}, out);
+                                                              {input, target, weight_full}, out);
     }
     return out;
 }
@@ -210,6 +240,8 @@ TensorImplPtr BCEWithLogitsBackward::forward(const TensorImplPtr& input,
     if (input->shape() != target->shape())
         throw ShapeMismatch(input->shape(), target->shape(),
                             "bce_with_logits: input/target shape mismatch");
+    const TensorImplPtr weight_full = broadcast_to_input(weight, input);
+    const TensorImplPtr pos_weight_full = broadcast_to_input(pos_weight, input);
 
     OpScopeFull scope{schema_v1.name, input->device(), input->dtype(),
                       reduced_shape(input->shape(), reduction)};
@@ -217,9 +249,9 @@ TensorImplPtr BCEWithLogitsBackward::forward(const TensorImplPtr& input,
 
     Storage out_storage =
         backend::Dispatcher::for_device(input->device())
-            .bce_with_logits_loss(input->storage(), target->storage(), weight->storage(),
-                                  pos_weight->storage(), input->shape(), weight->shape(),
-                                  pos_weight->shape(), input->dtype(), static_cast<int>(reduction));
+            .bce_with_logits_loss(input->storage(), target->storage(), weight_full->storage(),
+                                  pos_weight_full->storage(), input->shape(), input->shape(),
+                                  input->shape(), input->dtype(), static_cast<int>(reduction));
 
     auto out = helpers::fresh(std::move(out_storage), reduced_shape(input->shape(), reduction),
                               input->dtype(), input->device());
@@ -229,7 +261,7 @@ TensorImplPtr BCEWithLogitsBackward::forward(const TensorImplPtr& input,
         bwd->reduction_ = reduction;
         bwd->orig_shape_ = input->shape();
         kernel::NaryKernel<BCEWithLogitsBackward, 4>::wire_autograd(
-            std::move(bwd), {input, target, weight, pos_weight}, out);
+            std::move(bwd), {input, target, weight_full, pos_weight_full}, out);
     }
     return out;
 }
@@ -270,14 +302,8 @@ TensorImplPtr CrossEntropyBackward::forward(const TensorImplPtr& input,
             .same_device()
             .same_dtype();
 
-    const int N = static_cast<int>(input->shape()[0]);
-
-    Shape per_sample_shape;
-    per_sample_shape.push_back(static_cast<std::int64_t>(N));
-    if (input->shape().size() > 2) {
-        for (std::size_t i = 2; i < input->shape().size(); ++i)
-            per_sample_shape.push_back(input->shape()[i]);
-    }
+    const Shape per_sample_shape =
+        class_sample_shape("cross_entropy", input, target, weight_or_null);
     OpScopeFull scope{schema_v1.name, input->device(), input->dtype(),
                       reduced_shape(per_sample_shape, reduction)};
     scope.set_attr("reduction", static_cast<std::int64_t>(reduction));
@@ -351,14 +377,7 @@ TensorImplPtr NLLLossBackward::forward(const TensorImplPtr& input,
     if (weight_or_null)
         Validator::pair(input, weight_or_null, "nll_loss: input/weight").same_device().same_dtype();
 
-    const int N = static_cast<int>(input->shape()[0]);
-
-    Shape per_sample_shape;
-    per_sample_shape.push_back(static_cast<std::int64_t>(N));
-    if (input->shape().size() > 2) {
-        for (std::size_t i = 2; i < input->shape().size(); ++i)
-            per_sample_shape.push_back(input->shape()[i]);
-    }
+    const Shape per_sample_shape = class_sample_shape("nll_loss", input, target, weight_or_null);
     OpScopeFull scope{schema_v1.name, input->device(), input->dtype(),
                       reduced_shape(per_sample_shape, reduction)};
     scope.set_attr("reduction", static_cast<std::int64_t>(reduction));

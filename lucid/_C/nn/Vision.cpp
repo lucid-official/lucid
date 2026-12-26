@@ -161,6 +161,9 @@ TensorImplPtr BilinearLayerBackward::forward(const TensorImplPtr& x1_in,
     const TensorImplPtr& bias = operands[3];
     require_bilinear_operands(x1, x2, weight, bias);
     const auto bs = flatten_bilinear(x1->shape(), x2->shape(), weight->shape());
+    // The kernels read ``Dout`` bias elements whatever its shape.
+    if (bias)
+        require_length(bias->shape(), static_cast<std::int64_t>(bs.Dout), "bilinear_layer: bias");
     Shape out_shape = x1->shape();
     out_shape.back() = static_cast<std::int64_t>(bs.Dout);
     OpScopeFull scope{schema_v1.name, x1->device(), x1->dtype(), out_shape};
