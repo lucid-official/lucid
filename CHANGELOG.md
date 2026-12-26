@@ -456,6 +456,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Compiled `nan_to_num` replaces infinities in float16 and bfloat16, honours `posinf` and `neginf` there, and leaves integers unchanged. Eager `nan_to_num(posinf=-inf)` on Metal no longer replaces the replacement (LCD-1275).
+
+- `lucid.compile.compiled_step` names `make_step` in every refusal, as the entry that runs the call eagerly (LCD-1275).
+
+- A Core ML FLOAT16 package no longer gives NaN when an unscaled attention score passes 65504; the speed is unchanged (LCD-1276).
+
+- On Metal a real infinity combined with a complex tensor (`z + inf`, `lucid.where(c, inf, z)`) no longer gets a NaN imaginary part (LCD-1278).
+
+- `lucid.where` with an int past the int64 range beside a float keeps its sign, and is about a third faster when a branch is a number (LCD-1278).
+
+- HRA with `apply_GS=True` stays orthogonal when the rank passes the size of the layer; it gave NaN for one input feature (LCD-1278).
+
 - Training in float16 or bfloat16 with a drop path or drop block rate no longer raises a dtype error; every zoo family with such a rate was affected (LCD-1274).
 
 - Attention in Swin, DDPM, Flow Matching, DIAMOND and Rectified Flow no longer overflows in float16 when an unscaled score passes 65504 (LCD-1274).
@@ -909,16 +921,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Core ML export of a model that keeps part of its work in float16 no longer fails in a FLOAT32 package, and `x ** c`, a half `var` and `amax` / `amin` of a bool value now export (LCD-1273).
 
 - A custom backward that is compiled into the graph keeps the rounding of a cancelling sum, as eager does (LCD-1272).
-
-- scale attention before the product in FLOAT16 (LCD-1276)
-
-- replace infinities of a half nan_to_num (LCD-1275)
-
-- do not replace a nan_to_num replacement on Metal (LCD-1275)
-
-- name make_step in every compiled_step refusal (LCD-1275)
-
-- one conversion for the numbers of a where (LCD-1278)
 
 ### Performance
 
