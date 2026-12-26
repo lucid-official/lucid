@@ -484,7 +484,7 @@ class TokenIdRangeError(ValueError):
 
 
 def check_token_ids(
-    owner: str, vocab_size: int, *, from_end: Collection[str] = (), **ids: int | None
+    owner: str, vocab_size: int, *, from_end: Collection[str] = (), **ids: _Numbers | None
 ) -> None:
     """Refuse a special-token id that is not a row of the vocabulary.
 
@@ -510,15 +510,14 @@ def check_token_ids(
         range here.
     from_end : Collection[str], optional
         The id fields that may count from the end of the vocabulary.
-    **ids : int or None
-        Each id by its config name.  ``None`` (no such token) is skipped.
+    **ids : int, tuple of int or None
+        Each id (or several) by its config name; ``None`` (no such token) is skipped.
 
     Raises
     ------
     TokenIdRangeError
         A :class:`ValueError` naming every id outside its range, so one fix can
         move them all.
-
     Examples
     --------
     >>> from lucid.models._utils._common import check_token_ids
@@ -535,7 +534,7 @@ def check_token_ids(
     refused: dict[str, str] = {}
     for name, value in ids.items():
         low = -vocab_size if name in from_end else 0
-        if value is not None and not low <= value < vocab_size:
+        if not all(low <= i < vocab_size for _, i in _leaves(name, value)):
             refused[name] = f"{name} must be a token id in [{low}, {vocab_size}), got {value}"
     if refused:
         raise TokenIdRangeError(f"{owner}: " + "; ".join(refused.values()), tuple(refused))

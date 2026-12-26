@@ -8,7 +8,7 @@ is contracted to provide.
 
 import inspect
 from abc import ABC, abstractmethod
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, ClassVar, cast
 
@@ -20,7 +20,7 @@ import lucid.nn.functional as F
 from lucid._tensor.tensor import Tensor
 from lucid.utils.cache import Cache, DynamicCache, StaticCache
 from lucid.models._base import PretrainedModel
-from lucid.models._sampling import _SamplingParams, _select_next_ondevice
+from lucid.models._sampling import _SamplingParams, _generation_vocab_size, _select_next_ondevice
 from lucid.models._utils._classification import classification_loss
 from lucid.models._utils._text import resolve_generation_length
 
@@ -625,14 +625,14 @@ class _GenerationMask:
 
 
 def _generation_token_ids(
-    cfg: object, eos_token_id: int | None, pad_token_id: int | None
-) -> tuple[int | None, int]:
-    """``(eos, pad)`` ids with the host's config filling in what the call left out, pad ending at 0."""
+    cfg: object, eos_token_id: int | Collection[int] | Tensor | None, pad_token_id: int | None
+) -> tuple[int | Collection[int] | Tensor | None, int | None]:
+    """``(eos, pad)`` with the host's config filling in what the call left out."""
     if eos_token_id is None:
         eos_token_id = getattr(cfg, "eos_token_id", None)
     if pad_token_id is None:
         pad_token_id = getattr(cfg, "pad_token_id", None)
-    return eos_token_id, 0 if pad_token_id is None else pad_token_id
+    return eos_token_id, pad_token_id
 
 
 def _validate_static_cache_bounds(cfg: object, max_cache_len: int | None, stop_len: int) -> None:
@@ -804,7 +804,7 @@ class CausalLMMixin:
         top_p: float | None = None,
         repetition_penalty: float = 1.0,
         pad_token_id: int | None = None,
-        eos_token_id: int | None = None,
+        eos_token_id: int | Collection[int] | Tensor | None = None,
         use_cache: bool = True,
         cache_implementation: str = "dynamic",
         max_cache_len: int | None = None,
@@ -845,12 +845,11 @@ class CausalLMMixin:
             ``> 1`` discourages repetition.  Pad ids of a left-padded prompt count as generated
             tokens (``attention_mask`` is not consulted), as in the reference.
         pad_token_id : int or None, optional, keyword-only
-            Token id used to pad finished sequences after they emit
-            ``eos_token_id``.  Defaults to ``config.pad_token_id``, then
-            ``0`` if unset.
-        eos_token_id : int or None, optional, keyword-only
-            Stop generating per-sequence once this id is emitted.
-            Defaults to ``config.eos_token_id``.
+            Pads finished sequences.  Defaults to ``config.pad_token_id``, then the
+            first end token (warned for a batch with no ``attention_mask``), then ``0``.
+        eos_token_id : int, collection of int, Tensor or None, optional, keyword-only
+            A row stops once it emits this id, or any of a list, tuple, set or 1-D
+            integer tensor.  Defaults to ``config.eos_token_id``.
         use_cache : bool, optional, keyword-only, default=True
             Use a KV cache so each step only encodes the new token (O(T²)
             generation) instead of re-running the whole prefix (O(T³)).  Falls
@@ -881,13 +880,12 @@ class CausalLMMixin:
         Raises
         ------
         ValueError
-            If ``input_ids`` is not 2-D, ``attention_mask`` is not its shape or sits
-            on another device, ``max_new_tokens`` is negative, a sampling argument is
-            out of range (``temperature``, ``top_k``, ``top_p`` under ``do_sample``;
-            ``repetition_penalty`` always), or ``cache_implementation`` is not one of
-            the three names -- all before any work, even when nothing is generated.
+            ``input_ids`` not 2-D, a mask of another shape or device, a negative
+            ``max_new_tokens``, an empty or out-of-vocabulary token id, a sampling
+            argument out of range or an unknown ``cache_implementation``.
         TypeError
-            If the host's ``forward`` takes no ``attention_mask``.
+            Token ids of a type that names no token, or a ``forward`` with no
+            ``attention_mask``.
         NotImplementedError
             If ``attention_mask`` is given with ``cache_implementation="compiled"``.
 
@@ -929,6 +927,7 @@ class CausalLMMixin:
             do_sample=do_sample, temperature=temperature, top_k=top_k, top_p=top_p, dev=dev,
             repetition_penalty=repetition_penalty, eos_token_id=eos_token_id,
             pad_token_id=pad_token_id, cache_implementation=cache_implementation,
+            vocab_size=_generation_vocab_size(cfg), warn_unset_pad=B > 1 and attention_mask is None,
         )  # fmt: skip
 
         model = cast(nn.Module, self)

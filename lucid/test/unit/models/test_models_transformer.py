@@ -156,7 +156,7 @@ class TestTransformerForSeq2SeqLM:
     def test_generate_eos_stops_and_pads(self) -> None:
         m = TransformerForSeq2SeqLM(_tiny_config()).eval()
         src = lucid.tensor([[1, 2, 3]]).long()
-        out = m.generate(src, max_length=8, bos_token_id=0, eos_token_id=0, pad_token_id=99)
+        out = m.generate(src, max_length=8, bos_token_id=0, eos_token_id=0, pad_token_id=63)
         # Greedy can hit EOS=0 at random spots given untrained weights, but the
         # function must always return a (B, T) tensor of valid token ids.
         assert tuple(out.shape) == (1, 8) or out.shape[1] <= 8

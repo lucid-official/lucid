@@ -1957,7 +1957,7 @@
     "lucid/fft/__init__.py": 7,
     "lucid/linalg/__init__.py": 67,
     "lucid/models/_meta.py": 17,
-    "lucid/models/_mixins.py": 86,
+    "lucid/models/_mixins.py": 85,
     "lucid/models/_registry.py": 21,
     "lucid/models/_utils/_detection.py": 45,
     "lucid/models/generative/ddpm/_model.py": 6,

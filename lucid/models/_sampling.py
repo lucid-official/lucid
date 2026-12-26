@@ -16,7 +16,8 @@ ops and (only when an EOS id is set) a single all-finished reduction per step,
 not ``B`` ``.item()`` syncs.  This matters most for batched generation, where the
 old per-row ``.item()`` loop drained the GPU ``B`` times every token.
 
-The module also owns the argument checks of those loops.  They follow the
+The module also owns the argument checks of those loops: the special-token ids
+and the sampling knobs.  They follow the
 reference text-generation library's: what it rejects with a ``ValueError`` is
 rejected here with its message, and what it reads as "off" (``top_k=0``,
 ``top_p=1.0``, ``temperature=1.0``, ``repetition_penalty=1.0``) is off here.
@@ -25,12 +26,15 @@ first thing in each ``generate``, so a bad argument is refused before any work
 and even when nothing is generated.
 """
 
-from dataclasses import dataclass
+import warnings
+from collections.abc import Collection
+from dataclasses import dataclass, field
 from typing import TypeGuard
 
 import lucid
 import lucid.nn.functional as F
 from lucid._tensor.tensor import Tensor
+from lucid.models._utils._token_ids import one_token_id, token_id_values
 
 #: The ``cache_implementation`` names a decode loop knows how to build.
 _CACHE_IMPLEMENTATIONS: tuple[str, ...] = ("dynamic", "static", "compiled")
@@ -94,6 +98,19 @@ def _check_cache_implementation(cache_implementation: object) -> None:
         )
 
 
+def _generation_vocab_size(config: object) -> int | None:
+    """The number of rows the generated ids index, or ``None`` for a config that does not say."""
+    size = getattr(config, "token_vocab_size", getattr(config, "vocab_size", None))
+    return None if size is None else int(size)
+
+
+def _check_token_range(name: str, ids: tuple[int, ...], vocab_size: int | None) -> None:
+    """Refuse an id that is no row of the vocabulary: it would never be drawn, or not be embeddable."""
+    if vocab_size is None or all(0 <= i < vocab_size for i in ids):
+        return
+    raise ValueError(f"generate(): {name} must be a token id in [0, {vocab_size}), got {ids}")
+
+
 @dataclass(frozen=True, slots=True)
 class _SamplingParams:
     r"""Bundle of the decode knobs shared by the eager and compiled loops (so
@@ -111,6 +128,15 @@ class _SamplingParams:
       off); ``top_k`` ``None``, ``0`` (off) or a positive ``int``; ``top_p``
       ``None`` or in ``[0, 1]`` (``1.0`` is off, ``0.0`` keeps just the argmax).
       Greedy decoding never reads them, so it does not check them either.
+    * ``eos_token_id`` is one id or a collection of them (see
+      :func:`~lucid.models._utils._token_ids.token_id_values`); generation of a row
+      stops at any.  ``pad_token_id`` is one id.  Both must be rows of
+      ``vocab_size``.
+
+    ``eos_ids`` and ``pad_id`` are what the loops read.  With no ``pad_token_id``
+    the first end token pads, and ``pad_fallback`` when there is none either;
+    ``warn_unset_pad`` says to warn about the former, as the reference does for
+    a batch with no attention mask.
     """
 
     do_sample: bool
@@ -118,12 +144,48 @@ class _SamplingParams:
     top_k: int | None
     top_p: float | None
     repetition_penalty: float
-    eos_token_id: int | None
-    pad_token_id: int
+    eos_token_id: int | Collection[int] | Tensor | None
+    pad_token_id: int | None
     dev: str
     cache_implementation: str
+    vocab_size: int | None = None
+    pad_fallback: int = 0
+    warn_unset_pad: bool = False
+    eos_ids: tuple[int, ...] | None = field(init=False)
+    pad_id: int = field(init=False)
+    #: ``(1, k)`` on ``dev`` when there are several end tokens, so a step compares on device.
+    eos_row: Tensor | None = field(init=False)
+
+    def _set_token_ids(self) -> None:
+        eos_ids: tuple[int, ...] | None = None
+        if self.eos_token_id is not None:
+            given = token_id_values("generate()", "eos_token_id", self.eos_token_id)
+            eos_ids = tuple(dict.fromkeys(given if isinstance(given, tuple) else (given,)))
+            _check_token_range("eos_token_id", eos_ids, self.vocab_size)
+        if self.pad_token_id is not None:
+            pad_id = one_token_id("generate()", "pad_token_id", self.pad_token_id)
+            _check_token_range("pad_token_id", (pad_id,), self.vocab_size)
+        elif eos_ids is None:
+            pad_id = self.pad_fallback
+        else:
+            pad_id = eos_ids[0]
+            if self.warn_unset_pad:
+                warnings.warn(
+                    "generate(): neither attention_mask nor pad_token_id was given for a "
+                    f"batched input; finished rows are padded with the end token {pad_id}. "
+                    "Pass attention_mask if the prompts are padded.",
+                    UserWarning,
+                    stacklevel=4,
+                )
+        eos_row = None
+        if eos_ids is not None and len(eos_ids) > 1:
+            eos_row = lucid.tensor([list(eos_ids)], dtype=lucid.int64, device=self.dev)
+        object.__setattr__(self, "eos_ids", eos_ids)
+        object.__setattr__(self, "pad_id", pad_id)
+        object.__setattr__(self, "eos_row", eos_row)
 
     def __post_init__(self) -> None:
+        self._set_token_ids()
         _check_cache_implementation(self.cache_implementation)
         _check_repetition_penalty(self.repetition_penalty)
         if not self.do_sample:
@@ -140,7 +202,7 @@ class _SamplingParams:
         it never stops early: it runs to the cap, as it does with no EOS id, and
         the shape of the result does not depend on whether one was given.
         """
-        if self.eos_token_id is None or int(finished.shape[0]) == 0:
+        if self.eos_ids is None or int(finished.shape[0]) == 0:
             return False
         return bool(lucid.all(finished).item())
 
@@ -189,8 +251,8 @@ def _select_next_ondevice(
     r"""On-device next-token selection — append the row, return updated finished.
 
     Replaces the old per-row ``int(next_tok[b].item())`` loop with pure tensor
-    ops: already-finished rows emit ``pad_token_id``; a row that newly draws
-    ``eos_token_id`` keeps that EOS token and is marked finished for the *next*
+    ops: already-finished rows emit ``pad_id``; a row that newly draws one of
+    ``eos_ids`` keeps that EOS token and is marked finished for the *next*
     step.  Appends the emitted ``(B,)`` row (a GPU tensor) to ``out_tokens`` and
     returns the updated ``(B,)`` bool ``finished`` tensor — no host sync.
 
@@ -219,10 +281,13 @@ def _select_next_ondevice(
     # rows ⇒ finished rows emit ``pad_token_id``, others emit their token.
     keep = (~finished).long()
     drop = finished.long()
-    emit = next_tok * keep + params.pad_token_id * drop
-    if params.eos_token_id is not None:
-        is_new_eos = (next_tok == params.eos_token_id) & (~finished)
-        finished = finished | is_new_eos
+    emit = next_tok * keep + params.pad_id * drop
+    if params.eos_ids is not None:
+        if params.eos_row is None:
+            is_end = next_tok == params.eos_ids[0]
+        else:
+            is_end = (next_tok.reshape(-1, 1) == params.eos_row).any(dim=1)
+        finished = finished | (is_end & (~finished))
     out_tokens.append(emit)
     return finished
 

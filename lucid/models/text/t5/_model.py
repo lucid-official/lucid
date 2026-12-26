@@ -24,6 +24,7 @@ share (:mod:`lucid.models.text._common._seq2seq`).
 import functools
 import math
 from dataclasses import dataclass
+from collections.abc import Collection
 from typing import ClassVar, override
 
 import lucid
@@ -32,14 +33,9 @@ import lucid.nn.functional as F
 from lucid._tensor.tensor import Tensor
 from lucid.models._base import PretrainedModel
 from lucid.models._output import ModelOutput, Seq2SeqLMOutput
-from lucid.models._sampling import _SamplingParams
 from lucid.models._tasks import LanguageModelingModel
-from lucid.models._utils._text import (
-    extended_attention_mask,
-    resolve_generation_length,
-    text_activation,
-)
-from lucid.models.text._common._seq2seq import seq2seq_generate
+from lucid.models._utils._text import extended_attention_mask, text_activation
+from lucid.models.text._common._seq2seq import seq2seq_entry, seq2seq_generate
 from lucid.models.text.t5._config import T5Config
 from lucid.utils.cache import EncoderDecoderCache, StaticCache
 
@@ -794,7 +790,7 @@ class T5ForSeq2SeqLM(LanguageModelingModel):
         max_new_tokens: int | None = None,
         attention_mask: Tensor | None = None,
         decoder_start_token_id: int | None = None,
-        eos_token_id: int | None = None,
+        eos_token_id: int | Collection[int] | Tensor | None = None,
         pad_token_id: int | None = None,
         do_sample: bool = False,
         temperature: float = 1.0,
@@ -836,10 +832,10 @@ class T5ForSeq2SeqLM(LanguageModelingModel):
             Down-weights tokens already produced; strictly positive, ``1.0`` is off.
         decoder_start_token_id : int or None, optional, keyword-only
             First target token; ``config.decoder_start_token_id`` (the pad id) by default.
-        eos_token_id : int or None, optional, keyword-only
-            Token that finishes a row; ``config.eos_token_id`` by default.
+        eos_token_id : int, collection of int, Tensor or None, optional, keyword-only
+            Token or tokens that finish a row; ``config.eos_token_id`` by default.
         pad_token_id : int or None, optional, keyword-only
-            Fills a finished row; ``config.pad_token_id`` by default.
+            Fills a finished row; ``config.pad_token_id``, the first end token, the start.
 
         Returns
         -------
@@ -848,8 +844,8 @@ class T5ForSeq2SeqLM(LanguageModelingModel):
 
         Raises
         ------
-        ValueError
-            A sampling argument or ``cache_implementation`` is out of range, before encoding.
+        ValueError, TypeError
+            A bad token id, length or knob (:func:`seq2seq_entry`), before encoding.
         """
         config = self.config
         start = (
@@ -857,14 +853,13 @@ class T5ForSeq2SeqLM(LanguageModelingModel):
             if decoder_start_token_id is not None
             else config.decoder_start_token_id
         )
-        eos = eos_token_id if eos_token_id is not None else config.eos_token_id
-        pad = pad_token_id if pad_token_id is not None else config.pad_token_id
-        length_cap = resolve_generation_length(max_length, max_new_tokens, 1)
-        dev = input_ids.device.type
-        sampling = _SamplingParams(
-            do_sample=do_sample, temperature=temperature, top_k=top_k, top_p=top_p, dev=dev,
-            repetition_penalty=repetition_penalty, pad_token_id=pad if pad is not None else start,
-            eos_token_id=eos, cache_implementation=cache_implementation)  # fmt: skip
+        length_cap, sampling = seq2seq_entry(
+            config, input_ids, attention_mask, max_length=max_length,
+            max_new_tokens=max_new_tokens, cache_implementation=cache_implementation,
+            eos_token_id=eos_token_id, pad_token_id=pad_token_id, pad_fallback=start,
+            do_sample=do_sample, temperature=temperature, top_k=top_k, top_p=top_p,
+            repetition_penalty=repetition_penalty,
+        )  # fmt: skip
         memory = self.t5.encode(input_ids, attention_mask)
 
         def next_logits(
@@ -882,7 +877,7 @@ class T5ForSeq2SeqLM(LanguageModelingModel):
             )
 
         return seq2seq_generate(
-            next_logits, batch=int(input_ids.shape[0]), device=dev, start_token_id=start,
+            next_logits, batch=int(input_ids.shape[0]), device=input_ids.device.type, start_token_id=start,
             max_length=length_cap, use_cache=use_cache, sampling=sampling,
             max_cache_len=max_cache_len,
         )  # fmt: skip

@@ -129,7 +129,7 @@ class T5Config(LanguageModelConfig):
     # §3.1.1: the feed-forward is a dense layer, a ReLU, and a dense layer.
     hidden_act: TextActivation = "relu"
     pad_token_id: int | None = 0
-    eos_token_id: int | None = 1
+    eos_token_id: int | tuple[int, ...] | None = 1
     layer_norm_eps: float = 1e-6
 
     head_dim: int = 64  # d_kv

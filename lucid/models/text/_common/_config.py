@@ -23,6 +23,7 @@ from lucid.models._utils._common import (
     check_positive,
     check_token_ids,
 )
+from lucid.models._utils._token_ids import one_token_id, token_id_values
 
 # Activation alias accepted by every text family — narrower than the full
 # nn.functional surface; ``LanguageModelConfig`` refuses anything else.
@@ -54,8 +55,9 @@ class LanguageModelConfig(ModelConfig):
         bos_token_id: Begin-of-sequence token id, used by
             :class:`CausalLMMixin` to seed generation.  ``None`` when the
             tokenizer does not define one.
-        eos_token_id: End-of-sequence token id, which stops generation.
-            ``None`` when the tokenizer does not define one.
+        eos_token_id: End-of-sequence token id, which stops generation, or
+            several of them (generation stops at any).  A list or a set is
+            stored as a tuple.  ``None`` when the tokenizer does not define one.
         hidden_dropout: Dropout applied after embeddings and inside each
             transformer block's residual path.
         attention_dropout: Dropout applied to the attention probabilities.
@@ -104,7 +106,7 @@ class LanguageModelConfig(ModelConfig):
     max_position_embeddings: int = 512
     pad_token_id: int | None = 0
     bos_token_id: int | None = None
-    eos_token_id: int | None = None
+    eos_token_id: int | tuple[int, ...] | None = None
 
     # Regularisation
     hidden_dropout: float = 0.1
@@ -143,6 +145,15 @@ class LanguageModelConfig(ModelConfig):
         check_dropout(
             owner, hidden_dropout=self.hidden_dropout, attention_dropout=self.attention_dropout
         )
+        for name in self.token_id_fields:
+            value = getattr(self, name)
+            if value is None:
+                continue
+            if name != "eos_token_id":
+                one_token_id(owner, name, value)
+                continue
+            # Several ids may end a generation; a list (``config.json``) becomes a tuple.
+            object.__setattr__(self, name, token_id_values(owner, name, value))
         check_token_ids(
             owner,
             self.token_vocab_size,

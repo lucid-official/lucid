@@ -23,6 +23,7 @@ local implementation.
 
 import math
 from dataclasses import dataclass, replace
+from collections.abc import Collection
 from typing import ClassVar, override
 
 import lucid
@@ -42,10 +43,8 @@ from lucid.models._output import (
     SequenceClassificationOutput,
     Seq2SeqLMOutput,
 )
-from lucid.models.text._common._seq2seq import seq2seq_generate
+from lucid.models.text._common._seq2seq import seq2seq_entry, seq2seq_generate
 from lucid.models.text.transformer._config import _LAYER_ACTIVATIONS, TransformerConfig
-from lucid.models._sampling import _SamplingParams
-from lucid.models._utils._text import resolve_generation_length
 from lucid.models._utils._classification import classification_loss
 from lucid.utils.cache import EncoderDecoderCache, StaticCache
 
@@ -600,7 +599,7 @@ class TransformerForSeq2SeqLM(LanguageModelingModel):
         max_length: int = 32,
         max_new_tokens: int | None = None,
         bos_token_id: int | None = None,
-        eos_token_id: int | None = None,
+        eos_token_id: int | Collection[int] | Tensor | None = None,
         pad_token_id: int | None = None,
         attention_mask: Tensor | None = None,
         use_cache: bool = True,
@@ -626,10 +625,9 @@ class TransformerForSeq2SeqLM(LanguageModelingModel):
             max_new_tokens: Cap on the tokens after BOS (``>= 0``); wins over ``max_length``.
             bos_token_id:  Start-of-sequence id; defaults to
                            ``config.bos_token_id`` then 0.
-            eos_token_id:  End-of-sequence id; defaults to
-                           ``config.eos_token_id``.
+            eos_token_id:  End-of-sequence id or ids; defaults to ``config.eos_token_id``.
             pad_token_id:  Right-padding for finished rows; defaults to
-                           ``config.pad_token_id`` then 0.
+                           ``config.pad_token_id``, the first end token, then 0.
             attention_mask: Optional source padding mask.
             use_cache:     Use an ``EncoderDecoderCache`` so each step only
                            decodes the new token (default True).
@@ -651,24 +649,20 @@ class TransformerForSeq2SeqLM(LanguageModelingModel):
             ``(B, T_out)`` int Tensor of generated target tokens.
 
         Raises:
-            ValueError: A sampling argument or ``cache_implementation`` is out of range.
+            ValueError, TypeError: A bad token id, length or sampling knob (see
+                :func:`seq2seq_entry`).
         """
         assert isinstance(self.config, TransformerConfig)
         cfg = self.config
         bos = bos_token_id if bos_token_id is not None else cfg.bos_token_id
-        eos = eos_token_id if eos_token_id is not None else cfg.eos_token_id
-        pad = pad_token_id if pad_token_id is not None else cfg.pad_token_id
         if bos is None:
             bos = 0
-        if pad is None:
-            pad = 0
-
-        length_cap = resolve_generation_length(max_length, max_new_tokens, 1)
-        dev = input_ids.device.type
-        sampling = _SamplingParams(
-            do_sample=do_sample, temperature=temperature, top_k=top_k, top_p=top_p, dev=dev,
-            repetition_penalty=repetition_penalty, eos_token_id=eos, pad_token_id=pad,
-            cache_implementation=cache_implementation,
+        length_cap, sampling = seq2seq_entry(
+            cfg, input_ids, attention_mask, max_length=max_length,
+            max_new_tokens=max_new_tokens, cache_implementation=cache_implementation,
+            eos_token_id=eos_token_id, pad_token_id=pad_token_id, pad_fallback=0,
+            do_sample=do_sample, temperature=temperature, top_k=top_k, top_p=top_p,
+            repetition_penalty=repetition_penalty,
         )  # fmt: skip
         memory = self.transformer.encode(input_ids, attention_mask)
 
@@ -689,7 +683,7 @@ class TransformerForSeq2SeqLM(LanguageModelingModel):
             return self.lm_head(decoded[:, -1, :])  # (B, V)
 
         return seq2seq_generate(
-            next_logits, batch=int(input_ids.shape[0]), device=dev, start_token_id=bos,
+            next_logits, batch=int(input_ids.shape[0]), device=input_ids.device.type, start_token_id=bos,
             max_length=length_cap, use_cache=use_cache, sampling=sampling,
             max_cache_len=max_cache_len,
         )  # fmt: skip

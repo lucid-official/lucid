@@ -8,19 +8,81 @@ is how a family turns a target prefix into logits, which it hands in as
 a callable.
 """
 
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 
 import lucid
 from lucid._tensor.tensor import Tensor
-from lucid.models._sampling import _SamplingParams, _select_next_ondevice
+from lucid.models._mixins import _generation_token_ids
+from lucid.models._sampling import _SamplingParams, _generation_vocab_size, _select_next_ondevice
+from lucid.models._utils._text import resolve_generation_length
+from lucid.models.text._common._config import LanguageModelConfig
 from lucid.utils.cache import DynamicCache, EncoderDecoderCache, StaticCache
 
-__all__ = ["NextTokenLogits", "seq2seq_generate"]
+__all__ = ["NextTokenLogits", "seq2seq_generate", "seq2seq_entry"]
 
 #: ``(tokens, cache, [cache_position]) -> (B, vocab)`` logits for the last target position.
 #: With a cache ``tokens`` is the newest ``(B, 1)`` column and the cache
 #: holds everything before it; without one it is the whole prefix.
 type NextTokenLogits = Callable[..., Tensor]
+
+
+def seq2seq_entry(
+    config: LanguageModelConfig,
+    input_ids: Tensor,
+    attention_mask: Tensor | None,
+    *,
+    max_length: int,
+    max_new_tokens: int | None,
+    cache_implementation: str,
+    eos_token_id: int | Collection[int] | Tensor | None,
+    pad_token_id: int | None,
+    pad_fallback: int,
+    do_sample: bool,
+    temperature: float,
+    top_k: int | None,
+    top_p: float | None,
+    repetition_penalty: float,
+) -> tuple[int, _SamplingParams]:
+    """The length cap and the sampling of an encoder-decoder ``generate``.
+
+    The target starts as one token.  ``config`` fills in the end and pad ids the call
+    left out, then the first end token pads, then ``pad_fallback``.
+
+    Parameters
+    ----------
+    config : LanguageModelConfig
+        The model's config.
+    input_ids, attention_mask : Tensor, Tensor or None
+        The ``(B, S)`` source and its padding mask.
+    max_length, max_new_tokens, cache_implementation : int, int or None, str
+        As for ``generate``.
+    eos_token_id, pad_token_id, pad_fallback : ids or None, int or None, int
+        The end and pad ids of the call, and the pad of last resort.
+    do_sample, temperature, top_k, top_p, repetition_penalty : sampling knobs
+        As for ``generate``.
+
+    Returns
+    -------
+    tuple of (int, _SamplingParams)
+        The target length, start token included, and the sampling.
+
+    Raises
+    ------
+    TypeError
+        A token id is of the wrong type.
+    ValueError
+        ``max_new_tokens`` is negative, or a knob or token id is out of range.
+    """
+    eos, pad = _generation_token_ids(config, eos_token_id, pad_token_id)
+    sampling = _SamplingParams(
+        do_sample=do_sample, temperature=temperature, top_k=top_k, top_p=top_p,
+        repetition_penalty=repetition_penalty, eos_token_id=eos, pad_token_id=pad,
+        pad_fallback=pad_fallback, dev=input_ids.device.type,
+        cache_implementation=cache_implementation, vocab_size=_generation_vocab_size(config),
+        warn_unset_pad=int(input_ids.shape[0]) > 1 and attention_mask is None,
+    )  # fmt: skip
+    cap = resolve_generation_length(max_length, max_new_tokens, 1)
+    return cap, sampling
 
 
 def seq2seq_generate(
