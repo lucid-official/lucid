@@ -1116,13 +1116,12 @@ def test_clang_tidy_collector_counts_seeded_cpp_regression(tmp_path: Path) -> No
     (root / "build").mkdir()
     cpp_file = root / "lucid" / "_C" / "sample.cpp"
     cpp_file.write_text("int clean(int x) { return x + 1; }\n")
-    sdk = subprocess.check_output(["xcrun", "--show-sdk-path"], text=True).strip()
     (root / "build" / "compile_commands.json").write_text(
         json.dumps(
             [
                 {
                     "directory": str(root),
-                    "command": f"/usr/bin/clang++ -std=c++20 -isysroot {sdk} -c lucid/_C/sample.cpp",
+                    "command": "/usr/bin/clang++ -std=c++20 -c lucid/_C/sample.cpp",
                     "file": str(cpp_file),
                 }
             ]
