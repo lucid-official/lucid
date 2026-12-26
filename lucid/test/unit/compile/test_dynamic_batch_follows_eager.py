@@ -56,7 +56,6 @@ def shifted(t: lucid.Tensor) -> lucid.Tensor:
     return lucid.roll(y, [1, 1], [1, 2])
 
 
-C = {}
 _V, _IMG, _M2, _SQ = (3, 4), (3, 8, 8), (6,), (4, 4)
 _CASES: dict[str, tuple[Shape, Op]] = {}
 for name, fn in {
