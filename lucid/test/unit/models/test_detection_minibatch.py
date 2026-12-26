@@ -196,6 +196,11 @@ class TestRCNNClassifierMinibatch:
         assert len(rows) == 128
         assert reg == 0.0
 
+    def test_an_empty_minibatch_adds_no_loss(self) -> None:
+        model = create_model("rcnn", num_classes=3, roi_size=67, context_pad=0, positive_fraction=0)
+        rows, _ = self._rows_read(model, self._proposals(4, 4), _objects())
+        assert rows == []
+
     def test_an_image_without_proposals_adds_no_loss(self, rcnn_model: nn.Module) -> None:
         cls_loss, reg_loss = rcnn_model._stage_losses(  # type: ignore[operator]
             lucid.zeros(0, 4), lucid.zeros(0, 12), lucid.zeros((0, 4)), _empty()

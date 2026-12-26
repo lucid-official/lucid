@@ -16,6 +16,7 @@ mask-branch keys):
     ↓  FPN: 1×1 lateral + top-down nearest add + 3×3 output + LastLevelMaxPool
   [P2, P3, P4, P5, pool]
     ├─ RPN head → per-level top-k → decode → clip → NMS 0.7 → 1000 proposals
+    │      (2000 in a training step)
     │
     ├─ MultiScale RoI Align (7×7) → TwoMLPHead → FastRCNNPredictor
     │    → softmax, per-class decode, clip, NMS 0.5, top-100 detections

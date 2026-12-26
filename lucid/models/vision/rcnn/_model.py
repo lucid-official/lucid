@@ -373,12 +373,18 @@ class RCNNForObjectDetection(ObjectDetectionModel):
     # ------------------------------------------------------------------
 
     def _classifier_loss(self, logits: Tensor, labels: Tensor) -> Tensor:
-        """Cross-entropy over the §2.3 minibatch drawn from one image."""
+        """Cross-entropy over the §2.3 minibatch, drawn here from each image.
+
+        The paper draws its 128 windows once per SGD iteration, over all the
+        images of the step, so the two agree at a batch of one image.
+        """
         sampler = BalancedPositiveNegativeSampler(
             self._batch_size_per_image, self._positive_fraction
         )
         foreground = lucid.where(labels > 0, 1, lucid.zeros_like(labels))
         sampled = lucid.cat(list(sampler(foreground)), dim=0)
+        if sampled.numel() == 0:  # a config with no room for positives, and no background
+            return logits[sampled].sum()
         return F.cross_entropy(logits[sampled], labels[sampled])
 
     def _stage_losses(

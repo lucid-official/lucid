@@ -17,6 +17,7 @@ checkpoint loads strict:
     ├─ RPN head (3×3 conv + ReLU → cls_logits + bbox_pred), 3 anchors/cell
     │    sizes ((32,),(64,),(128,),(256,),(512,)), ratios (0.5,1,2)
     │    → per-level top-k → decode → clip → NMS 0.7 → top-1000 proposals
+    │      (2000 in a training step)
     │
     └─ MultiScale RoI Align (7×7, sampling_ratio=2, aligned=False) over P2-P5
          ↓  FPN level-assignment k = floor(4 + log2(sqrt(wh)/224)), k∈[2,5]
