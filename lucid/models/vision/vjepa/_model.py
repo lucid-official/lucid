@@ -474,6 +474,7 @@ class VJEPAModel(PretrainedModel, BackboneMixin):
     """
 
     config_class: ClassVar[type[VJEPAConfig]] = VJEPAConfig
+    base_model_prefix: ClassVar[str] = "vjepa"
 
     def __init__(self, config: VJEPAConfig) -> None:
         """Build the three networks. See the class docstring for parameters."""
@@ -696,6 +697,7 @@ class VJEPAForVideoClassification(ImageClassificationModel, ClassificationHeadMi
     """
 
     config_class: ClassVar[type[VJEPAConfig]] = VJEPAConfig
+    base_model_prefix: ClassVar[str] = "vjepa"
     _class_heads: ClassVar[tuple[str, ...]] = ("head",)
 
     def __init__(self, config: VJEPAConfig) -> None:

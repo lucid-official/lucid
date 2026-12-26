@@ -961,6 +961,7 @@ class VJEPA2Model(PretrainedModel, BackboneMixin):
     """
 
     config_class: ClassVar[type[VJEPA2Config]] = VJEPA2Config
+    base_model_prefix: ClassVar[str] = "vjepa2"
 
     def __init__(self, config: VJEPA2Config) -> None:
         super().__init__(config)
@@ -1167,6 +1168,7 @@ class VJEPA2ForVideoClassification(ImageClassificationModel, ClassificationHeadM
     """
 
     config_class: ClassVar[type[VJEPA2Config]] = VJEPA2Config
+    base_model_prefix: ClassVar[str] = "vjepa2"
     _class_heads: ClassVar[tuple[str, ...]] = ("head",)
 
     def __init__(self, config: VJEPA2Config) -> None:

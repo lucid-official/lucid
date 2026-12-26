@@ -19,6 +19,7 @@ from lucid.models import (
     AutoConfig,
     AutoModel,
     AutoModelForImageClassification,
+    AutoModelForObjectDetection,
     AutoModelForWorldModeling,
     ModelConfig,
     PretrainedModel,
@@ -194,13 +195,23 @@ def test_overrides_apply_to_the_factory_config(
     assert all(bool((state[key] == resnet_state[key]).all().item()) for key in kept)
 
 
-def test_the_backbone_class_takes_a_classifier_folder(resnet_dir: Path) -> None:
-    assert type(ResNet.from_pretrained(str(resnet_dir), strict=False)) is ResNet
+@pytest.mark.parametrize(
+    "load", [ResNet.from_pretrained, AutoModel.from_pretrained], ids=["class", "auto"]
+)
+def test_the_backbone_takes_a_classifier_folder(
+    load: Loader, resnet_dir: Path, resnet_state: dict[str, lucid.Tensor]
+) -> None:
+    with pytest.warns(UserWarning, match="were not used: 'classifier.weight'"):
+        model = load(str(resnet_dir))
+
+    assert type(model) is ResNet
+    state = model.state_dict()
+    assert all(bool((state[key] == resnet_state[key]).all().item()) for key in state)
 
 
 def test_another_task_or_family_is_refused(resnet_dir: Path) -> None:
     with pytest.raises(ValueError, match="'image-classification'.*matching Auto class"):
-        AutoModel.from_pretrained(str(resnet_dir))
+        AutoModelForObjectDetection.from_pretrained(str(resnet_dir))
     with pytest.raises(TypeError, match="BERTForMaskedLM cannot take"):
         BERTForMaskedLM.from_pretrained(str(resnet_dir))
 

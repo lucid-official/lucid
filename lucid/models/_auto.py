@@ -9,11 +9,11 @@ head built on it are *separate* registry entries under separate names, so
 is refused rather than coerced, and the refusal names the entry that fits.
 """
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import ClassVar, TYPE_CHECKING
 
-from lucid.models._checkpoint import Checkpoint, load_registered, unknown_source
+from lucid.models._checkpoint import Checkpoint, Family, load_registered, unknown_source
 from lucid.models._config_file import is_hub_document, load_hub, read_document, require_known_fields
 
 if TYPE_CHECKING:
@@ -83,9 +83,8 @@ class _BaseAutoClass:
             ``_`` interchangeable) or a path to a directory written by
             :meth:`PretrainedModel.save_pretrained`.
         strict : bool, optional, keyword-only, default=True
-            Whether a key the model has and the checkpoint lacks, or the reverse, is
-            an error; ``False`` tolerates both.  Has no effect on a registered name
-            given no ``config_overrides``, whose factory loads its own weights.
+            Refuse keys missing or unexpected (a backbone/task-model head excepted),
+            else warn.  No effect on a registered name without ``config_overrides``.
         ignore_mismatched_sizes : bool, optional, keyword-only, default=False
             A weight whose shape differs from the checkpoint's is an error; with
             ``True`` it keeps the initialisation the model was built with instead, and
@@ -173,13 +172,6 @@ def _load_from_directory(
        :func:`lucid.models._registry._registry_resolve_saved`).  A directory
        without ``architectures`` takes the first entry for the pair.
 
-    The registry entry may carry an optional ``model_class`` shortcut so
-    the model can be instantiated directly with the saved config; when
-    absent, the factory is called once with ``pretrained=False`` only to
-    discover the concrete class, after which the saved config is used to
-    re-instantiate it (this guarantees parameter shapes match the
-    checkpoint exactly).
-
     Parameters
     ----------
     task : str
@@ -214,12 +206,8 @@ def _load_from_directory(
 
     Notes
     -----
-    SafeTensors are preferred when present (``model.safetensors``); the
-    pickle-based ``weights.lucid`` is the fallback.  Both are loaded via
-    :func:`lucid.load` with ``weights_only=True``.
+    ``model.safetensors`` is preferred over ``weights.lucid``.
     """
-    from lucid.models._registry import _registry_resolve_saved
-
     checkpoint = Checkpoint.open(path)
     if is_hub_document(checkpoint.document):
         return checkpoint.load_for_task(
@@ -228,17 +216,38 @@ def _load_from_directory(
     model_type = checkpoint.document.get("model_type")
     if not isinstance(model_type, str):
         raise TypeError(f"{checkpoint.config_file} must declare 'model_type' (string)")
-    entry = _registry_resolve_saved(task, model_type, checkpoint.architectures)
+    return checkpoint.load_into(
+        _saved_class(task, model_type, checkpoint.architectures),
+        config_overrides,
+        strict=strict,
+        ignore_mismatched_sizes=ignore_mismatched_sizes,
+    )
+
+
+def _saved_class(
+    task: str, model_type: str, architectures: Sequence[str] | None
+) -> type[PretrainedModel]:
+    """The class an Auto class of ``task`` builds for a saved directory.
+
+    A task model's directory holds its family's backbone, so the backbone's Auto
+    class takes it and leaves the head out, with a warning.
+    """
+    from lucid.models._registry import _registry_resolve_saved
+
+    family = Family.of(model_type)
+    if (
+        task == "base"
+        and family.backbone is not None
+        and family.saved_task(architectures) is not None
+    ):
+        return family.backbone
+    entry = _registry_resolve_saved(task, model_type, architectures)
     if entry.model_class is not None:
         # Fast path: instantiate directly — no factory call needed.
-        model_cls = entry.model_class
-    else:
-        # Fallback: call factory once to discover the concrete class, then
-        # rebuild with the saved config so dimensions match the checkpoint.
-        model_cls = type(entry.factory(pretrained=False))
-    return checkpoint.load_into(
-        model_cls, config_overrides, strict=strict, ignore_mismatched_sizes=ignore_mismatched_sizes
-    )
+        return entry.model_class
+    # Fallback: call factory once to discover the concrete class, then
+    # rebuild with the saved config so dimensions match the checkpoint.
+    return type(entry.factory(pretrained=False))
 
 
 class AutoConfig:
@@ -413,6 +422,9 @@ class AutoModel(_BaseAutoClass):
 
     Notes
     -----
+    A directory saved from a task model of a family with a backbone loads as that
+    backbone: the head is left out, and a warning names it.
+
     Each registered model carries a ``_task`` tag; this class filters on
     ``_task == "base"``.  A given name can resolve to different classes
     under different ``AutoModelFor*`` shells — for example,

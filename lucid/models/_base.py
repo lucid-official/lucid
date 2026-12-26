@@ -320,9 +320,8 @@ class PretrainedModel(nn.Module):
         Subclasses MUST override.  ``None`` signals "not set" — the base
         ``__init__`` raises in that case.
     base_model_prefix : ClassVar[str]
-        Optional name of the backbone attribute (e.g. ``"bert"`` on
-        ``BERTForMaskedLM``).  Used by future state-dict remapping logic
-        when loading head-less checkpoints into head-bearing models.
+        Optional name of the backbone attribute (``"bert"``), which
+        ``from_pretrained`` strips or adds between backbone and task model.
     config : ModelConfig
         Instance attribute populated by ``__init__``.
 
@@ -450,8 +449,8 @@ class PretrainedModel(nn.Module):
         name_or_path : str
             Registered model name or filesystem directory path.
         strict : bool, optional, keyword-only, default=True
-            Whether a key the model has and the checkpoint lacks, or the reverse, is an
-            error.  A registered name given no ``config_overrides`` loads its own weights.
+            Refuse keys missing or unexpected (a backbone/task-model head excepted);
+            otherwise warn.  A checkpoint none of whose names fits always raises.
         ignore_mismatched_sizes : bool, optional, keyword-only, default=False
             ``True`` lets a weight of another shape keep its fresh initialisation (a
             warning names it) instead of raising: how a checkpoint is loaded into a

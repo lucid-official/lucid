@@ -403,6 +403,7 @@ class IJEPAModel(PretrainedModel, BackboneMixin):
     """
 
     config_class: ClassVar[type[IJEPAConfig]] = IJEPAConfig
+    base_model_prefix: ClassVar[str] = "ijepa"
 
     def __init__(self, config: IJEPAConfig) -> None:
         """Build the three networks. See the class docstring for parameters."""
@@ -625,6 +626,7 @@ class IJEPAForImageClassification(ImageClassificationModel, ClassificationHeadMi
     """
 
     config_class: ClassVar[type[IJEPAConfig]] = IJEPAConfig
+    base_model_prefix: ClassVar[str] = "ijepa"
     _class_heads: ClassVar[tuple[str, ...]] = ("head",)
 
     def __init__(self, config: IJEPAConfig) -> None:

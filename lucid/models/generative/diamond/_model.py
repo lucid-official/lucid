@@ -1076,6 +1076,7 @@ class DIAMONDModel(PretrainedModel):
     """
 
     config_class: ClassVar[type[DIAMONDConfig]] = DIAMONDConfig
+    base_model_prefix: ClassVar[str] = "diamond"
 
     def __init__(self, config: DIAMONDConfig) -> None:
         """Initialise the agent. See the class docstring for parameters."""
@@ -1723,14 +1724,12 @@ class DIAMONDForWorldModeling(WorldModelingModel):
 
     Notes
     -----
-    Reference: Alonso et al., arXiv:2405.12399, Appendix F and
-    Algorithm 1.
+    Reference: Alonso et al., arXiv:2405.12399, Appendix F and Algorithm 1.
 
-    The imagined trajectory is autoregressive in the strong sense: the
-    frame the denoiser produced and the action the policy chose from it
-    both become conditioning for the next step, so an error in either
-    compounds.  That is the whole reason the paper cares which diffusion
-    parameterisation it uses.
+    The imagined trajectory is autoregressive in the strong sense: the frame
+    the denoiser produced and the action the policy chose from it both become
+    conditioning for the next step, so an error in either compounds.  That is
+    why the paper cares which diffusion parameterisation it uses.
 
     Examples
     --------
@@ -1753,6 +1752,7 @@ class DIAMONDForWorldModeling(WorldModelingModel):
     """
 
     config_class: ClassVar[type[DIAMONDConfig]] = DIAMONDConfig
+    base_model_prefix: ClassVar[str] = "diamond"
 
     def __init__(self, config: DIAMONDConfig) -> None:
         """Initialise the wrapper. See the class docstring for parameters."""

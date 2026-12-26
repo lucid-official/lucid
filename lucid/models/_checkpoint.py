@@ -13,19 +13,21 @@ import json
 import os
 import stat
 import warnings
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, is_dataclass, replace
 from pathlib import Path
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Final, override
 
 import lucid
 import lucid.nn as nn
+from lucid.nn._shadow import shadow_alloc
 from lucid._tensor.tensor import Tensor
 from lucid.models._config_file import (
     fill_hub,
     is_hub_document,
     load_hub,
     missing_config,
+    published_tasks,
     read_document,
     require_known_fields,
 )
@@ -308,8 +310,18 @@ class Checkpoint:
         PretrainedModel
             The model, with ``name_or_path`` set to the directory.
         """
+        # A hub folder published for a task only still holds its family's backbone.
+        backbone: type[PretrainedModel] | None = None
+        if task == "base":
+            tasks = published_tasks(self.document, self.config_file)
+            if task not in tasks:
+                backbone = Family.of(str(self.document["model_type"])).backbone
         return self._load_hub(
-            None, task, overrides, strict=strict, ignore_mismatched_sizes=ignore_mismatched_sizes
+            backbone,
+            None if backbone is not None else task,
+            overrides,
+            strict=strict,
+            ignore_mismatched_sizes=ignore_mismatched_sizes,
         )
 
     def _load_hub(
@@ -359,6 +371,226 @@ def _listed(names: Sequence[str]) -> str:
     shown = ", ".join(names[:_SHOWN])
     left_out = len(names) - _SHOWN
     return f"{shown}, and {left_out} more" if left_out > 0 else shown
+
+
+@dataclass(frozen=True)
+class Family:
+    """The registered classes of one ``model_type``: its backbone and its task classes.
+
+    Parameters
+    ----------
+    backbone : type[PretrainedModel] or None
+        The class registered for task ``"base"``; ``None`` for a family without one.
+    tasks : tuple of type[PretrainedModel]
+        The classes registered for any other task.
+    """
+
+    backbone: type[PretrainedModel] | None
+    tasks: tuple[type[PretrainedModel], ...]
+
+    @classmethod
+    def of(cls, model_type: str) -> Family:
+        """What the registry holds for ``model_type``."""
+        from lucid.models._registry import _REGISTRY
+
+        held = [
+            (entry.task, entry.model_class)
+            for entry in _REGISTRY.values()
+            if entry.model_type == model_type and entry.model_class is not None
+        ]
+        return cls(
+            next((found for task, found in held if task == "base"), None),
+            tuple(dict.fromkeys(found for task, found in held if task != "base")),
+        )
+
+    def saved_task(self, architectures: Sequence[str] | None) -> type[PretrainedModel] | None:
+        """The family's task class ``architectures`` names, or ``None``."""
+        named = architectures or ()
+        return next((task for task in self.tasks if task.__name__ in named), None)
+
+
+class _Alignment:
+    """A checkpoint's weights under the names the destination model gives them.
+
+    The one place that maps a backbone's names and a task model's onto each other,
+    through ``base_model_prefix``.  This class is the case that needs no mapping: the
+    checkpoint is of the model's own kind, and no weight of it belongs to a head.
+
+    Parameters
+    ----------
+    state : Mapping[str, Tensor]
+        The weights to offer the model, under the model's names.
+    saved_as : Mapping[str, str], optional
+        Model name to checkpoint name, where the two differ.
+    left_out : sequence of str, optional
+        Checkpoint names of weights the model is not offered.
+    """
+
+    def __init__(
+        self,
+        state: Mapping[str, Tensor],
+        *,
+        saved_as: Mapping[str, str] | None = None,
+        left_out: Sequence[str] = (),
+    ) -> None:
+        self.state = state
+        self.saved_as = saved_as or {}
+        self.left_out = tuple(left_out)
+
+    def head_missing(self, missing: Sequence[str]) -> frozenset[str]:
+        """The ``missing`` names that belong to a head the checkpoint never had."""
+        del missing  # none here: only a backbone's checkpoint lacks a head
+        return frozenset()
+
+    def head_unused(self, unused: Sequence[str]) -> frozenset[str]:
+        """The ``unused`` names that belong to a head the model does not have."""
+        del unused  # none here: only a task model's checkpoint carries one
+        return frozenset()
+
+    @staticmethod
+    def of(
+        model: nn.Module, state_dict: Mapping[str, Tensor], architectures: Sequence[str] | None
+    ) -> _Alignment:
+        """Read which of backbone and task model the checkpoint and ``model`` are.
+
+        A task model that holds its backbone under ``base_model_prefix`` is told apart
+        from it by the keys.  A family whose task classes build the backbone's weights
+        in place (``ResNetForImageClassification``) names them alike, so there the
+        ``architectures`` of the checkpoint decide.
+        """
+        from lucid.models._base import ModelConfig
+
+        config = getattr(model, "config", None)
+        if isinstance(config, ModelConfig):
+            family = Family.of(config.model_type)
+            backbone = family.backbone
+            if backbone is not None:
+                # Task classes first: one may subclass the backbone it extends.
+                if isinstance(model, family.tasks):
+                    return _BackboneCheckpoint.read(
+                        model, config, state_dict, backbone, architectures
+                    )
+                if isinstance(model, backbone):
+                    saved = family.saved_task(architectures)
+                    return _TaskCheckpoint.read(model, config, state_dict, saved)
+        return _Alignment(state_dict)
+
+
+def _fit_better(own: Mapping[str, Tensor], mapped: Iterable[str], as_is: Iterable[str]) -> bool:
+    """Whether more names are the model's ``mapped`` than as they are.
+
+    A count, not a test for the prefix: a backbone may itself have a child spelt
+    like it (``transformer.encoder``).
+    """
+    return sum(name in own for name in mapped) > sum(name in own for name in as_is)
+
+
+class _BackboneCheckpoint(_Alignment):
+    """A backbone's checkpoint going into a task model: the head may be absent."""
+
+    def __init__(
+        self,
+        state: Mapping[str, Tensor],
+        *,
+        backbone_has: Callable[[], Callable[[str], bool]],
+        saved_as: Mapping[str, str] | None = None,
+    ) -> None:
+        super().__init__(state, saved_as=saved_as)
+        self._backbone_has = backbone_has
+
+    @classmethod
+    def read(
+        cls,
+        model: nn.Module,
+        config: ModelConfig,
+        state_dict: Mapping[str, Tensor],
+        backbone: type[PretrainedModel],
+        architectures: Sequence[str] | None,
+    ) -> _Alignment:
+        """The alignment of ``state_dict`` with the task model ``model``."""
+        prefix = backbone.base_model_prefix
+        if prefix and isinstance(getattr(model, prefix, None), nn.Module):
+            inside = f"{prefix}."
+            added = {inside + key: key for key in state_dict}
+            if not _fit_better(model.state_dict(), added, state_dict):
+                return _Alignment(state_dict)
+            return cls(
+                {name: state_dict[key] for name, key in added.items()},
+                saved_as=added,
+                backbone_has=lambda: lambda name: name.startswith(inside),
+            )
+        if backbone.__name__ in (architectures or ()):
+            return cls(state_dict, backbone_has=lambda: _names(backbone, config).__contains__)
+        return _Alignment(state_dict)
+
+    @override
+    def head_missing(self, missing: Sequence[str]) -> frozenset[str]:
+        if not missing:
+            return frozenset()
+        in_backbone = self._backbone_has()  # may build the backbone: asked once
+        return frozenset(name for name in missing if not in_backbone(name))
+
+
+class _TaskCheckpoint(_Alignment):
+    """A task model's checkpoint going into its backbone: the head may be left unused."""
+
+    def __init__(
+        self,
+        state: Mapping[str, Tensor],
+        *,
+        head_has: Callable[[], Callable[[str], bool]],
+        saved_as: Mapping[str, str] | None = None,
+        left_out: Sequence[str] = (),
+    ) -> None:
+        super().__init__(state, saved_as=saved_as, left_out=left_out)
+        self._head_has = head_has
+
+    @classmethod
+    def read(
+        cls,
+        model: nn.Module,
+        config: ModelConfig,
+        state_dict: Mapping[str, Tensor],
+        saved: type[PretrainedModel] | None,
+    ) -> _Alignment:
+        """The alignment of ``state_dict`` with the backbone ``model``.
+
+        ``saved`` is the task class the checkpoint names, if it names one.
+        """
+        prefix = getattr(model, "base_model_prefix", "")
+        inside = f"{prefix}."
+        stripped = {key.removeprefix(inside): key for key in state_dict if key.startswith(inside)}
+        if prefix and _fit_better(model.state_dict(), stripped, state_dict):
+            head = tuple(key for key in state_dict if not key.startswith(inside))
+            return cls(
+                {name: state_dict[key] for name, key in stripped.items()},
+                saved_as=stripped,
+                left_out=head,
+                head_has=lambda: frozenset(head).__contains__,
+            )
+        if saved is not None:
+            return cls(state_dict, head_has=lambda: _names(saved, config).__contains__)
+        return _Alignment(state_dict)
+
+    @override
+    def head_unused(self, unused: Sequence[str]) -> frozenset[str]:
+        if not unused:
+            return frozenset()
+        is_head = self._head_has()  # may build the task class: asked once
+        return frozenset(name for name in unused if is_head(name))
+
+
+def _names(model_cls: type[PretrainedModel], config: ModelConfig) -> frozenset[str]:
+    """The state-dict names ``model_cls`` has at ``config``, built without storage."""
+    with shadow_alloc():
+        return frozenset(model_cls(config).state_dict())
+
+
+def _unfilled(model: nn.Module, missing: Sequence[str], loaded: set[str]) -> list[str]:
+    """``missing`` less the names of a weight that was loaded under another (a tied one)."""
+    held = dict(model.named_parameters(remove_duplicate=False))
+    filled = {id(held[name]) for name in loaded if name in held}
+    return [name for name in missing if name not in held or id(held[name]) not in filled]
 
 
 def _shape_mismatches(
@@ -436,7 +668,14 @@ def load_state_dict_checked(
     the first few, unless ``ignore_mismatched_sizes``: then it is left at the
     initialisation the model was built with and reported in a warning, and is not
     counted as missing.  With ``strict``, a key the model has and the checkpoint
-    lacks, or the reverse, is an error too; without it they are tolerated.
+    lacks, or the reverse, is an error too; without it they are tolerated and named in
+    one warning.
+
+    A backbone's checkpoint loads into a task model of its family, and the reverse:
+    names are mapped through ``base_model_prefix``.  Between the two, ``strict``
+    lets the head be absent (task model) or unused (backbone), with the warning;
+    every weight of the backbone must still match.  A checkpoint none of whose names
+    is the model's is an error whatever ``strict`` says.
 
     Parameters
     ----------
@@ -457,9 +696,11 @@ def load_state_dict_checked(
     Raises
     ------
     RuntimeError
-        On a mismatch it may not ignore.
+        On a mismatch it may not ignore, or when nothing matched.
     """
-    mismatched = _shape_mismatches(model.state_dict(), state_dict)
+    aligned = _Alignment.of(model, state_dict, architectures)
+    own = model.state_dict()
+    mismatched = _shape_mismatches(own, aligned.state)
     if mismatched and not ignore_mismatched_sizes:
         raise RuntimeError(
             _incompatibility(
@@ -475,19 +716,76 @@ def load_state_dict_checked(
             UserWarning,
             stacklevel=3,
         )
-    kept = {key: value for key, value in state_dict.items() if key not in skipped}
+    kept = {key: value for key, value in aligned.state.items() if key not in skipped}
     result = model.load_state_dict(kept, strict=False)
-    missing = [key for key in result.missing_keys if key not in skipped]
-    if strict and (missing or result.unexpected_keys):
+    taken = set(kept) - set(result.unexpected_keys)
+    missing = _unfilled(model, [k for k in result.missing_keys if k not in skipped], taken)
+    unused = [aligned.saved_as.get(k, k) for k in result.unexpected_keys]
+    unused += aligned.left_out
+    if strict:
+        _refuse_left(model, source, architectures, aligned, missing, unused)
+    if own and not taken and not skipped:
+        raise _nothing_matched(model, source, state_dict)
+    _report_left(model, source, missing, unused)
+
+
+def _refuse_left(
+    model: nn.Module,
+    source: str,
+    architectures: Sequence[str] | None,
+    aligned: _Alignment,
+    missing: Sequence[str],
+    unused: Sequence[str],
+) -> None:
+    """Raise for what ``strict`` does not let stay: anything but a head."""
+    head_missing = aligned.head_missing(missing)
+    head_unused = aligned.head_unused(unused)
+    refused_missing = [key for key in missing if key not in head_missing]
+    refused_unused = [key for key in unused if key not in head_unused]
+    if refused_missing or refused_unused:
         raise RuntimeError(
             _incompatibility(
                 model,
                 source,
                 architectures,
                 sizes=[],
-                missing=missing,
-                unexpected=result.unexpected_keys,
+                missing=refused_missing,
+                unexpected=refused_unused,
             )
+        )
+
+
+def _nothing_matched(
+    model: nn.Module, source: str, state_dict: Mapping[str, Tensor]
+) -> RuntimeError:
+    """The error for a checkpoint none of whose names is the model's."""
+    return RuntimeError(
+        f"Error(s) loading {type(model).__name__} from {source}: none of the "
+        f"checkpoint's {len(state_dict)} weight(s) matches a weight of the model "
+        f"({_listed([repr(k) for k in state_dict])})."
+    )
+
+
+def _report_left(
+    model: nn.Module, source: str, missing: Sequence[str], unused: Sequence[str]
+) -> None:
+    """One warning naming the weights a load left fresh and those it did not use."""
+    notes: list[str] = []
+    if missing:
+        notes.append(
+            f"{len(missing)} weight(s) are newly initialised because the checkpoint does "
+            f"not have them: {_listed([repr(k) for k in missing])}"
+        )
+    if unused:
+        notes.append(
+            f"{len(unused)} checkpoint weight(s) were not used: "
+            f"{_listed([repr(k) for k in unused])}"
+        )
+    if notes:
+        warnings.warn(
+            f"Loading {type(model).__name__} from {source}: " + "; ".join(notes) + ".",
+            UserWarning,
+            stacklevel=4,
         )
 
 

@@ -648,6 +648,7 @@ class GenieModel(PretrainedModel):
     """
 
     config_class: ClassVar[type[GenieConfig]] = GenieConfig
+    base_model_prefix: ClassVar[str] = "genie"
 
     def __init__(self, config: GenieConfig) -> None:
         """Initialise the three networks. See the class docstring for parameters."""
@@ -981,6 +982,7 @@ class GenieForWorldModeling(WorldModelingModel):
     """
 
     config_class: ClassVar[type[GenieConfig]] = GenieConfig
+    base_model_prefix: ClassVar[str] = "genie"
 
     def __init__(self, config: GenieConfig) -> None:
         """Initialise the wrapper. See the class docstring for parameters."""

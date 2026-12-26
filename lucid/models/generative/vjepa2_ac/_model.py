@@ -65,6 +65,7 @@ class VJEPA2ACModel(PretrainedModel, BackboneMixin):
     """
 
     config_class: ClassVar[type[VJEPA2ACConfig]] = VJEPA2ACConfig
+    base_model_prefix: ClassVar[str] = "vjepa2_ac"
 
     def __init__(self, config: VJEPA2ACConfig) -> None:
         super().__init__(config)
@@ -257,6 +258,7 @@ class VJEPA2ACForWorldModeling(WorldModelingModel):
     output, and the controller that decides the actions stays outside.
     """
 
+    base_model_prefix: ClassVar[str] = "vjepa2_ac"
     config_class: ClassVar[type[VJEPA2ACConfig]] = VJEPA2ACConfig
 
     def __init__(self, config: VJEPA2ACConfig) -> None:

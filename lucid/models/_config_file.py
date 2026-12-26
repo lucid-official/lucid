@@ -173,6 +173,11 @@ def _candidates(document: Mapping[str, object], config_file: Path) -> list[_Publ
     return sorted(found, key=lambda p: p.name not in (architecture, f"{architecture}_cls"))
 
 
+def published_tasks(document: Mapping[str, object], config_file: Path) -> set[str]:
+    """The tasks the factories publishing a hub folder's checkpoint are registered for."""
+    return {p.entry.task for p in _candidates(document, config_file)}
+
+
 def _for_task(found: list[_Published], config_file: Path, task: str) -> list[_Published]:
     """The candidates registered for the task an Auto class requires."""
     fit = [p for p in found if p.entry.task == task]
