@@ -443,9 +443,9 @@ def test_int64_conv_transpose_empty_operands(device: str) -> None:
     bias = _tensor([3, -4], (2,), "int64", device)
     no_rows = F.conv_transpose2d(zeros(0, 1, 4, 4), zeros(1, 2, 3, 3), bias)
     assert tuple(no_rows.shape) == (0, 2, 6, 6) and no_rows.dtype is lucid.int64
-    # No input channel is an empty sum: the output is the bias.
-    out = F.conv_transpose1d(zeros(1, 0, 3), zeros(0, 2, 2), bias)
-    _check(out, ([3] * 4 + [-4] * 4, (1, 2, 4)), "int64", device)
+    # A weight without input channels is refused, as for a float.
+    with pytest.raises(ValueError, match="positive channel dimensions"):
+        F.conv_transpose1d(zeros(1, 0, 3), zeros(0, 2, 2), bias)
 
 
 def test_int64_conv_transpose_under_autocast(device: str) -> None:
