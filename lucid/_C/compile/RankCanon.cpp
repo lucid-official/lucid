@@ -1559,6 +1559,124 @@ private:
     }
 };
 
+// ── Matrix rows, losses and reductions (LCD-1267) ─────────────────────────────────────
+
+// ``linear`` and the fused kernels behind it multiply the last axis: every axis before it
+// only says which row, so the rows are read as one axis.
+class LinearRule final : public RankRule {
+public:
+    bool handles(const OpNode& node) const override {
+        return node.name == "linear" || node.name == "_fused_linear_relu" ||
+               node.name == "_fused_linear_gelu";
+    }
+
+    std::optional<RankRewrite> plan(const OpNode& node, const RankEnv& env) const override {
+        if (node.outputs.size() != 1 || node.inputs.size() < 2 || node.inputs[0] < 0 ||
+            reads_fused_producer(node, env))
+            return std::nullopt;
+        const TensorMeta& out = node.outputs[0];
+        const RankOperand* rows = env.find(node.inputs[0]);
+        if (rows == nullptr || is_complex(rows->dtype) || rows->shape.size() != out.shape.size() ||
+            !rank_canon_wants(out.shape) || !concrete_and_nonempty(rows->shape) ||
+            !concrete_and_nonempty(out.shape))
+            return std::nullopt;
+        std::vector<int> key(rows->shape.size(), kPlainAxis);
+        key.back() = kSoloAxis;
+        const auto runs = fitting_runs(rows->shape, key, env.dynamic_batch());
+        if (!runs)
+            return std::nullopt;
+
+        RankRewrite rewrite;
+        rewrite.input_shapes.assign(node.inputs.size(), Dims{});
+        rewrite.input_shapes[0] = shape_in_runs(rows->shape, *runs);
+        rewrite.out_shape = shape_in_runs(out.shape, *runs);
+        return rewrite;
+    }
+};
+
+// ``mse_loss`` / ``huber_loss``: an elementwise loss of two operands of one shape, then a
+// reduction over every axis.  Both operands are read flat; an unreduced loss is viewed
+// back, a reduced one is the scalar it was.
+class LossRule final : public RankRule {
+public:
+    bool handles(const OpNode& node) const override {
+        return node.name == "mse_loss" || node.name == "huber_loss";
+    }
+
+    std::optional<RankRewrite> plan(const OpNode& node, const RankEnv& env) const override {
+        if (node.outputs.size() != 1 || node.inputs.size() != 2 || reads_fused_producer(node, env))
+            return std::nullopt;
+        const auto shapes = operand_shapes(node, env);
+        if (!shapes || (*shapes)[0] != (*shapes)[1] || !rank_canon_wants((*shapes)[0]))
+            return std::nullopt;
+        const Dims& shape = (*shapes)[0];
+        const auto layout = coalesce_broadcast(*shapes, shape, env.dynamic_batch());
+        if (!layout || layout->out.size() >= shape.size())
+            return std::nullopt;
+
+        RankRewrite rewrite;
+        rewrite.input_shapes = layout->operands;
+        rewrite.out_shape = node.outputs[0].shape == shape ? layout->out : node.outputs[0].shape;
+        return rewrite;
+    }
+};
+
+// ``argmax`` / ``argmin`` along one axis, the axes on each side of it merged; the result
+// drops that axis, or keeps it at size 1.
+class ArgExtremeRule final : public RankRule {
+public:
+    bool handles(const OpNode& node) const override {
+        return node.name == "argmax" || node.name == "argmin";
+    }
+
+    std::optional<RankRewrite> plan(const OpNode& node, const RankEnv& env) const override {
+        const auto named = named_axis(node, env, "axis");
+        if (!named || node.outputs.size() != 1 || !rank_canon_wants(named->source->shape))
+            return std::nullopt;
+        const Dims& out = node.outputs[0].shape;
+        const std::size_t rank = named->source->shape.size();
+        Dims picked = shape_in_runs(named->source->shape, named->runs);
+        const auto run = static_cast<std::ptrdiff_t>(named->run());
+        if (out.size() == rank)
+            picked[static_cast<std::size_t>(run)] = 1;
+        else
+            picked.erase(picked.begin() + run);
+        if (picked.empty() || element_count(picked) != element_count(out))
+            return std::nullopt;
+
+        RankRewrite rewrite;
+        rewrite.input_shapes = {shape_in_runs(named->source->shape, named->runs)};
+        rewrite.out_shape = std::move(picked);
+        rewrite.attrs = with_attr(node.attrs, "axis", named->run());
+        return rewrite;
+    }
+};
+
+// ``all`` / ``any`` reduce every axis to a scalar, so the operand is read flat (their
+// emitter casts element by element before it reduces, which is a slice loop at rank 5+).
+class TruthReductionRule final : public RankRule {
+public:
+    bool handles(const OpNode& node) const override {
+        return node.name == "all" || node.name == "any";
+    }
+
+    std::optional<RankRewrite> plan(const OpNode& node, const RankEnv& env) const override {
+        const RankOperand* operand = sole_operand(node, env);
+        if (operand == nullptr || !rank_canon_wants(operand->shape) ||
+            !concrete_and_nonempty(operand->shape))
+            return std::nullopt;
+        const auto layout =
+            coalesce_broadcast({operand->shape}, operand->shape, env.dynamic_batch());
+        if (!layout || layout->out.size() >= operand->shape.size())
+            return std::nullopt;
+
+        RankRewrite rewrite;
+        rewrite.input_shapes = {layout->out};
+        rewrite.out_shape = node.outputs[0].shape;
+        return rewrite;
+    }
+};
+
 }  // namespace
 
 const std::vector<std::unique_ptr<RankRule>>& rank_rules() {
@@ -1585,6 +1703,10 @@ const std::vector<std::unique_ptr<RankRule>>& rank_rules() {
         v.push_back(std::make_unique<FlatIndexRule>());
         v.push_back(std::make_unique<AlongAxisIndexRule>());
         v.push_back(std::make_unique<SearchsortedRule>());
+        v.push_back(std::make_unique<LinearRule>());
+        v.push_back(std::make_unique<LossRule>());
+        v.push_back(std::make_unique<ArgExtremeRule>());
+        v.push_back(std::make_unique<TruthReductionRule>());
         return v;
     }();
     return rules;
@@ -1686,8 +1808,10 @@ public:
             RankRewrite& plan = *plans_[i];
             if (const Dims* adopt = adoptable(node, plan); adopt != nullptr)
                 adopt_layout(node, plan, Dims(*adopt));
-            layout_[node.outputs[0].id] =
-                plan.then.empty() ? plan.out_shape : plan.then.back().out_shape;
+            // A result left at its own shape (a reduced loss, ``all``) is no layout to take.
+            const Dims& made = plan.then.empty() ? plan.out_shape : plan.then.back().out_shape;
+            if (made != node.outputs[0].shape)
+                layout_[node.outputs[0].id] = made;
         }
     }
 
@@ -1960,7 +2084,9 @@ void emit_rewritten(const OpNode& node, const RankRewrite& plan, ViewBook& book,
     }
     if (plan.attrs)
         canonical.attrs = *plan.attrs;
-    TensorMeta last = book.mint(result, plan.out_shape);
+    // A result already at its own shape (a reduced loss, ``all``) needs no view back.
+    const bool keeps_result = plan.then.empty() && plan.out_shape == result.shape;
+    TensorMeta last = keeps_result ? result : book.mint(result, plan.out_shape);
     canonical.outputs[0] = last;
     for (std::size_t j = 0; j < plan.extra_outputs.size(); ++j)
         canonical.outputs[j + 1] = book.mint(node.outputs[j + 1], plan.extra_outputs[j]);
@@ -1980,8 +2106,10 @@ void emit_rewritten(const OpNode& node, const RankRewrite& plan, ViewBook& book,
         follow.outputs[0] = last;
         out.ops.push_back(std::move(follow));
     }
-    book.reshape(out.ops, last.id, result);
-    book.note_canonical(result.id, last.id);
+    if (!keeps_result) {
+        book.reshape(out.ops, last.id, result);
+        book.note_canonical(result.id, last.id);
+    }
     for (std::size_t j = 0; j < pieces.size(); ++j) {
         book.reshape(out.ops, pieces[j].id, node.outputs[j + 1]);
         book.note_canonical(node.outputs[j + 1].id, pieces[j].id);

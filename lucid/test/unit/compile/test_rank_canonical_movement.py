@@ -278,9 +278,9 @@ def test_a_symbolic_batch_axis_cannot_be_the_named_axis() -> None:
 
 
 def test_a_consumer_that_reads_wide_keeps_its_producer_unrewritten() -> None:
-    # ``argmax`` has no rule and reads the flipped tensor at rank 5: the guard drops the flip's
+    # ``diagonal`` has no rule and reads the flipped tensor at rank 5: the guard drops the flip's
     # rewrite, since the view would be materialised for it.
-    ops = _canon(lambda t: lucid.argmax(lucid.flip(t, [1, 2]), dim=-1), _filled(R5))
+    ops = _canon(lambda t: lucid.diagonal(lucid.flip(t, [1, 2]), 0, -2, -1), _filled(R5))
     assert _shape(_only(ops, "flip")) == R5
 
 

@@ -154,10 +154,10 @@ def test_a_one_hot_below_rank_5_is_left_alone() -> None:
 
 
 def test_an_embedding_a_wide_consumer_reads_keeps_its_layout() -> None:
-    """``argmax`` has no rule and reads the answer at rank 5: the guard drops the rewrite, since the
+    """``diagonal`` has no rule and reads the answer at rank 5: the guard drops the rewrite, since the
     view would be materialised for it.  The value rows below reach the emitter this way."""
     ops = _canon(
-        lambda w, i: lucid.argmax(F.embedding(i, w), dim=-1), _table(lucid.int32), _rows(R4)
+        lambda w, i: lucid.diagonal(F.embedding(i, w), 0, -2, -1), _table(lucid.int32), _rows(R4)
     )
     assert _shape(_only(ops, "embedding")) == (*R4, WIDTH)
 
@@ -520,11 +520,11 @@ def test_a_search_with_a_sequence_per_row_is_whole(right: bool, dtype: str) -> N
 @pytest.mark.parametrize("dtype", ["int32", "int64"])
 @pytest.mark.parametrize("rank", [4, 5])
 def test_an_embedding_the_pass_leaves_at_rank_5_is_whole(rank: int, dtype: str) -> None:
-    """The rewrite is dropped when a reader (here ``argmax``) would read the answer at rank 5+, so
+    """The rewrite is dropped when a reader (here ``diagonal``) would read the answer at rank 5+, so
     ``lane_take`` sees the wide answer itself: it merges around the table only when the answer is
     rank <= 4 uncarried (rank 4 index -> rank 5 here, and the merge was 1.4x-1.9x slower)."""
     table = _wide((ROWS, WIDTH), dtype, 71)
-    fn: Callable[..., lucid.Tensor] = lambda w, i: lucid.argmax(F.embedding(i, w), dim=-1)
+    fn: Callable[..., lucid.Tensor] = lambda w, i: lucid.diagonal(F.embedding(i, w), 0, -2, -1)
     _holds(fn, table, _row_ids(_RANKS[rank], 72))
 
 
@@ -670,7 +670,7 @@ def test_the_twin_comparison_fails_for_the_unrewritten_graph(name: str) -> None:
 # ``lane_take`` (``_AxisSplitLayout.h``) merged whenever the carried answer was rank 5+, and for an
 # int32 table of ``(1000, 32)`` with an index of ``(512, 4, 4, 8)`` -- an answer that is rank 5 before
 # any lanes are added -- that only added a reshape round trip: 11.2 ms against 8.2 native, 1.4x to
-# 1.9x slower over three shapes (``argmax(embedding)`` below, the consumer that keeps the pass from
+# 1.9x slower over three shapes (``argmax(embedding)``, then unruled, the consumer that keeps the pass from
 # flattening the index: 14.3 / 28.9 / 88.9 ms merged against 9.9 / 18.8 / 70.0 native).  It now merges
 # only when the table's own carried shape is wide, or the answer is rank <= 4 uncarried (the merged
 # rows of LCD-1002: 1.1x for an embedding of a rank-3 index, 1.3x to 1.4x for ``searchsorted`` of

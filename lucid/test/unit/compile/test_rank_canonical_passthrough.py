@@ -21,6 +21,7 @@ import pytest
 import lucid
 import lucid.nn.functional as F
 from lucid.test._fixtures.devices import metal_available
+from lucid.test.unit.compile._rank_probes import NOT_PROBED, PROBES
 from lucid.test.unit.compile._rank_twins import Side, _filled, rank_ir, wide_ops
 from lucid.test.unit.compile.test_rank_canonical_movement import (
     _TOL,
@@ -252,8 +253,6 @@ def test_ties_zeros_and_nan_keep_eagers_order(
 _GROUPS: dict[str, str] = {
     "no tensor operand: nothing to view": "zeros ones full arange linspace rand randn randint "
     "uniform normal bernoulli meshgrid",
-    "measured slow at rank 5+, no rule yet (follow-up)": "linear _fused_linear_gelu "
-    "_fused_linear_relu mse_loss huber_loss argmax argmin all any",
     "loss that reduces inside, not measured": "bce_loss nll_loss cross_entropy_loss",
     "measured level with rank 4, or elementwise then reduced": "bce_with_logits norm "
     "scaled_dot_product_attention rotary_pos_embedding",
@@ -281,6 +280,8 @@ def _emitter_names() -> set[str]:
         text = path.read_text()
         names |= set(re.findall(r'op_name\(\) const override \{\s*return "(\w+)"', text))
         names |= set(re.findall(r'make_unique<[^;()]*>\(\s*"(\w+)"', text))
+        for pair in re.findall(r'return IS_MAX \? "(\w+)" : "(\w+)"', text):
+            names |= set(pair)
     return names
 
 
@@ -291,3 +292,18 @@ def test_every_emitter_is_ruled_or_listed_with_a_reason() -> None:
     assert sorted(emitters - known - set(_LEFT_OUT)) == []
     assert sorted(set(_LEFT_OUT) & known) == []
     assert sorted(set(_LEFT_OUT) - emitters) == []
+    assert sorted(known & emitters - set(PROBES) - set(NOT_PROBED)) == []
+    assert sorted(set(PROBES) & set(NOT_PROBED)) == []
+    assert sorted((set(PROBES) | set(NOT_PROBED)) - emitters) == []
+
+
+@pytest.mark.parametrize("name", sorted(PROBES))
+def test_a_ruled_op_computes_nothing_at_rank_5(name: str) -> None:
+    """The twin of a rank-5 call is the rank-4 one: no computing op keeps a rank-5 operand."""
+    op = PROBES[name]
+    x = _filled(R5)
+    x = x / 3.0 if name in ("arccos", "arcsin", "erfinv") else x
+    ops, shapes = rank_ir(Side(lambda t: op(t * 1.0), (x,)), "0")
+    assert name in [n.name for n in ops]
+    # constants are not computed, and a reduction reads a view for free
+    assert set(wide_ops(ops, shapes)) <= _FREE | {"arange", "ones", "zeros", "full"}

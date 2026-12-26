@@ -98,11 +98,11 @@ def test_the_block_stays_as_recorded_below_the_gate() -> None:
 # ── LCD-925: a rewrite whose consumer reads rank 5+ ───────────────────────────────────
 
 
-# ``argmax`` has no rule and builds no canonical layout of its own: it reads its operand at
+# ``diagonal`` has no rule and builds no canonical layout of its own: it reads its operand at
 # the rank it was recorded at.  (``layer_norm`` and the pool3d ops canonicalise internally
 # since LCD-927, so a view in front of them is free: see the last test of this block.)
 def _unruled(x: lucid.Tensor) -> lucid.Tensor:
-    return lucid.argmax(x, dim=-1).sum()
+    return lucid.diagonal(x, 0, -2, -1).sum()
 
 
 def test_a_producer_read_by_an_op_no_rule_owns_is_left_alone() -> None:
