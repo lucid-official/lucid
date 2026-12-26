@@ -73,12 +73,8 @@ def compile_optimizer(opt: Optimizer) -> _CompiledStepBase:
 
     Dispatches on the concrete optimizer subclass and returns the
     matching :class:`_CompiledStepBase` subclass instance.  The
-    returned object exposes the same eager-optimizer API surface
-    (``step`` / ``zero_grad`` / ``param_groups`` / ``state_dict`` /
-    ``load_state_dict``) so existing training loops slot it in
-    without code changes — the only difference is that ``step()``
-    runs as one compiled GPU kernel instead of N sequential per-
-    parameter element-wise updates.
+    returned object keeps the eager optimizer's interface (``step``,
+    ``zero_grad``, ``param_groups``, ``state_dict``, ``load_state_dict``).
 
     Supported optimizers (13):
         * :class:`~lucid.optim.SGD` — classical, with optional
@@ -113,6 +109,9 @@ def compile_optimizer(opt: Optimizer) -> _CompiledStepBase:
 
     The exception is :class:`~lucid.optim.LBFGS`, a different algorithm:
     ``opt`` keeps its own state and methods, and only ``lr`` is read.
+
+    Half-precision parameters can differ from an eager step in the last bits:
+    a compiled update rounds once, which is on average no less accurate.
 
     Parameters
     ----------

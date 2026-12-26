@@ -652,14 +652,14 @@ def compile[**P, R](
     * A call the compiler cannot lower, or one that needs gradients (see
       :class:`CompiledModule`), runs eagerly with a one-time ``UserWarning``
       naming why; ``LUCID_COMPILE_VERBOSE=1`` reports every occurrence.
-    * Attention lowers to a matmul-softmax-matmul decomposition, which
-      materialises the score matrix; eager Metal's fused kernel never
-      does.  A call whose attention would write more than 512 MiB of
-      scores therefore runs eagerly, with a one-time notice — on an M4 Max
-      a diffusion-transformer block at 18 720 keys took 120.8 ms compiled
-      and 87.5 ms eager, and MPSGraph's own fused attention
-      (``LUCID_COMPILE_FUSED_SDPA=1``) did not close the gap.
-      ``LUCID_COMPILE_LONG_ATTENTION=compile`` keeps such calls compiled.
+    * Compiled attention materialises the score matrix; eager Metal's fused
+      kernel never does.  A call that would write more than 512 MiB of
+      scores therefore runs eagerly, with a one-time notice
+      (``LUCID_COMPILE_LONG_ATTENTION=compile`` keeps it compiled).
+    * In float16 and bfloat16 a compiled chain rounds once where eager rounds
+      after every operation: the last bits can differ, and the compiled ones
+      are on average nearer the exact answer.  A compensated (Kahan) sum needs
+      the rounding of each step, so run it in float32 or eagerly.
 
     Examples
     --------
