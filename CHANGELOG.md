@@ -942,6 +942,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - keep the digits of complex asin, acos and atan (LCD-1152)
 
+- refuse compiled complex mean, matmul and outer (LCD-1152)
+
 ### Performance
 
 - `asinh`, `acosh` and `atanh` compute their values in one native kernel each instead of a chain of ops (LCD-1057).

@@ -78,12 +78,9 @@ inline std::string complex_refusal(const BuilderContext& ctx, const OpNode& node
         "view_as_complex",
         // reductions and products
         "sum",
-        "mean",
         "prod",
-        "matmul",
         "dot",
         "inner",
-        "outer",
         "trace",
         // fills and data movement
         "zeros",

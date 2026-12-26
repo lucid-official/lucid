@@ -87,7 +87,7 @@ _PLACEMENTS = device_dtype_params([lucid.complex64, lucid.complex128])
 _TOL = {"complex64": {"rtol": 2e-4, "atol": 2e-5}, "complex128": {"rtol": 1e-11, "atol": 1e-12}}
 
 _METAL_CUMPROD = (
-    "LCD-1152: MLX's complex cumprod answers NaN in both lanes at an infinite first element where "
+    "LCD-1281: MLX's complex cumprod answers NaN in both lanes at an infinite first element where "
     "the reference's 1 * x is inf + nan j (16 distinct operands, 992 of the 4802 lanes); the CPU "
     "stream follows the reference"
 )

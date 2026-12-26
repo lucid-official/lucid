@@ -74,7 +74,7 @@ def test_every_declared_lowering_has_a_proof() -> None:
     assert _declared() == set(probes.PROOFS)
 
 
-@pytest.mark.parametrize("kind", ["proof", "refused", "fwd", "grad", "graph"])
+@pytest.mark.parametrize("kind", ["proof", "refused", "special", "fwd", "grad", "graph"])
 def test_complex_operands_answer_as_eager(kind: str, device_gpu_only: str) -> None:
     jobs = [job for job in probes.jobs() if job.startswith(f"{kind}:")]
     assert jobs

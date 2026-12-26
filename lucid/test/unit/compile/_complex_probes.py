@@ -12,6 +12,8 @@ abort is charged to the job that was running.  A job is ``kind:name``:
   that op and equals eager;
 * ``refused`` — a function that aborted or answered differently compiled:
   it equals eager (run eagerly);
+* ``special`` — a declared name against eager over every ordered pair of
+  non-finite and special operands;
 * ``fwd`` / ``grad`` — the float cases of :mod:`._op_matrix` fed complex64,
   forward and through :func:`~lucid.compile.make_step`;
 * ``graph`` — a complex value inside a larger forward or training step.
@@ -130,12 +132,9 @@ PROOFS: dict[str, tuple[Fn, list[list[complex]]]] = {
         name: (fn, _ACCUMULATED)
         for name, fn in {
             "sum": lambda x, y: x.sum(),
-            "mean": lambda x, y: x.mean(),
             "prod": lambda x, y: x.prod(dim=0),
-            "matmul": lambda x, y: _mat(x) @ y.reshape(4, 2),
             "dot": lambda x, y: lucid.linalg.dot(x, y),
             "inner": lambda x, y: lucid.linalg.inner(x, y),
-            "outer": lambda x, y: lucid.linalg.outer(x, y),
             "trace": lambda x, y: lucid.trace(_mat(x)),
         }.items()
     },
@@ -157,6 +156,9 @@ REFUSED: dict[str, tuple[Fn, list[complex]]] = {
     ),
     # Compiled, and answered something else.
     "clamp": (lambda x, y: x.clamp(0, 1), _MODERATE),
+    "mean": (lambda x, y: x.mean(), [complex(_INF, 0), 1 + 0j]),
+    "matmul": (lambda x, y: _mat(x) @ y.reshape(4, 2), [complex(_INF, _INF), 1j]),
+    "outer": (lambda x, y: lucid.linalg.outer(x, y), [complex(_INF, _INF), 1j]),
     "arcsin": (lambda x, y: lucid.arcsin(x), _MODERATE),
     "arccos": (lambda x, y: lucid.arccos(x), _MODERATE),
     "arctan": (lambda x, y: lucid.arctan(x), _LARGE),
@@ -221,6 +223,23 @@ def _proof(name: str) -> str:
         if eager or name not in ops:
             return f"not proven: eager={eager}, recorded {sorted(ops)}"
     return ""
+
+
+#: Real and imaginary parts of the ``special`` operands.
+_SPECIAL_LANES = (_INF, -_INF, _NAN, 0.0, 1.0)
+_SPECIAL = [complex(r, i) for r in _SPECIAL_LANES for i in _SPECIAL_LANES]
+
+
+def _special(name: str) -> str:
+    """Each pair leads the two vectors; the other lanes are ``1``."""
+    fn, _ = PROOFS[name]
+    compiled = lucid.compile(lambda a, b: fn(a, b))
+    for a in _SPECIAL:
+        for b in _SPECIAL:
+            x, y = _vector([a, b] + [1 + 0j] * 6), _vector([b, a] + [1 + 0j] * 6)
+            if bad := _differs(compiled(x, y), fn(x, y)):
+                return f"a={a} b={b}: {bad}"
+    return "ran eagerly" if compiled.cache_info()["eager_only"] else ""
 
 
 def _refused(name: str) -> str:
@@ -376,6 +395,7 @@ def _graph(name: str) -> str:
 def jobs() -> list[str]:
     """Every job there is, in run order."""
     out = [f"proof:{n}" for n in PROOFS] + [f"refused:{n}" for n in REFUSED]
+    out += [f"special:{n}" for n in PROOFS]
     out += [f"fwd:{n}" for n in _CASE_BY_NAME]
     out += [f"grad:{n}" for n in _CASE_BY_NAME]
     out += [f"graph:{n}" for n in _GRAPHS]
@@ -385,6 +405,7 @@ def jobs() -> list[str]:
 _KINDS: dict[str, Callable[[str], str]] = {
     "proof": _proof,
     "refused": _refused,
+    "special": _special,
     "fwd": _matrix_forward,
     "grad": _matrix_grad,
     "graph": _graph,
