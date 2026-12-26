@@ -75,6 +75,7 @@ from lucid.models.vision.faster_rcnn._model import (
     _RegionProposalNetwork,
     _TwoMLPHead,
     _level_strides,
+    _run_rpn,
 )
 from lucid.models.vision.faster_rcnn._model import (
     FasterRCNNForObjectDetection as _FasterRCNNForObjectDetection,
@@ -321,15 +322,15 @@ class MaskRCNNForObjectDetection(ObjectDetectionModel):
         deltas: list[Tensor],
         anchors: list[Tensor],
         image_size: tuple[int, int],
+        for_loss: bool = False,
     ) -> list[Tensor]:
-        """Decode + filter RPN predictions into per-image proposals.
+        """Faster R-CNN's proposal layer, run verbatim on this model's RPN.
 
-        Reuses Faster R-CNN's proposal layer verbatim — the box-branch +
-        RPN behaviour must be byte-identical so the shared keys produce
-        identical proposals.
+        The box branch and RPN must behave byte-identically, so that the
+        shared keys give the same proposals.
         """
         return _FasterRCNNForObjectDetection._rpn_proposals(
-            cast(_FasterRCNNForObjectDetection, self), logits, deltas, anchors, image_size
+            cast(_FasterRCNNForObjectDetection, self), logits, deltas, anchors, image_size, for_loss
         )
 
     # ------------------------------------------------------------------
@@ -519,13 +520,9 @@ class MaskRCNNForObjectDetection(ObjectDetectionModel):
         rpn_obj_loss: Tensor | None = None
         rpn_reg_loss: Tensor | None = None
         if proposals is None:
-            logits, deltas = self.rpn.head.forward(features)
-            anchors = self._anchor_gen.forward(features, strides)
-            proposals = self._rpn_proposals(logits, deltas, anchors, (iH, iW))
-            if targets is not None:
-                rpn_obj_loss, rpn_reg_loss = self._rpn_loss(
-                    logits, deltas, anchors, targets, (iH, iW)
-                )
+            proposals, rpn_obj_loss, rpn_reg_loss = _run_rpn(
+                self, features, strides, (iH, iW), targets
+            )
         elif targets is not None:
             raise ValueError(
                 "targets were supplied together with precomputed proposals, "

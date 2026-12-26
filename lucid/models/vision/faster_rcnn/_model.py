@@ -40,7 +40,7 @@ Faithfulness notes
   produces the final per-image detections.
 """
 
-from typing import ClassVar, final, override
+from typing import ClassVar, Protocol, final, override
 
 import lucid
 import lucid.nn as nn
@@ -213,6 +213,48 @@ class _RoIHeads(nn.Module):
         return self.box_predictor(feats)
 
 
+class _RPNDetector(Protocol):
+    """What :func:`_run_rpn` needs of Faster and Mask R-CNN."""
+
+    rpn: _RegionProposalNetwork
+    _anchor_gen: _ReferenceAnchorGenerator
+
+    def _rpn_proposals(
+        self,
+        logits: list[Tensor],
+        deltas: list[Tensor],
+        anchors: list[Tensor],
+        image_size: tuple[int, int],
+        for_loss: bool = False,
+    ) -> list[Tensor]: ...
+
+    def _rpn_loss(
+        self,
+        logits: list[Tensor],
+        deltas: list[Tensor],
+        anchors: list[Tensor],
+        targets: list[dict[str, Tensor]],
+        image_size: tuple[int, int],
+    ) -> tuple[Tensor, Tensor]: ...
+
+
+def _run_rpn(
+    model: _RPNDetector,
+    features: list[Tensor],
+    strides: list[int],
+    image_size: tuple[int, int],
+    targets: list[dict[str, Tensor]] | None,
+) -> tuple[list[Tensor], Tensor | None, Tensor | None]:
+    """Per-image proposals, and the RPN's two losses when there are targets."""
+    logits, deltas = model.rpn.head.forward(features)
+    anchors = model._anchor_gen.forward(features, strides)
+    proposals = model._rpn_proposals(logits, deltas, anchors, image_size, targets is not None)
+    if targets is None:
+        return proposals, None, None
+    objectness, regression = model._rpn_loss(logits, deltas, anchors, targets, image_size)
+    return proposals, objectness, regression
+
+
 # ---------------------------------------------------------------------------
 # Faster R-CNN
 # ---------------------------------------------------------------------------
@@ -316,20 +358,22 @@ class FasterRCNNForObjectDetection(ObjectDetectionModel):
         deltas: list[Tensor],
         anchors: list[Tensor],
         image_size: tuple[int, int],
+        for_loss: bool = False,
     ) -> list[Tensor]:
         """Decode + filter RPN predictions into per-image proposals.
 
         Mirrors the reference ``filter_proposals``: per-level top-k pre-NMS
         selection, decode, clip, small-box removal, score threshold, then
-        per-level (class-offset) NMS and a post-NMS top-k.  Both top-k
-        sizes follow ``self.training``.
+        per-level (class-offset) NMS and a post-NMS top-k.  In
+        training mode ``for_loss`` takes both sizes from the ``_train`` fields;
+        without targets the larger set would only cost memory.
         """
         B = int(logits[0].shape[0])
         cfg = self._cfg
         dev = logits[0].device.type
         pre_nms_top_n, post_nms_top_n = (
             (cfg.rpn_pre_nms_top_n_train, cfg.rpn_post_nms_top_n_train)
-            if self.training
+            if self.training and for_loss
             else (cfg.rpn_pre_nms_top_n, cfg.rpn_post_nms_top_n)
         )
 
@@ -516,13 +560,9 @@ class FasterRCNNForObjectDetection(ObjectDetectionModel):
         rpn_obj_loss: Tensor | None = None
         rpn_reg_loss: Tensor | None = None
         if proposals is None:
-            logits, deltas = self.rpn.head.forward(features)
-            anchors = self._anchor_gen.forward(features, strides)
-            proposals = self._rpn_proposals(logits, deltas, anchors, (iH, iW))
-            if targets is not None:
-                rpn_obj_loss, rpn_reg_loss = self._rpn_loss(
-                    logits, deltas, anchors, targets, (iH, iW)
-                )
+            proposals, rpn_obj_loss, rpn_reg_loss = _run_rpn(
+                self, features, strides, (iH, iW), targets
+            )
         elif targets is not None:
             raise ValueError(
                 "targets were supplied together with precomputed proposals, "

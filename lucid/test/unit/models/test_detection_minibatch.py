@@ -86,6 +86,10 @@ class TestBoxHeadSampling:
         assert labels.tolist() == [0, -1]
 
 
+class _Stop(Exception):
+    """Ends a forward once the proposal layer was called."""
+
+
 @pytest.mark.parametrize("factory", list(_HEADS))
 class TestProposalCounts:
     def test_defaults_match_the_reference(self, factory: str) -> None:
@@ -108,7 +112,7 @@ class TestProposalCounts:
         with pytest.raises(ValueError, match=name):
             config_class(**{name: 0})
 
-    def test_the_mode_selects_the_proposal_count(self, factory: str) -> None:
+    def test_a_training_step_selects_the_proposal_count(self, factory: str) -> None:
         lucid.manual_seed(0)
         model = create_model(
             factory,
@@ -122,13 +126,35 @@ class TestProposalCounts:
         deltas = [lucid.zeros(1, 4, 8, 8)]
         anchors = [_grid_boxes(64)]
         counts = []
-        for training in (True, False):
+        for training, for_loss in ((True, True), (True, False), (False, True)):
             model.train(training)
             proposals = model._rpn_proposals(  # type: ignore[operator]
-                logits, deltas, anchors, (400, 400)
+                logits, deltas, anchors, (400, 400), for_loss
             )
             counts.append(int(proposals[0].shape[0]))
-        assert counts == [6, 3]
+        assert counts == [6, 3, 3]
+
+    @pytest.mark.parametrize("with_targets", [True, False])
+    def test_the_forward_says_whether_there_are_targets(
+        self, factory: str, with_targets: bool, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        lucid.manual_seed(0)
+        model = create_model(factory, num_classes=3, **_RESNET, **_HEADS[factory])
+        seen: list[object] = []
+
+        def stop(*args: object) -> None:
+            seen.append(args[-1])
+            raise _Stop
+
+        monkeypatch.setattr(type(model), "_rpn_proposals", stop)
+        target = {
+            "boxes": lucid.tensor([[4.0, 4.0, 40.0, 40.0]]),
+            "labels": lucid.tensor([1]),
+            "masks": lucid.ones(1, 64, 64),
+        }
+        with pytest.raises(_Stop):
+            model(lucid.zeros(1, 3, 64, 64), targets=[target] if with_targets else None)
+        assert seen == [with_targets]
 
 
 @pytest.fixture(scope="module")

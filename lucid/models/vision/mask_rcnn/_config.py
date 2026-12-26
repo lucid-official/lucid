@@ -87,8 +87,8 @@ class MaskRCNNConfig(ModelConfig):
         rpn_pre_nms_top_n:  Proposals kept per level before NMS.
         rpn_post_nms_top_n: Proposals kept per image after NMS.
         rpn_pre_nms_top_n_train:  Takes the place of ``rpn_pre_nms_top_n``
-                            when ``self.training`` is set; that one then
-                            applies to ``eval()`` only.
+                            in a training step: training mode with
+                            ``targets``.
         rpn_post_nms_top_n_train: Likewise for the post-NMS cut.  Both
                             default to 2000.
         rpn_nms_thresh:     RPN NMS IoU threshold.

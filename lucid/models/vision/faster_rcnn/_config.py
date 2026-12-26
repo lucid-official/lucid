@@ -81,13 +81,13 @@ class FasterRCNNConfig(ModelConfig):
         -- RPN hyper-parameters --
         rpn_anchor_sizes:    One anchor scale per FPN level (5 levels).
         rpn_anchor_ratios:   Aspect ratios for anchor generation.
-        rpn_pre_nms_top_n:   Proposals kept per level before NMS in
-                             inference (``eval()`` mode).
-        rpn_post_nms_top_n:  Proposals kept per image after NMS in
-                             inference.
-        rpn_pre_nms_top_n_train:  The same before NMS while the model is in
-                             training mode (2000).
-        rpn_post_nms_top_n_train: The same after NMS while training (2000).
+        rpn_pre_nms_top_n:   Proposals kept per level before NMS, except in
+                             a training step.
+        rpn_post_nms_top_n:  Proposals kept per image after NMS, except in
+                             a training step.
+        rpn_pre_nms_top_n_train:  The same before NMS in a training step:
+                             training mode with ``targets`` (2000).
+        rpn_post_nms_top_n_train: The same after NMS (2000).
         rpn_nms_thresh:      RPN NMS IoU threshold.
         rpn_min_size:        Minimum proposal side length (pixels).
         rpn_score_thresh:    Minimum RPN objectness score.
