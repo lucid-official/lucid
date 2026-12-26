@@ -2,7 +2,7 @@
 
 import dataclasses
 import os
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from contextlib import AbstractContextManager, nullcontext
 from typing import ClassVar, Literal, Self, override
 
@@ -14,12 +14,14 @@ from lucid.peft._adapted import _AdaptedModel, _DisabledAdapter
 from lucid.peft._adapter_file import _AdapterFile
 from lucid.peft._config import (
     PeftConfig,
+    PeftType,
     TaskType,
     _adapter_directory,
     _output_directory,
     _require_config,
 )
 from lucid.peft._convert import ConvertMode
+from lucid.peft._healthcheck import _format_healthcheck, _run_healthcheck, _Statuses
 from lucid.peft._loading import (
     StrictAdapterCheck,
     _WEIGHTS_NAME,
@@ -45,6 +47,7 @@ from lucid.peft._targeting import _config_for_model, _with_heads
 from lucid.peft.tuners._host import _AdapterHost, _tuner_for
 from lucid.peft.tuners._prompt._tuner import _PromptLearningTuner
 from lucid.peft.tuners._support import _own_generate
+from lucid.peft.tuners._tuner import _BaseTuner
 from lucid.utils.cache import Cache
 from lucid.serialization import save_safetensors
 
@@ -638,6 +641,80 @@ class PeftModel(_AdaptedModel):
     def get_model_status(self) -> TunerModelStatus:
         """The state of the model's adapters as a whole: see :func:`~lucid.peft.get_model_status`."""
         return get_model_status(self)
+
+    def healthcheck(
+        self, min_trainable_params: int = 1, max_trainable_params_percent: float = 50
+    ) -> dict[str, object]:
+        r"""Look for adapter states that are suspicious before training.
+
+        Folds the status of the model and its layers into one report with findings for
+        inconsistent or merged adapters, implausible numbers of trainable parameters and a
+        new task head that is not saved.  It does not look at the training loop, the
+        optimizer or the data.
+
+        Parameters
+        ----------
+        min_trainable_params : int, default=1
+            Fewer trainable parameters than this is an error.
+        max_trainable_params_percent : float, default=50
+            More than this share of trainable parameters is a warning.
+
+        Returns
+        -------
+        dict
+            ``is_ready``, ``environment``, ``summary``, ``adapter_configurations``,
+            ``model_runtime``, ``adapter_state`` and ``findings``; it can be written as JSON.
+
+        Examples
+        --------
+        >>> import lucid.nn as nn
+        >>> from lucid.peft import LoraConfig, get_peft_model
+        >>> peft = get_peft_model(nn.Sequential(nn.Linear(8, 8), nn.Linear(8, 8)),
+        ...                       LoraConfig(r=2, target_modules=["0"]))
+        >>> report = peft.healthcheck()
+        >>> report["is_ready"], report["findings"]
+        (True, [])
+        """
+        statuses = None
+        if isinstance(self.base_model, _BaseTuner) and (
+            self.active_peft_config.peft_type is not PeftType.ADAPTION_PROMPT
+        ):
+            statuses = _Statuses(get_model_status(self), get_layer_status(self))
+        return _run_healthcheck(self, statuses, min_trainable_params, max_trainable_params_percent)
+
+    def print_healthcheck(
+        self,
+        sink: Callable[[str], object] = print,
+        min_trainable_params: int = 1,
+        max_trainable_params_percent: float = 50,
+        **kwargs: str,
+    ) -> None:
+        r"""Write the report of :meth:`healthcheck` as text.
+
+        Parameters
+        ----------
+        sink : callable, default=print
+            Called with the text.
+        min_trainable_params : int, default=1
+            As for :meth:`healthcheck`.
+        max_trainable_params_percent : float, default=50
+            As for :meth:`healthcheck`.
+        **kwargs : str
+            ``sep`` (between items) and ``indent`` of the text.
+
+        Examples
+        --------
+        >>> from lucid.nn import Linear, Sequential
+        >>> from lucid.peft import LoraConfig, get_peft_model
+        >>> small = Sequential(Linear(4, 4), Linear(4, 4))
+        >>> adapted = get_peft_model(small, LoraConfig(r=1, target_modules=["1"]))
+        >>> lines = []
+        >>> adapted.print_healthcheck(lines.append)
+        >>> lines[0].splitlines()[0]
+        'PEFT healthcheck'
+        """
+        report = self.healthcheck(min_trainable_params, max_trainable_params_percent)
+        sink(_format_healthcheck(report, **kwargs))
 
     def disable_adapter(self) -> AbstractContextManager[None]:
         """Run the base model alone inside the ``with`` block.

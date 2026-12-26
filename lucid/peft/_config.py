@@ -53,6 +53,9 @@ _INERT_KEYS: Final = frozenset(
     }
 )
 
+#: The reference adapter library release this package's adapter files and behaviour match.
+_PARITY_VERSION: Final = "0.22.0"
+
 #: Keys that describe where an adapter came from, not what it computes.
 _METADATA_KEYS: Final = frozenset(
     {"peft_version", "runtime_config", "megatron_core", "qalora_group_size"}
