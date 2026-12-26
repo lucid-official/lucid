@@ -11,6 +11,8 @@ synthetic head output instead of a backbone.
 import gc
 import math
 from collections.abc import Callable, Iterator
+from types import ModuleType
+from typing import Any
 
 import pytest
 
@@ -19,6 +21,7 @@ import lucid.nn as nn
 from lucid._tensor.tensor import Tensor
 from lucid.models import create_model
 from lucid.models._output import ObjectDetectionOutput
+from lucid.models._utils import _detection
 from lucid.models._utils._detection import (
     AnchorGenerator,
     Matcher,
@@ -36,6 +39,8 @@ from lucid.models._utils._detection import (
 )
 from lucid.models._utils._mask_paste import paste_masks_in_image
 from lucid.models._utils._segmentation import pairwise_dice, pairwise_sigmoid_ce
+from lucid.models.vision.rcnn import _model as rcnn_model
+from lucid.models.vision.yolo import _v1, _v2, _v3
 from lucid.models.vision.yolo._v3 import _ignore_mask, _yolov3_loss
 from lucid.models.vision.yolo._v4 import _yolov4_loss
 
@@ -454,3 +459,117 @@ def test_yolo_losses_match_float32(
     for tensor in raw:
         assert tensor.grad is not None and tensor.grad.dtype == half
         assert bool(lucid.isfinite(tensor.grad).all().item())
+
+
+# -- the targets themselves ----------------------------------------------------
+
+
+def _record(
+    monkeypatch: pytest.MonkeyPatch, owner: ModuleType | type, name: str, into: list[Tensor]
+) -> None:
+    """Keep every tensor ``owner.name`` answers, without changing the answer."""
+    original: Callable[..., Any] = getattr(owner, name)
+
+    def spy(*args: Any, **kwargs: Any) -> Any:
+        out = original(*args, **kwargs)
+        for part in out if isinstance(out, tuple) else (out,):
+            into.append(part.detach().to("cpu"))
+        return out
+
+    monkeypatch.setattr(owner, name, spy)
+
+
+def _planted(name: str, device: str) -> list[Tensor]:
+    """Head outputs whose boxes overlap the large object strongly."""
+    lucid.manual_seed(3)
+    raw = [lucid.randn(*shape, device=device) * 0.25 for shape in _head_shapes(name)]
+    if name == "yolo_tiny":
+        # v1 predicts sqrt(w), sqrt(h): aim both boxes of every cell at 512 px.
+        for slot in (2, 3, 7, 8):
+            raw[0][..., slot] = 0.894 + 0.02 * lucid.rand(1, 7, 7, device=device)
+    return raw
+
+
+@pytest.mark.parametrize("name", ["yolo_tiny", "yolo_v2", "yolo_v3", "yolo_v3_tiny", "yolo_v4"])
+def test_yolo_targets_are_those_of_float32(
+    name: str, half: lucid.dtype, yolo: Callable[[str], nn.Module], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Responsible predictors, positives and ignore masks all come from these IoUs."""
+    device = _DEVICES[-1]
+    model = yolo(name)
+    module = {"yolo_tiny": _v1, "yolo_v2": _v2}.get(name, _v3)
+    scale = 1.0 / _SIDE if name in ("yolo_tiny", "yolo_v2") else 1.0
+    targets = [
+        {
+            "boxes": lucid.tensor([_LARGE, _SMALL], device=device) * scale,
+            "labels": lucid.tensor([0, 1], device=device).long(),
+        }
+    ]
+    ious: list[Tensor] = []
+    _record(monkeypatch, module, "box_iou", ious)
+
+    # The same rounded head output, in float32 and then as it is.
+    raw = [r.to(half) for r in _planted(name, device)]
+    _head_loss(name, model, [r.float() for r in raw], targets)
+    wide = list(ious)
+    ious.clear()
+    _head_loss(name, model, raw, targets)
+
+    assert wide and len(ious) == len(wide)
+    assert max(float(w.max().item()) for w in wide) > 0.5
+    for got, want in zip(ious, wide):
+        assert float((got - want).abs().max().item()) < 1e-6
+        assert bool(((got > 0.5) == (want > 0.5)).all().item())
+
+
+@pytest.mark.parametrize(
+    "name", ["rcnn", "faster_rcnn_resnet50_fpn", "mask_rcnn_resnet50_fpn", "efficientdet_d0"]
+)
+def test_labels_and_sampled_counts_are_those_of_float32(
+    name: str, half: lucid.dtype, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Anchor or proposal overlaps, the labels they give and the counts drawn."""
+    device = _DEVICES[-1]
+    ious: list[Tensor] = []
+    labels: list[Tensor] = []
+    sampled: list[Tensor] = []
+    if name == "rcnn":
+        _record(monkeypatch, rcnn_model, "box_iou", ious)
+    else:
+        _record(monkeypatch, _detection, "box_iou", ious)
+    if name.endswith("fpn"):
+        # The anchor stage: its boxes do not depend on the network's answers.
+        _record(monkeypatch, _detection, "assign_anchors_to_targets", labels)
+        sample = _detection.BalancedPositiveNegativeSampler.__call__
+
+        def count(self: Any, flags: Tensor) -> tuple[Tensor, Tensor]:
+            pos, neg = sample(self, flags)
+            if int(flags.shape[0]) > 1000:  # anchors; the RoI stage samples few
+                sampled.append(lucid.tensor([int(pos.shape[0]), int(neg.shape[0])]))
+            return pos, neg
+
+        monkeypatch.setattr(_detection.BalancedPositiveNegativeSampler, "__call__", count)
+
+    def targets_of(mode: str, dtype: lucid.dtype) -> list[Tensor]:
+        for seen in (ious, labels, sampled):
+            seen.clear()
+        _loss(name, mode, dtype, device)
+        if name == "rcnn":
+            return list(ious)
+        # The two objects against every anchor; NMS pairs network outputs.
+        anchors = next(t for t in ious if 2 in t.shape and int(t.numel()) > 1000)
+        if name.endswith("fpn"):
+            assert labels and sampled
+            return [anchors, labels[0], sampled[0]]
+        return [anchors]
+
+    wide = targets_of("full", lucid.float32)
+    got = targets_of("half", half)
+    assert wide and len(got) == len(wide)
+    for a, b in zip(got, wide):
+        assert a.shape == b.shape
+        if a.is_floating_point():
+            assert float((a - b).abs().max().item()) < 1e-6
+            assert bool(((a > 0.5) == (b > 0.5)).all().item())
+        else:
+            assert bool((a == b).all().item())

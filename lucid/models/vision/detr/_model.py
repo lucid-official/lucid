@@ -59,7 +59,7 @@ import lucid.nn.functional as F
 from lucid._tensor.tensor import Tensor
 from lucid.models._tasks import ObjectDetectionModel
 from lucid.models._output import ObjectDetectionOutput
-from lucid.models._utils._box_dtype import _as_coded
+from lucid.models._utils._box_dtype import _as_coded, _box_coords
 from lucid.models._utils._detection import (
     _FrozenBatchNorm2d,
     _make_resnet_layer,
@@ -412,8 +412,8 @@ def _hungarian_match(
 
     # L1 cost: sum of absolute differences in cxcywh space
     # GIoU cost: negative GIoU between decoded boxes
-    gt_xy = box_cxcywh_to_xyxy(gt_boxes)  # (M, 4)
-    pred_xy = box_cxcywh_to_xyxy(pred_boxes)  # (N, 4)
+    gt_xy = box_cxcywh_to_xyxy(_box_coords(gt_boxes))  # (M, 4)
+    pred_xy = box_cxcywh_to_xyxy(_box_coords(pred_boxes))  # (N, 4)
     giou_mat = generalized_box_iou(pred_xy, gt_xy)  # (N, M)
 
     # The solver is a data-dependent host loop (the H3 CPU round-trip), so each
@@ -783,13 +783,13 @@ class DETRForObjectDetection(ObjectDetectionModel):
 
             # GIoU loss on matched pairs — the diagonal has to stay in the
             # graph for the same reason.
-            pred_xyxy = box_cxcywh_to_xyxy(pred_matched)  # (P, 4)
-            gt_xyxy = box_cxcywh_to_xyxy(gt_matched)  # (P, 4)
+            pred_xyxy = box_cxcywh_to_xyxy(_box_coords(pred_matched))  # (P, 4)
+            gt_xyxy = box_cxcywh_to_xyxy(_box_coords(gt_matched))  # (P, 4)
             giou_mat = generalized_box_iou(pred_xyxy, gt_xyxy)  # (P, P)
             n_match = len(pred_idx)
             diag = lucid.tensor([i * n_match + i for i in range(n_match)], device=dev).long()
             giou_diag = giou_mat.reshape(-1).index_select(0, diag)  # (P,)
-            giou_losses.append(_as_coded((1.0 - giou_diag).sum(), pred_xyxy, gt_xyxy))
+            giou_losses.append(_as_coded((1.0 - giou_diag).sum(), pred_matched, gt_matched))
 
         denom_cls = max(cls_num, 1.0)
         denom_box = float(max(num_boxes, 1))

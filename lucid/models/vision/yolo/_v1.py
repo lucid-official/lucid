@@ -495,7 +495,8 @@ class YOLOForObjectDetection(_YOLODetector):
         box_preds = raw[..., : B_boxes * 5].reshape(batch_size, S, S, B_boxes, 5)
         # Matching IoUs are targets, so the boxes are decoded without gradient
         # — and with the same parameterisation the decoder and the loss use.
-        boxes = self._decode_boxes(box_preds.detach(), image_size)
+        wide = box_preds.detach().to(_float32_or_wider(raw.dtype))
+        boxes = self._decode_boxes(wide, image_size)
 
         loss_parts = [
             self._image_loss(raw[bi], boxes[bi], targets[bi], image_size)
