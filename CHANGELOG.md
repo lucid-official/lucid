@@ -900,6 +900,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - number the values of a custom backward region (LCD-1272)
 
+- tighten the hand-built result rule after review (LCD-1077)
+
 ### Performance
 
 - `asinh`, `acosh` and `atanh` compute their values in one native kernel each instead of a chain of ops (LCD-1057).

@@ -214,7 +214,7 @@ enforce = [
     { level = "push", check = "cpp-layers" },
     { level = "test", check = "test-cpp-layers" },
 ]
-allowlist = { source = "tools.check_cpp_layers:_ALLOWLIST", ceiling = 23 }
+allowlist = { source = "tools.check_cpp_layers:_LAYER_ALLOWLIST", ceiling = 23 }
 
 [[rule.control]]
 kind = "seed"
@@ -376,8 +376,9 @@ scope = ["lucid/_C/**"]
 doc = "engine"
 gap = """
 It counts sites per file: a listed file that trades a backward's operand for a hand-built result \
-passes, and so does a construction written by a macro. The listed sites are read by a person, \
-not proven. test/ is not read, and fresh compares GPU storage only."""
+passes, and so does a construction written by a macro or through an alias of TensorImpl or of \
+make_shared. The listed sites are read by a person, not proven. test/ is not read, and fresh \
+compares GPU storage only."""
 enforce = [
     { level = "commit", check = "cpp-layers" },
     { level = "push", check = "cpp-layers" },
@@ -393,6 +394,24 @@ path = "lucid/_C/nn/_Seed.cpp"
 clean = "auto f() { return helpers::fresh(s, shape, dt, device); }\n"
 text = "auto f() { return std::make_shared<TensorImpl>(s, shape, dt, device, false); }\n"
 expect = '_Seed\.cpp:1: \[hand-built-result\]'
+
+[[rule.control]]
+kind = "seed"
+check = ["cpp-layers"]
+tree = ["lucid/_C"]
+path = "lucid/_C/nn/_Seed.cpp"
+clean = "std::shared_ptr<const TensorImpl> f(const TensorImplPtr& t) { return t; }\n"
+text = "auto f() { return std::make_shared<const TensorImpl>(s, shape, dt, device, false); }\n"
+expect = '_Seed\.cpp:1: \[hand-built-result\]'
+
+[[rule.control]]
+kind = "seed"
+check = ["cpp-layers"]
+tree = ["lucid/_C"]
+path = "lucid/_C/nn/_Seed.mm"
+clean = "void f() { auto* n = new (std::nothrow) TensorImplNode(); }\n"
+text = "void f() { auto* t = new (std::nothrow) TensorImpl(s, shape, dt, device, false); }\n"
+expect = '_Seed\.mm:1: \[hand-built-result\]'
 
 [[rule.control]]
 kind = "pytest"

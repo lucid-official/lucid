@@ -171,7 +171,7 @@ _RECOMPUTED: dict[str, tuple[_Fn, int]] = {
     "commuted-sum": (lambda a, b: (a + b) - (b + a) + ((a + b) - b), 2),
     "commuted-term": (lambda a, b: ((a * b) + a) - (b * a), 2),
     "term-through-a-view": (lambda a, b: (a * 3.0 + b) - (a * 3.0).reshape(-1), 2),
-    "exp-term": (lambda a: ((a * 1e-4).exp() + 1.0) - (a * 1e-4).exp(), 1),
+    "unary-term": (lambda a: (a.abs() + 1.0) - a.abs(), 1),
     "constant-recomputed": (lambda a: (a + (a * 0.0 + 1e6)) - (a * 0.0 + 1e6), 1),
     "matmul-term": (_matmul_term, 2),
     "term-through-an-integer": (lambda a, b: (_whole(a) + b) - _whole(a), 2),

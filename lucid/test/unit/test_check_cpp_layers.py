@@ -252,6 +252,18 @@ def test_real_engine_tree_passes() -> None:
             "TensorImpl",
         ),
         (
+            "nn/BadConst.cpp",
+            "auto out = std::make_shared<const TensorImpl>(s, shape, dt, device, false);\n",
+            "hand-built-result",
+            "TensorImpl",
+        ),
+        (
+            "nn/BadNothrow.cpp",
+            "auto* t = new (std::nothrow) TensorImpl(s, shape, dt, device, false);\n",
+            "hand-built-result",
+            "TensorImpl",
+        ),
+        (
             "bindings/bad_bind.cpp",
             "auto* t = new ::lucid::TensorImpl(s, shape, dt, dev, false);\n",
             "hand-built-result",
@@ -403,6 +415,12 @@ def test_allowlist_ratchet_detects_stale_and_duplicate_entries(tmp_path: Path) -
     assert len(allowed_hits) == 1
     assert stale == [("autograd/Engine.cpp", "upward-include", "../ops/gfunc/Gfunc.h")]
     assert check_cpp_layers.check(engine, allowlist=allowlist) == 1
+
+
+def test_the_listing_names_both_kinds_of_allowed_site(capsys: pytest.CaptureFixture[str]) -> None:
+    assert check_cpp_layers.check(list_allowed=True) == 0
+    out = capsys.readouterr().out
+    assert "allowed [hand] " in out and "allowed [2026-10-14] " in out
 
 
 def test_hand_built_allow_list_counts_sites(tmp_path: Path) -> None:

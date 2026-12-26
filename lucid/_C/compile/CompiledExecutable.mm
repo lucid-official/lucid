@@ -861,8 +861,8 @@ LUCID_API std::vector<TensorImplPtr> run_executable(CompiledExecutable* exe,
             // from the tensor's.  Left at their defaults (F32, 0) every
             // integer or bool output claimed to be float32 to any reader
             // that asks the storage — ``.numpy()`` returned an int64
-            // ``x * 2 + 1`` as float32 bit patterns.  The count is the
-            // array's own, so ``fresh`` checks it against the shape.
+            // ``x * 2 + 1`` as float32 bit patterns.  ``arr`` has ``wrap_shape``,
+            // so ``fresh``'s extent check cannot fail here (one path for all).
             GpuStorage gs;
             gs.dtype = exe->output_dtypes[j];
             gs.nbytes = arr.nbytes();

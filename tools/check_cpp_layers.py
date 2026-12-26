@@ -227,6 +227,8 @@ _ALLOWLIST: dict[tuple[str, str, str], tuple[str, str]] = {
         "AE-7 (#314): local extern reshape_op in Matmul.cpp; include View.h instead",
     ),
 }
+# The entries of the layer rule, whose ceiling the registry holds; other rules share the table.
+_LAYER_ALLOWLIST = tuple(k for k in _ALLOWLIST if k[1] in ("upward-include", "extern-op"))
 
 
 # Why a file may build a TensorImpl without ``helpers::fresh``.
@@ -235,6 +237,10 @@ _ENGINE_GRADS = "the autograd engine wraps a seed, a hook's or a leaf's gradient
 _STORAGE = "tensor storage's own code: ingest, device transfer, views, gradient slots, dense copies"
 _INGEST = "a factory or an import adopts a buffer that came from outside the engine"
 _RELABEL = "the storage of an existing tensor, or a copy of it, under a new tensor"
+_TENSOR_BINDING = (
+    "a new tensor over a buffer the engine just made (zeros, phantom, shared), or an existing "
+    "tensor's storage moved to another kind or device"
+)
 _OPERAND = "a constant operand the op builds for its next op call, not its result"
 _REPLAY = "compile feed replay of a random draw; the result goes back into the program"
 
@@ -270,7 +276,7 @@ _HAND_BUILT: dict[str, tuple[int, str]] = {
     "autograd/TensorHooks.cpp": (5, _ENGINE_GRADS),
     "core/ElementWrite.h": (2, _STORAGE),
     "core/TensorImpl.cpp": (26, _STORAGE),
-    "bindings/bind_tensor.cpp": (5, _INGEST),
+    "bindings/bind_tensor.cpp": (5, _TENSOR_BINDING),
     "coreml/CoreMLRuntime.mm": (1, _INGEST),
     "interop/Dlpack.cpp": (1, _INGEST),
     "bindings/bind_compile.cpp": (1, _RELABEL),
@@ -366,8 +372,9 @@ _ACCELERATE_NAME = re.compile(
 )
 _ACCELERATE_HEADERS = ("Accelerate/", "vecLib/", "vDSP", "vForce", "BNNS")
 _HAND_BUILT_RESULT = re.compile(
-    r"\b(?:make_shared|allocate_shared|make_unique)\s*<\s*(?:(?:::)?lucid::)?TensorImpl\s*>"
-    r"|\bnew\s+(?:(?:::)?lucid::)?TensorImpl\b"
+    r"\b(?:make_shared|allocate_shared|make_unique)\s*<\s*(?:const\s+)?"
+    r"(?:(?:::)?lucid::)?TensorImpl\s*>"
+    r"|\bnew\b\s*(?:\([^()]*\)\s*)?(?:(?:::)?lucid::)?TensorImpl\b"
 )
 
 
