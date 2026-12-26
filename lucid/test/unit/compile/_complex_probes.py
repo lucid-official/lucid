@@ -161,7 +161,7 @@ REFUSED: dict[str, tuple[Fn, list[complex]]] = {
     "clamp": (lambda x, y: x.clamp(0, 1), _MODERATE),
     # A vector-shaped product takes another eager kernel (_ComplexProduct.h).
     "matmul": (
-        lambda x, y: _mat(x) @ y.reshape(8, 1),
+        lambda x, y: _mat(x) @ y[:4].reshape(4, 1),
         [complex(_INF, _INF), 1j],
     ),
     "outer": (

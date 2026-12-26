@@ -227,6 +227,12 @@ inline MPSGraphTensor* graph_gather(
     MPSGraph* g, MPSGraphTensor* data, MPSGraphTensor* idx, NSUInteger axis, NSString* name = nil) {
     namespace d = data_movement_detail;
     const MPSDataType dt = data.dataType;
+    // ``mps.gather`` aborts on a complex operand: its two parts are gathered apart.
+    if (dt == MPSDataTypeComplexFloat32) {
+        MPSGraphTensor* re = graph_gather(g, [g realPartOfTensor:data name:nil], idx, axis);
+        MPSGraphTensor* im = graph_gather(g, [g imaginaryPartOfTensor:data name:nil], idx, axis);
+        return [g complexTensorWithRealTensor:re imaginaryTensor:im name:name];
+    }
     if (graph_moves_exactly(dt, GraphMove::Gather))
         return [g gatherWithUpdatesTensor:data
                             indicesTensor:idx
