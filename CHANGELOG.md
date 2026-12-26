@@ -464,6 +464,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- An empty batch after the first call of a function compiled with `dynamic=True` ended the process; it now runs eagerly (LCD-1282).
+
 - A view of `x.detach()` or `x.data` no longer joins the autograd graph of `x`; writing through it gave wrong gradients (LCD-1269).
 
 - Under `lucid.compile`, a write that another alias of the same memory reads through its own graph runs eagerly; the compiled gradient was wrong (LCD-1269).
@@ -944,11 +946,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - A custom backward that is compiled into the graph keeps the rounding of a cancelling sum, as eager does (LCD-1272).
 
-- run a zero-size call eagerly under dynamic=True (LCD-1267)
-
-- bind each dynamic result by its own type (LCD-1267)
-
 ### Performance
+
+- Under `lucid.compile(..., dynamic=True)`, results of rank 5 and above no longer run a slice loop: `t * 2` on (2048, 4, 4, 4, 4) takes 1.1 ms instead of 14 ms on an M1 Pro. A small rank-5 result takes about 0.1 ms longer (LCD-1267).
+
+- Compiled `flip` and `roll` over axes that are not next to each other, `linear`, losses, `argmax` and custom backwards run at rank 4 or below (LCD-1267).
 
 - `asinh`, `acosh` and `atanh` compute their values in one native kernel each instead of a chain of ops (LCD-1057).
 
@@ -999,10 +1001,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `roi_align` (Fast, Faster and Mask R-CNN) is one autograd node: 200 boxes on 256 channels peak at 0.22 GB instead of 3.25 GB on the CPU, and forward plus backward is 1.45x as fast on Metal (M4 Max) (LCD-1203).
 
 - Mask R-CNN training runs the mask head on positive RoIs only; a 64x64 training step peaks at 0.24 GB instead of about 6 GB. With `targets`, background rows of `pred_masks` are now zero (LCD-1203).
-- run linear, losses and argmax at rank 4 (LCD-1267)
-- stage a flip or roll over separated axes (LCD-1267)
-- name a dynamic-batch output at rank 4 (LCD-1267)
-- rewrite custom-backward regions too (LCD-1267)
 
 ---
 
