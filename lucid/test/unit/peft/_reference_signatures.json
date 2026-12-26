@@ -1,5 +1,5 @@
 {
- "peft_version": "0.21.2",
+ "peft_version": "0.22.0",
  "exports": [
   "MODEL_TYPE_TO_PEFT_MODEL_MAPPING",
   "PEFT_TYPE_TO_CONFIG_MAPPING",
@@ -74,6 +74,8 @@
   "OFTModel",
   "OSFConfig",
   "OSFModel",
+  "PacaConfig",
+  "PacaModel",
   "PeanutConfig",
   "PeanutModel",
   "PeftConfig",
@@ -151,6 +153,7 @@
   "preprocess_loraga",
   "prompt_embeddings_from_past_key_values",
   "replace_lora_weights_loftq",
+  "replace_lora_weights_pissa",
   "save_as_lora",
   "set_base_model_state_dict",
   "set_peft_model_state_dict",
@@ -230,6 +233,8 @@
   "OFTModel": "class",
   "OSFConfig": "class",
   "OSFModel": "class",
+  "PacaConfig": "class",
+  "PacaModel": "class",
   "PeanutConfig": "class",
   "PeanutModel": "class",
   "PeftConfig": "class",
@@ -307,6 +312,7 @@
   "preprocess_loraga": "function",
   "prompt_embeddings_from_past_key_values": "function",
   "replace_lora_weights_loftq": "function",
+  "replace_lora_weights_pissa": "function",
   "save_as_lora": "function",
   "set_base_model_state_dict": "function",
   "set_peft_model_state_dict": "function",
@@ -472,6 +478,12 @@
    ],
    [
     "corda_config",
+    "positional_or_keyword",
+    true,
+    "None"
+   ],
+   [
+    "astra_config",
     "positional_or_keyword",
     true,
     "None"
@@ -3013,6 +3025,12 @@
     "None"
    ],
    [
+    "astra_config",
+    "positional_or_keyword",
+    true,
+    "None"
+   ],
+   [
     "lora_ga_config",
     "positional_or_keyword",
     true,
@@ -3616,6 +3634,110 @@
    ],
    [
     "target_svd_config",
+    "positional_or_keyword",
+    true,
+    "None"
+   ]
+  ],
+  "PacaConfig": [
+   [
+    "task_type",
+    "positional_or_keyword",
+    true,
+    "None"
+   ],
+   [
+    "peft_type",
+    "positional_or_keyword",
+    true,
+    "None"
+   ],
+   [
+    "auto_mapping",
+    "positional_or_keyword",
+    true,
+    "None"
+   ],
+   [
+    "peft_version",
+    "positional_or_keyword",
+    true,
+    "None"
+   ],
+   [
+    "base_model_name_or_path",
+    "positional_or_keyword",
+    true,
+    "None"
+   ],
+   [
+    "revision",
+    "positional_or_keyword",
+    true,
+    "None"
+   ],
+   [
+    "inference_mode",
+    "positional_or_keyword",
+    true,
+    "False"
+   ],
+   [
+    "r",
+    "positional_or_keyword",
+    true,
+    "8"
+   ],
+   [
+    "paca_alpha",
+    "positional_or_keyword",
+    true,
+    "8"
+   ],
+   [
+    "target_modules",
+    "positional_or_keyword",
+    true,
+    "None"
+   ],
+   [
+    "exclude_modules",
+    "positional_or_keyword",
+    true,
+    "None"
+   ],
+   [
+    "layers_to_transform",
+    "positional_or_keyword",
+    true,
+    "None"
+   ],
+   [
+    "layers_pattern",
+    "positional_or_keyword",
+    true,
+    "None"
+   ],
+   [
+    "random_seed",
+    "positional_or_keyword",
+    true,
+    "None"
+   ],
+   [
+    "paca_indices_pattern",
+    "positional_or_keyword",
+    true,
+    "<factory>:dict"
+   ],
+   [
+    "init_weights",
+    "positional_or_keyword",
+    true,
+    "True"
+   ],
+   [
+    "modules_to_save",
     "positional_or_keyword",
     true,
     "None"
@@ -6119,6 +6241,10 @@
    [
     "DEFT",
     "'DEFT'"
+   ],
+   [
+    "PACA",
+    "'PACA'"
    ]
   ],
   "PromptEncoderReparameterizationType": [
@@ -14689,6 +14815,334 @@
     ]
    ]
   },
+  "PacaConfig.to_dict": {
+   "callable": "method",
+   "defined_in": "peft.config.PeftConfigMixin",
+   "params": []
+  },
+  "PacaConfig.save_pretrained": {
+   "callable": "method",
+   "defined_in": "peft.config.PeftConfigMixin",
+   "params": [
+    [
+     "save_directory",
+     "positional_or_keyword",
+     false,
+     null
+    ],
+    [
+     "kwargs",
+     "var_keyword",
+     false,
+     null
+    ]
+   ]
+  },
+  "PacaConfig.from_peft_type": {
+   "callable": "classmethod",
+   "defined_in": "peft.config.PeftConfigMixin",
+   "params": [
+    [
+     "kwargs",
+     "var_keyword",
+     false,
+     null
+    ]
+   ]
+  },
+  "PacaConfig.from_pretrained": {
+   "callable": "classmethod",
+   "defined_in": "peft.config.PeftConfigMixin",
+   "params": [
+    [
+     "pretrained_model_name_or_path",
+     "positional_or_keyword",
+     false,
+     null
+    ],
+    [
+     "subfolder",
+     "positional_or_keyword",
+     true,
+     "None"
+    ],
+    [
+     "kwargs",
+     "var_keyword",
+     false,
+     null
+    ]
+   ]
+  },
+  "PacaConfig.from_json_file": {
+   "callable": "classmethod",
+   "defined_in": "peft.config.PeftConfigMixin",
+   "params": [
+    [
+     "path_json_file",
+     "positional_or_keyword",
+     false,
+     null
+    ],
+    [
+     "kwargs",
+     "var_keyword",
+     false,
+     null
+    ]
+   ]
+  },
+  "PacaConfig.check_kwargs": {
+   "callable": "classmethod",
+   "defined_in": "peft.config.PeftConfigMixin",
+   "params": [
+    [
+     "kwargs",
+     "var_keyword",
+     false,
+     null
+    ]
+   ]
+  },
+  "PacaConfig.is_prompt_learning": {
+   "callable": "property",
+   "defined_in": "peft.config.PeftConfigMixin",
+   "params": []
+  },
+  "PacaConfig.is_adaption_prompt": {
+   "callable": "property",
+   "defined_in": "peft.config.PeftConfigMixin",
+   "params": []
+  },
+  "PacaModel.__init__": {
+   "callable": "method",
+   "defined_in": "peft.tuners.tuners_utils.BaseTuner",
+   "params": [
+    [
+     "model",
+     "positional_or_keyword",
+     false,
+     null
+    ],
+    [
+     "peft_config",
+     "positional_or_keyword",
+     false,
+     null
+    ],
+    [
+     "adapter_name",
+     "positional_or_keyword",
+     false,
+     null
+    ],
+    [
+     "low_cpu_mem_usage",
+     "positional_or_keyword",
+     true,
+     "False"
+    ],
+    [
+     "state_dict",
+     "positional_or_keyword",
+     true,
+     "None"
+    ]
+   ]
+  },
+  "PacaModel.active_adapters": {
+   "callable": "property",
+   "defined_in": "peft.tuners.tuners_utils.BaseTuner",
+   "params": []
+  },
+  "PacaModel.forward": {
+   "callable": "method",
+   "defined_in": "peft.tuners.tuners_utils.BaseTuner",
+   "params": [
+    [
+     "args",
+     "var_positional",
+     false,
+     null
+    ],
+    [
+     "kwargs",
+     "var_keyword",
+     false,
+     null
+    ]
+   ]
+  },
+  "PacaModel.disable_adapter_layers": {
+   "callable": "method",
+   "defined_in": "peft.tuners.tuners_utils.BaseTuner",
+   "params": []
+  },
+  "PacaModel.enable_adapter_layers": {
+   "callable": "method",
+   "defined_in": "peft.tuners.tuners_utils.BaseTuner",
+   "params": []
+  },
+  "PacaModel.delete_adapter": {
+   "callable": "method",
+   "defined_in": "peft.tuners.tuners_utils.BaseTuner",
+   "params": [
+    [
+     "adapter_name",
+     "positional_or_keyword",
+     false,
+     null
+    ]
+   ]
+  },
+  "PacaModel.set_requires_grad": {
+   "callable": "method",
+   "defined_in": "peft.tuners.tuners_utils.BaseTuner",
+   "params": [
+    [
+     "adapter_names",
+     "positional_or_keyword",
+     false,
+     null
+    ],
+    [
+     "requires_grad",
+     "positional_or_keyword",
+     true,
+     "True"
+    ]
+   ]
+  },
+  "PacaModel.merge_and_unload": {
+   "callable": "method",
+   "defined_in": "peft.tuners.tuners_utils.BaseTuner",
+   "params": [
+    [
+     "progressbar",
+     "positional_or_keyword",
+     true,
+     "False"
+    ],
+    [
+     "safe_merge",
+     "positional_or_keyword",
+     true,
+     "False"
+    ],
+    [
+     "adapter_names",
+     "positional_or_keyword",
+     true,
+     "None"
+    ]
+   ]
+  },
+  "PacaModel.unload": {
+   "callable": "method",
+   "defined_in": "peft.tuners.tuners_utils.BaseTuner",
+   "params": []
+  },
+  "PacaModel.inject_adapter": {
+   "callable": "method",
+   "defined_in": "peft.tuners.tuners_utils.BaseTuner",
+   "params": [
+    [
+     "model",
+     "positional_or_keyword",
+     false,
+     null
+    ],
+    [
+     "adapter_name",
+     "positional_or_keyword",
+     false,
+     null
+    ],
+    [
+     "autocast_adapter_dtype",
+     "positional_or_keyword",
+     true,
+     "True"
+    ],
+    [
+     "low_cpu_mem_usage",
+     "positional_or_keyword",
+     true,
+     "False"
+    ],
+    [
+     "state_dict",
+     "positional_or_keyword",
+     true,
+     "None"
+    ]
+   ]
+  },
+  "PacaModel.merge_adapter": {
+   "callable": "method",
+   "defined_in": "peft.tuners.tuners_utils.BaseTuner",
+   "params": [
+    [
+     "adapter_names",
+     "positional_or_keyword",
+     true,
+     "None"
+    ],
+    [
+     "safe_merge",
+     "positional_or_keyword",
+     true,
+     "False"
+    ]
+   ]
+  },
+  "PacaModel.unmerge_adapter": {
+   "callable": "method",
+   "defined_in": "peft.tuners.tuners_utils.BaseTuner",
+   "params": []
+  },
+  "PacaModel.set_adapter": {
+   "callable": "method",
+   "defined_in": "peft.tuners.tuners_utils.BaseTuner",
+   "params": [
+    [
+     "adapter_name",
+     "positional_or_keyword",
+     false,
+     null
+    ],
+    [
+     "inference_mode",
+     "positional_or_keyword",
+     true,
+     "False"
+    ]
+   ]
+  },
+  "PacaModel.get_model_config": {
+   "callable": "staticmethod",
+   "defined_in": "peft.tuners.tuners_utils.BaseTuner",
+   "params": [
+    [
+     "model",
+     "positional_or_keyword",
+     false,
+     null
+    ]
+   ]
+  },
+  "PacaModel.supports_lora_conversion": {
+   "callable": "method",
+   "defined_in": "peft.tuners.tuners_utils.BaseTuner",
+   "params": [
+    [
+     "adapter_name",
+     "positional_or_keyword",
+     true,
+     "'default'"
+    ]
+   ]
+  },
   "PeanutConfig.to_dict": {
    "callable": "method",
    "defined_in": "peft.config.PeftConfigMixin",
@@ -15603,6 +16057,12 @@
      "None"
     ],
     [
+     "strict_adapter_check",
+     "positional_or_keyword",
+     true,
+     "'warn'"
+    ],
+    [
      "kwargs",
      "var_keyword",
      false,
@@ -15771,6 +16231,54 @@
    "defined_in": "peft.peft_model.PeftModel",
    "params": []
   },
+  "PeftModel.healthcheck": {
+   "callable": "method",
+   "defined_in": "peft.peft_model.PeftModel",
+   "params": [
+    [
+     "min_trainable_params",
+     "positional_or_keyword",
+     true,
+     "1"
+    ],
+    [
+     "max_trainable_params_percent",
+     "positional_or_keyword",
+     true,
+     "50"
+    ]
+   ]
+  },
+  "PeftModel.print_healthcheck": {
+   "callable": "method",
+   "defined_in": "peft.peft_model.PeftModel",
+   "params": [
+    [
+     "sink",
+     "positional_or_keyword",
+     true,
+     "print"
+    ],
+    [
+     "min_trainable_params",
+     "positional_or_keyword",
+     true,
+     "1"
+    ],
+    [
+     "max_trainable_params_percent",
+     "positional_or_keyword",
+     true,
+     "50"
+    ],
+    [
+     "kwargs",
+     "var_keyword",
+     false,
+     null
+    ]
+   ]
+  },
   "PeftModel.load_adapter": {
    "callable": "method",
    "defined_in": "peft.peft_model.PeftModel",
@@ -15824,6 +16332,12 @@
      "None"
     ],
     [
+     "strict_adapter_check",
+     "positional_or_keyword",
+     true,
+     "'warn'"
+    ],
+    [
      "kwargs",
      "var_keyword",
      false,
@@ -15864,6 +16378,48 @@
      "positional_or_keyword",
      true,
      "True"
+    ]
+   ]
+  },
+  "PeftModel.merge_adapter": {
+   "callable": "method",
+   "defined_in": "peft.peft_model.PeftModel",
+   "params": [
+    [
+     "adapter_names",
+     "positional_or_keyword",
+     true,
+     "None"
+    ],
+    [
+     "safe_merge",
+     "positional_or_keyword",
+     true,
+     "False"
+    ],
+    [
+     "kwargs",
+     "var_keyword",
+     false,
+     null
+    ]
+   ]
+  },
+  "PeftModel.unmerge_adapter": {
+   "callable": "method",
+   "defined_in": "peft.peft_model.PeftModel",
+   "params": [
+    [
+     "force_reshard",
+     "positional_or_keyword",
+     true,
+     "False"
+    ],
+    [
+     "kwargs",
+     "var_keyword",
+     false,
+     null
     ]
    ]
   },
@@ -16156,6 +16712,12 @@
      "None"
     ],
     [
+     "strict_adapter_check",
+     "positional_or_keyword",
+     true,
+     "'warn'"
+    ],
+    [
      "kwargs",
      "var_keyword",
      false,
@@ -16288,6 +16850,54 @@
    "defined_in": "peft.peft_model.PeftModel",
    "params": []
   },
+  "PeftModelForCausalLM.healthcheck": {
+   "callable": "method",
+   "defined_in": "peft.peft_model.PeftModel",
+   "params": [
+    [
+     "min_trainable_params",
+     "positional_or_keyword",
+     true,
+     "1"
+    ],
+    [
+     "max_trainable_params_percent",
+     "positional_or_keyword",
+     true,
+     "50"
+    ]
+   ]
+  },
+  "PeftModelForCausalLM.print_healthcheck": {
+   "callable": "method",
+   "defined_in": "peft.peft_model.PeftModel",
+   "params": [
+    [
+     "sink",
+     "positional_or_keyword",
+     true,
+     "print"
+    ],
+    [
+     "min_trainable_params",
+     "positional_or_keyword",
+     true,
+     "1"
+    ],
+    [
+     "max_trainable_params_percent",
+     "positional_or_keyword",
+     true,
+     "50"
+    ],
+    [
+     "kwargs",
+     "var_keyword",
+     false,
+     null
+    ]
+   ]
+  },
   "PeftModelForCausalLM.load_adapter": {
    "callable": "method",
    "defined_in": "peft.peft_model.PeftModel",
@@ -16341,6 +16951,12 @@
      "None"
     ],
     [
+     "strict_adapter_check",
+     "positional_or_keyword",
+     true,
+     "'warn'"
+    ],
+    [
      "kwargs",
      "var_keyword",
      false,
@@ -16381,6 +16997,48 @@
      "positional_or_keyword",
      true,
      "True"
+    ]
+   ]
+  },
+  "PeftModelForCausalLM.merge_adapter": {
+   "callable": "method",
+   "defined_in": "peft.peft_model.PeftModel",
+   "params": [
+    [
+     "adapter_names",
+     "positional_or_keyword",
+     true,
+     "None"
+    ],
+    [
+     "safe_merge",
+     "positional_or_keyword",
+     true,
+     "False"
+    ],
+    [
+     "kwargs",
+     "var_keyword",
+     false,
+     null
+    ]
+   ]
+  },
+  "PeftModelForCausalLM.unmerge_adapter": {
+   "callable": "method",
+   "defined_in": "peft.peft_model.PeftModel",
+   "params": [
+    [
+     "force_reshard",
+     "positional_or_keyword",
+     true,
+     "False"
+    ],
+    [
+     "kwargs",
+     "var_keyword",
+     false,
+     null
     ]
    ]
   },
@@ -16625,6 +17283,12 @@
      "None"
     ],
     [
+     "strict_adapter_check",
+     "positional_or_keyword",
+     true,
+     "'warn'"
+    ],
+    [
      "kwargs",
      "var_keyword",
      false,
@@ -16775,6 +17439,54 @@
    "defined_in": "peft.peft_model.PeftModel",
    "params": []
   },
+  "PeftModelForFeatureExtraction.healthcheck": {
+   "callable": "method",
+   "defined_in": "peft.peft_model.PeftModel",
+   "params": [
+    [
+     "min_trainable_params",
+     "positional_or_keyword",
+     true,
+     "1"
+    ],
+    [
+     "max_trainable_params_percent",
+     "positional_or_keyword",
+     true,
+     "50"
+    ]
+   ]
+  },
+  "PeftModelForFeatureExtraction.print_healthcheck": {
+   "callable": "method",
+   "defined_in": "peft.peft_model.PeftModel",
+   "params": [
+    [
+     "sink",
+     "positional_or_keyword",
+     true,
+     "print"
+    ],
+    [
+     "min_trainable_params",
+     "positional_or_keyword",
+     true,
+     "1"
+    ],
+    [
+     "max_trainable_params_percent",
+     "positional_or_keyword",
+     true,
+     "50"
+    ],
+    [
+     "kwargs",
+     "var_keyword",
+     false,
+     null
+    ]
+   ]
+  },
   "PeftModelForFeatureExtraction.load_adapter": {
    "callable": "method",
    "defined_in": "peft.peft_model.PeftModel",
@@ -16828,6 +17540,12 @@
      "None"
     ],
     [
+     "strict_adapter_check",
+     "positional_or_keyword",
+     true,
+     "'warn'"
+    ],
+    [
      "kwargs",
      "var_keyword",
      false,
@@ -16868,6 +17586,48 @@
      "positional_or_keyword",
      true,
      "True"
+    ]
+   ]
+  },
+  "PeftModelForFeatureExtraction.merge_adapter": {
+   "callable": "method",
+   "defined_in": "peft.peft_model.PeftModel",
+   "params": [
+    [
+     "adapter_names",
+     "positional_or_keyword",
+     true,
+     "None"
+    ],
+    [
+     "safe_merge",
+     "positional_or_keyword",
+     true,
+     "False"
+    ],
+    [
+     "kwargs",
+     "var_keyword",
+     false,
+     null
+    ]
+   ]
+  },
+  "PeftModelForFeatureExtraction.unmerge_adapter": {
+   "callable": "method",
+   "defined_in": "peft.peft_model.PeftModel",
+   "params": [
+    [
+     "force_reshard",
+     "positional_or_keyword",
+     true,
+     "False"
+    ],
+    [
+     "kwargs",
+     "var_keyword",
+     false,
+     null
     ]
    ]
   },
@@ -17166,6 +17926,12 @@
      "None"
     ],
     [
+     "strict_adapter_check",
+     "positional_or_keyword",
+     true,
+     "'warn'"
+    ],
+    [
      "kwargs",
      "var_keyword",
      false,
@@ -17286,6 +18052,54 @@
    "defined_in": "peft.peft_model.PeftModel",
    "params": []
   },
+  "PeftModelForQuestionAnswering.healthcheck": {
+   "callable": "method",
+   "defined_in": "peft.peft_model.PeftModel",
+   "params": [
+    [
+     "min_trainable_params",
+     "positional_or_keyword",
+     true,
+     "1"
+    ],
+    [
+     "max_trainable_params_percent",
+     "positional_or_keyword",
+     true,
+     "50"
+    ]
+   ]
+  },
+  "PeftModelForQuestionAnswering.print_healthcheck": {
+   "callable": "method",
+   "defined_in": "peft.peft_model.PeftModel",
+   "params": [
+    [
+     "sink",
+     "positional_or_keyword",
+     true,
+     "print"
+    ],
+    [
+     "min_trainable_params",
+     "positional_or_keyword",
+     true,
+     "1"
+    ],
+    [
+     "max_trainable_params_percent",
+     "positional_or_keyword",
+     true,
+     "50"
+    ],
+    [
+     "kwargs",
+     "var_keyword",
+     false,
+     null
+    ]
+   ]
+  },
   "PeftModelForQuestionAnswering.load_adapter": {
    "callable": "method",
    "defined_in": "peft.peft_model.PeftModel",
@@ -17339,6 +18153,12 @@
      "None"
     ],
     [
+     "strict_adapter_check",
+     "positional_or_keyword",
+     true,
+     "'warn'"
+    ],
+    [
      "kwargs",
      "var_keyword",
      false,
@@ -17379,6 +18199,48 @@
      "positional_or_keyword",
      true,
      "True"
+    ]
+   ]
+  },
+  "PeftModelForQuestionAnswering.merge_adapter": {
+   "callable": "method",
+   "defined_in": "peft.peft_model.PeftModel",
+   "params": [
+    [
+     "adapter_names",
+     "positional_or_keyword",
+     true,
+     "None"
+    ],
+    [
+     "safe_merge",
+     "positional_or_keyword",
+     true,
+     "False"
+    ],
+    [
+     "kwargs",
+     "var_keyword",
+     false,
+     null
+    ]
+   ]
+  },
+  "PeftModelForQuestionAnswering.unmerge_adapter": {
+   "callable": "method",
+   "defined_in": "peft.peft_model.PeftModel",
+   "params": [
+    [
+     "force_reshard",
+     "positional_or_keyword",
+     true,
+     "False"
+    ],
+    [
+     "kwargs",
+     "var_keyword",
+     false,
+     null
     ]
    ]
   },
@@ -17683,6 +18545,12 @@
      "None"
     ],
     [
+     "strict_adapter_check",
+     "positional_or_keyword",
+     true,
+     "'warn'"
+    ],
+    [
      "kwargs",
      "var_keyword",
      false,
@@ -17815,6 +18683,54 @@
    "defined_in": "peft.peft_model.PeftModel",
    "params": []
   },
+  "PeftModelForSeq2SeqLM.healthcheck": {
+   "callable": "method",
+   "defined_in": "peft.peft_model.PeftModel",
+   "params": [
+    [
+     "min_trainable_params",
+     "positional_or_keyword",
+     true,
+     "1"
+    ],
+    [
+     "max_trainable_params_percent",
+     "positional_or_keyword",
+     true,
+     "50"
+    ]
+   ]
+  },
+  "PeftModelForSeq2SeqLM.print_healthcheck": {
+   "callable": "method",
+   "defined_in": "peft.peft_model.PeftModel",
+   "params": [
+    [
+     "sink",
+     "positional_or_keyword",
+     true,
+     "print"
+    ],
+    [
+     "min_trainable_params",
+     "positional_or_keyword",
+     true,
+     "1"
+    ],
+    [
+     "max_trainable_params_percent",
+     "positional_or_keyword",
+     true,
+     "50"
+    ],
+    [
+     "kwargs",
+     "var_keyword",
+     false,
+     null
+    ]
+   ]
+  },
   "PeftModelForSeq2SeqLM.load_adapter": {
    "callable": "method",
    "defined_in": "peft.peft_model.PeftModel",
@@ -17868,6 +18784,12 @@
      "None"
     ],
     [
+     "strict_adapter_check",
+     "positional_or_keyword",
+     true,
+     "'warn'"
+    ],
+    [
      "kwargs",
      "var_keyword",
      false,
@@ -17908,6 +18830,48 @@
      "positional_or_keyword",
      true,
      "True"
+    ]
+   ]
+  },
+  "PeftModelForSeq2SeqLM.merge_adapter": {
+   "callable": "method",
+   "defined_in": "peft.peft_model.PeftModel",
+   "params": [
+    [
+     "adapter_names",
+     "positional_or_keyword",
+     true,
+     "None"
+    ],
+    [
+     "safe_merge",
+     "positional_or_keyword",
+     true,
+     "False"
+    ],
+    [
+     "kwargs",
+     "var_keyword",
+     false,
+     null
+    ]
+   ]
+  },
+  "PeftModelForSeq2SeqLM.unmerge_adapter": {
+   "callable": "method",
+   "defined_in": "peft.peft_model.PeftModel",
+   "params": [
+    [
+     "force_reshard",
+     "positional_or_keyword",
+     true,
+     "False"
+    ],
+    [
+     "kwargs",
+     "var_keyword",
+     false,
+     null
     ]
    ]
   },
@@ -18188,6 +19152,12 @@
      "None"
     ],
     [
+     "strict_adapter_check",
+     "positional_or_keyword",
+     true,
+     "'warn'"
+    ],
+    [
      "kwargs",
      "var_keyword",
      false,
@@ -18308,6 +19278,54 @@
    "defined_in": "peft.peft_model.PeftModel",
    "params": []
   },
+  "PeftModelForSequenceClassification.healthcheck": {
+   "callable": "method",
+   "defined_in": "peft.peft_model.PeftModel",
+   "params": [
+    [
+     "min_trainable_params",
+     "positional_or_keyword",
+     true,
+     "1"
+    ],
+    [
+     "max_trainable_params_percent",
+     "positional_or_keyword",
+     true,
+     "50"
+    ]
+   ]
+  },
+  "PeftModelForSequenceClassification.print_healthcheck": {
+   "callable": "method",
+   "defined_in": "peft.peft_model.PeftModel",
+   "params": [
+    [
+     "sink",
+     "positional_or_keyword",
+     true,
+     "print"
+    ],
+    [
+     "min_trainable_params",
+     "positional_or_keyword",
+     true,
+     "1"
+    ],
+    [
+     "max_trainable_params_percent",
+     "positional_or_keyword",
+     true,
+     "50"
+    ],
+    [
+     "kwargs",
+     "var_keyword",
+     false,
+     null
+    ]
+   ]
+  },
   "PeftModelForSequenceClassification.load_adapter": {
    "callable": "method",
    "defined_in": "peft.peft_model.PeftModel",
@@ -18361,6 +19379,12 @@
      "None"
     ],
     [
+     "strict_adapter_check",
+     "positional_or_keyword",
+     true,
+     "'warn'"
+    ],
+    [
      "kwargs",
      "var_keyword",
      false,
@@ -18401,6 +19425,48 @@
      "positional_or_keyword",
      true,
      "True"
+    ]
+   ]
+  },
+  "PeftModelForSequenceClassification.merge_adapter": {
+   "callable": "method",
+   "defined_in": "peft.peft_model.PeftModel",
+   "params": [
+    [
+     "adapter_names",
+     "positional_or_keyword",
+     true,
+     "None"
+    ],
+    [
+     "safe_merge",
+     "positional_or_keyword",
+     true,
+     "False"
+    ],
+    [
+     "kwargs",
+     "var_keyword",
+     false,
+     null
+    ]
+   ]
+  },
+  "PeftModelForSequenceClassification.unmerge_adapter": {
+   "callable": "method",
+   "defined_in": "peft.peft_model.PeftModel",
+   "params": [
+    [
+     "force_reshard",
+     "positional_or_keyword",
+     true,
+     "False"
+    ],
+    [
+     "kwargs",
+     "var_keyword",
+     false,
+     null
     ]
    ]
   },
@@ -18681,6 +19747,12 @@
      "None"
     ],
     [
+     "strict_adapter_check",
+     "positional_or_keyword",
+     true,
+     "'warn'"
+    ],
+    [
      "kwargs",
      "var_keyword",
      false,
@@ -18801,6 +19873,54 @@
    "defined_in": "peft.peft_model.PeftModel",
    "params": []
   },
+  "PeftModelForTokenClassification.healthcheck": {
+   "callable": "method",
+   "defined_in": "peft.peft_model.PeftModel",
+   "params": [
+    [
+     "min_trainable_params",
+     "positional_or_keyword",
+     true,
+     "1"
+    ],
+    [
+     "max_trainable_params_percent",
+     "positional_or_keyword",
+     true,
+     "50"
+    ]
+   ]
+  },
+  "PeftModelForTokenClassification.print_healthcheck": {
+   "callable": "method",
+   "defined_in": "peft.peft_model.PeftModel",
+   "params": [
+    [
+     "sink",
+     "positional_or_keyword",
+     true,
+     "print"
+    ],
+    [
+     "min_trainable_params",
+     "positional_or_keyword",
+     true,
+     "1"
+    ],
+    [
+     "max_trainable_params_percent",
+     "positional_or_keyword",
+     true,
+     "50"
+    ],
+    [
+     "kwargs",
+     "var_keyword",
+     false,
+     null
+    ]
+   ]
+  },
   "PeftModelForTokenClassification.load_adapter": {
    "callable": "method",
    "defined_in": "peft.peft_model.PeftModel",
@@ -18854,6 +19974,12 @@
      "None"
     ],
     [
+     "strict_adapter_check",
+     "positional_or_keyword",
+     true,
+     "'warn'"
+    ],
+    [
      "kwargs",
      "var_keyword",
      false,
@@ -18894,6 +20020,48 @@
      "positional_or_keyword",
      true,
      "True"
+    ]
+   ]
+  },
+  "PeftModelForTokenClassification.merge_adapter": {
+   "callable": "method",
+   "defined_in": "peft.peft_model.PeftModel",
+   "params": [
+    [
+     "adapter_names",
+     "positional_or_keyword",
+     true,
+     "None"
+    ],
+    [
+     "safe_merge",
+     "positional_or_keyword",
+     true,
+     "False"
+    ],
+    [
+     "kwargs",
+     "var_keyword",
+     false,
+     null
+    ]
+   ]
+  },
+  "PeftModelForTokenClassification.unmerge_adapter": {
+   "callable": "method",
+   "defined_in": "peft.peft_model.PeftModel",
+   "params": [
+    [
+     "force_reshard",
+     "positional_or_keyword",
+     true,
+     "False"
+    ],
+    [
+     "kwargs",
+     "var_keyword",
+     false,
+     null
     ]
    ]
   },
@@ -25120,7 +26288,7 @@
      "True"
     ],
     [
-     "gradient_checkpointing_kwargs",
+     "activation_checkpointing_kwargs",
      "positional_or_keyword",
      true,
      "None"
@@ -25130,6 +26298,12 @@
      "positional_or_keyword",
      true,
      "True"
+    ],
+    [
+     "gradient_checkpointing_kwargs",
+     "keyword_only",
+     true,
+     "None"
     ]
    ]
   },
@@ -25208,6 +26382,36 @@
      "positional_or_keyword",
      true,
      "None"
+    ]
+   ]
+  },
+  "replace_lora_weights_pissa": {
+   "callable": "function",
+   "defined_in": "peft.utils.loftq_utils.replace_lora_weights_pissa",
+   "params": [
+    [
+     "peft_model",
+     "positional_or_keyword",
+     false,
+     null
+    ],
+    [
+     "model_path",
+     "positional_or_keyword",
+     true,
+     "None"
+    ],
+    [
+     "adapter_name",
+     "positional_or_keyword",
+     true,
+     "'default'"
+    ],
+    [
+     "init_lora_weights",
+     "positional_or_keyword",
+     true,
+     "'pissa'"
     ]
    ]
   },

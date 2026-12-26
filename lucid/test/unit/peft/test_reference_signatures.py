@@ -518,7 +518,7 @@ def test_a_renamed_member_is_no_longer_spelled_the_reference_way() -> None:
 
 
 def test_the_snapshot_is_of_the_reference_release_it_says() -> None:
-    assert _SNAPSHOT["peft_version"] == "0.21.2"
+    assert _SNAPSHOT["peft_version"] == "0.22.0"
     assert not [n for n, k in _SNAPSHOT["kinds"].items() if k == "unresolved"]
 
 

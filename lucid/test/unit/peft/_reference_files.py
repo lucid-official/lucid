@@ -1,7 +1,7 @@
 """An adapter directory as the reference library writes it, for tests that load one.
 
 ``adapter_config.json`` carries every field of the reference's ``LoraConfig`` (read from
-``_reference_signatures.json``, the snapshot of release 0.21.2), not the handful a test
+``_reference_signatures.json``, the snapshot of release 0.22.0), not the handful a test
 cares about, so a field this library cannot read fails here and not on a user's first
 ``from_pretrained``.  ``adapter_model.safetensors`` holds ``base_model.model.<module>.lora_A.weight``
 style keys with the format metadata the reference writes.
