@@ -226,17 +226,34 @@ def test_a_half_precision_sum_is_not_yet_rounded_before_the_subtraction(
     assert _is_eager(fn, [(a * 1e-3).to(dtype)])
 
 
-@pytest.mark.xfail(
-    strict=_SIMPLIFIER_FOLDS,
-    reason="LCD-1033 follow-up: is_floating_point excludes complex64, so an add / sub of complex "
-    "values is neither recorded nor committed and `(z + w) - z` is cancelled",
-)
-def test_a_complex_sum_is_not_yet_guarded(device_gpu_only: str) -> None:
-    def fn(z: lucid.Tensor, w: lucid.Tensor) -> lucid.Tensor:
-        return ((z + w) - z).real
+def _complex_operands(device: str) -> list[lucid.Tensor]:
+    a, b, c = _operands(device, 3)
+    return [lucid.complex(a, b), lucid.complex(b, c)]
 
-    a, b, c = _operands(device_gpu_only, 3)
-    assert _is_eager(fn, [lucid.complex(a, b), lucid.complex(b, c)])
+
+_COMPLEX: dict[str, _Fn] = {
+    "(z+w)-z": lambda z, w: (z + w) - z,
+    "(z+w)-w": lambda z, w: (z + w) - w,
+    "z-(z-w)": lambda z, w: z - (z - w),
+    "(z-w)+w": lambda z, w: (z - w) + w,
+    "(z+1)-1": lambda z, w: (z + 1.0) - 1.0,
+    "(z+c)-c": lambda z, w: (z + (1e6 + 2e6j)) - (1e6 + 2e6j),
+    "c-(c-z)": lambda z, w: (1e6 + 2e6j) - ((1e6 + 2e6j) - z),
+    "(z+r)-r": lambda z, w: (lambda r: (z + r) - r)(w.real),
+    "view": lambda z, w: (z + w).reshape(64, 64).reshape(-1) - z,
+    "real-of": lambda z, w: (z + w).real - z.real,
+    "imag-of": lambda z, w: (z + w).imag - z.imag,
+}
+
+
+@pytest.mark.parametrize("name", list(_COMPLEX))
+def test_a_complex_sum_keeps_its_rounding(name: str, device_gpu_only: str) -> None:
+    want, got = _eager_and_compiled(_COMPLEX[name], _complex_operands(device_gpu_only))
+    if want.dtype == lucid.complex64:
+        assert _differing(got.real, want.real) == 0, f"{name}: real lane"
+        assert _differing(got.imag, want.imag) == 0, f"{name}: imaginary lane"
+    else:
+        assert _differing(got, want) == 0, name
 
 
 def _compiled_gradient_is_eagers(

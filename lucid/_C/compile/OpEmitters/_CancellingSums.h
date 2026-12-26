@@ -44,8 +44,6 @@
 // * float16 / bfloat16: the commit is emitted, but Lucid's half pipeline keeps a
 //   fused chain's intermediates at float32 and rounds once, so ``(x + 1) - 1``
 //   still comes back ``x``; the cause is the width of the op-math, not a rewrite.
-// * complex64: ``is_floating_point`` excludes it, so an add / sub of complex
-//   values is neither recorded nor committed.
 // * a term recomputed rather than reused (``(x * k) - ((x * k) - x)``, or
 //   ``((a + b) + c) - (a + b)`` with two add nodes): two nodes are two tensors
 //   here, and MPSGraph merges them before it simplifies.
@@ -69,6 +67,8 @@ inline constexpr const char* kDiffLhsSlot = "cancel:diff_lhs";
 inline constexpr const char* kDiffRhsSlot = "cancel:diff_rhs";
 inline constexpr const char* kConstTermSlot = "cancel:const_term";
 inline constexpr const char* kValueSlot = "cancel:value";
+// A complex constant: _SignedZero.h marks only real fills.
+inline constexpr const char* kComplexConstSlot = "cancel:complex_const";
 
 enum class Additive { Add, Sub };
 
@@ -78,8 +78,17 @@ struct RoundingCommit {
     bool rhs = false;
 };
 
-// ``x`` itself, as a value no later rewrite can see through.
+// ``x`` itself, as a value no later rewrite can see through.  A complex value
+// is committed lane by lane: the simplifier cancels complex pairs too, and the
+// launder's ``abs`` / ``min`` are real ops.
 inline MPSGraphTensor* commit_rounding(MPSGraph* g, MPSGraphTensor* x) {
+    if (x.dataType == MPSDataTypeComplexFloat32) {
+        MPSGraphTensor* re = [g realPartOfTensor:x name:nil];
+        MPSGraphTensor* im = [g imaginaryPartOfTensor:x name:nil];
+        return [g complexTensorWithRealTensor:sub_pos_zero(g, re, zero_splat_like(g, re))
+                              imaginaryTensor:sub_pos_zero(g, im, zero_splat_like(g, im))
+                                         name:nil];
+    }
     return sub_pos_zero(g, x, zero_splat_like(g, x));
 }
 
@@ -93,6 +102,21 @@ inline void* value_of(const BuilderContext& ctx, TensorId id) {
 
 inline bool is_traced_value(const BuilderContext& ctx, TensorId id, void* value) {
     return value != nullptr && value_of(ctx, id) == value;
+}
+
+inline bool is_constant(const BuilderContext& ctx, TensorId id) {
+    return is_const_splat(ctx, id) || ctx.resolve_saved(id, kComplexConstSlot) != nullptr;
+}
+
+// ``node`` builds a complex constant: a complex fill, or ``complex`` of two.
+inline bool is_complex_const(const BuilderContext& ctx, const OpNode& node) {
+    if (node.outputs.size() != 1 || !is_complex(node.outputs[0].dtype))
+        return false;
+    if (node.name == "complex")
+        return node.inputs.size() == 2 && is_const_splat(ctx, node.inputs[0]) &&
+               is_const_splat(ctx, node.inputs[1]);
+    return node.inputs.empty() &&
+           (node.name == "full" || node.name == "ones" || node.name == "zeros");
 }
 
 // ``id`` is a sum / difference with a constant term (a bias, an offset).
@@ -113,8 +137,12 @@ inline bool sum_cancels_with(const BuilderContext& ctx, TensorId sum, TensorId o
            is_traced_value(ctx, other, ctx.resolve_saved(sum, kSumRhsSlot));
 }
 
-inline bool is_floating(const OpNode& node) {
-    return !node.outputs.empty() && is_floating_point(node.outputs[0].dtype);
+// Whether ``node`` produces a value that rounds, real or complex.
+inline bool rounds(const OpNode& node) {
+    if (node.outputs.empty())
+        return false;
+    const Dtype dt = node.outputs[0].dtype;
+    return is_floating_point(dt) || is_complex(dt);
 }
 
 }  // namespace cancelling_sums_detail
@@ -128,36 +156,34 @@ inline bool is_floating(const OpNode& node) {
 inline RoundingCommit commit_before(const BuilderContext& ctx, const OpNode& node, Additive kind) {
     using namespace cancelling_sums_detail;
     RoundingCommit out;
-    if (node.inputs.size() != 2 || !is_floating(node))
+    if (node.inputs.size() != 2 || !rounds(node))
         return out;
     const TensorId p = node.inputs[0];
     const TensorId q = node.inputs[1];
-    const bool const_offset_meets_const_lhs = has_const_term(ctx, p) && is_const_splat(ctx, q);
+    const bool const_offset_meets_const_lhs = has_const_term(ctx, p) && is_constant(ctx, q);
     if (kind == Additive::Sub) {
         out.lhs = sum_cancels_with(ctx, p, q) || const_offset_meets_const_lhs;
         out.rhs = is_traced_value(ctx, p, ctx.resolve_saved(q, kDiffLhsSlot)) ||
-                  (is_const_splat(ctx, p) && has_const_term(ctx, q));
+                  (is_constant(ctx, p) && has_const_term(ctx, q));
         return out;
     }
     out.lhs = difference_returns_with(ctx, p, q) || const_offset_meets_const_lhs;
-    out.rhs =
-        difference_returns_with(ctx, q, p) || (has_const_term(ctx, q) && is_const_splat(ctx, p));
+    out.rhs = difference_returns_with(ctx, q, p) || (has_const_term(ctx, q) && is_constant(ctx, p));
     return out;
 }
 
 // Note the operands of a floating add / sub under its output id, for the next
 // add / sub that reads it.
 inline void record_additive(BuilderContext& ctx, const OpNode& node, Additive kind) {
-    if (node.inputs.size() != 2 || node.outputs.empty() ||
-        !cancelling_sums_detail::is_floating(node))
+    if (node.inputs.size() != 2 || !cancelling_sums_detail::rounds(node))
         return;
     void* lhs = cancelling_sums_detail::value_of(ctx, node.inputs[0]);
     void* rhs = cancelling_sums_detail::value_of(ctx, node.inputs[1]);
     const TensorId out = node.outputs[0].id;
     ctx.stash_saved(out, kind == Additive::Add ? kSumLhsSlot : kDiffLhsSlot, lhs);
     ctx.stash_saved(out, kind == Additive::Add ? kSumRhsSlot : kDiffRhsSlot, rhs);
-    const bool lhs_const = is_const_splat(ctx, node.inputs[0]);
-    const bool rhs_const = is_const_splat(ctx, node.inputs[1]);
+    const bool lhs_const = cancelling_sums_detail::is_constant(ctx, node.inputs[0]);
+    const bool rhs_const = cancelling_sums_detail::is_constant(ctx, node.inputs[1]);
     if (lhs_const != rhs_const)
         ctx.stash_saved(out, kConstTermSlot, lhs_const ? lhs : rhs);
 }
@@ -165,12 +191,22 @@ inline void record_additive(BuilderContext& ctx, const OpNode& node, Additive ki
 // Give the output of an op that only moves values the value of its input, and
 // the sum / difference records with it.  ``emit_node`` calls it after every op.
 inline void note_value(BuilderContext& ctx, const OpNode& node) {
-    if (node.inputs.empty() || node.outputs.size() != 1 || !moves_values_only(node))
+    // ``moves_values_only`` answers for a zero splat, so it leaves out a cast
+    // to complex, which moves a value all the same.
+    const bool widens_to_complex =
+        node.name == "astype" && !node.outputs.empty() && is_complex(node.outputs[0].dtype);
+    if (cancelling_sums_detail::is_complex_const(ctx, node)) {
+        const TensorId made = node.outputs[0].id;
+        ctx.stash_saved(made, kComplexConstSlot, ctx.resolve(made));
+    }
+    if (node.inputs.empty() || node.outputs.size() != 1 ||
+        !(moves_values_only(node) || widens_to_complex))
         return;
     const TensorId in = node.inputs[0];
     const TensorId out = node.outputs[0].id;
     ctx.stash_saved(out, kValueSlot, cancelling_sums_detail::value_of(ctx, in));
-    for (const char* slot : {kSumLhsSlot, kSumRhsSlot, kDiffLhsSlot, kDiffRhsSlot, kConstTermSlot})
+    for (const char* slot :
+         {kSumLhsSlot, kSumRhsSlot, kDiffLhsSlot, kDiffRhsSlot, kConstTermSlot, kComplexConstSlot})
         if (void* record = ctx.resolve_saved(in, slot))
             ctx.stash_saved(out, slot, record);
 }
