@@ -36,3 +36,9 @@ def test_the_prompt_encoder_is_counted(config_type: type[PromptLearningConfig]) 
     assert peft.num_parameters() == total
     assert peft.num_parameters(only_trainable=True) == trainable
     assert peft.get_nb_trainable_parameters() == (trainable, total)
+
+
+def test_the_printed_share_counts_the_prompt_encoder(capsys: pytest.CaptureFixture[str]) -> None:
+    peft = get_peft_model(_bert(), PromptTuningConfig(num_virtual_tokens=5, task_type="SEQ_CLS"))
+    peft.print_trainable_parameters()
+    assert f"all params: {peft.num_parameters():,d}" in capsys.readouterr().out
