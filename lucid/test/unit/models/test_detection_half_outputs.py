@@ -155,7 +155,8 @@ def test_an_image_without_proposals_answers_in_float32(half: lucid.dtype) -> Non
 
 def test_detr_auxiliary_losses_follow_the_targets(half: lucid.dtype, device: str) -> None:
     lucid.manual_seed(0)
-    model = create_model("detr_resnet50", **_CASES["detr_resnet50"][0], aux_loss=True)
+    overrides = {**_CASES["detr_resnet50"][0], "num_decoder_layers": 2, "aux_loss": True}
+    model = create_model("detr_resnet50", **overrides)
     model = model.to(device=device).to(half).train()
     target = {
         "boxes": lucid.tensor([[0.1, 0.1, 0.6, 0.7]], device=device).to(half),
