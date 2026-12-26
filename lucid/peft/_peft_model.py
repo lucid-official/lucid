@@ -430,8 +430,9 @@ class PeftModel(_AdaptedModel):
         ------
         ValueError
             The name is taken, the config is another method's, no module matches it, two adapters
-            would train biases, or a PiSSA / OLoRA / LoRA-GA start would write the base weights of
-            merged layers (``base_model.unmerge_adapter()`` first).  The model is left as it was.
+            would train biases, or the config starts from an initialisation that rewrites the base
+            weights (PiSSA, OLoRA, LoRA-GA, Astra), which only the first adapter of a model can
+            use.  The model is left as it was.
         NotImplementedError
             ``low_cpu_mem_usage`` or ``autocast_adapter_dtype`` holds a value
             the library cannot honour.
@@ -476,7 +477,8 @@ class PeftModel(_AdaptedModel):
         adapter_name : str
             An adapter the model holds.
         inference_mode : bool, default=False
-            Freeze the adapter too.
+            Freeze the adapter too, and put its modules in eval mode, which
+            turns its dropout off.
 
         Raises
         ------
@@ -857,7 +859,8 @@ class PeftModel(_AdaptedModel):
             Refuse, before changing any weight, if a merged weight would
             hold NaN or inf.
         adapter_names : list of str, optional
-            Which adapters to fold in; the ones in use by default.
+            Which adapters to fold in; the ones in use by default.  A
+            ``modules_to_save`` module keeps the copy of the adapter named.
 
         Returns
         -------
@@ -869,6 +872,9 @@ class PeftModel(_AdaptedModel):
         RuntimeError
             A base weight is shared with another module (a tied head),
             or a ``modules_to_save`` module was trained apart from a tie.
+        ValueError
+            Two of ``adapter_names`` trained the same ``modules_to_save``
+            module.
 
         Examples
         --------

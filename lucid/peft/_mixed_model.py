@@ -296,8 +296,8 @@ class PeftMixedModel(_AdaptedModel):
         ------
         ValueError
             The name is taken, the method is not mixable, no module matches, the adapter cannot
-            stand where it would land, or a LoRA initialisation that writes the base weights
-            (PiSSA, OLoRA, LoRA-GA) meets merged layers.  The model is left as it was.
+            stand where it would land, or its initialisation rewrites the base weights (PiSSA,
+            OLoRA, LoRA-GA, Astra): use that one for the first adapter.  A refusal changes nothing.
         NotImplementedError
             ``low_cpu_mem_usage`` or ``autocast_adapter_dtype`` holds a value the library cannot
             honour.
