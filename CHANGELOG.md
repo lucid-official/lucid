@@ -17,6 +17,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `Tensor.view(dtype)` and `lucid.view(x, dtype)` read the same memory as another dtype, on the CPU and on Metal. The last dimension is rescaled when the element sizes differ. The result carries no gradient, and `lucid.compile` runs such a call eagerly (LCD-1207).
+
+- `linalg.ldl_factor`, `ldl_factor_ex` and `ldl_solve` accept `hermitian=True` for complex matrices (LCD-1131).
+
 - `lucid.peft` grows from 26 to 46 method types. New tuners: DeLoRA, GraLoRA, HiRA, GLoRA, DEFT, PEANuT, Uni-LoRA, PVeRA, TinyLoRA, Lily, RoAd, PSOFT, OSF, FRoD, BEFT, Super-Tuning, WaveFT, Cartridge (with its four utilities) and AdaMSS. SHADOW is listed but refused. Files written by the reference for these methods load (LCD-822 to LCD-826, LCD-828).
 
 - Several PEFT methods can be stacked on one model: `get_peft_model(..., mixed=True)` returns a `PeftMixedModel`, with stackable layers for nine `Linear` tuner classes. Unsupported combinations (for example DoRA on a stacked layer) are refused before the model changes (LCD-964 to LCD-966).
@@ -102,10 +106,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Documentation for 19 public functions that had none anywhere, among them `softmax`, `abs`, `pow` and `round`. An alias such as `lucid.multiply` shows the text of the op it names (LCD-1187).
 
 - Set `LUCID_STRICT_INDEX=1` to make an out-of-range index raise `IndexError` on Metal as it does on the CPU, including in the Python-side index checks; compiled calls that index run eagerly under it. The default behaviour on Metal is unchanged (LCD-892, LCD-991).
-
-- Hermitian ldl_factor / ldl_solve on complex (LCD-1131)
-
-- view(dtype) reads the same storage as another type (LCD-1207)
 
 ### Changed
 
@@ -442,11 +442,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Behaviour change:** the engine extension no longer exposes `engine.transpose` or the unused `compile_fused_training_step`, `OptimizerSpec`, `OptimizerKind` and `use_manual_vjp*` bindings. The public Python API is unchanged (LCD-1189).
 
-- tidy dtype refusal owners, drop 2-D dot (LCD-1063)
-
-- one owner for the no-vector rhs rule (LCD-1094)
-
 ### Fixed
+
+- `linalg.vector_norm` with `ord=2` no longer gives a NaN second derivative for a subnormal slice on the CPU (LCD-1270).
 
 - Core ML export of `~x` on integers gives `-1 - x`; it failed with a raw compile error (LCD-1254).
 
@@ -892,13 +890,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The engine now checks that each result's storage matches its shape, so a short result is an error instead of an out-of-bounds read. Shape messages spell shapes as `[2, 3]` (LCD-1072).
 
-- give Tensor.view its own text and one dtype slot (LCD-1207)
-
-- run view(dtype) eagerly instead of raising (LCD-1207)
-
-- keep a subnormal slice's second derivative out of NaN (LCD-1270)
-
 ### Performance
+
+- `asinh`, `acosh` and `atanh` compute their values in one native kernel each instead of a chain of ops (LCD-1057).
 
 - compiled `sort`, `argsort`, `topk`, `unbind`, `unfold`, `detach`, `contiguous`, `nan_to_num` and `normalize` on tensors of rank 5 or more run at the speed of their rank-4 forms, 25 to 2700 ms down to 0.3 to 2 ms on an M4 Max (LCD-920).
 
@@ -947,7 +941,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `roi_align` (Fast, Faster and Mask R-CNN) is one autograd node: 200 boxes on 256 channels peak at 0.22 GB instead of 3.25 GB on the CPU, and forward plus backward is 1.45x as fast on Metal (M4 Max) (LCD-1203).
 
 - Mask R-CNN training runs the mask head on positive RoIs only; a 64x64 training step peaks at 0.24 GB instead of about 6 GB. With `targets`, background rows of `pred_masks` are now zero (LCD-1203).
-- native value kernels for asinh / acosh / atanh (LCD-1057)
 
 ---
 
