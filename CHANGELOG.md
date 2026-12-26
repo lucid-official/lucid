@@ -107,8 +107,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Set `LUCID_STRICT_INDEX=1` to make an out-of-range index raise `IndexError` on Metal as it does on the CPU, including in the Python-side index checks; compiled calls that index run eagerly under it. The default behaviour on Metal is unchanged (LCD-892, LCD-991).
 
-- run the rule audit in CI and read H3 forwards (LCD-1271)
-
 ### Changed
 
 - **Behaviour change:** the MeanFlow package moved from `lucid.models.generative.mean_flow` to `lucid.models.generative.meanflow`, and its registry `family` is `"meanflow"`. The factories (`mean_flow_base_2` and the others), `model_type` and the weight names are unchanged, so saved configurations and weights still load.
@@ -443,10 +441,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Behaviour change:** `lucid.utils.rollout.rollout` stores each reward, action and discount with the observation it arrives with and keeps the final observation: an episode of `n` steps has `n + 1` entries. `Episode.num_steps` and `SequenceReplay` count these entries. Code that feeds an `Episode` to `DIAMONDForWorldModeling.reward_end_loss` must pass `actions[:, 1:]` and `rewards[:, 1:]` (LCD-951).
 
 - **Behaviour change:** the engine extension no longer exposes `engine.transpose` or the unused `compile_fused_training_step`, `OptimizerSpec`, `OptimizerKind` and `use_manual_vjp*` bindings. The public Python API is unchanged (LCD-1189).
-
-- make strip_code of check_cpp_layers public (LCD-1077)
-
-- spell tuple shapes with shape_to_tuple_string (LCD-1077)
 
 ### Fixed
 
@@ -898,11 +892,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Core ML export of a model that keeps part of its work in float16 no longer fails in a FLOAT32 package, and `x ** c`, a half `var` and `amax` / `amin` of a bool value now export (LCD-1273).
 
-- build remaining hand-made results through fresh (LCD-1077)
-
-- number the values of a custom backward region (LCD-1272)
-
-- tighten the hand-built result rule after review (LCD-1077)
+- A custom backward that is compiled into the graph keeps the rounding of a cancelling sum, as eager does (LCD-1272).
 
 ### Performance
 
