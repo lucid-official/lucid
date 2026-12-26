@@ -194,7 +194,11 @@ No entry is filed under autograd alone. These affect it:
 - **`prepare_model_for_kbit_training`**: the third argument is now `activation_checkpointing_kwargs`. `gradient_checkpointing_kwargs=` still works and warns.
 - **`LoraConfig` and `AdaLoraConfig` have a new field**, `astra_config`, between `corda_config` and `lora_ga_config`. Positional arguments from `lora_ga_config` on shift by one. Calls with keywords are not affected.
 - **`pre_classifier` is trained and saved** with the classifier when you wrap a model that has one with a classification `task_type`. Adapters saved without it load as they did.
-- **`pissa`, `olora` and `lora_ga` refuse a tied weight.** They used to change the other module that shares it. Untie the weights first. They also refuse to start while adapters are merged; call `unmerge_adapter()` first.
+- **`pissa`, `olora` and `lora_ga` refuse a tied weight.** They used to change the other module that shares it. Untie the weights first. They also refuse to start beside another adapter, because they rewrite the base weights that adapter relies on (LCD-1279). Create the model with that adapter first, then add the others. Loading a trained adapter is not affected.
+- **`inference_mode=True`** also puts the adapter's modules in eval mode, so its dropout stops (LCD-1279). `model.train()` turns it on again.
+- **`merge_and_unload(adapter_names=["b"])`** keeps the trained head of `b`, not of the active adapter. Naming two adapters that both train the head raises `ValueError` (LCD-1279).
+- **`add_weighted_adapter`** combines `lora_bias` adapters. DoRA and `target_parameters` adapters raise `ValueError`, not `NotImplementedError` (LCD-1279).
+- **`rank_pattern` and `alpha_pattern` keys that match no layer** warn (LCD-1279).
 - **Loading another method's config** through `LoraConfig.from_pretrained` or `from_dict` returns that method's config class. It used to raise `NotImplementedError`.
 - **Attention adapters from the reference older than 0.22.0**: `lora_B` of an `nn.MultiheadAttention` `out_proj` is doubled by `from_pretrained` and `load_adapter`, with a warning, because its scale was wrong there. A file whose writer cannot be told raises, and the message says how to mark it. Adapters saved by Lucid load as they did.
 

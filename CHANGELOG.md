@@ -17,6 +17,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- A warning for `rank_pattern` and `alpha_pattern` keys that match no layer (LCD-1279).
+
 - `lucid.peft` follows release 0.22.0 of the reference adapter library: PaCA (`PacaConfig`), the `"astra"` and `"nora"` LoRA initialisations, `PeftModel.healthcheck`, `print_healthcheck`, `merge_adapter` and `unmerge_adapter`, `create_dummy_lora_config` in `lucid.peft.helpers`, and `strict_adapter_check` on `from_pretrained` and `load_adapter` (LCD-1266).
 
 - `Tensor.view(dtype)` and `lucid.view(x, dtype)` read the same memory as another dtype, on the CPU and on Metal. The last dimension is rescaled when the element sizes differ. The result carries no gradient, and `lucid.compile` runs such a call eagerly (LCD-1207).
@@ -109,11 +111,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Set `LUCID_STRICT_INDEX=1` to make an out-of-range index raise `IndexError` on Metal as it does on the CPU, including in the Python-side index checks; compiled calls that index run eagerly under it. The default behaviour on Metal is unchanged (LCD-892, LCD-991).
 
-- merge lora_bias in add_weighted_adapter (LCD-1279)
-
-- refuse a base-rewriting init beside an adapter
-
 ### Changed
+
+- **Behaviour change:** `lucid.peft` refuses the initialisations `"pissa"`, `"olora"` and `"lora_ga"` for an adapter added beside another one, because they rewrite the base weights and changed what the first adapter computed. Create the model with that adapter first; loading a trained one is not affected (LCD-1279).
+
+- **Behaviour change:** `add_weighted_adapter` combines adapters with `lora_bias`; DoRA and `target_parameters` adapters raise `ValueError` instead of `NotImplementedError` (LCD-1279).
 
 - **Behaviour change:** While autograd records, writing in place to a view made under `no_grad()` of a computed tensor raises, as in the reference; the gradient of the overwritten part used to become 0. A custom `Function` that returns a view of its input, such as `a.view(-1)`, gives such a view. Call `clone()` on the view first, or write under `no_grad()` (LCD-1269).
 
@@ -467,6 +469,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Behaviour change:** the engine extension no longer exposes `engine.transpose` or the unused `compile_fused_training_step`, `OptimizerSpec`, `OptimizerKind` and `use_manual_vjp*` bindings. The public Python API is unchanged (LCD-1189).
 
 ### Fixed
+
+- `set_adapter(..., inference_mode=True)` and a config with `inference_mode=True` turn the adapter's dropout off, and a saved head of a model in eval mode stays in eval mode (LCD-1279).
+
+- `merge_and_unload(adapter_names=[...])` keeps the trained head of the adapter you name; it kept the head of the active one (LCD-1279).
 
 - An empty batch after the first call of a function compiled with `dynamic=True` ended the process; it now runs eagerly (LCD-1282).
 
@@ -949,12 +955,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Core ML export of a model that keeps part of its work in float16 no longer fails in a FLOAT32 package, and `x ** c`, a half `var` and `amax` / `amin` of a bool value now export (LCD-1273).
 
 - A custom backward that is compiled into the graph keeps the rounding of a cancelling sum, as eager does (LCD-1272).
-
-- eval-mode adapter modules under inference_mode
-
-- warn of unused patterns; merge the named head copy
-
-- keep a saved head in the mode of the original
 
 ### Performance
 
