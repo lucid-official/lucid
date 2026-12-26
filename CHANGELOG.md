@@ -932,6 +932,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - take the CPU complex mean as a quotient by n+0j (LCD-1152)
 
+- answer non-finite Metal complex pow as std::pow (LCD-1152)
+
 ### Performance
 
 - `asinh`, `acosh` and `atanh` compute their values in one native kernel each instead of a chain of ops (LCD-1057).

@@ -21,9 +21,12 @@
 // +-3e38, whose product with pi overflows float32) in both widths, and the CPU
 // stream is held to the same grid.
 //
+// The same pass answers a non-finite base, exponent or result as ``std::pow``
+// does (ComplexLibm.h, LCD-1152): MLX's formula is ``nan + nan j`` at an infinite
+// base where the reference is an infinity or a zero.
+//
 // The rest of the tensor is ``mx::power``'s own answer, unchanged: a one-pass
-// patch kernel replaces the lanes MLX answered from its zero branch, so no
-// other lane changes by a bit.  The extra pass over the operands and the result
+// patch kernel replaces those lanes, so no other lane changes by a bit.  The extra pass over the operands and the result
 // costs 1.5-1.7x of ``mx::power`` alone (M1 Pro, 64K to 16M elements), the price
 // of leaving MLX's transcendental formula as it is.
 //
@@ -42,6 +45,7 @@
 #include <mlx/ops.h>
 
 #include "BinaryKernelLoad.h"
+#include "ComplexLibm.h"
 
 namespace lucid::backend {
 
@@ -66,14 +70,6 @@ namespace mx = ::mlx::core;
 //                                                 not q: N for ``c > 0``, I for ``c < 0``
 inline const char* header_src() {
     return R"(
-inline bool lucid_cpow_is_nan(float x) {
-    return (as_type<uint>(x) & 0x7fffffffu) > 0x7f800000u;
-}
-
-inline bool lucid_cpow_is_inf(float x) {
-    return (as_type<uint>(x) & 0x7fffffffu) == 0x7f800000u;
-}
-
 inline bool lucid_cpow_is_zero(float x) {
     return (as_type<uint>(x) & 0x7fffffffu) == 0u;
 }
@@ -91,18 +87,18 @@ inline complex64_t lucid_zero_base_pow(complex64_t x, complex64_t y) {
 
     const float c = y.real;
     const float d = y.imag;
-    if (lucid_cpow_is_nan(c) || lucid_cpow_is_zero(c))
+    if (lucid_is_nan(c) || lucid_cpow_is_zero(c))
         return n_val;
     const bool c_pos = !lucid_cpow_sign(c);
     // At Re x = -0 theta is +-pi, and libc++ forms d * theta in float32: a finite
     // |d| above ~1.083e38 overflows it to +-inf and takes the infinite-d path.
     const bool d_over =
-        lucid_cpow_is_inf(d) ||
-        (lucid_cpow_sign(x.real) && lucid_cpow_is_inf(metal::fabs(d) * 3.14159274f));
+        lucid_is_inf(d) ||
+        (lucid_cpow_sign(x.real) && lucid_is_inf(metal::fabs(d) * 3.14159274f));
     if (!d_over)
         return c_pos ? z_val : i_val;
     if (!lucid_cpow_sign(x.real))
-        return !lucid_cpow_is_inf(c) ? n_val : (c_pos ? z_val : i_val);
+        return !lucid_is_inf(c) ? n_val : (c_pos ? z_val : i_val);
     if (lucid_cpow_sign(d) == lucid_cpow_sign(x.imag))
         return c_pos ? z_val : n_val;
     return c_pos ? n_val : i_val;
@@ -110,10 +106,10 @@ inline complex64_t lucid_zero_base_pow(complex64_t x, complex64_t y) {
 )";
 }
 
-// ``out = r`` except where the base is a zero, where it is the ``std::pow``
-// value.  ``r`` is ``mx::power(a, b)`` at the broadcast shape; ``a`` and ``b``
+// ``out = r`` except at a zero base and at a lane with a non-finite base,
+// exponent or ``r``, where it is the ``std::pow`` value.  ``r`` is ``mx::power(a, b)`` at the broadcast shape; ``a`` and ``b``
 // are read through their own strides, so a broadcast or permuted operand costs
-// no copy, and ``b`` is read only for a zero base.
+// no copy, and ``b`` is read only for a replaced lane.
 //
 // Metal flushes float32 subnormals, so a subnormal base compares equal to zero
 // here as in MLX's own branch (a known limit, not a change).
@@ -121,14 +117,18 @@ inline mx::fast::CustomKernelFunction make_kernel() {
     const std::string body = R"(
         T av = a[elem_to_loc(int64_t(elem), a_shape, a_strides, a_ndim)];
         complex64_t rv = r[elem];
-        if (av.real == 0.0f && av.imag == 0.0f) {
+        // A non-finite exponent leaves ``mx::power`` non-finite, so ``r`` tests it: ``b``
+        // is read only for a lane that is replaced.
+        const bool zero = av.real == 0.0f && av.imag == 0.0f;
+        if (zero || !lucid_cfinite(av) || !lucid_cfinite(rv)) {
             T bv = b[elem_to_loc(int64_t(elem), b_shape, b_strides, b_ndim)];
-            rv = lucid_zero_base_pow(av, bv);
+            rv = zero ? lucid_zero_base_pow(av, bv) : lucid_cpow(av, bv);
         }
         out[elem] = rv;
     )";
-    return mx::fast::metal_kernel("lucid_cpow_zero_base", {"a", "b", "r"}, {"out"},
-                                  std::string(unary_elem_index_src()) + body, header_src(),
+    return mx::fast::metal_kernel("lucid_cpow_special", {"a", "b", "r"}, {"out"},
+                                  std::string(unary_elem_index_src()) + body,
+                                  gpu_complex_libm_detail::special_header() + header_src(),
                                   /*ensure_row_contiguous=*/false,
                                   /*atomic_outputs=*/false, mx::CompileOptions{});
 }
@@ -141,7 +141,7 @@ inline const mx::fast::CustomKernelFunction& patch_kernel() {
 }  // namespace gpu_complex_pow_detail
 
 // ``a ** b`` for complex64 operands, broadcast: ``mx::power`` with every lane
-// of a zero base answered as ``std::pow`` answers it.
+// of a zero base or a non-finite value answered as ``std::pow`` answers it.
 inline ::mlx::core::array gpu_complex_pow(const ::mlx::core::array& a,
                                           const ::mlx::core::array& b_in) {
     namespace mx = ::mlx::core;

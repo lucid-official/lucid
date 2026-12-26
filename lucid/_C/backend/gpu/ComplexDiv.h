@@ -49,11 +49,9 @@
 // contiguous, a size-1 operand as element 0, and broadcast or permuted operands
 // through their strides with no copy.
 //
-// Not covered here: the other complex functions whose special-value lanes MLX
-// answers with NaN (the trigonometric and hyperbolic functions, ``asin``,
-// ``acos``, ``atan``, ``log2``, ``pow``), and ``cumprod``, whose MLX scan gives
-// NaN for an infinite first element.  They need a table each (LCD-1136,
-// LCD-1137).
+// The other special-value lanes of MLX's complex kernels: ``pow`` is answered by ComplexPow.h.
+// ``cumprod``, whose MLX scan gives NaN for an infinite first element, the trigonometric and
+// hyperbolic functions, ``asin``, ``acos``, ``atan`` and ``log2`` are still MLX's (LCD-1152).
 #pragma once
 
 #include <cstddef>

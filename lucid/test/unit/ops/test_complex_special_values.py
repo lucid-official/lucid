@@ -55,10 +55,9 @@ not the real chain rule between two conjugations.  ``sgn`` and ``angle`` write t
 quotients (``(g - sgn^2 * conj(g)) / (2 |z|)`` and ``g * z / |z|^2 * 1j``).
 
 Metal's complex ``sin`` / ``cos`` / ``tan`` / ``sinh`` / ``cosh`` / ``tanh`` differ from the reference at
-a non-finite input (LCD-1152, forward), and MLX's complex ``pow`` does for the exponents ``-3`` and
-``-1.5`` that the slopes of ``x ** -2`` and ``x ** -0.5`` take.  A gradient built from one of those
-is compared on the elements where that forward agrees (``_UnaryGradCase.metal_factor``); drop the
-field when the forward is fixed.
+a non-finite or signed-zero input (LCD-1152, forward).  A gradient built from one of those is compared
+on the elements where that forward agrees (``_UnaryGradCase.metal_factor``); drop the field when the
+forward is fixed.  Metal's complex ``pow`` answers as ``std::pow`` there (``ComplexPow.h``).
 
 ``exp2``, ``expm1``, ``log10``, ``log1p``, ``sinc`` and the gradients of the inverse hyperbolic
 functions follow the reference too (LCD-1167).  The elements left different are asserted with
@@ -218,6 +217,7 @@ class _Case:
 
 
 _CASES = [
+    _Case("pow", lambda lib, a, b, dev: a**b),
     _Case("mul", lambda lib, a, b, dev: a * b),
     _Case("div", lambda lib, a, b, dev: a / b),
     _Case("mul-real-scalar", lambda lib, a, b, dev: a * 2.5),
@@ -309,6 +309,21 @@ def test_complex_mean_is_the_quotient_of_the_sum_by_the_count(
             _numpy(_tensor(ref, one, name, device).mean()),
             name,
         )
+
+
+_POW_EXPONENTS = [-4, -3, -1.5, -1, -0.5, 0.5, 1.5, 2, 2.5, 3, 1 - 2j, complex(_INF, 0.0)]
+
+
+@pytest.mark.parity
+@pytest.mark.parametrize("exponent", _POW_EXPONENTS, ids=repr)
+@pytest.mark.parametrize(("device", "dtype"), _PLACEMENTS)
+def test_complex_scalar_power_matches_the_reference_at_every_special_value(
+    ref: ModuleType, exponent: complex, device: str, dtype: lucid.dtype
+) -> None:
+    name = str(dtype).removeprefix("lucid.")
+    got = _tensor(lucid, _VALUES, name, device) ** exponent
+    want = _tensor(ref, _VALUES, name, device) ** exponent
+    _assert_same(_numpy(got), _numpy(want), name)
 
 
 def _plain_outer(x: np.ndarray, y: np.ndarray, name: str) -> np.ndarray:
@@ -423,9 +438,7 @@ class _UnaryGradCase:
     name: str
     fn: Callable[[ModuleType, Any], Any]
     #: The forward the gradient is built from, for a case whose Metal forward is not the reference's
-    #: at a non-finite input: ``sin``'s slope is ``cos``, ``tanh``'s is ``1 - tanh^2`` (LCD-1152), and
-    #: the slopes of ``x ** -2`` and ``x ** -0.5`` are ``x ** -3`` and ``x ** -1.5``, which MLX's complex
-    #: ``pow`` gets wrong there.  On Metal the gradient is compared on the elements where this
+    #: at a non-finite input: ``sin``'s slope is ``cos``, ``tanh``'s is ``1 - tanh^2`` (LCD-1152).  On Metal the gradient is compared on the elements where this
     #: forward is the reference's, so the gradient formula is still checked everywhere it can be.
     metal_factor: Callable[[ModuleType, Any], Any] | None = None
     differs: _Difference | None = None
@@ -491,7 +504,7 @@ _UNARY_GRAD_CASES = [
     _UnaryGradCase("atanh", lambda lib, x: lib.atanh(x)),
     *(
         _UnaryGradCase(
-            f"pow{e}", _power(e), metal_factor={-2: _power(-3), -0.5: _power(-1.5)}.get(e)
+            f"pow{e}", _power(e)
         )
         for e in _POWER_ROWS
     ),
