@@ -62,24 +62,25 @@ def is_interp_kind(value: object) -> TypeIs[InterpKind]:
 # ── Callables ────────────────────────────────────────────────────────────────
 
 
-class RightHandSide[S: Tensor | tuple[Tensor, ...] = Tensor](Protocol):
+class RightHandSide[S: Tensor | tuple[Tensor, ...] = Tensor, T: Tensor | float = Tensor](Protocol):
     """The ``f`` in ``dy/dt = f(t, y)``.
 
     ``S`` is the form of the state: ``RightHandSide`` alone is a function of
     one tensor, ``RightHandSide[tuple[Tensor, Tensor]]`` one of a pair that is
-    integrated together, such as a sample and its log-density.
+    integrated together, such as a sample and its log-density.  ``T`` is
+    ``float`` for a function solved with ``options={"host_time": True}``.
 
     Typically a neural network, which is why the integration loops stay in
     Python: driving them from C++ would make the engine's ops layer call back
     up into Python and invert the layer DAG.
     """
 
-    def __call__(self, t: Tensor, y: S, /) -> S:
+    def __call__(self, t: T, y: S, /) -> S:
         """Return ``dy/dt`` at time ``t`` and state ``y``.
 
         Parameters
         ----------
-        t : Tensor
+        t : Tensor or float
             0-D time tensor, in the state's dtype and on its device.  The same
             dtype and device for the whole solve.
         y : Tensor or tuple of Tensor

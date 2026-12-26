@@ -2863,3 +2863,48 @@ class TestCanonicalMethod:
     def test_an_adaptive_method_takes_no_fixed_step(self, name: str) -> None:
         with pytest.raises(ValueError, match="cannot run with a fixed step"):
             diffeq.canonical_method(name, fixed_step=True)
+
+
+_EVERY_FAMILY = ["euler", "rk4", "dopri5", "fixed_adams", "explicit_adams", "sdirk2"]
+
+
+@pytest.mark.parametrize("method", _EVERY_FAMILY)
+@pytest.mark.parametrize("options", [{}, {"step_size": 0.1}])
+def test_host_time_hands_func_the_same_times_as_floats(
+    method: str, options: dict[str, object]
+) -> None:
+    if options and method == "dopri5":
+        options = {"max_step": 0.1}
+
+    def solve(host_time: bool) -> tuple[list[float], list[object]]:
+        times: list[float] = []
+
+        def field(t: lucid.Tensor | float, y: lucid.Tensor) -> lucid.Tensor:
+            assert isinstance(t, float) is host_time
+            times.append(float(t))
+            return -y * float(t)
+
+        start = lucid.ones(2, dtype=lucid.float64)
+        out = diffeq.odeint(
+            field,
+            start,
+            [0.0, 0.5, 1.0],
+            method=method,
+            options={**options, "host_time": host_time},
+        )
+        assert isinstance(out, lucid.Tensor)
+        return times, out.tolist()
+
+    assert solve(True) == solve(False)
+
+
+def test_host_time_is_refused_where_the_time_must_be_a_tensor() -> None:
+    start = lucid.ones(1)
+    on = {"host_time": True}
+    with pytest.raises(ValueError, match="host_time"):
+        diffeq.odeint(lambda t, y: -y, start, [0.0, 1.0], options=on, event_fn=lambda t, y: y - 0.5)
+    grid = lucid.tensor([0.0, 1.0], requires_grad=True)
+    with pytest.raises(ValueError, match="host_time"):
+        diffeq.odeint(lambda t, y: -y, start, grid, options=on)
+    with pytest.raises(TypeError, match="host_time"):
+        diffeq.odeint(lambda t, y: -y, start, [0.0, 1.0], options={"host_time": 1})

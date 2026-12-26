@@ -36,7 +36,7 @@ from lucid.models._utils._generative import (
     start_noise,
     trace_probe,
 )
-from lucid.models._utils._ode import odeint_endpoint, solver_grid
+from lucid.models._utils._ode import odeint_endpoint
 from lucid.models.generative.neural_ode._config import NeuralODEConfig
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -77,8 +77,9 @@ class _GatedBlock(nn.Module):
     def forward(self, t: Tensor, z: Tensor) -> Tensor:
         # t is 0-D, so each term broadcasts to (1, out) and then over the
         # batch — three elementwise ops in place of two matrix products.
-        gate = lucid.sigmoid(self.gate_weight * t + self.gate_bias)
-        return self.linear(z) * gate + self.shift_weight * t
+        # The solver's time is float32 or wider; the terms meet z in its dtype.
+        gate = lucid.sigmoid(self.gate_weight * t + self.gate_bias).to(z.dtype)
+        return self.linear(z) * gate + (self.shift_weight * t).to(z.dtype)
 
 
 @final
@@ -121,7 +122,7 @@ class _PlanarField(nn.Module):
     def forward(self, t: Tensor, z: Tensor) -> Tensor:
         pre: Tensor = z @ self.w.mT + self.b  # (B, M)
         act: Tensor = generative_activation(self._act_name, pre)
-        gate: Tensor = lucid.sigmoid(self.gate_weight * t + self.gate_bias)
+        gate: Tensor = lucid.sigmoid(self.gate_weight * t + self.gate_bias).to(z.dtype)
         return (act * gate) @ self.u / float(self.w.shape[0])
 
 
@@ -428,25 +429,9 @@ class NeuralODEModel(PretrainedModel):
         self, func: RightHandSide[S], state: S, t0: float, t1: float
     ) -> S:
         """Run one solve, adjoint or direct, and return the endpoint only."""
-        if self._use_adjoint and lucid.is_grad_enabled():
-            if self._adjoint_params is None:
-                self._adjoint_params = list(self.parameters())
-            method, grid = solver_grid(self._solver, t0, t1, self._solver_steps)
-            out = lucid.diffeq.odeint_adjoint(
-                func,
-                state,
-                grid,
-                rtol=self._rtol,
-                atol=self._atol,
-                method=method,
-                adjoint_params=self._adjoint_params,
-            )
-            self._nfe_forward = self.dynamics.nfe
-            if isinstance(state, Tensor):
-                assert isinstance(out, Tensor)
-                return out[-1]
-            assert isinstance(out, tuple) and len(out) == 2
-            return out[0][-1], out[1][-1]
+        adjoint = self._use_adjoint and lucid.is_grad_enabled()
+        if adjoint and self._adjoint_params is None:
+            self._adjoint_params = list(self.parameters())
         end = odeint_endpoint(
             func,
             state,
@@ -455,6 +440,7 @@ class NeuralODEModel(PretrainedModel):
             steps=self._solver_steps,
             rtol=self._rtol,
             atol=self._atol,
+            adjoint_params=self._adjoint_params if adjoint else None,
         )
         self._nfe_forward = self.dynamics.nfe
         return end

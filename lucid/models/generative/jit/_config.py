@@ -25,12 +25,14 @@ __all__ = ["JiTConfig"]
 
 
 def _sampling_solver(method: str) -> str:
-    """The :mod:`lucid.diffeq` name of a ``sampling_method``; ``"heun"`` is the release's name.
+    """The :mod:`lucid.diffeq` name of a ``sampling_method``; "heun" is the release's name.
 
     Raises ``ValueError`` for an unknown or an adaptive method: the sampler
     steps on a grid of its own.
     """
-    return HEUN2.name if method == "heun" else canonical_method(method, fixed_step=True)
+    if str(method).lower() == "heun":
+        return HEUN2.name
+    return canonical_method(method, fixed_step=True)
 
 
 @model_family_meta(

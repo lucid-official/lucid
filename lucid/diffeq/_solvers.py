@@ -290,7 +290,7 @@ def _pack_state(
         to hand results back unchanged.
     """
     if isinstance(y0, Tensor):
-        return (cast(RightHandSide, func), y0, cast(EventFunction | None, event_fn), None)
+        return cast(RightHandSide, func), y0, event_fn, None
 
     parts = _flatten.check_state(y0)
     shapes = _flatten.shapes_of(parts)
@@ -395,6 +395,28 @@ def _make_callbacks(y0: Tensor) -> tuple[ScalarFactory, StageCheck]:
         return result
 
     return scalar, check
+
+
+def _take_host_time(
+    options: dict[str, object] | None, scalar: ScalarFactory, needs_tensor: bool
+) -> tuple[dict[str, object] | None, ScalarFactory]:
+    """Read ``host_time``, the one key every method shares, off ``options``.
+
+    Returns the options without it and the factory of what ``func`` gets as the
+    time: ``scalar``, or ``float`` when the option is on.
+    """
+    if options is None or "host_time" not in options:
+        return options, scalar
+    rest = dict(options)
+    host_time = rest.pop("host_time")
+    if not isinstance(host_time, bool):
+        raise TypeError(f"option 'host_time' must be a bool, got {type(host_time).__name__}")
+    if host_time and needs_tensor:
+        raise ValueError(
+            "option 'host_time' hands func a float, which event_fn and a t that "
+            "requires gradient cannot use"
+        )
+    return rest or None, cast(ScalarFactory, float) if host_time else scalar
 
 
 def _warn_coarse_interpolant(tableau: ButcherTableau, what: str) -> None:
@@ -705,13 +727,15 @@ def odeint(
         all four of those plus ``max_order`` (default 12) and ``max_iters``
         (default 4, corrector sweeps, ignored by ``explicit_adams``).
 
-        A high ``max_order`` is not simply more accurate.  Explicit Adams
-        loses stability as the order climbs — at the default 12 its stable
-        step is small enough that ``explicit_adams`` diverges on problems
-        ``rk4`` handles comfortably — so lower it, or use one of the
-        corrected variants, whose stability holds up far better.  Order also
-        ramps from a Runge-Kutta start, which caps the accuracy the first
-        steps can contribute regardless of ``max_order``.
+        A high ``max_order`` is not simply more accurate: at the default 12
+        the stable step of ``explicit_adams`` is so small that it diverges on
+        problems ``rk4`` handles, so lower it or use a corrected variant.
+        Order also ramps from a Runge-Kutta start, which caps the accuracy of
+        the first steps.
+
+        Every method accepts ``host_time=True``: ``func`` gets the time as a
+        ``float`` and can branch on it without a device read (not with
+        ``event_fn`` or a ``t`` that requires gradient; **Lucid extension**).
 
         Implicit methods accept the fixed-step keys plus ``max_iters``
         (default 100), the ceiling on Newton iterations per stage solve.  A
@@ -804,10 +828,8 @@ def odeint(
 
     _warn_unreachable_tolerance(y0, rtol, atol, tableau, multistep)
     scalar, check = _make_callbacks(y0)
-    # A time grid that asks for a gradient stays in the graph: a fixed-step solve
-    # on it differentiates its own arithmetic, every other route attaches the
-    # exact solution's sensitivity to the times.
-    times = TimeGrid.of(t, grid)
+    times = TimeGrid.of(t, grid)  # None unless t asks for a gradient: see Notes
+    options, scalar = _take_host_time(options, scalar, bool(event_fn or times))
     probe = RhsProbe(func, scalar, check)
     problem = _Problem(func, y0, grid, tableau, scalar, check, rtol, atol, options)
     exact_steps = _differentiable_steps(times, event_fn, multistep, tableau, options)

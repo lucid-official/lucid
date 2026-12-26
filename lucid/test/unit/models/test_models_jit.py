@@ -425,6 +425,14 @@ def test_guidance_is_on_inside_the_interval_only() -> None:
     assert _calls(zero, labels=y, steps=4, guidance_scale=3.0) == [2, 2, 1, 1]
 
 
+@pytest.mark.parametrize("spelling", ["heun", "Heun", "heun2", "HEUN2"])
+def test_a_spelling_of_heun_is_heun(spelling: str) -> None:
+    want = _model().eval()
+    start = lucid.randn(1, 3, 8, 8)
+    drawn = want.generate(1, steps=3, noise=start, method="heun").samples
+    assert_close(want.generate(1, steps=3, noise=start, method=spelling).samples, drawn, atol=0.0)
+
+
 def test_any_fixed_step_method_ends_on_an_euler_step() -> None:
     """``t = 1`` is where the velocity is singular, so no method may evaluate there."""
     model, y = _model().eval(), lucid.tensor([3]).long()

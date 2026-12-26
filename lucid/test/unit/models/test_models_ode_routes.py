@@ -12,6 +12,7 @@ import pytest
 
 import lucid
 import lucid.diffeq
+from lucid.diffeq import RightHandSide
 from lucid.models import (
     FlowMatchingConfig,
     JiTConfig,
@@ -23,7 +24,7 @@ from lucid.models import (
     ScoreSDEForImageGeneration,
 )
 from lucid.models._utils._generative import trace_probe
-from lucid.models._utils._ode import odeint_grid
+from lucid.models._utils._ode import budget_endpoint, odeint_endpoint, odeint_grid
 from lucid.models.generative.diamond import DIAMONDConfig, DIAMONDModel
 from lucid.models.generative.flow_matching import FlowMatchingModel
 from lucid.models.generative.rectified_flow import RectifiedFlowModel
@@ -61,9 +62,31 @@ def test_the_last_method_never_reads_the_end_of_the_grid() -> None:
     assert seen == [1.0]
 
 
+def _by_grid(field: RightHandSide, start: lucid.Tensor) -> lucid.Tensor:
+    return odeint_grid(field, start, [index / 512 for index in range(513)], method="euler")
+
+
+def _by_span(field: RightHandSide, start: lucid.Tensor) -> lucid.Tensor:
+    return odeint_endpoint(field, start, (0.0, 1.0), solver="euler", steps=512)
+
+
+def _by_adjoint(field: RightHandSide, start: lucid.Tensor) -> lucid.Tensor:
+    unused = lucid.zeros(1, requires_grad=True)
+    return odeint_endpoint(
+        field, start, (0.0, 1.0), solver="euler", steps=512, adjoint_params=[unused]
+    )
+
+
+def _by_budget(field: RightHandSide, start: lucid.Tensor) -> lucid.Tensor:
+    return budget_endpoint(field, start, steps=512, solver="euler")
+
+
+@pytest.mark.parametrize("solve", [_by_grid, _by_span, _by_adjoint, _by_budget])
 @pytest.mark.parametrize("dtype", _HALF, ids=str)
-def test_half_precision_keeps_every_time_and_small_step(dtype: lucid.dtype) -> None:
-    """In the state's own bfloat16, 512 steps of 1/512 share 257 times and stall."""
+def test_half_precision_keeps_every_time_and_small_step(
+    solve: Callable[[RightHandSide, lucid.Tensor], lucid.Tensor], dtype: lucid.dtype
+) -> None:
+    """In the state's own bfloat16 a step of 1/512 is lost and the times repeat."""
     times: set[float] = set()
 
     def field(t: lucid.Tensor, y: lucid.Tensor) -> lucid.Tensor:
@@ -71,8 +94,7 @@ def test_half_precision_keeps_every_time_and_small_step(dtype: lucid.dtype) -> N
         times.add(float(t.item()))
         return -y
 
-    grid = [index / 512 for index in range(513)]
-    out = odeint_grid(field, lucid.ones(4, dtype=dtype), grid, method="euler")
+    out = solve(field, lucid.ones(4, dtype=dtype))
     assert out.dtype is dtype and len(times) == 512
     assert float(out[0].item()) == pytest.approx(math.exp(-1), rel=6e-3)
 

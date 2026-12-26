@@ -612,11 +612,12 @@ class JiTForImageGeneration(ImageGenerationModel):
             lucid.tensor(list(config.guidance_interval), dtype=lucid.float32, device="cpu")
         )
 
-        def velocity(t: Tensor, z: Tensor) -> Tensor:
-            time = float(t.item())
+        def velocity(time: float, z: Tensor) -> Tensor:
             inside = time < high and (low == 0.0 or time > low)
             return self._velocity(z, time, labels, scale if inside else 1.0)
 
         with lucid.no_grad():
-            samples = odeint_grid(velocity, noise, grid, method=solver, last_method=EULER.name)
+            samples = odeint_grid(
+                velocity, noise, grid, method=solver, last_method=EULER.name, host_time=True
+            )
         return GenerationOutput(samples=samples)

@@ -5,6 +5,7 @@ grid, the dtype the state is carried in and the endpoint are decided here.
 """
 
 from collections.abc import Callable, Sequence
+from functools import reduce
 
 import lucid
 import lucid.diffeq
@@ -67,6 +68,38 @@ def solver_grid(
     return name, [*interior, t1]  # t1 itself: the sum above can round off it
 
 
+def _carry(func: Callable[..., State], state: State) -> tuple[Callable[..., State], State]:
+    """``func`` and ``state`` with the state in float32 or wider.
+
+    A half-precision state is not integrated in its own dtype: bfloat16 has
+    eight bits, so near 1 a step of 1/512 is lost whole and the times of the
+    grid repeat.  ``func`` still receives each part in the dtype it came in.
+    """
+    parts = (state,) if isinstance(state, Tensor) else state
+    dtypes = [part.dtype for part in parts]
+    work = _float32_or_wider(reduce(lucid.promote_types, dtypes))
+
+    def field(t: object, y: State) -> State:
+        if isinstance(y, Tensor):
+            out = func(t, y.to(dtypes[0]))
+        else:
+            out = func(t, tuple(part.to(dtype) for part, dtype in zip(y, dtypes, strict=True)))
+        return out.to(work) if isinstance(out, Tensor) else tuple(part.to(work) for part in out)
+
+    if isinstance(state, Tensor):
+        return field, state.to(work)
+    return field, tuple(part.to(work) for part in state)
+
+
+def _restore[S: (Tensor, tuple[Tensor, Tensor])](end: object, like: S) -> S:
+    """The endpoint of a carried solve in the dtypes of the state it began with."""
+    if isinstance(like, Tensor):
+        assert isinstance(end, Tensor)
+        return end.to(like.dtype)
+    assert isinstance(end, tuple) and len(end) == 2
+    return end[0].to(like[0].dtype), end[1].to(like[1].dtype)
+
+
 def odeint_endpoint[S: (Tensor, tuple[Tensor, Tensor])](
     func: RightHandSide[S],
     state: S,
@@ -76,38 +109,62 @@ def odeint_endpoint[S: (Tensor, tuple[Tensor, Tensor])](
     steps: int | None = None,
     rtol: float = 1e-7,
     atol: float = 1e-9,
+    adjoint_params: Sequence[Tensor] | None = None,
 ) -> S:
-    """Integrate ``func`` across ``span`` as :func:`solver_grid` lays it out, endpoint only."""
-    method, grid = solver_grid(solver, span[0], span[1], steps)
-    res = lucid.diffeq.odeint(
-        func, state, grid, rtol=rtol, atol=atol, method=method, return_trajectory=False
-    )
-    if isinstance(state, Tensor):
-        assert isinstance(res, Tensor)
-        return res
-    assert isinstance(res, tuple) and len(res) == 2 and isinstance(res[1], Tensor)
-    return res[0], res[1]
-
-
-def odeint_grid[S: (Tensor, tuple[Tensor, Tensor])](
-    func: RightHandSide[S],
-    state: S,
-    grid: Sequence[float],
-    *,
-    method: str,
-    last_method: str | None = None,
-) -> S:
-    """Step ``func`` once per interval of ``grid``, endpoint only.
-
-    The state and the time are carried in float32 or wider: a bfloat16 time has
-    eight bits, so a grid of a few hundred steps would repeat its values.
-    ``func`` still receives each part of the state in the dtype it came in, and
-    the endpoint is returned in it.
+    """Integrate ``func`` across ``span`` as :func:`solver_grid` lays it out, endpoint only.
 
     Parameters
     ----------
     func : callable
         The field ``f(t, state)``; ``t`` is a 0-D float32 or wider tensor.
+    state : Tensor or tuple[Tensor, Tensor]
+        The state at ``span[0]``.
+    span : tuple[float, float]
+        The end points of the solve, in either order.
+    solver, steps : str, int or None
+        Read by :func:`solver_grid`.
+    rtol, atol : float
+        Tolerances of an adaptive method.
+    adjoint_params : sequence of Tensor, optional
+        Run the backward pass as the adjoint solve of
+        :func:`lucid.diffeq.odeint_adjoint` over these.
+
+    Returns
+    -------
+    Tensor or tuple[Tensor, Tensor]
+        The state at ``span[1]``.
+    """
+    method, grid = solver_grid(solver, span[0], span[1], steps)
+    field, start = _carry(func, state)
+    if adjoint_params is None:
+        end: object = lucid.diffeq.odeint(
+            field, start, grid, rtol=rtol, atol=atol, method=method, return_trajectory=False
+        )
+        return _restore(end, state)
+    path = lucid.diffeq.odeint_adjoint(
+        field, start, grid, rtol=rtol, atol=atol, method=method, adjoint_params=list(adjoint_params)
+    )
+    return _restore(
+        path[-1] if isinstance(path, Tensor) else tuple(part[-1] for part in path), state
+    )
+
+
+def odeint_grid[S: (Tensor, tuple[Tensor, Tensor])](
+    func: RightHandSide[S] | RightHandSide[S, float],
+    state: S,
+    grid: Sequence[float],
+    *,
+    method: str,
+    last_method: str | None = None,
+    host_time: bool = False,
+) -> S:
+    """Step ``func`` once per interval of ``grid``, endpoint only.
+
+    Parameters
+    ----------
+    func : callable
+        The field ``f(t, state)``; ``t`` is a 0-D float32 or wider tensor, or
+        a ``float`` with ``host_time``.
     state : Tensor or tuple[Tensor, Tensor]
         The state at ``grid[0]``.
     grid : sequence of float
@@ -117,56 +174,32 @@ def odeint_grid[S: (Tensor, tuple[Tensor, Tensor])](
     last_method : str, optional
         Method of the last interval alone, for a field that has no value at
         ``grid[-1]``: Euler evaluates it at the start of the step only.
+    host_time : bool, default=False
+        Hand ``func`` the time as a ``float``, for a field that branches on
+        it: reading it off a Metal tensor would sync once per evaluation.
 
     Returns
     -------
     Tensor or tuple[Tensor, Tensor]
         The state at ``grid[-1]``.
     """
-    if isinstance(state, Tensor):
-        dtype = state.dtype
-        work = _float32_or_wider(dtype)
-
-        def field(t: Tensor, y: Tensor) -> Tensor:
-            return func(t, y.to(dtype)).to(work)
-
-        out = _fixed_steps(field, state.to(work), grid, method, last_method)
-        assert isinstance(out, Tensor)
-        return out.to(dtype)
-    first, second = state[0].dtype, state[1].dtype
-    work = _float32_or_wider(lucid.promote_types(first, second))
-
-    def pair_field(t: Tensor, y: tuple[Tensor, Tensor]) -> tuple[Tensor, Tensor]:
-        a, b = func(t, (y[0].to(first), y[1].to(second)))
-        return a.to(work), b.to(work)
-
-    pair = (state[0].to(work), state[1].to(work))
-    out = _fixed_steps(pair_field, pair, grid, method, last_method)
-    assert isinstance(out, tuple) and len(out) == 2
-    return out[0].to(first), out[1].to(second)
-
-
-def _fixed_steps(
-    field: Callable[..., object],
-    state: State,
-    grid: Sequence[float],
-    method: str,
-    last_method: str | None,
-) -> State:
-    """:func:`odeint_grid` without its dtype handling."""
     legs = [(canonical_method(method, fixed_step=True), list(grid))]
     if last_method is not None:
         last = canonical_method(last_method, fixed_step=True)
         legs = [(legs[0][0], list(grid[:-1])), (last, list(grid[-2:]))]
+    field, carried = _carry(func, state)
+    options: dict[str, object] | None = {"host_time": True} if host_time else None
     for name, times in legs:
         if len(times) < 2:  # the last interval is the only one
             continue
-        out = lucid.diffeq.odeint(field, state, times, method=name, return_trajectory=False)
+        out = lucid.diffeq.odeint(
+            field, carried, times, method=name, options=options, return_trajectory=False
+        )
         if isinstance(out, tuple):
-            state = tuple(part for part in out if isinstance(part, Tensor))
+            carried = tuple(part for part in out if isinstance(part, Tensor))
         else:
-            state = out
-    return state
+            carried = out
+    return _restore(carried, state)
 
 
 def budget_endpoint(
@@ -177,7 +210,7 @@ def budget_endpoint(
     Parameters
     ----------
     velocity : callable
-        The field ``v(t, x)``, given ``t`` in ``x``'s dtype.
+        The field ``v(t, x)``, given ``t`` in float32 or wider.
     x : Tensor
         The state at the start of the flow.
     steps : int
@@ -202,7 +235,7 @@ def budget_endpoint(
     span = 1.0 - clock_start
 
     def on_the_clock(s: Tensor, y: Tensor) -> Tensor:
-        return velocity((s * span + clock_start).to(x.dtype), y)
+        return velocity(s * span + clock_start, y)
 
     return odeint_grid(on_the_clock, x, grid, method=method)
 
