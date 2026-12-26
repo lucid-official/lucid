@@ -17,6 +17,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `scaled_dot_product_attention` in float16 and bfloat16 computes its scores and softmax in float32 on every route (plain, dropout, `need_weights`, `create_graph=True`, compiled). On Metal, bfloat16 gradients were off by up to 14 %, and float16 returned NaN once a score passed 65504 (LCD-1257).
+
 - `from_pretrained` loads the backbone's weights when a task checkpoint goes into its backbone or a backbone checkpoint into a task model. With `strict=False` it used to load nothing and say nothing (LCD-1247).
 
 - `eos_token_id` takes a list, tuple, set or 1-D integer tensor in `generate` and in the text configs, and a row stops at any of them. A list used to be ignored, so generation never stopped (LCD-1250).
@@ -828,12 +830,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Per-class suppression of detections keeps classes apart when a box has negative coordinates; before, such a box could remove one of another class. (LCD-1219)
 
-- compute half attention on Metal in float32 (LCD-1257)
-
-- score every half attention route in float32 (LCD-1257)
-
-- leave 192-wide short half attention to float32 (LCD-1257)
-
 ### Added
 
 - `F.conv_transpose1d`, `F.conv_transpose2d` and `F.conv_transpose3d` take int64 operands on CPU and Metal, wrapping at 64 bits. int8, int16 and int32 still raise `NotImplementedError` (LCD-1059).
@@ -1004,6 +1000,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `nextafter` works on float16 and bfloat16, on CPU and Metal, bit for bit with the reference (LCD-1104).
 
 ### Performance
+
+- half-precision attention training now takes float32's time and transient memory for the backward (sequence length 4096, head width 64: 843 to 1686 MB) (LCD-1257).
 
 - `kl_divergence` of Beta, Dirichlet (up to 64 components) and Gamma on Metal, in float32, runs one native kernel per call that evaluates only each element's own form; forward + backward of 1e5 elements is 0.4-0.8x the time of the closed form used before the accuracy fixes (it was 2.2-3.9x). `lucid.compile`, `create_graph` backwards and more than 64 components keep the plain-op form (LCD-1050).
 
