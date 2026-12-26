@@ -1,0 +1,1751 @@
+{
+  "slug": "lucid.peft.tuners.paca",
+  "name": "paca",
+  "path": "lucid.peft.tuners.paca",
+  "kind": "module",
+  "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/peft/tuners/paca/__init__.py#L1",
+  "members": [
+    {
+      "name": "PacaConfig",
+      "path": "lucid.peft.tuners.paca._config.PacaConfig",
+      "kind": "class",
+      "class_kind": "dataclass",
+      "bases": [
+        "_TargetedConfig"
+      ],
+      "labels": [],
+      "signature": "PacaConfig(task_type: TaskType | str | None = None, peft_type: PeftType | str | None = None, auto_mapping: dict[str, str] | None = None, peft_version: str | None = None, base_model_name_or_path: str | None = None, revision: str | None = None, inference_mode: bool = False, r: int = 8, paca_alpha: int = 8, target_modules: str | list[str] | set[str] | None = None, exclude_modules: str | list[str] | set[str] | None = None, layers_to_transform: int | list[int] | None = None, layers_pattern: str | list[str] | None = None, random_seed: int | None = None, paca_indices_pattern: dict[str, list[int]] = dict(), init_weights: bool = True, modules_to_save: list[str] | None = None)",
+      "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/peft/tuners/paca/_config.py#L53",
+      "subcategory": "config",
+      "methods": [
+        {
+          "name": "to_dict",
+          "path": "lucid.peft._config.PeftConfig.to_dict",
+          "kind": "function",
+          "labels": [],
+          "signature": "to_dict()",
+          "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/peft/_config.py#L560",
+          "subcategory": "config",
+          "summary": "Return the config as the JSON-ready dict `adapter_config.json` holds.",
+          "extended": "Enums become their strings and sets of module names sorted lists,\nso the result goes straight to `json.dumps` and back through\n`from_dict`.  A field the reference's config of this method lacks\n(`IA3Config.layers_to_transform`) is written only when it is set,\nso a file that does not use it is one the reference reads too.",
+          "parameters": [],
+          "returns": {
+            "annotation": "dict of str to object",
+            "description": "One entry per field, keyed by the reference's field names."
+          },
+          "raises": [],
+          "examples": [
+            ">>> from lucid.peft import LoraConfig\n>>> d = LoraConfig(target_modules=[\"v\", \"q\"], task_type=\"CAUSAL_LM\").to_dict()\n>>> d[\"target_modules\"], d[\"task_type\"], d[\"peft_type\"]\n(['q', 'v'], 'CAUSAL_LM', 'LORA')"
+          ],
+          "notes": [],
+          "attributes": [],
+          "warns": [],
+          "see_also": [],
+          "inherited_from": "PeftConfig"
+        },
+        {
+          "name": "from_dict",
+          "path": "lucid.peft._config.PeftConfig.from_dict",
+          "kind": "function",
+          "labels": [
+            "classmethod"
+          ],
+          "signature": "from_dict(config_dict: Mapping[str, object])",
+          "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/peft/_config.py#L609",
+          "subcategory": "config",
+          "summary": "Build a config from a dict such as a parsed `adapter_config.json`.",
+          "extended": "The constructor cannot do this: a file from the reference carries\nkeys v1 has no field for.  Such a key is accepted only at a value\nthat turns its feature off — null, false or empty\n(`\"loftq_config\": {}`, `\"megatron_config\": null`) — and dropped (with\na warning if v1 does not know the key); at any other value it\nraises, as it would change what the adapter computes.  The\n`peft_version` provenance key is kept as the field it is.\n\nThe dict's `peft_type` picks the class, whichever class this is called\non, as the reference's `from_peft_type` does: `LoraConfig.from_dict` of\nan OFT dict is an `OFTConfig`.  A dict that names no method is read as\nthe calling class (as LoRA on `PeftConfig`).",
+          "parameters": [
+            {
+              "name": "config_dict",
+              "annotation": "Mapping of str to object",
+              "description": "The config's fields, by the reference's names.",
+              "default": null
+            }
+          ],
+          "returns": {
+            "annotation": "PeftConfig",
+            "description": "The validated config, of the class the dict's method names."
+          },
+          "raises": [
+            {
+              "annotation": "KeyError",
+              "description": "`peft_type` names no method of this library."
+            },
+            {
+              "annotation": "NotImplementedError",
+              "description": "The dict turns on a feature v1 lacks."
+            }
+          ],
+          "examples": [
+            ">>> from lucid.peft import LoraConfig\n>>> config = LoraConfig.from_dict(\n...     {\"peft_type\": \"LORA\", \"r\": 4, \"target_modules\": [\"c_attn\"],\n...      \"use_dora\": False, \"loftq_config\": {}, \"peft_version\": \"0.17.0\"})\n>>> config.r, config.target_modules\n(4, {'c_attn'})\n>>> type(LoraConfig.from_dict({\"peft_type\": \"OFT\", \"target_modules\": [\"q\"]})).__name__\n'OFTConfig'"
+          ],
+          "notes": [],
+          "attributes": [],
+          "warns": [],
+          "see_also": [],
+          "inherited_from": "PeftConfig"
+        },
+        {
+          "name": "save_pretrained",
+          "path": "lucid.peft._config.PeftConfig.save_pretrained",
+          "kind": "function",
+          "labels": [],
+          "signature": "save_pretrained(save_directory: str | os.PathLike[str], kwargs: object = {})",
+          "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/peft/_config.py#L684",
+          "subcategory": "config",
+          "summary": "Write `adapter_config.json` into `save_directory`.",
+          "extended": "The file is the reference's: `to_dict` with its keys sorted,\nindented by two spaces.  The directory is created if missing.",
+          "parameters": [
+            {
+              "name": "save_directory",
+              "annotation": "str or os.PathLike",
+              "description": "Directory to write into.",
+              "default": null
+            },
+            {
+              "name": "**kwargs",
+              "annotation": "object",
+              "description": "`auto_mapping_dict` replaces the `auto_mapping` the file records.\nThe reference forwards any other keyword to its hub upload; there\nis no hub here, so another key raises.",
+              "default": "{}"
+            }
+          ],
+          "returns": {
+            "annotation": "None",
+            "description": ""
+          },
+          "raises": [
+            {
+              "annotation": "NotADirectoryError",
+              "description": "`save_directory` names an existing file."
+            },
+            {
+              "annotation": "NotImplementedError",
+              "description": "`kwargs` holds a key other than `auto_mapping_dict`."
+            }
+          ],
+          "examples": [
+            ">>> import tempfile\n>>> from lucid.peft import LoraConfig\n>>> with tempfile.TemporaryDirectory() as d:\n...     LoraConfig(r=2, target_modules=[\"fc\"]).save_pretrained(d)\n...     LoraConfig.from_pretrained(d).r\n2"
+          ],
+          "notes": [],
+          "attributes": [],
+          "warns": [],
+          "see_also": [],
+          "inherited_from": "PeftConfig"
+        },
+        {
+          "name": "from_json_file",
+          "path": "lucid.peft._config.PeftConfig.from_json_file",
+          "kind": "function",
+          "labels": [
+            "classmethod"
+          ],
+          "signature": "from_json_file(path_json_file: str | os.PathLike[str], kwargs: object = {})",
+          "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/peft/_config.py#L726",
+          "subcategory": "config",
+          "summary": "Read a config file into the dict it holds, unchanged but for `runtime_config`.",
+          "extended": "What `from_pretrained` reads before it chooses a config class: the\nfile's content as a dict, as the reference's `from_json_file` returns\nit.  `from_dict` turns it into a config.",
+          "parameters": [
+            {
+              "name": "path_json_file",
+              "annotation": "str or os.PathLike",
+              "description": "The path of a JSON file such as `adapter_config.json`.",
+              "default": null
+            },
+            {
+              "name": "**kwargs",
+              "annotation": "object",
+              "description": "Accepted for the reference's signature; it passes none to the\nreader, and any key given here raises.",
+              "default": "{}"
+            }
+          ],
+          "returns": {
+            "annotation": "dict of str to object",
+            "description": "The file's object, without a `runtime_config` key: the\nreference warns that such a key is ignored, since a runtime\nconfiguration is valid at runtime only."
+          },
+          "raises": [
+            {
+              "annotation": "FileNotFoundError",
+              "description": "There is no file at `path_json_file`."
+            },
+            {
+              "annotation": "ValueError",
+              "description": "The file does not hold a JSON object."
+            },
+            {
+              "annotation": "NotImplementedError",
+              "description": "`kwargs` is not empty."
+            }
+          ],
+          "examples": [
+            ">>> import os, tempfile\n>>> from lucid.peft import LoraConfig, PeftConfig\n>>> with tempfile.TemporaryDirectory() as d:\n...     LoraConfig(r=2, target_modules=[\"fc\"]).save_pretrained(d)\n...     raw = PeftConfig.from_json_file(os.path.join(d, \"adapter_config.json\"))\n>>> raw[\"peft_type\"], raw[\"r\"]\n('LORA', 2)"
+          ],
+          "notes": [],
+          "attributes": [],
+          "warns": [],
+          "see_also": [],
+          "inherited_from": "PeftConfig"
+        },
+        {
+          "name": "from_pretrained",
+          "path": "lucid.peft._config.PeftConfig.from_pretrained",
+          "kind": "function",
+          "labels": [
+            "classmethod"
+          ],
+          "signature": "from_pretrained(pretrained_model_name_or_path: str | os.PathLike[str], subfolder: str | None = None, kwargs: object = {})",
+          "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/peft/_config.py#L781",
+          "subcategory": "config",
+          "summary": "Read `adapter_config.json` from a local adapter directory.",
+          "extended": "The file's `peft_type` picks the config class, whichever class this is called\non (`PeftConfig.from_pretrained` of a LoRA adapter is a `LoraConfig`, and\n`LoraConfig.from_pretrained` of an OFT adapter an `OFTConfig`), as the\nreference's does.  The file's keys go through that class's `check_kwargs`\nfirst, before any is dropped for being unknown, and then through `from_dict`.\nThe reference calls the `check_kwargs` of the class this is called on, which is\nthe file's class on the paths that load a model; here it is the file's class on\nevery path, so an OFT file is checked when read through `PeftConfig` too.",
+          "parameters": [
+            {
+              "name": "pretrained_model_name_or_path",
+              "annotation": "str or os.PathLike",
+              "description": "A directory holding `adapter_config.json` — one written by\n`save_pretrained` or by the reference library.  Hub ids\nare not resolved; download the adapter first.",
+              "default": null
+            },
+            {
+              "name": "subfolder",
+              "annotation": "str",
+              "description": "A directory under `pretrained_model_name_or_path` that holds\nthe file, e.g. the sub-directory `save_pretrained` gives each\nadapter but the one named `\"default\"`.",
+              "default": "None"
+            },
+            {
+              "name": "**kwargs",
+              "annotation": "object",
+              "description": "The reference forwards these to its hub download (`revision`,\n`token`, `cache_dir` …).  Adapters are read from a local\ndirectory, so any key given here raises.",
+              "default": "{}"
+            }
+          ],
+          "returns": {
+            "annotation": "PeftConfig",
+            "description": "The config, read through `from_dict`, of the class the file's `peft_type` names."
+          },
+          "raises": [
+            {
+              "annotation": "FileNotFoundError",
+              "description": "The directory has no `adapter_config.json`."
+            },
+            {
+              "annotation": "ValueError",
+              "description": "The file does not hold a JSON object, or its class's `check_kwargs` refuses it\n(an OFT file of the reference's before 0.14.0)."
+            },
+            {
+              "annotation": "KeyError",
+              "description": "The file's `peft_type` names no method of this library."
+            },
+            {
+              "annotation": "NotImplementedError",
+              "description": "`kwargs` is not empty, or the file turns on a feature this library lacks."
+            }
+          ],
+          "examples": [
+            ">>> import tempfile\n>>> from lucid.peft import LoraConfig\n>>> with tempfile.TemporaryDirectory() as d:\n...     LoraConfig(r=16, lora_alpha=32, target_modules=\"all-linear\").save_pretrained(d)\n...     loaded = LoraConfig.from_pretrained(d)\n>>> loaded.r, loaded.lora_alpha, loaded.target_modules\n(16, 32, 'all-linear')"
+          ],
+          "notes": [],
+          "attributes": [],
+          "warns": [
+            {
+              "annotation": "UserWarning",
+              "description": "The file's class's `check_kwargs` warns (an OFT file of the reference's before\n0.18.0 that records its `peft_version`), or the file has a key this library has no\nfield for."
+            }
+          ],
+          "see_also": [],
+          "inherited_from": "PeftConfig"
+        },
+        {
+          "name": "from_peft_type",
+          "path": "lucid.peft._config.PeftConfig.from_peft_type",
+          "kind": "function",
+          "labels": [
+            "classmethod"
+          ],
+          "signature": "from_peft_type(kwargs: object = {})",
+          "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/peft/_config.py#L862",
+          "subcategory": "config",
+          "summary": "Build a config from its fields given as keyword arguments, the class chosen by `peft_type`.",
+          "extended": "The reference's way to turn the keys of a config file into a config: the\n`peft_type` argument names the method and so the class, whichever class this is\ncalled on.  Without one, the calling class is built.  The fields are read as\n`from_dict` reads them, so a key this library has no field for is accepted\nat a value that turns its feature off (dropped, with a warning when the key is\nunknown), where the reference drops it at any value.",
+          "parameters": [
+            {
+              "name": "**kwargs",
+              "annotation": "object",
+              "description": "The config's fields, by name; `peft_type` is a `PeftType` or its string.",
+              "default": "{}"
+            }
+          ],
+          "returns": {
+            "annotation": "PeftConfig",
+            "description": "The validated config, of the class `peft_type` names."
+          },
+          "raises": [
+            {
+              "annotation": "KeyError",
+              "description": "`peft_type` names no method of this library."
+            },
+            {
+              "annotation": "TypeError",
+              "description": "No `peft_type` is given and this is `PeftConfig` itself, which builds no config of its own."
+            },
+            {
+              "annotation": "NotImplementedError",
+              "description": "A key turns on a feature this library does not implement."
+            }
+          ],
+          "examples": [
+            ">>> from lucid.peft import LoraConfig, PeftConfig\n>>> config = PeftConfig.from_peft_type(peft_type=\"LORA\", r=4, target_modules=[\"q\"])\n>>> type(config).__name__, config.r\n('LoraConfig', 4)\n>>> LoraConfig.from_peft_type(r=2, target_modules=[\"q\"]).r\n2"
+          ],
+          "notes": [],
+          "attributes": [],
+          "warns": [],
+          "see_also": [],
+          "inherited_from": "PeftConfig"
+        },
+        {
+          "name": "check_kwargs",
+          "path": "lucid.peft._config.PeftConfig.check_kwargs",
+          "kind": "function",
+          "labels": [
+            "classmethod"
+          ],
+          "signature": "check_kwargs(kwargs: object = {})",
+          "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/peft/_config.py#L910",
+          "subcategory": "config",
+          "summary": "Check the fields about to build a config; the reference's hook for a class to refuse a file it cannot read.",
+          "extended": "`from_pretrained` calls it on the keys of an adapter file, on the class the file\nnames and before any key is dropped for being unknown, as the reference does.\nA config class overrides it to refuse or warn about a file written for an older\nrelease of its method (`OFTConfig.check_kwargs`); the base accepts everything.\n`from_dict` and `from_peft_type` do not call it.",
+          "parameters": [
+            {
+              "name": "**kwargs",
+              "annotation": "object",
+              "description": "The config's fields, by name.",
+              "default": "{}"
+            }
+          ],
+          "returns": {
+            "annotation": "dict of str to object",
+            "description": "The fields to build the config with: `kwargs` itself."
+          },
+          "raises": [],
+          "examples": [
+            ">>> from lucid.peft import LoraConfig\n>>> LoraConfig.check_kwargs(r=4, peft_type=\"LORA\")\n{'r': 4, 'peft_type': 'LORA'}"
+          ],
+          "notes": [],
+          "attributes": [],
+          "warns": [],
+          "see_also": [],
+          "inherited_from": "PeftConfig"
+        },
+        {
+          "name": "is_prompt_learning",
+          "path": "lucid.peft._config.PeftConfig.is_prompt_learning",
+          "kind": "function",
+          "labels": [
+            "property"
+          ],
+          "signature": "is_prompt_learning: bool",
+          "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/peft/_config.py#L939",
+          "summary": "Whether this config is a prompt-learning method (`PromptLearningConfig`).",
+          "extended": null,
+          "parameters": [],
+          "returns": {
+            "annotation": "bool",
+            "description": ""
+          },
+          "raises": [],
+          "examples": [],
+          "notes": [],
+          "attributes": [],
+          "warns": [],
+          "see_also": [],
+          "inherited_from": "PeftConfig"
+        },
+        {
+          "name": "is_adaption_prompt",
+          "path": "lucid.peft._config.PeftConfig.is_adaption_prompt",
+          "kind": "function",
+          "labels": [
+            "property"
+          ],
+          "signature": "is_adaption_prompt: bool",
+          "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/peft/_config.py#L944",
+          "summary": "Whether this config is the adaption prompt (`AdaptionPromptConfig`).",
+          "extended": null,
+          "parameters": [],
+          "returns": {
+            "annotation": "bool",
+            "description": ""
+          },
+          "raises": [],
+          "examples": [],
+          "notes": [],
+          "attributes": [],
+          "warns": [],
+          "see_also": [],
+          "inherited_from": "PeftConfig"
+        }
+      ],
+      "summary": "How `lucid.peft.get_peft_model` adapts a model with PaCA.",
+      "extended": "PaCA (Woo et al., 2025, [arXiv:2503.01905](https://arxiv.org/abs/2503.01905) — Partial Connection Adaptation) trains the change\nof `r` input columns of each targeted `nn.Linear` weight, with no low-rank matrices,\n\n$$\ns = \\mathrm{paca\\_alpha} / r ,\n$$\n\nwhere $c_k$ are the chosen columns and $\\Delta$ is zero elsewhere.\n$\\delta$ starts at zero.  The columns are drawn at random, or given in\n`paca_indices_pattern`; the adapter file holds them beside $\\delta$.\n\n`adapter_config.json` is the reference adapter library's, field for field and in its order.",
+      "parameters": [
+        {
+          "name": "task_type",
+          "annotation": "TaskType | str | None",
+          "description": "The fields every `lucid.peft.PeftConfig` has.",
+          "default": "None"
+        },
+        {
+          "name": "peft_type",
+          "annotation": "TaskType | str | None",
+          "description": "The fields every `lucid.peft.PeftConfig` has.",
+          "default": "None"
+        },
+        {
+          "name": "auto_mapping",
+          "annotation": "TaskType | str | None",
+          "description": "The fields every `lucid.peft.PeftConfig` has.",
+          "default": "None"
+        },
+        {
+          "name": "peft_version",
+          "annotation": "TaskType | str | None",
+          "description": "The fields every `lucid.peft.PeftConfig` has.",
+          "default": "None"
+        },
+        {
+          "name": "base_model_name_or_path",
+          "annotation": "TaskType | str | None",
+          "description": "The fields every `lucid.peft.PeftConfig` has.",
+          "default": "None"
+        },
+        {
+          "name": "revision",
+          "annotation": "TaskType | str | None",
+          "description": "The fields every `lucid.peft.PeftConfig` has.",
+          "default": "None"
+        },
+        {
+          "name": "inference_mode",
+          "annotation": "TaskType | str | None",
+          "description": "The fields every `lucid.peft.PeftConfig` has.",
+          "default": "None"
+        },
+        {
+          "name": "r",
+          "annotation": "int",
+          "description": "Columns trained in each layer; at most the layer's `in_features`.",
+          "default": "8"
+        },
+        {
+          "name": "paca_alpha",
+          "annotation": "int",
+          "description": "The update is scaled by `paca_alpha / r`.",
+          "default": "8"
+        },
+        {
+          "name": "target_modules",
+          "annotation": "str or list of str",
+          "description": "The `nn.Linear` modules to adapt, matched as `LoraConfig.target_modules`\nis.  `None` takes the LoRA default for the base model's `model_type`.",
+          "default": "None"
+        },
+        {
+          "name": "exclude_modules",
+          "annotation": "str or list of str",
+          "description": "Modules never adapted, matched like `target_modules`.",
+          "default": "None"
+        },
+        {
+          "name": "layers_to_transform",
+          "annotation": "int or list of int",
+          "description": "As in `lucid.peft.LoraConfig`.",
+          "default": "None"
+        },
+        {
+          "name": "layers_pattern",
+          "annotation": "str or list of str",
+          "description": "As in `lucid.peft.LoraConfig`.",
+          "default": "None"
+        },
+        {
+          "name": "random_seed",
+          "annotation": "int",
+          "description": "Seed of the column choice; each layer draws its own columns from it and its name, as the\nreference does.  `None` uses the global generator.",
+          "default": "None"
+        },
+        {
+          "name": "paca_indices_pattern",
+          "annotation": "dict of str to list of int",
+          "description": "Module names (or patterns) mapped to the columns to train there instead of `r` random\nones.  The scale stays `paca_alpha / r` however many columns a layer is given.",
+          "default": "dict()"
+        },
+        {
+          "name": "init_weights",
+          "annotation": "bool",
+          "description": "`True`: zeros.  `False`: a normal sample with standard deviation 0.1 (for tests).",
+          "default": "True"
+        },
+        {
+          "name": "modules_to_save",
+          "annotation": "list of str",
+          "description": "Modules trained in full beside the adapter (a classifier head).",
+          "default": "None"
+        }
+      ],
+      "returns": null,
+      "raises": [
+        {
+          "annotation": "TypeError",
+          "description": "A field is not of its type."
+        },
+        {
+          "annotation": "ValueError",
+          "description": "`r` is not positive, an entry of `paca_indices_pattern` is empty, repeats a column\nor holds a negative one, or `layers_pattern` comes without `layers_to_transform`."
+        }
+      ],
+      "examples": [
+        ">>> from lucid.peft import PacaConfig\n>>> config = PacaConfig(r=4, random_seed=1, target_modules=[\"q_proj\", \"v_proj\"])\n>>> config.peft_type, config.paca_alpha\n(<PeftType.PACA: 'PACA'>, 8)\n>>> PacaConfig.from_dict(config.to_dict()) == config\nTrue"
+      ],
+      "notes": [],
+      "attributes": [],
+      "warns": [],
+      "see_also": []
+    },
+    {
+      "name": "Linear",
+      "path": "lucid.peft.tuners.paca._layer.Linear",
+      "kind": "class",
+      "class_kind": "regular",
+      "bases": [
+        "PacaLayer"
+      ],
+      "labels": [],
+      "signature": "Linear(base_layer: nn.Module, adapter_name: str, config: C)",
+      "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/peft/tuners/paca/_layer.py#L163",
+      "subcategory": "layer",
+      "methods": [],
+      "summary": "An `nn.Linear` with a PaCA update: $y = (W + s\\,\\Delta)\\,x + b$.",
+      "extended": null,
+      "parameters": [
+        {
+          "name": "base_layer",
+          "annotation": "nn.Linear",
+          "description": "The layer to adapt; the other parameters are those of `PacaLayer`.",
+          "default": null
+        },
+        {
+          "name": "adapter_name",
+          "annotation": "str",
+          "description": "The first adapter's name.",
+          "default": null,
+          "inherited_from": "PacaLayer"
+        },
+        {
+          "name": "config",
+          "annotation": "PacaConfig",
+          "description": "Its `r`, `paca_alpha`, `random_seed` and `paca_indices_pattern` shape the adapter.",
+          "default": null,
+          "inherited_from": "PacaLayer"
+        }
+      ],
+      "returns": null,
+      "raises": [],
+      "examples": [
+        ">>> import lucid\n>>> import lucid.nn as nn\n>>> from lucid.peft.tuners.paca import Linear, PacaConfig\n>>> base = nn.Linear(8, 4)\n>>> layer = Linear(base, \"default\", PacaConfig(r=2, random_seed=3, target_modules=[\"x\"]))\n>>> tuple(layer.paca_delta[\"default\"].shape), tuple(layer.paca_indices[\"default\"].shape)\n((4, 2), (2,))\n>>> x = lucid.randn(2, 8)\n>>> bool((layer(x) == base(x)).all().item())   # the change starts at zero\nTrue"
+      ],
+      "notes": [],
+      "attributes": [],
+      "warns": [],
+      "see_also": []
+    },
+    {
+      "name": "PacaLayer",
+      "path": "lucid.peft.tuners.paca._layer.PacaLayer",
+      "kind": "class",
+      "class_kind": "regular",
+      "bases": [
+        "_ConfigLayer",
+        "_LinearSized",
+        "_ResidualUpdate"
+      ],
+      "labels": [],
+      "signature": "PacaLayer(base_layer: nn.Module, adapter_name: str, config: C)",
+      "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/peft/tuners/paca/_layer.py#L44",
+      "subcategory": "layer",
+      "methods": [
+        {
+          "name": "r",
+          "path": "lucid.peft.tuners.paca._layer.PacaLayer.r",
+          "kind": "function",
+          "labels": [
+            "attribute"
+          ],
+          "signature": "r",
+          "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/peft/tuners/paca/_layer.py#L79",
+          "summary": "Read-only `{adapter: value}` views of the spec fields, by the reference's spelling.",
+          "extended": null,
+          "parameters": [],
+          "returns": null,
+          "raises": [],
+          "examples": [],
+          "notes": [],
+          "attributes": [],
+          "warns": [],
+          "see_also": []
+        },
+        {
+          "name": "delete_adapter",
+          "path": "lucid.peft.tuners.paca._layer.PacaLayer.delete_adapter",
+          "kind": "function",
+          "labels": [],
+          "signature": "delete_adapter(adapter_name: str)",
+          "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/peft/tuners/paca/_layer.py#L124",
+          "subcategory": "layer",
+          "summary": "Remove `adapter_name`: its change and its column indices.",
+          "extended": null,
+          "parameters": [],
+          "returns": {
+            "annotation": "None",
+            "description": ""
+          },
+          "raises": [],
+          "examples": [],
+          "notes": [],
+          "attributes": [],
+          "warns": [],
+          "see_also": []
+        },
+        {
+          "name": "get_delta_weight",
+          "path": "lucid.peft.tuners.paca._layer.PacaLayer.get_delta_weight",
+          "kind": "function",
+          "labels": [],
+          "signature": "get_delta_weight(adapter: str)",
+          "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/peft/tuners/paca/_layer.py#L139",
+          "subcategory": "layer",
+          "summary": "Return the update $s\\,\\Delta$ as a dense matrix shaped like the base weight.",
+          "extended": null,
+          "parameters": [
+            {
+              "name": "adapter",
+              "annotation": "str",
+              "description": "The adapter's name.",
+              "default": null
+            }
+          ],
+          "returns": {
+            "annotation": "Tensor",
+            "description": "Zero but in the adapter's columns, in the change's dtype."
+          },
+          "raises": [],
+          "examples": [],
+          "notes": [],
+          "attributes": [],
+          "warns": [],
+          "see_also": []
+        },
+        {
+          "name": "update_layer",
+          "path": "lucid.peft.tuners._support._ConfigLayer.update_layer",
+          "kind": "function",
+          "labels": [],
+          "signature": "update_layer(adapter_name: str, config: C)",
+          "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/peft/tuners/_support.py#L298",
+          "subcategory": "support",
+          "summary": "Create adapter `adapter_name` from `config`.",
+          "extended": "The adapter is built whole before the layer holds any of it.  A layer\nthat holds an adapter already keeps applying the adapters it applied:\nthe new one is inactive until `set_adapter` names it; a layer with\nnone starts applying this one.",
+          "parameters": [
+            {
+              "name": "adapter_name",
+              "annotation": "str",
+              "description": "Key of the adapter in each of the layer's tables.",
+              "default": null
+            },
+            {
+              "name": "config",
+              "annotation": "C",
+              "description": "The method's config.",
+              "default": null
+            }
+          ],
+          "returns": {
+            "annotation": "None",
+            "description": ""
+          },
+          "raises": [
+            {
+              "annotation": "ValueError",
+              "description": "The layer already holds an adapter of this name, or `config` does not fit the layer."
+            }
+          ],
+          "examples": [],
+          "notes": [],
+          "attributes": [],
+          "warns": [],
+          "see_also": [],
+          "inherited_from": "_ConfigLayer"
+        },
+        {
+          "name": "extra_repr",
+          "path": "lucid.peft.tuners._support._ConfigLayer.extra_repr",
+          "kind": "function",
+          "labels": [],
+          "signature": "extra_repr()",
+          "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/peft/tuners/_support.py#L334",
+          "subcategory": "support",
+          "summary": "The active adapter, whether it is merged and whether adapters are disabled.",
+          "extended": null,
+          "parameters": [],
+          "returns": {
+            "annotation": "str",
+            "description": ""
+          },
+          "raises": [],
+          "examples": [],
+          "notes": [],
+          "attributes": [],
+          "warns": [],
+          "see_also": [],
+          "inherited_from": "_ConfigLayer"
+        },
+        {
+          "name": "active_adapter",
+          "path": "lucid.peft.tuners._layer._BaseTunerLayer.active_adapter",
+          "kind": "function",
+          "labels": [
+            "attribute"
+          ],
+          "signature": "active_adapter: str | list[str]",
+          "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/peft/tuners/_layer.py#L217",
+          "summary": "Name (or names) of the adapter the forward pass applies.",
+          "extended": null,
+          "parameters": [],
+          "returns": null,
+          "raises": [],
+          "examples": [],
+          "notes": [],
+          "attributes": [],
+          "warns": [],
+          "see_also": [],
+          "inherited_from": "_BaseTunerLayer"
+        },
+        {
+          "name": "disable_adapters",
+          "path": "lucid.peft.tuners._layer._BaseTunerLayer.disable_adapters",
+          "kind": "function",
+          "labels": [
+            "attribute"
+          ],
+          "signature": "disable_adapters",
+          "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/peft/tuners/_layer.py#L219",
+          "summary": "Whether the forward pass runs the base layer alone.",
+          "extended": null,
+          "parameters": [],
+          "returns": null,
+          "raises": [],
+          "examples": [],
+          "notes": [],
+          "attributes": [],
+          "warns": [],
+          "see_also": [],
+          "inherited_from": "_BaseTunerLayer"
+        },
+        {
+          "name": "merged",
+          "path": "lucid.peft.tuners._layer._BaseTunerLayer.merged",
+          "kind": "function",
+          "labels": [
+            "attribute"
+          ],
+          "signature": "merged",
+          "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/peft/tuners/_layer.py#L221",
+          "summary": "Whether an adapter is folded into the base weight (`merged_adapters` non-empty).",
+          "extended": null,
+          "parameters": [],
+          "returns": null,
+          "raises": [],
+          "examples": [],
+          "notes": [],
+          "attributes": [],
+          "warns": [],
+          "see_also": [],
+          "inherited_from": "_BaseTunerLayer"
+        },
+        {
+          "name": "active_adapters",
+          "path": "lucid.peft.tuners._layer._BaseTunerLayer.active_adapters",
+          "kind": "function",
+          "labels": [
+            "property"
+          ],
+          "signature": "active_adapters: list[str]",
+          "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/peft/tuners/_layer.py#L224",
+          "summary": "The adapters the forward pass applies, as a list.",
+          "extended": null,
+          "parameters": [],
+          "returns": {
+            "annotation": "list[str]",
+            "description": ""
+          },
+          "raises": [],
+          "examples": [],
+          "notes": [],
+          "attributes": [],
+          "warns": [],
+          "see_also": [],
+          "inherited_from": "_BaseTunerLayer"
+        },
+        {
+          "name": "get_base_layer",
+          "path": "lucid.peft.tuners._layer._BaseTunerLayer.get_base_layer",
+          "kind": "function",
+          "labels": [],
+          "signature": "get_base_layer()",
+          "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/peft/tuners/_layer.py#L240",
+          "subcategory": "layer",
+          "summary": "Return the wrapped module, whose parameters are the base model's own.",
+          "extended": "One step down: where another tuner layer stands between, that layer, not the user's\nmodule (`_root` goes all the way).",
+          "parameters": [],
+          "returns": {
+            "annotation": "nn.Module",
+            "description": ""
+          },
+          "raises": [],
+          "examples": [],
+          "notes": [],
+          "attributes": [],
+          "warns": [],
+          "see_also": [],
+          "inherited_from": "_BaseTunerLayer"
+        },
+        {
+          "name": "weight",
+          "path": "lucid.peft.tuners._layer._BaseTunerLayer.weight",
+          "kind": "function",
+          "labels": [
+            "property"
+          ],
+          "signature": "weight: Parameter",
+          "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/peft/tuners/_layer.py#L271",
+          "summary": "The base layer's weight (unchanged unless an adapter is merged into it).",
+          "extended": null,
+          "parameters": [],
+          "returns": {
+            "annotation": "Parameter",
+            "description": ""
+          },
+          "raises": [],
+          "examples": [],
+          "notes": [],
+          "attributes": [],
+          "warns": [],
+          "see_also": [],
+          "inherited_from": "_BaseTunerLayer"
+        },
+        {
+          "name": "bias",
+          "path": "lucid.peft.tuners._layer._BaseTunerLayer.bias",
+          "kind": "function",
+          "labels": [
+            "property"
+          ],
+          "signature": "bias: Tensor | None",
+          "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/peft/tuners/_layer.py#L279",
+          "summary": "The base layer's bias (a buffer on a quantized base), or `None`.",
+          "extended": null,
+          "parameters": [],
+          "returns": {
+            "annotation": "Tensor | None",
+            "description": ""
+          },
+          "raises": [],
+          "examples": [],
+          "notes": [],
+          "attributes": [],
+          "warns": [],
+          "see_also": [],
+          "inherited_from": "_BaseTunerLayer"
+        },
+        {
+          "name": "enable_adapters",
+          "path": "lucid.peft.tuners._layer._BaseTunerLayer.enable_adapters",
+          "kind": "function",
+          "labels": [],
+          "signature": "enable_adapters(enabled: bool)",
+          "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/peft/tuners/_layer.py#L284",
+          "subcategory": "layer",
+          "summary": "Apply the adapter in the forward pass (`True`) or run the base alone (`False`).",
+          "extended": "Disabling a merged layer unmerges it first, here rather than on\nthe next call, so the forward pass never writes a weight — a\ncompiled forward must not replay that write.",
+          "parameters": [
+            {
+              "name": "enabled",
+              "annotation": "bool",
+              "description": "Whether the adapter takes part.  Gradient flags are left as\nthey are: a frozen adapter stays frozen when it is re-enabled.",
+              "default": null
+            }
+          ],
+          "returns": {
+            "annotation": "None",
+            "description": ""
+          },
+          "raises": [],
+          "examples": [],
+          "notes": [],
+          "attributes": [],
+          "warns": [],
+          "see_also": [],
+          "inherited_from": "_BaseTunerLayer"
+        },
+        {
+          "name": "set_adapter",
+          "path": "lucid.peft.tuners._layer._BaseTunerLayer.set_adapter",
+          "kind": "function",
+          "labels": [],
+          "signature": "set_adapter(adapter_names: str | list[str], inference_mode: bool = False)",
+          "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/peft/tuners/_layer.py#L307",
+          "subcategory": "layer",
+          "summary": "Apply the named adapters, and train exactly those unless `inference_mode`.",
+          "extended": "The names this layer holds nothing for are skipped by the forward\npass.  A merged layer is unmerged first, since the active adapters\nare no longer the merged ones.  The activated adapters' own modules\n(their dropout among them) go to eval mode under `inference_mode`,\nand otherwise follow the layer.",
+          "parameters": [
+            {
+              "name": "adapter_names",
+              "annotation": "str or list of str",
+              "description": "The adapter, or adapters, to apply.",
+              "default": null
+            },
+            {
+              "name": "inference_mode",
+              "annotation": "bool",
+              "description": "Freeze the activated adapters as well.",
+              "default": "False"
+            }
+          ],
+          "returns": {
+            "annotation": "None",
+            "description": ""
+          },
+          "raises": [],
+          "examples": [],
+          "notes": [],
+          "attributes": [],
+          "warns": [],
+          "see_also": [],
+          "inherited_from": "_BaseTunerLayer"
+        },
+        {
+          "name": "set_requires_grad",
+          "path": "lucid.peft.tuners._layer._BaseTunerLayer.set_requires_grad",
+          "kind": "function",
+          "labels": [],
+          "signature": "set_requires_grad(adapter_names: str | Sequence[str], requires_grad: bool = True)",
+          "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/peft/tuners/_layer.py#L335",
+          "subcategory": "layer",
+          "summary": "Set `requires_grad` on the parameters of the named adapters this layer holds.",
+          "extended": null,
+          "parameters": [],
+          "returns": {
+            "annotation": "None",
+            "description": ""
+          },
+          "raises": [],
+          "examples": [],
+          "notes": [],
+          "attributes": [],
+          "warns": [],
+          "see_also": [],
+          "inherited_from": "_BaseTunerLayer"
+        },
+        {
+          "name": "merge",
+          "path": "lucid.peft.tuners._layer._BaseTunerLayer.merge",
+          "kind": "function",
+          "labels": [],
+          "signature": "merge(safe_merge: bool = False, adapter_names: list[str] | None = None)",
+          "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/peft/tuners/_layer.py#L567",
+          "subcategory": "layer",
+          "summary": "Fold the update into the base weights, in place.",
+          "extended": "The weights keep their identity — they are written, not replaced —\nso whatever holds them (an optimizer, a tied embedding) sees the\nmerged values.  That is also why a weight shared with another\nmodule must not be merged into; the tuner's `merge_adapter` and\n`merge_and_unload` refuse it, as this layer alone cannot see the\nrest of the model.\n\nMerging some of the active adapters leaves the rest applying: the layer's\nforward pass runs the folded weights and then the active adapters that are\nnot folded, so it computes what it did unmerged.  The reference runs a\nmerged layer's base alone, which drops the others — a deliberate departure\n(LCD-971).  A method whose adapters would not compute the same function\nthat way (rotations that must apply in order, DoRA reading the weight)\nrefuses the split in the tuner's `merge_adapter`, before it writes\nanything; this method, called on a layer directly, does not check it.\nMerging an adapter that is not active adds it: the layer then runs the weights\nwith it folded in and the active adapters it has not folded (the base with that\nadapter alone, in the reference).",
+          "parameters": [
+            {
+              "name": "safe_merge",
+              "annotation": "bool",
+              "description": "Check the merged weights for NaN / inf first and leave the base\nuntouched if there are any.",
+              "default": "False"
+            },
+            {
+              "name": "adapter_names",
+              "annotation": "list of str",
+              "description": "Adapters to merge; the active ones this layer holds by default.",
+              "default": "None"
+            }
+          ],
+          "returns": {
+            "annotation": "None",
+            "description": ""
+          },
+          "raises": [
+            {
+              "annotation": "ValueError",
+              "description": "An adapter name this layer does not hold, or `safe_merge`\nfound a non-finite merged weight."
+            },
+            {
+              "annotation": "RuntimeError",
+              "description": "The adapter is disabled, or the layer's own rules refuse the merge\n(`lora_bias` on a base with no bias)."
+            },
+            {
+              "annotation": "NotImplementedError",
+              "description": "This layer's update cannot be written into its base weights."
+            }
+          ],
+          "examples": [],
+          "notes": [],
+          "attributes": [],
+          "warns": [],
+          "see_also": [],
+          "inherited_from": "_BaseTunerLayer"
+        },
+        {
+          "name": "unmerge",
+          "path": "lucid.peft.tuners._layer._BaseTunerLayer.unmerge",
+          "kind": "function",
+          "labels": [],
+          "signature": "unmerge()",
+          "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/peft/tuners/_layer.py#L620",
+          "subcategory": "layer",
+          "summary": "Take every merged update back out of the base weights, in place.",
+          "extended": "The result equals the original weights up to the rounding of the\nround trip.",
+          "parameters": [],
+          "returns": {
+            "annotation": "None",
+            "description": ""
+          },
+          "raises": [],
+          "examples": [],
+          "notes": [],
+          "attributes": [],
+          "warns": [],
+          "see_also": [],
+          "inherited_from": "_BaseTunerLayer"
+        },
+        {
+          "name": "supports_lora_conversion",
+          "path": "lucid.peft.tuners._layer._BaseTunerLayer.supports_lora_conversion",
+          "kind": "function",
+          "labels": [],
+          "signature": "supports_lora_conversion(adapter_name: str = 'default')",
+          "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/peft/tuners/_layer.py#L634",
+          "subcategory": "layer",
+          "summary": "Whether `adapter_name` on this layer can be converted to a plain LoRA update.",
+          "extended": null,
+          "parameters": [],
+          "returns": {
+            "annotation": "bool",
+            "description": ""
+          },
+          "raises": [],
+          "examples": [],
+          "notes": [],
+          "attributes": [],
+          "warns": [],
+          "see_also": [],
+          "inherited_from": "_BaseTunerLayer"
+        },
+        {
+          "name": "in_features",
+          "path": "lucid.peft.tuners._support._LinearSized.in_features",
+          "kind": "function",
+          "labels": [
+            "property"
+          ],
+          "signature": "in_features: int",
+          "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/peft/tuners/_support.py#L212",
+          "summary": "Input features of the base layer.",
+          "extended": null,
+          "parameters": [],
+          "returns": {
+            "annotation": "int",
+            "description": ""
+          },
+          "raises": [],
+          "examples": [],
+          "notes": [],
+          "attributes": [],
+          "warns": [],
+          "see_also": [],
+          "inherited_from": "_LinearSized"
+        },
+        {
+          "name": "out_features",
+          "path": "lucid.peft.tuners._support._LinearSized.out_features",
+          "kind": "function",
+          "labels": [
+            "property"
+          ],
+          "signature": "out_features: int",
+          "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/peft/tuners/_support.py#L217",
+          "summary": "Output features of the base layer.",
+          "extended": null,
+          "parameters": [],
+          "returns": {
+            "annotation": "int",
+            "description": ""
+          },
+          "raises": [],
+          "examples": [],
+          "notes": [],
+          "attributes": [],
+          "warns": [],
+          "see_also": [],
+          "inherited_from": "_LinearSized"
+        },
+        {
+          "name": "forward",
+          "path": "lucid.peft.tuners._support._ResidualUpdate.forward",
+          "kind": "function",
+          "labels": [],
+          "signature": "forward(x: Tensor)",
+          "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/peft/tuners/_support.py#L136",
+          "subcategory": "support",
+          "summary": "The base layer's output plus every active adapter's contribution to it.",
+          "extended": "The base output alone when adapters are disabled or every active adapter is merged (a\nmerged adapter is in the base weights already); the sum is cast back to the base\noutput's dtype.",
+          "parameters": [],
+          "returns": {
+            "annotation": "Tensor",
+            "description": ""
+          },
+          "raises": [],
+          "examples": [],
+          "notes": [],
+          "attributes": [],
+          "warns": [],
+          "see_also": [],
+          "inherited_from": "_ResidualUpdate"
+        }
+      ],
+      "summary": "Adapter bookkeeping and the columns-to-weight map shared by the PaCA layers.",
+      "extended": "Per adapter: `paca_delta` (the trained change), `paca_indices` (its columns) and the\nread-only mappings `r`, `paca_alpha` and `scaling`.  The forward pass adds each active\nadapter's update applied to the input; merging adds it to the weight.\n\nA layer built by itself takes the columns of the one entry of\n`config.paca_indices_pattern`, if it has one; a model gives each module the entry that\nmatches its name.",
+      "parameters": [
+        {
+          "name": "base_layer",
+          "annotation": "nn.Module",
+          "description": "The `nn.Linear` to adapt, kept as `base_layer` with its parameters shared.",
+          "default": null
+        },
+        {
+          "name": "adapter_name",
+          "annotation": "str",
+          "description": "The first adapter's name.",
+          "default": null
+        },
+        {
+          "name": "config",
+          "annotation": "PacaConfig",
+          "description": "Its `r`, `paca_alpha`, `random_seed` and `paca_indices_pattern` shape the adapter.",
+          "default": null
+        }
+      ],
+      "returns": null,
+      "raises": [
+        {
+          "annotation": "TypeError",
+          "description": "`base_layer` is not the module type the layer class adapts."
+        },
+        {
+          "annotation": "ValueError",
+          "description": "`r` or a given column does not fit the weight, or `base_layer` builds parameters on\nits first input."
+        }
+      ],
+      "examples": [],
+      "notes": [],
+      "attributes": [],
+      "warns": [],
+      "see_also": []
+    },
+    {
+      "name": "PacaModel",
+      "path": "lucid.peft.tuners.paca._model.PacaModel",
+      "kind": "class",
+      "class_kind": "regular",
+      "bases": [
+        "_FileFormat",
+        "_PerModuleTuner"
+      ],
+      "labels": [],
+      "signature": "PacaModel(model: nn.Module, peft_config: PeftConfig, adapter_name: str, low_cpu_mem_usage: bool = False, state_dict: dict[str, Tensor] | None = None)",
+      "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/peft/tuners/paca/_model.py#L20",
+      "subcategory": "model",
+      "methods": [
+        {
+          "name": "active_adapters",
+          "path": "lucid.peft.tuners._tuner._BaseTuner.active_adapters",
+          "kind": "function",
+          "labels": [
+            "property"
+          ],
+          "signature": "active_adapters: list[str]",
+          "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/peft/tuners/_tuner.py#L245",
+          "summary": "The adapters the forward pass applies, as a list.",
+          "extended": null,
+          "parameters": [],
+          "returns": {
+            "annotation": "list[str]",
+            "description": ""
+          },
+          "raises": [],
+          "examples": [],
+          "notes": [],
+          "attributes": [],
+          "warns": [],
+          "see_also": [],
+          "inherited_from": "_BaseTuner"
+        },
+        {
+          "name": "add_adapter",
+          "path": "lucid.peft.tuners._tuner._BaseTuner.add_adapter",
+          "kind": "function",
+          "labels": [],
+          "signature": "add_adapter(adapter_name: str, config: PeftConfig)",
+          "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/peft/tuners/_tuner.py#L613",
+          "subcategory": "tuner",
+          "summary": "Add an adapter beside the ones the model holds.",
+          "extended": "The new adapter starts frozen and inactive: the forward pass keeps\napplying the adapters it applied, and every parameter keeps the\n`requires_grad` it had.  `set_adapter` switches to it.  A\nmodule an earlier adapter already wraps takes the new one beside\nit; any other target is wrapped.  The model is left as it was if\nthe adapter cannot be added.\n\nLayers that hold merged adapters stay merged, bit for bit, and the\nadapter starts from the weights as they were before the merge, as it\nwould on the unmerged model.  An initialisation that writes the base\nweights (PiSSA, OLoRA, LoRA-GA, Astra) is refused here: it would change\nwhat the adapters held compute, so it can only be the first adapter.",
+          "parameters": [
+            {
+              "name": "adapter_name",
+              "annotation": "str",
+              "description": "Name of the new adapter; unique among the model's adapters.",
+              "default": null
+            },
+            {
+              "name": "config",
+              "annotation": "PeftConfig",
+              "description": "What to adapt and how — the config class of this tuner's method.",
+              "default": null
+            }
+          ],
+          "returns": {
+            "annotation": "None",
+            "description": ""
+          },
+          "raises": [
+            {
+              "annotation": "ValueError",
+              "description": "The name is taken or malformed, the config is another\nmethod's, no module matches it, it cannot sit beside the\nadapters held (two adapters training biases), or its\ninitialisation writes the base weights."
+            },
+            {
+              "annotation": "TypeError",
+              "description": "`config` is not an adapter config."
+            }
+          ],
+          "examples": [],
+          "notes": [],
+          "attributes": [],
+          "warns": [],
+          "see_also": [],
+          "inherited_from": "_BaseTuner"
+        },
+        {
+          "name": "inject_adapter",
+          "path": "lucid.peft.tuners._tuner._BaseTuner.inject_adapter",
+          "kind": "function",
+          "labels": [],
+          "signature": "inject_adapter(model: nn.Module, adapter_name: str, autocast_adapter_dtype: bool = True, low_cpu_mem_usage: bool = False, state_dict: dict[str, Tensor] | None = None)",
+          "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/peft/tuners/_tuner.py#L657",
+          "subcategory": "tuner",
+          "summary": "Build the layers of adapter `adapter_name` into `model`, from the config `peft_config` holds for it.",
+          "extended": "The reference's spelling of what `add_adapter` does: the config is not an argument but\nis read from `peft_config[adapter_name]`, which the caller has set.  The adapter is added\nas `add_adapter` adds it (one path): beside the adapters held, frozen and inactive, with\nmerged layers left merged and the new adapter built from the weights as they were; a\nfailure leaves the model as it was and `peft_config[adapter_name]` as the caller set it.\nOn success `peft_config[adapter_name]` is the stored config (its default targets\nspelled out), not the object the caller set.",
+          "parameters": [
+            {
+              "name": "model",
+              "annotation": "nn.Module",
+              "description": "The model to adapt; this tuner's own `model`.",
+              "default": null
+            },
+            {
+              "name": "adapter_name",
+              "annotation": "str",
+              "description": "Name of the adapter, with its config in `peft_config` and no layer of it in the model yet.",
+              "default": null
+            },
+            {
+              "name": "autocast_adapter_dtype",
+              "annotation": "bool",
+              "description": "The reference's option to keep a half-precision base's adapter in its own dtype;\n`False` raises `NotImplementedError`.",
+              "default": "True"
+            },
+            {
+              "name": "low_cpu_mem_usage",
+              "annotation": "bool",
+              "description": "The reference's option to build the adapter on the meta device; `True` raises\n`NotImplementedError`.",
+              "default": "False"
+            },
+            {
+              "name": "state_dict",
+              "annotation": "dict of str to Tensor",
+              "description": "The reference's option to match targets against state-dict keys rather than the\nmodel's modules; anything but `None` raises `NotImplementedError`.",
+              "default": "None"
+            }
+          ],
+          "returns": {
+            "annotation": "None",
+            "description": ""
+          },
+          "raises": [
+            {
+              "annotation": "ValueError",
+              "description": "`model` is not this tuner's model, `peft_config` has no entry for\n`adapter_name`, the model already holds an adapter of that name, or the adapter\ncannot be applied (as in `add_adapter`)."
+            },
+            {
+              "annotation": "TypeError",
+              "description": "The config set is not a config of this tuner's method."
+            },
+            {
+              "annotation": "NotImplementedError",
+              "description": "`autocast_adapter_dtype`, `low_cpu_mem_usage` or `state_dict` holds a value the\nlibrary cannot honour."
+            }
+          ],
+          "examples": [
+            ">>> import lucid.nn as nn\n>>> from lucid.peft import LoraConfig, LoraModel\n>>> net = nn.Sequential(nn.Linear(4, 4), nn.Linear(4, 4))\n>>> tuner = LoraModel(net, LoraConfig(r=2, target_modules=[\"0\"]), \"default\")\n>>> tuner.peft_config[\"two\"] = LoraConfig(r=2, target_modules=[\"1\"])\n>>> tuner.inject_adapter(net, \"two\")\n>>> sorted(tuner.targeted_module_names), tuner.active_adapters\n(['0', '1'], ['default'])"
+          ],
+          "notes": [],
+          "attributes": [],
+          "warns": [],
+          "see_also": [],
+          "inherited_from": "_BaseTuner"
+        },
+        {
+          "name": "set_adapter",
+          "path": "lucid.peft.tuners._tuner._BaseTuner.set_adapter",
+          "kind": "function",
+          "labels": [],
+          "signature": "set_adapter(adapter_name: str | list[str], inference_mode: bool = False)",
+          "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/peft/tuners/_tuner.py#L782",
+          "subcategory": "tuner",
+          "summary": "Apply the named adapter(s) in the forward pass, and train exactly those.",
+          "extended": "Every other adapter is frozen; the activated ones train unless\n`inference_mode`.  A merged layer is unmerged first.  Layers that\nhold none of the named adapters run their base alone.  The\nparameters `bias` makes trainable follow the adapter that asked\nfor them.",
+          "parameters": [
+            {
+              "name": "adapter_name",
+              "annotation": "str or list of str",
+              "description": "The adapter, or adapters, to apply.",
+              "default": null
+            },
+            {
+              "name": "inference_mode",
+              "annotation": "bool",
+              "description": "Freeze the activated adapters too.",
+              "default": "False"
+            }
+          ],
+          "returns": {
+            "annotation": "None",
+            "description": ""
+          },
+          "raises": [
+            {
+              "annotation": "ValueError",
+              "description": "A name is not one of the model's adapters, or two named\nadapters train the same `modules_to_save` module."
+            }
+          ],
+          "examples": [],
+          "notes": [],
+          "attributes": [],
+          "warns": [],
+          "see_also": [],
+          "inherited_from": "_BaseTuner"
+        },
+        {
+          "name": "set_requires_grad",
+          "path": "lucid.peft.tuners._tuner._BaseTuner.set_requires_grad",
+          "kind": "function",
+          "labels": [],
+          "signature": "set_requires_grad(adapter_names: str | Sequence[str], requires_grad: bool = True)",
+          "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/peft/tuners/_tuner.py#L819",
+          "subcategory": "tuner",
+          "summary": "Enable or disable gradients on the parameters of the named adapter(s).",
+          "extended": null,
+          "parameters": [],
+          "returns": {
+            "annotation": "None",
+            "description": ""
+          },
+          "raises": [
+            {
+              "annotation": "ValueError",
+              "description": "A name is not one of the model's adapters."
+            }
+          ],
+          "examples": [],
+          "notes": [],
+          "attributes": [],
+          "warns": [],
+          "see_also": [],
+          "inherited_from": "_BaseTuner"
+        },
+        {
+          "name": "delete_adapter",
+          "path": "lucid.peft.tuners._tuner._BaseTuner.delete_adapter",
+          "kind": "function",
+          "labels": [],
+          "signature": "delete_adapter(adapter_name: str)",
+          "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/peft/tuners/_tuner.py#L835",
+          "subcategory": "tuner",
+          "summary": "Remove an adapter: its parameters, its config, its `modules_to_save` copies.",
+          "extended": "If it was active, the adapters still active stay so; when none\nremain the first of the others (by name) takes over, with a\nwarning, and trains.  Deleting the last adapter leaves the layers\nin the model, applying nothing; `unload()` removes them.",
+          "parameters": [],
+          "returns": {
+            "annotation": "None",
+            "description": ""
+          },
+          "raises": [
+            {
+              "annotation": "ValueError",
+              "description": "The adapter does not exist, or it is merged — unmerge first."
+            }
+          ],
+          "examples": [],
+          "notes": [],
+          "attributes": [],
+          "warns": [],
+          "see_also": [],
+          "inherited_from": "_BaseTuner"
+        },
+        {
+          "name": "forward",
+          "path": "lucid.peft.tuners._tuner._BaseTuner.forward",
+          "kind": "function",
+          "labels": [],
+          "signature": "forward(args: object = (), kwargs: object = {})",
+          "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/peft/tuners/_tuner.py#L906",
+          "subcategory": "tuner",
+          "summary": "Call the adapted model; its adapter layers do their work inside the call.",
+          "extended": null,
+          "parameters": [],
+          "returns": {
+            "annotation": "object",
+            "description": ""
+          },
+          "raises": [],
+          "examples": [],
+          "notes": [],
+          "attributes": [],
+          "warns": [],
+          "see_also": [],
+          "inherited_from": "_BaseTuner"
+        },
+        {
+          "name": "merge_adapter",
+          "path": "lucid.peft.tuners._tuner._BaseTuner.merge_adapter",
+          "kind": "function",
+          "labels": [],
+          "signature": "merge_adapter(adapter_names: list[str] | None = None, safe_merge: bool = False)",
+          "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/peft/tuners/_tuner.py#L940",
+          "subcategory": "tuner",
+          "summary": "Fold adapter updates into their base weights, keeping the adapter layers.",
+          "extended": "A merged model runs at the base model's cost; `unmerge_adapter`\ntakes the updates out again.  Every refusal is made before any\nweight is written: nothing is merged if a layer's base weight is\nshared with another module (a tied LM head — merging would change\nthat module too) or if the adapter is disabled.\n\nMerging some of the active adapters leaves the others applying: a merged\nlayer runs its folded weights and then the active adapters it has not\nfolded, so the model computes what it did unmerged.  The reference runs a\nmerged layer's base alone, which drops the others; Lucid departs from that\non purpose (LCD-971).  Merging an adapter that is not active adds it: the\nlayers then run the weights with it folded in and the active adapters they\nhave not folded (the base with that adapter alone, in the reference).  A\nmethod whose adapters do not compute the same function once split refuses\nit: those that apply in order (OFT, BOFT, HRA, RoAd's `road_2` and\n`road_4`, MiSS / Bone's `bat`) take only the first of the active\nadapters, in their order; a LoRA layer refuses to fold some adapters while\na DoRA one stays unmerged; LN tuning, which runs one adapter's copy at a\ntime, refuses to fold an active adapter while another is active.",
+          "parameters": [
+            {
+              "name": "adapter_names",
+              "annotation": "list of str",
+              "description": "Adapters to merge; the active ones by default.  A layer holding\nonly some of them merges those.",
+              "default": "None"
+            },
+            {
+              "name": "safe_merge",
+              "annotation": "bool",
+              "description": "Check every merged weight for NaN / inf before writing any.",
+              "default": "False"
+            }
+          ],
+          "returns": {
+            "annotation": "None",
+            "description": ""
+          },
+          "raises": [
+            {
+              "annotation": "RuntimeError",
+              "description": "A base weight is shared with another module, or the adapter is\ndisabled (inside `disable_adapter()`)."
+            },
+            {
+              "annotation": "ValueError",
+              "description": "A name is not one of the model's adapters, `safe_merge` found a\nnon-finite merged weight, or a layer's method cannot go on applying\nthe active adapters that stay unmerged."
+            }
+          ],
+          "examples": [
+            ">>> import lucid\n>>> import lucid.nn as nn\n>>> from lucid.peft import LoraConfig, get_peft_model\n>>> config = LoraConfig(r=2, target_modules=[\"0\"], init_lora_weights=False)\n>>> peft = get_peft_model(nn.Sequential(nn.Linear(4, 4)), config)\n>>> peft.add_adapter(\"two\", config)\n>>> peft.base_model.set_adapter([\"default\", \"two\"])\n>>> x = lucid.randn(3, 4)\n>>> both = peft(x)\n>>> peft.base_model.merge_adapter(adapter_names=[\"default\"])\n>>> peft.base_model.model[0].merged_adapters\n['default']\n>>> bool(lucid.allclose(peft(x), both, atol=1e-5))   # \"two\" still applies\nTrue"
+          ],
+          "notes": [],
+          "attributes": [],
+          "warns": [],
+          "see_also": [],
+          "inherited_from": "_BaseTuner"
+        },
+        {
+          "name": "unmerge_adapter",
+          "path": "lucid.peft.tuners._tuner._BaseTuner.unmerge_adapter",
+          "kind": "function",
+          "labels": [],
+          "signature": "unmerge_adapter()",
+          "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/peft/tuners/_tuner.py#L1028",
+          "subcategory": "tuner",
+          "summary": "Take every merged adapter update back out of its base weight.",
+          "extended": null,
+          "parameters": [],
+          "returns": {
+            "annotation": "None",
+            "description": ""
+          },
+          "raises": [],
+          "examples": [],
+          "notes": [],
+          "attributes": [],
+          "warns": [],
+          "see_also": [],
+          "inherited_from": "_BaseTuner"
+        },
+        {
+          "name": "merge_and_unload",
+          "path": "lucid.peft.tuners._tuner._BaseTuner.merge_and_unload",
+          "kind": "function",
+          "labels": [],
+          "signature": "merge_and_unload(progressbar: bool = False, safe_merge: bool = False, adapter_names: list[str] | None = None)",
+          "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/peft/tuners/_tuner.py#L1047",
+          "subcategory": "tuner",
+          "summary": "Merge the adapters into the base weights and return the plain model.",
+          "extended": "Each adapter layer is replaced by its merged base module — the base\nmodel's own module, holding its own `Parameter` objects — and each\n`modules_to_save` entry by the trained copy of the adapter named (the\nactive one by default; the original when it has none).  Adapters not merged are\ndropped with their layers.  Every base parameter gets back the\n`requires_grad` it had before injection.",
+          "parameters": [
+            {
+              "name": "progressbar",
+              "annotation": "bool",
+              "description": "Accepted for the reference's signature; there is no progress bar.",
+              "default": "False"
+            },
+            {
+              "name": "safe_merge",
+              "annotation": "bool",
+              "description": "Check every merged weight for NaN / inf before writing any.",
+              "default": "False"
+            },
+            {
+              "name": "adapter_names",
+              "annotation": "list of str",
+              "description": "Adapters to merge; the active ones by default.",
+              "default": "None"
+            }
+          ],
+          "returns": {
+            "annotation": "nn.Module",
+            "description": "The model, merged, with no adapter layer left in it."
+          },
+          "raises": [
+            {
+              "annotation": "RuntimeError",
+              "description": "A base weight is shared with another module, or a\n`modules_to_save` module shared one (its trained copy would\nbreak the tie)."
+            },
+            {
+              "annotation": "ValueError",
+              "description": "Two of `adapter_names` train the same `modules_to_save` module."
+            }
+          ],
+          "examples": [],
+          "notes": [],
+          "attributes": [],
+          "warns": [],
+          "see_also": [],
+          "inherited_from": "_BaseTuner"
+        },
+        {
+          "name": "unload",
+          "path": "lucid.peft.tuners._tuner._BaseTuner.unload",
+          "kind": "function",
+          "labels": [],
+          "signature": "unload()",
+          "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/peft/tuners/_tuner.py#L1121",
+          "subcategory": "tuner",
+          "summary": "Remove every adapter without merging and return the original model.",
+          "extended": "Every adapter layer is replaced by the module it wrapped (a merged\none is unmerged first), every `modules_to_save` entry by its\noriginal module, and every base parameter gets back the\n`requires_grad` it had before injection.",
+          "parameters": [],
+          "returns": {
+            "annotation": "nn.Module",
+            "description": ""
+          },
+          "raises": [],
+          "examples": [],
+          "notes": [],
+          "attributes": [],
+          "warns": [],
+          "see_also": [],
+          "inherited_from": "_BaseTuner"
+        },
+        {
+          "name": "enable_adapter_layers",
+          "path": "lucid.peft.tuners._tuner._BaseTuner.enable_adapter_layers",
+          "kind": "function",
+          "labels": [],
+          "signature": "enable_adapter_layers()",
+          "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/peft/tuners/_tuner.py#L1132",
+          "subcategory": "tuner",
+          "summary": "Apply the adapter again after `disable_adapter_layers`.",
+          "extended": null,
+          "parameters": [],
+          "returns": {
+            "annotation": "None",
+            "description": ""
+          },
+          "raises": [],
+          "examples": [],
+          "notes": [],
+          "attributes": [],
+          "warns": [],
+          "see_also": [],
+          "inherited_from": "_BaseTuner"
+        },
+        {
+          "name": "disable_adapter_layers",
+          "path": "lucid.peft.tuners._tuner._BaseTuner.disable_adapter_layers",
+          "kind": "function",
+          "labels": [],
+          "signature": "disable_adapter_layers()",
+          "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/peft/tuners/_tuner.py#L1138",
+          "subcategory": "tuner",
+          "summary": "Run the base model alone: adapter updates off, original `modules_to_save`.",
+          "extended": null,
+          "parameters": [],
+          "returns": {
+            "annotation": "None",
+            "description": ""
+          },
+          "raises": [],
+          "examples": [],
+          "notes": [],
+          "attributes": [],
+          "warns": [],
+          "see_also": [],
+          "inherited_from": "_BaseTuner"
+        },
+        {
+          "name": "supports_lora_conversion",
+          "path": "lucid.peft.tuners._tuner._BaseTuner.supports_lora_conversion",
+          "kind": "function",
+          "labels": [],
+          "signature": "supports_lora_conversion(adapter_name: str = 'default')",
+          "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/peft/tuners/_tuner.py#L1144",
+          "subcategory": "tuner",
+          "summary": "Whether every adapted layer in this tuner supports conversion to LoRA.",
+          "extended": null,
+          "parameters": [],
+          "returns": {
+            "annotation": "bool",
+            "description": ""
+          },
+          "raises": [],
+          "examples": [],
+          "notes": [],
+          "attributes": [],
+          "warns": [],
+          "see_also": [],
+          "inherited_from": "_BaseTuner"
+        },
+        {
+          "name": "get_model_config",
+          "path": "lucid.peft.tuners._host._AdapterHost.get_model_config",
+          "kind": "function",
+          "labels": [
+            "staticmethod"
+          ],
+          "signature": "get_model_config(model: nn.Module)",
+          "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/peft/tuners/_host.py#L125",
+          "subcategory": "host",
+          "summary": "`model`'s config as a dict, whatever it is held as.",
+          "extended": "A config with a `to_dict` method is converted by it, a dataclass by `asdict`, a\nmapping is copied.  A model with no `config` (or one that is `None`) has the\nreference's stand-in, `{\"model_type\": \"custom\"}`, which is what the default target\nmodules and the prompt geometry read for a model of no known type.",
+          "parameters": [
+            {
+              "name": "model",
+              "annotation": "nn.Module",
+              "description": "The model to read the config of.",
+              "default": null
+            }
+          ],
+          "returns": {
+            "annotation": "dict of str to object",
+            "description": "The config's entries; a new dict, whose changes do not reach the model."
+          },
+          "raises": [
+            {
+              "annotation": "TypeError",
+              "description": "`model.config` is none of a mapping, a dataclass or an object with `to_dict`."
+            }
+          ],
+          "examples": [
+            ">>> import lucid.nn as nn\n>>> from lucid.peft import LoraModel\n>>> LoraModel.get_model_config(nn.Linear(2, 2))\n{'model_type': 'custom'}"
+          ],
+          "notes": [],
+          "attributes": [],
+          "warns": [],
+          "see_also": [],
+          "inherited_from": "_AdapterHost"
+        }
+      ],
+      "summary": "A model with PaCA layers in it, and the tools to take them out again.",
+      "extended": "A module `config` selects becomes a `lucid.peft.tuners.paca.Linear` around it\nthat trains the change of a few of its weight's columns; everything else is frozen.  The\nmodel is edited in place (reachable as `model`; public names this wrapper lacks are read\nfrom it) and `peft_config` keeps `config` with the default targets spelled out.\nAdapters coexist under names (`add_adapter`, `set_adapter`, `delete_adapter`).  The\nadapter file holds, per layer, the change and the columns it belongs to.",
+      "parameters": [
+        {
+          "name": "model",
+          "annotation": "nn.Module",
+          "description": "The model to adapt.",
+          "default": null
+        },
+        {
+          "name": "peft_config",
+          "annotation": "PacaConfig",
+          "description": "What to adapt and how.",
+          "default": null
+        },
+        {
+          "name": "adapter_name",
+          "annotation": "str",
+          "description": "Name of the adapter, the key in every `paca_delta`.",
+          "default": null
+        },
+        {
+          "name": "low_cpu_mem_usage",
+          "annotation": "bool",
+          "description": "As in `lucid.peft.LoraModel`.",
+          "default": "False"
+        },
+        {
+          "name": "state_dict",
+          "annotation": "bool",
+          "description": "As in `lucid.peft.LoraModel`.",
+          "default": "False"
+        }
+      ],
+      "returns": null,
+      "raises": [
+        {
+          "annotation": "ValueError",
+          "description": "`target_modules` selects nothing or a non-linear module, `r` or a given column does\nnot fit a weight, or `modules_to_save` matches nothing."
+        },
+        {
+          "annotation": "NotImplementedError",
+          "description": "Layers of another method are already in the model."
+        }
+      ],
+      "examples": [
+        ">>> import lucid.nn as nn\n>>> from lucid.peft import PacaConfig, PacaModel\n>>> net = nn.Sequential(nn.Linear(8, 8), nn.ReLU(), nn.Linear(8, 2))\n>>> paca = PacaModel(net, PacaConfig(r=2, random_seed=0, target_modules=[\"0\"]), \"default\")\n>>> paca.targeted_module_names\n['0']\n>>> net[0].base_layer.weight.requires_grad, net[0].paca_delta[\"default\"].requires_grad\n(False, True)\n>>> paca.unload() is net, type(net[0]) is nn.Linear\n(True, True)"
+      ],
+      "notes": [],
+      "attributes": [],
+      "warns": [],
+      "see_also": []
+    }
+  ],
+  "summary": "`lucid.peft.tuners.paca` — PaCA: train a few input columns of the weight itself.",
+  "extended": "PaCA (Woo et al., 2025, [arXiv:2503.01905](https://arxiv.org/abs/2503.01905) — Partial Connection Adaptation) picks `r` input\ncolumns of each adapted weight and trains the change of those columns alone, with no extra\nlow-rank matrices: $r\\,d_{out}$ numbers per layer, as many as the `B` factor of a\nrank-$r$ LoRA pair.  The columns are chosen at random once (from `random_seed`, or given\nin `paca_indices_pattern`) and stored in the adapter file.\n\nWhere the reference library keeps them, so `isinstance(m, PacaLayer)` and `from\nlucid.peft.tuners.paca import PacaConfig, Linear` read as they do there.  One layer type for\nthe one module the method adapts, `nn.Linear`.  `PacaConfig` and `PacaModel` are here and\nexported from `lucid.peft`.  Importing the package registers the method (its config under\n`PeftType.PACA`, its tuner and layer), which is what makes `get_peft_model` and\n`PeftModel.from_pretrained` know it.",
+  "parameters": [],
+  "returns": null,
+  "raises": [],
+  "examples": [],
+  "notes": [],
+  "attributes": [],
+  "warns": [],
+  "see_also": []
+}

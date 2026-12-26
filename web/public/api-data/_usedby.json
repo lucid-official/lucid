@@ -1512,6 +1512,10 @@
     },
     {
       "kind": "module",
+      "module": "lucid.coreml._bounds"
+    },
+    {
+      "kind": "module",
       "module": "lucid.coreml._emit"
     },
     {
@@ -2714,7 +2718,7 @@
   "lucid.func": [
     {
       "kind": "module",
-      "module": "lucid.models.generative.mean_flow._model"
+      "module": "lucid.models.generative.meanflow._model"
     },
     {
       "kind": "module",
@@ -2817,6 +2821,10 @@
     {
       "kind": "module",
       "module": "lucid.peft.tuners.lora._arrow"
+    },
+    {
+      "kind": "module",
+      "module": "lucid.peft.tuners.lora._astra"
     },
     {
       "kind": "module",
@@ -3434,7 +3442,7 @@
     },
     {
       "kind": "module",
-      "module": "lucid.models.generative.mean_flow._model"
+      "module": "lucid.models.generative.meanflow._model"
     },
     {
       "kind": "module",
@@ -3850,7 +3858,7 @@
     },
     {
       "kind": "module",
-      "module": "lucid.models.generative.mean_flow._model"
+      "module": "lucid.models.generative.meanflow._model"
     },
     {
       "kind": "module",
@@ -3892,7 +3900,7 @@
     },
     {
       "kind": "module",
-      "module": "lucid.models.generative.mean_flow._model"
+      "module": "lucid.models.generative.meanflow._model"
     },
     {
       "kind": "module",
@@ -4162,7 +4170,7 @@
     },
     {
       "kind": "module",
-      "module": "lucid.models.generative.mean_flow._model"
+      "module": "lucid.models.generative.meanflow._model"
     },
     {
       "kind": "module",
@@ -4480,7 +4488,7 @@
     },
     {
       "kind": "module",
-      "module": "lucid.models.generative.mean_flow._pretrained"
+      "module": "lucid.models.generative.meanflow._pretrained"
     },
     {
       "kind": "module",
@@ -5931,110 +5939,110 @@
       "module": "lucid.models.generative.jit._pretrained"
     }
   ],
-  "lucid.models.generative.mean_flow": [
+  "lucid.models.generative.meanflow": [
     {
       "kind": "module",
       "module": "lucid.models"
     }
   ],
-  "lucid.models.generative.mean_flow._config.MeanFlowConfig": [
+  "lucid.models.generative.meanflow._config.MeanFlowConfig": [
     {
       "kind": "module",
-      "module": "lucid.models.generative.mean_flow"
+      "module": "lucid.models.generative.meanflow"
     },
     {
       "kind": "module",
-      "module": "lucid.models.generative.mean_flow._model"
+      "module": "lucid.models.generative.meanflow._model"
     },
     {
       "kind": "module",
-      "module": "lucid.models.generative.mean_flow._pretrained"
+      "module": "lucid.models.generative.meanflow._pretrained"
     }
   ],
-  "lucid.models.generative.mean_flow._model.MeanFlowForImageGeneration": [
+  "lucid.models.generative.meanflow._model.MeanFlowForImageGeneration": [
     {
       "kind": "module",
-      "module": "lucid.models.generative.mean_flow"
+      "module": "lucid.models.generative.meanflow"
     },
     {
       "kind": "module",
-      "module": "lucid.models.generative.mean_flow._pretrained"
+      "module": "lucid.models.generative.meanflow._pretrained"
     }
   ],
-  "lucid.models.generative.mean_flow._model.MeanFlowModel": [
+  "lucid.models.generative.meanflow._model.MeanFlowModel": [
     {
       "kind": "module",
-      "module": "lucid.models.generative.mean_flow"
+      "module": "lucid.models.generative.meanflow"
     },
     {
       "kind": "module",
-      "module": "lucid.models.generative.mean_flow._pretrained"
+      "module": "lucid.models.generative.meanflow._pretrained"
     }
   ],
-  "lucid.models.generative.mean_flow._model.MeanFlowOutput": [
+  "lucid.models.generative.meanflow._model.MeanFlowOutput": [
     {
       "kind": "module",
-      "module": "lucid.models.generative.mean_flow"
+      "module": "lucid.models.generative.meanflow"
     }
   ],
-  "lucid.models.generative.mean_flow._pretrained.mean_flow_base_2": [
+  "lucid.models.generative.meanflow._pretrained.mean_flow_base_2": [
     {
       "kind": "module",
-      "module": "lucid.models.generative.mean_flow"
+      "module": "lucid.models.generative.meanflow"
     }
   ],
-  "lucid.models.generative.mean_flow._pretrained.mean_flow_base_2_gen": [
+  "lucid.models.generative.meanflow._pretrained.mean_flow_base_2_gen": [
     {
       "kind": "module",
-      "module": "lucid.models.generative.mean_flow"
+      "module": "lucid.models.generative.meanflow"
     }
   ],
-  "lucid.models.generative.mean_flow._pretrained.mean_flow_base_4": [
+  "lucid.models.generative.meanflow._pretrained.mean_flow_base_4": [
     {
       "kind": "module",
-      "module": "lucid.models.generative.mean_flow"
+      "module": "lucid.models.generative.meanflow"
     }
   ],
-  "lucid.models.generative.mean_flow._pretrained.mean_flow_base_4_gen": [
+  "lucid.models.generative.meanflow._pretrained.mean_flow_base_4_gen": [
     {
       "kind": "module",
-      "module": "lucid.models.generative.mean_flow"
+      "module": "lucid.models.generative.meanflow"
     }
   ],
-  "lucid.models.generative.mean_flow._pretrained.mean_flow_large_2": [
+  "lucid.models.generative.meanflow._pretrained.mean_flow_large_2": [
     {
       "kind": "module",
-      "module": "lucid.models.generative.mean_flow"
+      "module": "lucid.models.generative.meanflow"
     }
   ],
-  "lucid.models.generative.mean_flow._pretrained.mean_flow_large_2_gen": [
+  "lucid.models.generative.meanflow._pretrained.mean_flow_large_2_gen": [
     {
       "kind": "module",
-      "module": "lucid.models.generative.mean_flow"
+      "module": "lucid.models.generative.meanflow"
     }
   ],
-  "lucid.models.generative.mean_flow._pretrained.mean_flow_medium_2": [
+  "lucid.models.generative.meanflow._pretrained.mean_flow_medium_2": [
     {
       "kind": "module",
-      "module": "lucid.models.generative.mean_flow"
+      "module": "lucid.models.generative.meanflow"
     }
   ],
-  "lucid.models.generative.mean_flow._pretrained.mean_flow_medium_2_gen": [
+  "lucid.models.generative.meanflow._pretrained.mean_flow_medium_2_gen": [
     {
       "kind": "module",
-      "module": "lucid.models.generative.mean_flow"
+      "module": "lucid.models.generative.meanflow"
     }
   ],
-  "lucid.models.generative.mean_flow._pretrained.mean_flow_xlarge_2": [
+  "lucid.models.generative.meanflow._pretrained.mean_flow_xlarge_2": [
     {
       "kind": "module",
-      "module": "lucid.models.generative.mean_flow"
+      "module": "lucid.models.generative.meanflow"
     }
   ],
-  "lucid.models.generative.mean_flow._pretrained.mean_flow_xlarge_2_gen": [
+  "lucid.models.generative.meanflow._pretrained.mean_flow_xlarge_2_gen": [
     {
       "kind": "module",
-      "module": "lucid.models.generative.mean_flow"
+      "module": "lucid.models.generative.meanflow"
     }
   ],
   "lucid.models.generative.ncsn": [
@@ -13634,7 +13642,7 @@
     },
     {
       "kind": "module",
-      "module": "lucid.models.generative.mean_flow._model"
+      "module": "lucid.models.generative.meanflow._model"
     },
     {
       "kind": "module",
@@ -13990,6 +13998,10 @@
     },
     {
       "kind": "module",
+      "module": "lucid.peft._adapted"
+    },
+    {
+      "kind": "module",
       "module": "lucid.peft._base_state_dict"
     },
     {
@@ -14006,7 +14018,15 @@
     },
     {
       "kind": "module",
+      "module": "lucid.peft._healthcheck"
+    },
+    {
+      "kind": "module",
       "module": "lucid.peft._kappa"
+    },
+    {
+      "kind": "module",
+      "module": "lucid.peft._loading"
     },
     {
       "kind": "module",
@@ -14298,6 +14318,10 @@
     },
     {
       "kind": "module",
+      "module": "lucid.peft.tuners.lora._astra"
+    },
+    {
+      "kind": "module",
       "module": "lucid.peft.tuners.lora._attention"
     },
     {
@@ -14383,6 +14407,10 @@
     {
       "kind": "module",
       "module": "lucid.peft.tuners.p_tuning._model"
+    },
+    {
+      "kind": "module",
+      "module": "lucid.peft.tuners.paca._layer"
     },
     {
       "kind": "module",
@@ -14676,7 +14704,7 @@
     },
     {
       "kind": "module",
-      "module": "lucid.models.generative.mean_flow._model"
+      "module": "lucid.models.generative.meanflow._model"
     },
     {
       "kind": "module",
@@ -18288,6 +18316,10 @@
     },
     {
       "kind": "module",
+      "module": "lucid.peft.tuners.paca._layer"
+    },
+    {
+      "kind": "module",
       "module": "lucid.peft.tuners.poly._router"
     },
     {
@@ -19154,7 +19186,15 @@
     },
     {
       "kind": "module",
+      "module": "lucid.peft._adapted"
+    },
+    {
+      "kind": "module",
       "module": "lucid.peft._adapter_file"
+    },
+    {
+      "kind": "module",
+      "module": "lucid.peft._conventions"
     },
     {
       "kind": "module",
@@ -19163,6 +19203,14 @@
     {
       "kind": "module",
       "module": "lucid.peft._convert._fused"
+    },
+    {
+      "kind": "module",
+      "module": "lucid.peft._healthcheck"
+    },
+    {
+      "kind": "module",
+      "module": "lucid.peft._loading"
     },
     {
       "kind": "module",
@@ -19191,6 +19239,10 @@
     {
       "kind": "module",
       "module": "lucid.peft.auto"
+    },
+    {
+      "kind": "module",
+      "module": "lucid.peft.helpers"
     },
     {
       "kind": "module",
@@ -19304,11 +19356,23 @@
     },
     {
       "kind": "module",
+      "module": "lucid.peft._healthcheck"
+    },
+    {
+      "kind": "module",
       "module": "lucid.peft._mapping"
     },
     {
       "kind": "module",
+      "module": "lucid.peft._peft_model"
+    },
+    {
+      "kind": "module",
       "module": "lucid.peft._task_models"
+    },
+    {
+      "kind": "module",
+      "module": "lucid.peft.helpers"
     },
     {
       "kind": "module",
@@ -19549,6 +19613,14 @@
     {
       "kind": "module",
       "module": "lucid.peft.tuners.p_tuning._model"
+    },
+    {
+      "kind": "module",
+      "module": "lucid.peft.tuners.paca._config"
+    },
+    {
+      "kind": "module",
+      "module": "lucid.peft.tuners.paca._model"
     },
     {
       "kind": "module",
@@ -19910,6 +19982,10 @@
     },
     {
       "kind": "module",
+      "module": "lucid.peft._healthcheck"
+    },
+    {
+      "kind": "module",
       "module": "lucid.peft._mixed_model"
     },
     {
@@ -20003,16 +20079,16 @@
     {
       "kind": "module",
       "module": "lucid.peft"
-    },
-    {
-      "kind": "module",
-      "module": "lucid.peft._peft_model"
     }
   ],
   "lucid.peft._status.TunerLayerStatus": [
     {
       "kind": "module",
       "module": "lucid.peft"
+    },
+    {
+      "kind": "module",
+      "module": "lucid.peft._healthcheck"
     },
     {
       "kind": "module",
@@ -20023,6 +20099,10 @@
     {
       "kind": "module",
       "module": "lucid.peft"
+    },
+    {
+      "kind": "module",
+      "module": "lucid.peft._healthcheck"
     },
     {
       "kind": "module",
@@ -21187,6 +21267,12 @@
       "module": "lucid.peft"
     }
   ],
+  "lucid.peft.tuners.lora._astra.preprocess_astra": [
+    {
+      "kind": "module",
+      "module": "lucid.peft.tuners.lora"
+    }
+  ],
   "lucid.peft.tuners.lora._attention.MultiheadAttention": [
     {
       "kind": "module",
@@ -21195,6 +21281,16 @@
     {
       "kind": "module",
       "module": "lucid.peft.tuners.lora._eva"
+    }
+  ],
+  "lucid.peft.tuners.lora._config.AstraConfig": [
+    {
+      "kind": "module",
+      "module": "lucid.peft.tuners.lora"
+    },
+    {
+      "kind": "module",
+      "module": "lucid.peft.tuners.lora._astra"
     }
   ],
   "lucid.peft.tuners.lora._config.EvaConfig": [
@@ -21224,7 +21320,15 @@
     },
     {
       "kind": "module",
+      "module": "lucid.peft.helpers"
+    },
+    {
+      "kind": "module",
       "module": "lucid.peft.tuners.lora._arrow_model"
+    },
+    {
+      "kind": "module",
+      "module": "lucid.peft.tuners.lora._astra"
     },
     {
       "kind": "module",
@@ -21268,6 +21372,12 @@
     }
   ],
   "lucid.peft.tuners.lora._config.replace_lora_weights_loftq": [
+    {
+      "kind": "module",
+      "module": "lucid.peft"
+    }
+  ],
+  "lucid.peft.tuners.lora._config.replace_lora_weights_pissa": [
     {
       "kind": "module",
       "module": "lucid.peft"
@@ -21727,6 +21837,48 @@
     {
       "kind": "module",
       "module": "lucid.peft.tuners.p_tuning"
+    }
+  ],
+  "lucid.peft.tuners.paca": [
+    {
+      "kind": "module",
+      "module": "lucid.peft"
+    }
+  ],
+  "lucid.peft.tuners.paca._config.PacaConfig": [
+    {
+      "kind": "module",
+      "module": "lucid.peft.tuners.paca"
+    },
+    {
+      "kind": "module",
+      "module": "lucid.peft.tuners.paca._layer"
+    },
+    {
+      "kind": "module",
+      "module": "lucid.peft.tuners.paca._model"
+    }
+  ],
+  "lucid.peft.tuners.paca._layer.Linear": [
+    {
+      "kind": "module",
+      "module": "lucid.peft.tuners.paca"
+    }
+  ],
+  "lucid.peft.tuners.paca._layer.PacaLayer": [
+    {
+      "kind": "module",
+      "module": "lucid.peft.tuners.paca"
+    },
+    {
+      "kind": "module",
+      "module": "lucid.peft.tuners.paca._model"
+    }
+  ],
+  "lucid.peft.tuners.paca._model.PacaModel": [
+    {
+      "kind": "module",
+      "module": "lucid.peft.tuners.paca"
     }
   ],
   "lucid.peft.tuners.peanut": [
@@ -23034,6 +23186,10 @@
   "lucid.serialization": [
     {
       "kind": "module",
+      "module": "lucid.peft._loading"
+    },
+    {
+      "kind": "module",
       "module": "lucid.peft._peft_model"
     },
     {
@@ -23056,7 +23212,7 @@
   "lucid.serialization.load_safetensors": [
     {
       "kind": "module",
-      "module": "lucid.peft._peft_model"
+      "module": "lucid.peft._loading"
     },
     {
       "kind": "module",

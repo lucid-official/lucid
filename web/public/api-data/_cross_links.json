@@ -964,6 +964,12 @@
         "kind": "backward_node"
       }
     ],
+    "lucid.peft.tuners.paca.Linear": [
+      {
+        "name": "LinearBackward",
+        "kind": "backward_node"
+      }
+    ],
     "lucid.peft.tuners.peanut.Linear": [
       {
         "name": "LinearBackward",
@@ -3321,6 +3327,11 @@
       {
         "path": "lucid.peft.tuners.osf.Linear",
         "module": "lucid.peft.tuners.osf",
+        "kind": "class"
+      },
+      {
+        "path": "lucid.peft.tuners.paca.Linear",
+        "module": "lucid.peft.tuners.paca",
         "kind": "class"
       },
       {

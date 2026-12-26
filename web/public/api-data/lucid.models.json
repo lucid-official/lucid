@@ -3,7 +3,7 @@
   "name": "models",
   "path": "lucid.models",
   "kind": "module",
-  "source": "https://github.com/lucid-official/lucid/blob/a6ff06d/lucid/models/__init__.py#L1",
+  "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/models/__init__.py#L1",
   "members": [
     {
       "name": "AutoConfig",
@@ -13,7 +13,7 @@
       "bases": [],
       "labels": [],
       "signature": "AutoConfig()",
-      "source": "https://github.com/lucid-official/lucid/blob/a6ff06d/lucid/models/_auto.py#L253",
+      "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/models/_auto.py#L253",
       "subcategory": "auto",
       "methods": [
         {
@@ -22,7 +22,7 @@
           "kind": "function",
           "labels": [],
           "signature": "__init__()",
-          "source": "https://github.com/lucid-official/lucid/blob/a6ff06d/lucid/models/_auto.py#L289",
+          "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/models/_auto.py#L289",
           "subcategory": "auto",
           "summary": null,
           "extended": null,
@@ -46,7 +46,7 @@
             "classmethod"
           ],
           "signature": "from_pretrained(name_or_path: str)",
-          "source": "https://github.com/lucid-official/lucid/blob/a6ff06d/lucid/models/_auto.py#L294",
+          "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/models/_auto.py#L294",
           "subcategory": "auto",
           "summary": "Return the `ModelConfig` for `name_or_path`.",
           "extended": null,
@@ -108,7 +108,7 @@
       ],
       "labels": [],
       "signature": "AutoModel()",
-      "source": "https://github.com/lucid-official/lucid/blob/a6ff06d/lucid/models/_auto.py#L415",
+      "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/models/_auto.py#L415",
       "subcategory": "auto",
       "methods": [
         {
@@ -119,7 +119,7 @@
             "classmethod"
           ],
           "signature": "from_pretrained(name_or_path: str, strict: bool = True, ignore_mismatched_sizes: bool = False, config_overrides: object = {})",
-          "source": "https://github.com/lucid-official/lucid/blob/a6ff06d/lucid/models/_auto.py#L55",
+          "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/models/_auto.py#L55",
           "subcategory": "auto",
           "summary": "Resolve a name or local checkpoint directory and return a model.",
           "extended": "Two input modes are supported:\n\n1. **Registered model name** (e.g. `\"resnet_50\"`) — looked up in\n   the global registry.  The registry entry's `_task` must equal\n   `cls._task`; otherwise a `ValueError` is raised.  The\n   factory is then invoked with `pretrained=True`.\n2. **Local directory** containing `config.json` and either\n   `model.safetensors` or `weights.lucid`.  The directory is\n   dispatched to `_load_from_directory`, which parses\n   `model_type` from the config and finds the matching registry\n   entry under the requested task; a hub folder is built by the\n   factory publishing its weights, which must be of that task.",
@@ -208,7 +208,7 @@
       ],
       "labels": [],
       "signature": "AutoModelForImageClassification()",
-      "source": "https://github.com/lucid-official/lucid/blob/a6ff06d/lucid/models/_auto.py#L465",
+      "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/models/_auto.py#L465",
       "subcategory": "auto",
       "methods": [
         {
@@ -219,7 +219,7 @@
             "classmethod"
           ],
           "signature": "from_pretrained(name_or_path: str, strict: bool = True, ignore_mismatched_sizes: bool = False, config_overrides: object = {})",
-          "source": "https://github.com/lucid-official/lucid/blob/a6ff06d/lucid/models/_auto.py#L55",
+          "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/models/_auto.py#L55",
           "subcategory": "auto",
           "summary": "Resolve a name or local checkpoint directory and return a model.",
           "extended": "Two input modes are supported:\n\n1. **Registered model name** (e.g. `\"resnet_50\"`) — looked up in\n   the global registry.  The registry entry's `_task` must equal\n   `cls._task`; otherwise a `ValueError` is raised.  The\n   factory is then invoked with `pretrained=True`.\n2. **Local directory** containing `config.json` and either\n   `model.safetensors` or `weights.lucid`.  The directory is\n   dispatched to `_load_from_directory`, which parses\n   `model_type` from the config and finds the matching registry\n   entry under the requested task; a hub folder is built by the\n   factory publishing its weights, which must be of that task.",
@@ -308,7 +308,7 @@
       ],
       "labels": [],
       "signature": "AutoModelForImageGeneration()",
-      "source": "https://github.com/lucid-official/lucid/blob/a6ff06d/lucid/models/_auto.py#L629",
+      "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/models/_auto.py#L629",
       "subcategory": "auto",
       "methods": [
         {
@@ -319,7 +319,7 @@
             "classmethod"
           ],
           "signature": "from_pretrained(name_or_path: str, strict: bool = True, ignore_mismatched_sizes: bool = False, config_overrides: object = {})",
-          "source": "https://github.com/lucid-official/lucid/blob/a6ff06d/lucid/models/_auto.py#L55",
+          "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/models/_auto.py#L55",
           "subcategory": "auto",
           "summary": "Resolve a name or local checkpoint directory and return a model.",
           "extended": "Two input modes are supported:\n\n1. **Registered model name** (e.g. `\"resnet_50\"`) — looked up in\n   the global registry.  The registry entry's `_task` must equal\n   `cls._task`; otherwise a `ValueError` is raised.  The\n   factory is then invoked with `pretrained=True`.\n2. **Local directory** containing `config.json` and either\n   `model.safetensors` or `weights.lucid`.  The directory is\n   dispatched to `_load_from_directory`, which parses\n   `model_type` from the config and finds the matching registry\n   entry under the requested task; a hub folder is built by the\n   factory publishing its weights, which must be of that task.",
@@ -408,7 +408,7 @@
       ],
       "labels": [],
       "signature": "AutoModelForLanguageModeling()",
-      "source": "https://github.com/lucid-official/lucid/blob/a6ff06d/lucid/models/_auto.py#L551",
+      "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/models/_auto.py#L551",
       "subcategory": "auto",
       "methods": [
         {
@@ -419,7 +419,7 @@
             "classmethod"
           ],
           "signature": "from_pretrained(name_or_path: str, strict: bool = True, ignore_mismatched_sizes: bool = False, config_overrides: object = {})",
-          "source": "https://github.com/lucid-official/lucid/blob/a6ff06d/lucid/models/_auto.py#L55",
+          "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/models/_auto.py#L55",
           "subcategory": "auto",
           "summary": "Resolve a name or local checkpoint directory and return a model.",
           "extended": "Two input modes are supported:\n\n1. **Registered model name** (e.g. `\"resnet_50\"`) — looked up in\n   the global registry.  The registry entry's `_task` must equal\n   `cls._task`; otherwise a `ValueError` is raised.  The\n   factory is then invoked with `pretrained=True`.\n2. **Local directory** containing `config.json` and either\n   `model.safetensors` or `weights.lucid`.  The directory is\n   dispatched to `_load_from_directory`, which parses\n   `model_type` from the config and finds the matching registry\n   entry under the requested task; a hub folder is built by the\n   factory publishing its weights, which must be of that task.",
@@ -508,7 +508,7 @@
       ],
       "labels": [],
       "signature": "AutoModelForObjectDetection()",
-      "source": "https://github.com/lucid-official/lucid/blob/a6ff06d/lucid/models/_auto.py#L501",
+      "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/models/_auto.py#L501",
       "subcategory": "auto",
       "methods": [
         {
@@ -519,7 +519,7 @@
             "classmethod"
           ],
           "signature": "from_pretrained(name_or_path: str, strict: bool = True, ignore_mismatched_sizes: bool = False, config_overrides: object = {})",
-          "source": "https://github.com/lucid-official/lucid/blob/a6ff06d/lucid/models/_auto.py#L55",
+          "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/models/_auto.py#L55",
           "subcategory": "auto",
           "summary": "Resolve a name or local checkpoint directory and return a model.",
           "extended": "Two input modes are supported:\n\n1. **Registered model name** (e.g. `\"resnet_50\"`) — looked up in\n   the global registry.  The registry entry's `_task` must equal\n   `cls._task`; otherwise a `ValueError` is raised.  The\n   factory is then invoked with `pretrained=True`.\n2. **Local directory** containing `config.json` and either\n   `model.safetensors` or `weights.lucid`.  The directory is\n   dispatched to `_load_from_directory`, which parses\n   `model_type` from the config and finds the matching registry\n   entry under the requested task; a hub folder is built by the\n   factory publishing its weights, which must be of that task.",
@@ -608,7 +608,7 @@
       ],
       "labels": [],
       "signature": "AutoModelForSemanticSegmentation()",
-      "source": "https://github.com/lucid-official/lucid/blob/a6ff06d/lucid/models/_auto.py#L527",
+      "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/models/_auto.py#L527",
       "subcategory": "auto",
       "methods": [
         {
@@ -619,7 +619,7 @@
             "classmethod"
           ],
           "signature": "from_pretrained(name_or_path: str, strict: bool = True, ignore_mismatched_sizes: bool = False, config_overrides: object = {})",
-          "source": "https://github.com/lucid-official/lucid/blob/a6ff06d/lucid/models/_auto.py#L55",
+          "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/models/_auto.py#L55",
           "subcategory": "auto",
           "summary": "Resolve a name or local checkpoint directory and return a model.",
           "extended": "Two input modes are supported:\n\n1. **Registered model name** (e.g. `\"resnet_50\"`) — looked up in\n   the global registry.  The registry entry's `_task` must equal\n   `cls._task`; otherwise a `ValueError` is raised.  The\n   factory is then invoked with `pretrained=True`.\n2. **Local directory** containing `config.json` and either\n   `model.safetensors` or `weights.lucid`.  The directory is\n   dispatched to `_load_from_directory`, which parses\n   `model_type` from the config and finds the matching registry\n   entry under the requested task; a hub folder is built by the\n   factory publishing its weights, which must be of that task.",
@@ -708,7 +708,7 @@
       ],
       "labels": [],
       "signature": "AutoModelForSequenceClassification()",
-      "source": "https://github.com/lucid-official/lucid/blob/a6ff06d/lucid/models/_auto.py#L581",
+      "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/models/_auto.py#L581",
       "subcategory": "auto",
       "methods": [
         {
@@ -719,7 +719,7 @@
             "classmethod"
           ],
           "signature": "from_pretrained(name_or_path: str, strict: bool = True, ignore_mismatched_sizes: bool = False, config_overrides: object = {})",
-          "source": "https://github.com/lucid-official/lucid/blob/a6ff06d/lucid/models/_auto.py#L55",
+          "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/models/_auto.py#L55",
           "subcategory": "auto",
           "summary": "Resolve a name or local checkpoint directory and return a model.",
           "extended": "Two input modes are supported:\n\n1. **Registered model name** (e.g. `\"resnet_50\"`) — looked up in\n   the global registry.  The registry entry's `_task` must equal\n   `cls._task`; otherwise a `ValueError` is raised.  The\n   factory is then invoked with `pretrained=True`.\n2. **Local directory** containing `config.json` and either\n   `model.safetensors` or `weights.lucid`.  The directory is\n   dispatched to `_load_from_directory`, which parses\n   `model_type` from the config and finds the matching registry\n   entry under the requested task; a hub folder is built by the\n   factory publishing its weights, which must be of that task.",
@@ -808,7 +808,7 @@
       ],
       "labels": [],
       "signature": "AutoModelForTokenClassification()",
-      "source": "https://github.com/lucid-official/lucid/blob/a6ff06d/lucid/models/_auto.py#L605",
+      "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/models/_auto.py#L605",
       "subcategory": "auto",
       "methods": [
         {
@@ -819,7 +819,7 @@
             "classmethod"
           ],
           "signature": "from_pretrained(name_or_path: str, strict: bool = True, ignore_mismatched_sizes: bool = False, config_overrides: object = {})",
-          "source": "https://github.com/lucid-official/lucid/blob/a6ff06d/lucid/models/_auto.py#L55",
+          "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/models/_auto.py#L55",
           "subcategory": "auto",
           "summary": "Resolve a name or local checkpoint directory and return a model.",
           "extended": "Two input modes are supported:\n\n1. **Registered model name** (e.g. `\"resnet_50\"`) — looked up in\n   the global registry.  The registry entry's `_task` must equal\n   `cls._task`; otherwise a `ValueError` is raised.  The\n   factory is then invoked with `pretrained=True`.\n2. **Local directory** containing `config.json` and either\n   `model.safetensors` or `weights.lucid`.  The directory is\n   dispatched to `_load_from_directory`, which parses\n   `model_type` from the config and finds the matching registry\n   entry under the requested task; a hub folder is built by the\n   factory publishing its weights, which must be of that task.",
@@ -908,7 +908,7 @@
       ],
       "labels": [],
       "signature": "AutoModelForWorldModeling()",
-      "source": "https://github.com/lucid-official/lucid/blob/a6ff06d/lucid/models/_auto.py#L654",
+      "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/models/_auto.py#L654",
       "subcategory": "auto",
       "methods": [
         {
@@ -919,7 +919,7 @@
             "classmethod"
           ],
           "signature": "from_pretrained(name_or_path: str, strict: bool = True, ignore_mismatched_sizes: bool = False, config_overrides: object = {})",
-          "source": "https://github.com/lucid-official/lucid/blob/a6ff06d/lucid/models/_auto.py#L55",
+          "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/models/_auto.py#L55",
           "subcategory": "auto",
           "summary": "Resolve a name or local checkpoint directory and return a model.",
           "extended": "Two input modes are supported:\n\n1. **Registered model name** (e.g. `\"resnet_50\"`) — looked up in\n   the global registry.  The registry entry's `_task` must equal\n   `cls._task`; otherwise a `ValueError` is raised.  The\n   factory is then invoked with `pretrained=True`.\n2. **Local directory** containing `config.json` and either\n   `model.safetensors` or `weights.lucid`.  The directory is\n   dispatched to `_load_from_directory`, which parses\n   `model_type` from the config and finds the matching registry\n   entry under the requested task; a hub folder is built by the\n   factory publishing its weights, which must be of that task.",
@@ -1008,7 +1008,7 @@
       ],
       "labels": [],
       "signature": "ModelConfig()",
-      "source": "https://github.com/lucid-official/lucid/blob/a6ff06d/lucid/models/_base.py#L51",
+      "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/models/_base.py#L52",
       "subcategory": "base",
       "methods": [
         {
@@ -1017,7 +1017,7 @@
           "kind": "function",
           "labels": [],
           "signature": "to_dict()",
-          "source": "https://github.com/lucid-official/lucid/blob/a6ff06d/lucid/models/_base.py#L145",
+          "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/models/_base.py#L153",
           "subcategory": "base",
           "summary": "Serialise the config (including `model_type`) to a plain dict.",
           "extended": null,
@@ -1048,7 +1048,7 @@
             "classmethod"
           ],
           "signature": "from_dict(d: dict[str, object])",
-          "source": "https://github.com/lucid-official/lucid/blob/a6ff06d/lucid/models/_base.py#L172",
+          "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/models/_base.py#L180",
           "subcategory": "base",
           "summary": "Reconstruct a config from a plain dict (inverse of `to_dict`).",
           "extended": null,
@@ -1089,7 +1089,7 @@
           "kind": "function",
           "labels": [],
           "signature": "save(path: str)",
-          "source": "https://github.com/lucid-official/lucid/blob/a6ff06d/lucid/models/_base.py#L245",
+          "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/models/_base.py#L253",
           "subcategory": "base",
           "summary": "Write the config as pretty-printed JSON to `path`.",
           "extended": null,
@@ -1122,7 +1122,7 @@
             "classmethod"
           ],
           "signature": "load(path: str)",
-          "source": "https://github.com/lucid-official/lucid/blob/a6ff06d/lucid/models/_base.py#L261",
+          "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/models/_base.py#L269",
           "subcategory": "base",
           "summary": "Load a config from a JSON file (inverse of `save`).",
           "extended": null,
@@ -1145,7 +1145,7 @@
             },
             {
               "annotation": "TypeError",
-              "description": "If `path` does not contain a JSON object, or is a hub `config.json` of\nanother family.  A flat file is not checked for its family: one that shares a\nfield with `cls` loads, with a warning naming the rest."
+              "description": "If `path` does not contain a JSON object, or holds another family's config\n(a `model_type` that is not `cls`'s).  A flat file without `model_type`\nis judged by its fields: one that shares a field with `cls` loads, with a\nwarning naming the rest."
             },
             {
               "annotation": "ValueError",
@@ -1215,7 +1215,7 @@
       ],
       "labels": [],
       "signature": "PretrainedModel(config: ModelConfig)",
-      "source": "https://github.com/lucid-official/lucid/blob/a6ff06d/lucid/models/_base.py#L308",
+      "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/models/_base.py#L317",
       "subcategory": "base",
       "methods": [
         {
@@ -1226,7 +1226,7 @@
             "attribute"
           ],
           "signature": "name_or_path: str",
-          "source": "https://github.com/lucid-official/lucid/blob/a6ff06d/lucid/models/_base.py#L374",
+          "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/models/_base.py#L383",
           "summary": "Where this model came from, as the reference's `name_or_path`: the registered factory name the factory built it under, or the directory `from_pretrained` read it from.  The empty default stays on the class, so a model built straight from a config has none in its own `__dict__` and `lucid.peft` leaves `base_model_name_or_path` unset.",
           "extended": null,
           "parameters": [],
@@ -1244,7 +1244,7 @@
           "kind": "function",
           "labels": [],
           "signature": "__init__(config: ModelConfig)",
-          "source": "https://github.com/lucid-official/lucid/blob/a6ff06d/lucid/models/_base.py#L396",
+          "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/models/_base.py#L405",
           "subcategory": "base",
           "summary": "Initialise the module and validate the supplied config.",
           "extended": null,
@@ -1280,7 +1280,7 @@
             "classmethod"
           ],
           "signature": "from_pretrained(name_or_path: str, strict: bool = True, ignore_mismatched_sizes: bool = False, config_overrides: object = {})",
-          "source": "https://github.com/lucid-official/lucid/blob/a6ff06d/lucid/models/_base.py#L425",
+          "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/models/_base.py#L434",
           "subcategory": "base",
           "summary": "Load a model from a registered name or a local directory.",
           "extended": "Two modes, and an existing directory wins over a name spelt the same:\n\n1. **Registered name** (`\"resnet_50\"` / `\"resnet-50\"`) —\n   looked up in the global registry; the factory is invoked with\n   `pretrained=True`.  The factory result is validated to be an\n   instance of `cls` (so subclass calls like\n   `ResNet.from_pretrained(\"vit_base_16\")` raise rather than\n   silently returning the wrong family).\n2. **Local directory** containing `config.json` plus either\n   `model.safetensors` (preferred) or `weights.lucid`.  The\n   config is restored via `cls.config_class.from_dict` and the\n   weights are loaded with `lucid.load`.\n\nA folder downloaded from the `lucid-dl` hub is built as the factory that\n   publishes its weight tag builds it, from the folder's files and never the\n   network (`lucid.models._config_file`); its labels are not read.",
@@ -1325,7 +1325,7 @@
             },
             {
               "annotation": "TypeError",
-              "description": "If the registered factory yields a non-subclass of `cls`,\nor `config_class` is unset, or the weights file lacks a\nstate-dict, or `config_overrides` names a field the config lacks."
+              "description": "If the registered factory yields a non-subclass of `cls`,\n`config_class` is unset, the weights file lacks a state-dict, an\noverride names no field, or the directory is another family's."
             },
             {
               "annotation": "RuntimeError",
@@ -1348,7 +1348,7 @@
           "kind": "function",
           "labels": [],
           "signature": "save_pretrained(path: str, safe_serialization: bool = False)",
-          "source": "https://github.com/lucid-official/lucid/blob/a6ff06d/lucid/models/_base.py#L527",
+          "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/models/_base.py#L536",
           "subcategory": "base",
           "summary": "Write `config.json` and weights to `path`.",
           "extended": null,
@@ -1387,7 +1387,7 @@
           "kind": "function",
           "labels": [],
           "signature": "num_parameters(only_trainable: bool = False)",
-          "source": "https://github.com/lucid-official/lucid/blob/a6ff06d/lucid/models/_base.py#L579",
+          "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/models/_base.py#L588",
           "subcategory": "base",
           "summary": "Return the total number of elements across all parameters.",
           "extended": null,
@@ -1418,7 +1418,7 @@
           "kind": "function",
           "labels": [],
           "signature": "get_input_embeddings()",
-          "source": "https://github.com/lucid-official/lucid/blob/a6ff06d/lucid/models/_base.py#L636",
+          "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/models/_base.py#L645",
           "subcategory": "base",
           "summary": "Return the input-embedding submodule, or `None` if not applicable.",
           "extended": null,
@@ -1444,7 +1444,7 @@
           "kind": "function",
           "labels": [],
           "signature": "get_output_embeddings()",
-          "source": "https://github.com/lucid-official/lucid/blob/a6ff06d/lucid/models/_base.py#L666",
+          "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/models/_base.py#L675",
           "subcategory": "base",
           "summary": "Return the projection that scores the vocabulary, or `None` if there is none.",
           "extended": null,
@@ -1470,7 +1470,7 @@
           "kind": "function",
           "labels": [],
           "signature": "set_input_embeddings(value: nn.Module)",
-          "source": "https://github.com/lucid-official/lucid/blob/a6ff06d/lucid/models/_base.py#L763",
+          "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/models/_base.py#L772",
           "subcategory": "base",
           "summary": "Replace the input-embedding submodule.",
           "extended": null,
@@ -1516,7 +1516,7 @@
           "kind": "function",
           "labels": [],
           "signature": "resize_token_embeddings(new_num_tokens: int | None = None, pad_to_multiple_of: int | None = None, mean_resizing: bool = True, token_ids: int | tuple[int, ...] | None = {})",
-          "source": "https://github.com/lucid-official/lucid/blob/a6ff06d/lucid/models/_base.py#L875",
+          "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/models/_base.py#L884",
           "subcategory": "base",
           "summary": "Grow or shrink the token table, keeping the rows it has.",
           "extended": null,
@@ -1614,7 +1614,7 @@
       "bases": [],
       "labels": [],
       "signature": "ModelOutput()",
-      "source": "https://github.com/lucid-official/lucid/blob/a6ff06d/lucid/models/_output.py#L18",
+      "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/models/_output.py#L18",
       "subcategory": "output",
       "methods": [
         {
@@ -1623,7 +1623,7 @@
           "kind": "function",
           "labels": [],
           "signature": "__iter__()",
-          "source": "https://github.com/lucid-official/lucid/blob/a6ff06d/lucid/models/_output.py#L67",
+          "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/models/_output.py#L67",
           "subcategory": "output",
           "summary": "Yield each non-`None` field value in declaration order.",
           "extended": null,
@@ -1645,7 +1645,7 @@
           "kind": "function",
           "labels": [],
           "signature": "__getitem__(idx: int | str)",
-          "source": "https://github.com/lucid-official/lucid/blob/a6ff06d/lucid/models/_output.py#L74",
+          "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/models/_output.py#L74",
           "subcategory": "output",
           "summary": "Look up a field by name (`str`) or position (`int`).",
           "extended": null,
@@ -1683,7 +1683,7 @@
           "kind": "function",
           "labels": [],
           "signature": "get(key: str, default: D | None = None)",
-          "source": "https://github.com/lucid-official/lucid/blob/a6ff06d/lucid/models/_output.py#L102",
+          "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/models/_output.py#L102",
           "subcategory": "output",
           "summary": "The value of field `key`, or `default` when `key` is not a key.",
           "extended": null,
@@ -1720,7 +1720,7 @@
           "kind": "function",
           "labels": [],
           "signature": "__len__()",
-          "source": "https://github.com/lucid-official/lucid/blob/a6ff06d/lucid/models/_output.py#L132",
+          "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/models/_output.py#L132",
           "subcategory": "output",
           "summary": "Return the number of non-`None` fields.",
           "extended": null,
@@ -1742,7 +1742,7 @@
           "kind": "function",
           "labels": [],
           "signature": "to_tuple()",
-          "source": "https://github.com/lucid-official/lucid/blob/a6ff06d/lucid/models/_output.py#L140",
+          "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/models/_output.py#L140",
           "subcategory": "output",
           "summary": "Return a tuple of non-`None` field values in declaration order.",
           "extended": null,
@@ -1766,7 +1766,7 @@
           "kind": "function",
           "labels": [],
           "signature": "keys()",
-          "source": "https://github.com/lucid-official/lucid/blob/a6ff06d/lucid/models/_output.py#L152",
+          "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/models/_output.py#L152",
           "subcategory": "output",
           "summary": "Names of fields whose value is not `None`, in declaration order.",
           "extended": null,
@@ -1788,7 +1788,7 @@
           "kind": "function",
           "labels": [],
           "signature": "values()",
-          "source": "https://github.com/lucid-official/lucid/blob/a6ff06d/lucid/models/_output.py#L156",
+          "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/models/_output.py#L156",
           "subcategory": "output",
           "summary": "Values of non-`None` fields, in declaration order.",
           "extended": null,
@@ -1810,7 +1810,7 @@
           "kind": "function",
           "labels": [],
           "signature": "items()",
-          "source": "https://github.com/lucid-official/lucid/blob/a6ff06d/lucid/models/_output.py#L160",
+          "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/models/_output.py#L160",
           "subcategory": "output",
           "summary": "`(name, value)` pairs of non-`None` fields.",
           "extended": null,
@@ -1852,7 +1852,7 @@
       ],
       "labels": [],
       "signature": "BaseModelOutput(last_hidden_state: Tensor, hidden_states: tuple[Tensor, ...] | None = None, attentions: tuple[Tensor, ...] | None = None)",
-      "source": "https://github.com/lucid-official/lucid/blob/a6ff06d/lucid/models/_output.py#L165",
+      "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/models/_output.py#L165",
       "subcategory": "output",
       "methods": [],
       "summary": "Generic backbone forward output — sequence model variant.",
@@ -1896,7 +1896,7 @@
       ],
       "labels": [],
       "signature": "BaseModelOutputWithPooling(last_hidden_state: Tensor, pooler_output: Tensor, hidden_states: tuple[Tensor, ...] | None = None, attentions: tuple[Tensor, ...] | None = None)",
-      "source": "https://github.com/lucid-official/lucid/blob/a6ff06d/lucid/models/_output.py#L210",
+      "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/models/_output.py#L210",
       "subcategory": "output",
       "methods": [],
       "summary": "Backbone output + pooled representation (e.g. CLS).",
@@ -1945,7 +1945,7 @@
       ],
       "labels": [],
       "signature": "ImageClassificationOutput(logits: Tensor, loss: Tensor | None = None, hidden_states: tuple[Tensor, ...] | None = None, attentions: tuple[Tensor, ...] | None = None)",
-      "source": "https://github.com/lucid-official/lucid/blob/a6ff06d/lucid/models/_output.py#L253",
+      "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/models/_output.py#L253",
       "subcategory": "output",
       "methods": [],
       "summary": "Output of any `{Family}ForImageClassification` model.",
@@ -1994,7 +1994,7 @@
       ],
       "labels": [],
       "signature": "ObjectDetectionOutput(logits: Tensor, pred_boxes: Tensor, loss: Tensor | None = None, hidden_states: tuple[Tensor, ...] | None = None, proposals: tuple[Tensor, ...] | None = None, objectness: Tensor | None = None)",
-      "source": "https://github.com/lucid-official/lucid/blob/a6ff06d/lucid/models/_output.py#L296",
+      "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/models/_output.py#L296",
       "subcategory": "output",
       "methods": [],
       "summary": "Output of any `{Family}ForObjectDetection` model.",
@@ -2017,7 +2017,7 @@
         {
           "name": "pred_boxes",
           "annotation": "Tensor",
-          "description": "Predicted bounding box coordinates.  Box format is family-specific\n(cxcywh-normalised for DETR, xyxy-pixel for R-CNN)."
+          "description": "Predicted bounding box coordinates.  Box format is family-specific\n(cxcywh-normalised for DETR, xyxy-pixel for R-CNN).  Coordinates, not\nactivations: float32 from a half model, as `proposals` are."
         },
         {
           "name": "loss",
@@ -2053,7 +2053,7 @@
       ],
       "labels": [],
       "signature": "InstanceSegmentationOutput(logits: Tensor, pred_boxes: Tensor, pred_masks: Tensor, loss: Tensor | None = None, hidden_states: tuple[Tensor, ...] | None = None, proposals: tuple[Tensor, ...] | None = None, input_size: tuple[int, int] | None = None)",
-      "source": "https://github.com/lucid-official/lucid/blob/a6ff06d/lucid/models/_output.py#L360",
+      "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/models/_output.py#L361",
       "subcategory": "output",
       "methods": [],
       "summary": "Output of any instance-segmentation model.",
@@ -2076,7 +2076,7 @@
         {
           "name": "pred_boxes",
           "annotation": "Tensor",
-          "description": "Predicted bounding boxes."
+          "description": "Predicted bounding boxes; float32 from a half model, as `proposals`\nare."
         },
         {
           "name": "pred_masks",
@@ -2117,7 +2117,7 @@
       ],
       "labels": [],
       "signature": "SemanticSegmentationOutput(logits: Tensor, loss: Tensor | None = None, hidden_states: tuple[Tensor, ...] | None = None)",
-      "source": "https://github.com/lucid-official/lucid/blob/a6ff06d/lucid/models/_output.py#L418",
+      "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/models/_output.py#L420",
       "subcategory": "output",
       "methods": [],
       "summary": "Output of any `{Family}ForSemanticSegmentation` model.",
@@ -2161,7 +2161,7 @@
       ],
       "labels": [],
       "signature": "MaskClassificationOutput(logits: Tensor, loss: Tensor | None = None, hidden_states: tuple[Tensor, ...] | None = None, class_queries_logits: Tensor | None = None, masks_queries_logits: Tensor | None = None)",
-      "source": "https://github.com/lucid-official/lucid/blob/a6ff06d/lucid/models/_output.py#L454",
+      "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/models/_output.py#L456",
       "subcategory": "output",
       "methods": [],
       "summary": "Segmentation output that also carries the raw per-query predictions.",
@@ -2198,7 +2198,7 @@
       ],
       "labels": [],
       "signature": "CausalLMOutput(logits: Tensor, loss: Tensor | None = None, past_key_values: Cache | tuple[tuple[Tensor, Tensor], ...] | None = None, hidden_states: tuple[Tensor, ...] | None = None, attentions: tuple[Tensor, ...] | None = None)",
-      "source": "https://github.com/lucid-official/lucid/blob/a6ff06d/lucid/models/_output.py#L484",
+      "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/models/_output.py#L486",
       "subcategory": "output",
       "methods": [],
       "summary": "Output of any causal (left-to-right) language model head.",
@@ -2252,7 +2252,7 @@
       ],
       "labels": [],
       "signature": "MaskedLMOutput(logits: Tensor, loss: Tensor | None = None, hidden_states: tuple[Tensor, ...] | None = None, attentions: tuple[Tensor, ...] | None = None)",
-      "source": "https://github.com/lucid-official/lucid/blob/a6ff06d/lucid/models/_output.py#L533",
+      "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/models/_output.py#L535",
       "subcategory": "output",
       "methods": [],
       "summary": "Output of any masked-LM head (BERT, RoFormer, …).",
@@ -2301,7 +2301,7 @@
       ],
       "labels": [],
       "signature": "Seq2SeqLMOutput(logits: Tensor, loss: Tensor | None = None, past_key_values: EncoderDecoderCache | tuple[tuple[Tensor, Tensor], ...] | None = None, decoder_hidden_states: tuple[Tensor, ...] | None = None, decoder_attentions: tuple[Tensor, ...] | None = None, encoder_last_hidden_state: Tensor | None = None, encoder_hidden_states: tuple[Tensor, ...] | None = None, encoder_attentions: tuple[Tensor, ...] | None = None)",
-      "source": "https://github.com/lucid-official/lucid/blob/a6ff06d/lucid/models/_output.py#L570",
+      "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/models/_output.py#L572",
       "subcategory": "output",
       "methods": [],
       "summary": "Output of any encoder-decoder seq2seq language model.",
@@ -2370,7 +2370,7 @@
       ],
       "labels": [],
       "signature": "SequenceClassificationOutput(logits: Tensor, loss: Tensor | None = None, hidden_states: tuple[Tensor, ...] | None = None, attentions: tuple[Tensor, ...] | None = None)",
-      "source": "https://github.com/lucid-official/lucid/blob/a6ff06d/lucid/models/_output.py#L827",
+      "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/models/_output.py#L829",
       "subcategory": "output",
       "methods": [],
       "summary": "Output of any whole-sequence classification head.",
@@ -2419,7 +2419,7 @@
       ],
       "labels": [],
       "signature": "TokenClassificationOutput(logits: Tensor, loss: Tensor | None = None, hidden_states: tuple[Tensor, ...] | None = None, attentions: tuple[Tensor, ...] | None = None)",
-      "source": "https://github.com/lucid-official/lucid/blob/a6ff06d/lucid/models/_output.py#L866",
+      "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/models/_output.py#L868",
       "subcategory": "output",
       "methods": [],
       "summary": "Output of any per-token classification head (NER, POS, chunking).",
@@ -2468,7 +2468,7 @@
       ],
       "labels": [],
       "signature": "QuestionAnsweringOutput(start_logits: Tensor, end_logits: Tensor, loss: Tensor | None = None, hidden_states: tuple[Tensor, ...] | None = None, attentions: tuple[Tensor, ...] | None = None)",
-      "source": "https://github.com/lucid-official/lucid/blob/a6ff06d/lucid/models/_output.py#L904",
+      "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/models/_output.py#L906",
       "subcategory": "output",
       "methods": [],
       "summary": "Output of any extractive span-prediction head.",
@@ -2522,7 +2522,7 @@
       ],
       "labels": [],
       "signature": "DiffusionModelOutput(sample: Tensor, loss: Tensor | None = None)",
-      "source": "https://github.com/lucid-official/lucid/blob/a6ff06d/lucid/models/_output.py#L635",
+      "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/models/_output.py#L637",
       "subcategory": "output",
       "methods": [],
       "summary": "Single-step output of a diffusion U-Net's forward pass.",
@@ -2561,7 +2561,7 @@
       ],
       "labels": [],
       "signature": "VAEOutput(sample: Tensor, latent: Tensor, mu: Tensor, logvar: Tensor, loss: Tensor | None = None, recon_loss: Tensor | None = None, kl_loss: Tensor | None = None)",
-      "source": "https://github.com/lucid-official/lucid/blob/a6ff06d/lucid/models/_output.py#L673",
+      "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/models/_output.py#L675",
       "subcategory": "output",
       "methods": [],
       "summary": "End-to-end VAE forward output.",
@@ -2625,7 +2625,7 @@
       ],
       "labels": [],
       "signature": "NormalizingFlowOutput(latent: Tensor, log_det_jacobian: Tensor, log_prob: Tensor, loss: Tensor | None = None)",
-      "source": "https://github.com/lucid-official/lucid/blob/a6ff06d/lucid/models/_output.py#L731",
+      "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/models/_output.py#L733",
       "subcategory": "output",
       "methods": [],
       "summary": "Forward output of an exact-likelihood normalizing flow.",
@@ -2674,7 +2674,7 @@
       ],
       "labels": [],
       "signature": "GenerationOutput(samples: Tensor, intermediates: tuple[Tensor, ...] | None = None)",
-      "source": "https://github.com/lucid-official/lucid/blob/a6ff06d/lucid/models/_output.py#L786",
+      "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/models/_output.py#L788",
       "subcategory": "output",
       "methods": [],
       "summary": "Final result of a generative model's sampling loop.",
@@ -2709,7 +2709,7 @@
       "kind": "function",
       "labels": [],
       "signature": "create_model(name: str, pretrained: bool = False, overrides: object = {})",
-      "source": "https://github.com/lucid-official/lucid/blob/a6ff06d/lucid/models/_registry.py#L459",
+      "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/models/_registry.py#L459",
       "subcategory": "registry",
       "summary": "Look up `name` and call its factory — the timm-style entry point.",
       "extended": null,
@@ -2763,7 +2763,7 @@
       "kind": "function",
       "labels": [],
       "signature": "is_model(name: object)",
-      "source": "https://github.com/lucid-official/lucid/blob/a6ff06d/lucid/models/_registry.py#L388",
+      "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/models/_registry.py#L388",
       "subcategory": "registry",
       "summary": "Return whether `name` is registered (case / separator insensitive).",
       "extended": null,
@@ -2794,7 +2794,7 @@
       "kind": "function",
       "labels": [],
       "signature": "list_models(task: str | None = None, family: str | None = None)",
-      "source": "https://github.com/lucid-official/lucid/blob/a6ff06d/lucid/models/_registry.py#L327",
+      "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/models/_registry.py#L327",
       "subcategory": "registry",
       "summary": "List all registered model names, optionally filtered by task / family.",
       "extended": null,
@@ -2838,7 +2838,7 @@
       "kind": "function",
       "labels": [],
       "signature": "model_entrypoint(name: str)",
-      "source": "https://github.com/lucid-official/lucid/blob/a6ff06d/lucid/models/_registry.py#L418",
+      "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/models/_registry.py#L418",
       "subcategory": "registry",
       "summary": "Return the registered factory callable for `name`.",
       "extended": null,
@@ -2880,7 +2880,7 @@
       "kind": "function",
       "labels": [],
       "signature": "register_model(task: str = 'base', family: str | None = None, model_type: str | None = None, model_class: type[PretrainedModel] | None = None, default_config: ModelConfig | None = None, params: int | None = None, summary: object = 'auto')",
-      "source": "https://github.com/lucid-official/lucid/blob/a6ff06d/lucid/models/_registry.py#L204",
+      "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/models/_registry.py#L204",
       "subcategory": "registry",
       "summary": "Decorator that registers a factory function under its `__name__`.",
       "extended": "The global registry is the single source of truth for which models\nLucid exposes.  Every public factory in `lucid/models/**/_pretrained.py`\nis decorated with `@register_model` so it becomes discoverable via\n`create_model`, `list_models`, and the `AutoModelFor*`\nfamily.",

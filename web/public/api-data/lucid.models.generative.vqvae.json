@@ -3,7 +3,7 @@
   "name": "vqvae",
   "path": "lucid.models.generative.vqvae",
   "kind": "module",
-  "source": "https://github.com/lucid-official/lucid/blob/a6ff06d/lucid/models/generative/vqvae/__init__.py#L1",
+  "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/models/generative/vqvae/__init__.py#L1",
   "members": [
     {
       "name": "VQVAEConfig",
@@ -15,7 +15,7 @@
       ],
       "labels": [],
       "signature": "VQVAEConfig(sample_size: int | tuple[int, int] = 32, in_channels: int = 3, out_channels: int = 3, act_fn: GenerativeActivation = 'relu', num_embeddings: int = 512, embedding_dim: int = 256, hidden_channels: int = 256, num_downsample_layers: int = 2, num_residual_layers: int = 2, residual_hidden_channels: int = 256, commitment_cost: float = 0.25, recon_loss: ReconLoss = 'mse')",
-      "source": "https://github.com/lucid-official/lucid/blob/a6ff06d/lucid/models/generative/vqvae/_config.py#L28",
+      "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/models/generative/vqvae/_config.py#L28",
       "subcategory": "config",
       "methods": [
         {
@@ -26,7 +26,7 @@
             "property"
           ],
           "signature": "latent_grid_size: tuple[int, int]",
-          "source": "https://github.com/lucid-official/lucid/blob/a6ff06d/lucid/models/generative/vqvae/_config.py#L211",
+          "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/models/generative/vqvae/_config.py#L216",
           "summary": "Spatial `(H, W)` of the discrete latent field.",
           "extended": null,
           "parameters": [],
@@ -146,7 +146,7 @@
       ],
       "labels": [],
       "signature": "VQVAEForImageGeneration(config: VQVAEConfig)",
-      "source": "https://github.com/lucid-official/lucid/blob/a6ff06d/lucid/models/generative/vqvae/_model.py#L410",
+      "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/models/generative/vqvae/_model.py#L428",
       "subcategory": "model",
       "methods": [
         {
@@ -155,7 +155,7 @@
           "kind": "function",
           "labels": [],
           "signature": "__init__(config: VQVAEConfig)",
-          "source": "https://github.com/lucid-official/lucid/blob/a6ff06d/lucid/models/generative/vqvae/_model.py#L482",
+          "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/models/generative/vqvae/_model.py#L506",
           "subcategory": "model",
           "summary": null,
           "extended": null,
@@ -177,7 +177,7 @@
           "kind": "function",
           "labels": [],
           "signature": "forward(x: Tensor)",
-          "source": "https://github.com/lucid-official/lucid/blob/a6ff06d/lucid/models/generative/vqvae/_model.py#L494",
+          "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/models/generative/vqvae/_model.py#L518",
           "subcategory": "model",
           "summary": "Override in subclasses to define the computation.",
           "extended": null,
@@ -199,7 +199,7 @@
           "kind": "function",
           "labels": [],
           "signature": "generate(n_samples: int = 1, device: str | None = None)",
-          "source": "https://github.com/lucid-official/lucid/blob/a6ff06d/lucid/models/generative/vqvae/_model.py#L516",
+          "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/models/generative/vqvae/_model.py#L540",
           "subcategory": "model",
           "summary": "Sample `n_samples` images from the uniform codebook prior.",
           "extended": "Draws an index field uniformly over $[0, K)$ and decodes it.",
@@ -249,7 +249,7 @@
         ">>> import lucid\n>>> from lucid.models.generative.vqvae import (\n...     VQVAEConfig, VQVAEForImageGeneration,\n... )\n>>> cfg = VQVAEConfig(sample_size=32, hidden_channels=32,\n...                   residual_hidden_channels=32, embedding_dim=16,\n...                   num_embeddings=64)\n>>> model = VQVAEForImageGeneration(cfg).eval()\n>>> x = lucid.randn((1, 3, 32, 32))\n>>> out = model(x)\n>>> out.sample.shape, out.loss.shape\n((1, 3, 32, 32), ())"
       ],
       "notes": [
-        "Reference: van den Oord, Vinyals, and Kavukcuoglu, *\"Neural Discrete\nRepresentation Learning\"*, NeurIPS, 2017 ([arXiv:1711.00937](https://arxiv.org/abs/1711.00937)).\n\nTraining objective:\n\n\n\n$$\nL = \\log p(x \\mid z_q(x))\n    + \\big\\| \\mathrm{sg}[z_e(x)] - e \\big\\|_2^2\n    + \\beta \\big\\| z_e(x) - \\mathrm{sg}[e] \\big\\|_2^2 .\n$$\n\n**On `generate`.** The prior over the discrete latents is uniform\n*during training* — that is the paper's choice, and it is why the KL\nterm is the constant $\\log K$ and drops out of the objective.\n`generate` samples from exactly that uniform prior, so it is\nfaithful to what this model was trained against, but it is not how\nthe paper produces its figures: there, a PixelCNN is fit over the\nlatent grid afterwards and sampled autoregressively.  Expect\nincoherent images from the uniform sampler.  Fitting a prior is a\nseparate model over `encode_indices` output, deliberately outside\nthis family."
+        "Reference: van den Oord, Vinyals, and Kavukcuoglu, *\"Neural Discrete\nRepresentation Learning\"*, NeurIPS, 2017 ([arXiv:1711.00937](https://arxiv.org/abs/1711.00937)).\n\nTraining objective:\n\n\n\n$$\nL = \\log p(x \\mid z_q(x))\n    + \\big\\| \\mathrm{sg}[z_e(x)] - e \\big\\|_2^2\n    + \\beta \\big\\| z_e(x) - \\mathrm{sg}[e] \\big\\|_2^2 .\n$$\n\nThe reconstruction term is summed over the pixels of a sample and\naveraged over the batch.  The paper writes the other two for one latent;\nsection 3.2 averages them over the $N$ latents of a field, so each\nis the squared norm summed over the $D$ code dimensions, then\naveraged over latents and batch.\n\n**On `generate`.** The prior over the discrete latents is uniform\n*during training* — that is the paper's choice, and it is why the KL\nterm is the constant $\\log K$ and drops out of the objective.\n`generate` samples from exactly that uniform prior, so it is\nfaithful to what this model was trained against, but it is not how\nthe paper produces its figures: there, a PixelCNN is fit over the\nlatent grid afterwards and sampled autoregressively.  Expect\nincoherent images from the uniform sampler.  Fitting a prior is a\nseparate model over `encode_indices` output, deliberately outside\nthis family."
       ],
       "attributes": [
         {
@@ -271,7 +271,7 @@
       ],
       "labels": [],
       "signature": "VQVAEModel(config: VQVAEConfig)",
-      "source": "https://github.com/lucid-official/lucid/blob/a6ff06d/lucid/models/generative/vqvae/_model.py#L267",
+      "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/models/generative/vqvae/_model.py#L273",
       "subcategory": "model",
       "methods": [
         {
@@ -280,7 +280,7 @@
           "kind": "function",
           "labels": [],
           "signature": "__init__(config: VQVAEConfig)",
-          "source": "https://github.com/lucid-official/lucid/blob/a6ff06d/lucid/models/generative/vqvae/_model.py#L336",
+          "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/models/generative/vqvae/_model.py#L342",
           "subcategory": "model",
           "summary": null,
           "extended": null,
@@ -304,7 +304,7 @@
             "property"
           ],
           "signature": "latent_grid_size: tuple[int, int]",
-          "source": "https://github.com/lucid-official/lucid/blob/a6ff06d/lucid/models/generative/vqvae/_model.py#L349",
+          "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/models/generative/vqvae/_model.py#L355",
           "summary": "Spatial `(H', W')` of the discrete latent field.",
           "extended": null,
           "parameters": [],
@@ -327,7 +327,7 @@
             "property"
           ],
           "signature": "num_embeddings: int",
-          "source": "https://github.com/lucid-official/lucid/blob/a6ff06d/lucid/models/generative/vqvae/_model.py#L354",
+          "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/models/generative/vqvae/_model.py#L360",
           "summary": "Codebook size $K$.",
           "extended": null,
           "parameters": [],
@@ -348,7 +348,7 @@
           "kind": "function",
           "labels": [],
           "signature": "encode(x: Tensor)",
-          "source": "https://github.com/lucid-official/lucid/blob/a6ff06d/lucid/models/generative/vqvae/_model.py#L358",
+          "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/models/generative/vqvae/_model.py#L364",
           "subcategory": "model",
           "summary": "Return the *continuous* pre-quantisation latent `z_e(x)`.",
           "extended": null,
@@ -370,7 +370,7 @@
           "kind": "function",
           "labels": [],
           "signature": "decode(z_q: Tensor)",
-          "source": "https://github.com/lucid-official/lucid/blob/a6ff06d/lucid/models/generative/vqvae/_model.py#L362",
+          "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/models/generative/vqvae/_model.py#L368",
           "subcategory": "model",
           "summary": "Decode a quantised latent field back to image space.",
           "extended": null,
@@ -392,10 +392,10 @@
           "kind": "function",
           "labels": [],
           "signature": "quantize(z_e: Tensor)",
-          "source": "https://github.com/lucid-official/lucid/blob/a6ff06d/lucid/models/generative/vqvae/_model.py#L366",
+          "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/models/generative/vqvae/_model.py#L372",
           "subcategory": "model",
           "summary": "Quantise an `(B, D, H', W')` latent field.",
-          "extended": "`lucid.nn.VectorQuantizer` follows the framework's\ntrailing-axis convention, so the channel axis is moved last for\nthe lookup and moved back afterwards; the returned `quantized`\nis in image layout, while `indices` is `(B, H', W')`.",
+          "extended": "`lucid.nn.VectorQuantizer` follows the framework's\ntrailing-axis convention, so the channel axis is moved last for\nthe lookup and moved back afterwards; the returned `quantized`\nis in image layout, while `indices` is `(B, H', W')`.\n\n`codebook_loss` and `commitment_loss` are the squared L2 norm\nover the $D$ code dimensions, averaged over the batch and the\n$N = H' W'$ latents, as in section 3.2 of van den Oord et al.,\n2017 (\"an average over N terms for k-means and commitment loss - one\nfor each latent\").  The core layer averages over $D$ too, so\nits terms are multiplied by $D$ here.",
           "parameters": [],
           "returns": {
             "annotation": "nn.VectorQuantizerOutput",
@@ -414,7 +414,7 @@
           "kind": "function",
           "labels": [],
           "signature": "encode_indices(x: Tensor)",
-          "source": "https://github.com/lucid-official/lucid/blob/a6ff06d/lucid/models/generative/vqvae/_model.py#L377",
+          "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/models/generative/vqvae/_model.py#L395",
           "subcategory": "model",
           "summary": "Tokenise `x` into codebook indices shaped `(B, H', W')`.",
           "extended": null,
@@ -436,7 +436,7 @@
           "kind": "function",
           "labels": [],
           "signature": "decode_indices(indices: Tensor)",
-          "source": "https://github.com/lucid-official/lucid/blob/a6ff06d/lucid/models/generative/vqvae/_model.py#L382",
+          "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/models/generative/vqvae/_model.py#L400",
           "subcategory": "model",
           "summary": "Detokenise an index field `(B, H', W')` back to an image.",
           "extended": null,
@@ -458,7 +458,7 @@
           "kind": "function",
           "labels": [],
           "signature": "forward(x: Tensor)",
-          "source": "https://github.com/lucid-official/lucid/blob/a6ff06d/lucid/models/generative/vqvae/_model.py#L387",
+          "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/models/generative/vqvae/_model.py#L405",
           "subcategory": "model",
           "summary": "Override in subclasses to define the computation.",
           "extended": null,
@@ -523,7 +523,7 @@
       ],
       "labels": [],
       "signature": "VQVAEOutput(sample: Tensor, latent: Tensor, indices: Tensor, perplexity: Tensor, loss: Tensor | None = None, recon_loss: Tensor | None = None, codebook_loss: Tensor | None = None, commitment_loss: Tensor | None = None)",
-      "source": "https://github.com/lucid-official/lucid/blob/a6ff06d/lucid/models/generative/vqvae/_model.py#L54",
+      "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/models/generative/vqvae/_model.py#L58",
       "subcategory": "model",
       "methods": [],
       "summary": "Forward output of the discrete-latent auto-encoder.",
@@ -571,12 +571,12 @@
         {
           "name": "codebook_loss",
           "annotation": "(Tensor or None, optional)",
-          "description": "$\\| \\mathrm{sg}[z_e] - e \\|_2^2$ — moves the codebook\ntoward the encoder outputs assigned to it."
+          "description": "$\\| \\mathrm{sg}[z_e] - e \\|_2^2$ — moves the codebook\ntoward the encoder outputs assigned to it.  Summed over the code\ndimensions, averaged over the batch and the latent positions."
         },
         {
           "name": "commitment_loss",
           "annotation": "(Tensor or None, optional)",
-          "description": "$\\| z_e - \\mathrm{sg}[e] \\|_2^2$ — moves the encoder\ntoward the entry it selected.  Reported *unweighted*; the\n$\\beta$ scaling is applied only inside `loss`."
+          "description": "$\\| z_e - \\mathrm{sg}[e] \\|_2^2$ — moves the encoder\ntoward the entry it selected.  Reduced like `codebook_loss`.\nReported *unweighted*; the\n$\\beta$ scaling is applied only inside `loss`."
         }
       ],
       "warns": [],
@@ -588,7 +588,7 @@
       "kind": "function",
       "labels": [],
       "signature": "vqvae(pretrained: bool = False, overrides: object = {})",
-      "source": "https://github.com/lucid-official/lucid/blob/a6ff06d/lucid/models/generative/vqvae/_pretrained.py#L47",
+      "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/models/generative/vqvae/_pretrained.py#L47",
       "subcategory": "pretrained",
       "summary": "Construct a VQ-VAE trunk — encoder, codebook, decoder, no loss.",
       "extended": "Discrete-latent auto-encoder following van den Oord, Vinyals, and\nKavukcuoglu, 2017, Section 4.1: two stride-2 convolutions with a 4x4\nwindow, two pre-activation residual blocks, 256 hidden units\nthroughout, and a `512 x 256` codebook.  At the default\n`sample_size=32` the latent grid is `8 x 8`.\n\nUse `VQVAEModel.encode_indices` and\n`VQVAEModel.decode_indices` for the tokeniser interface — an\nimage in, an integer code field out, and back.",
@@ -778,7 +778,7 @@
       "kind": "function",
       "labels": [],
       "signature": "vqvae_gen(pretrained: bool = False, overrides: object = {})",
-      "source": "https://github.com/lucid-official/lucid/blob/a6ff06d/lucid/models/generative/vqvae/_pretrained.py#L116",
+      "source": "https://github.com/lucid-official/lucid/blob/11934dc/lucid/models/generative/vqvae/_pretrained.py#L116",
       "subcategory": "pretrained",
       "summary": "Construct a VQ-VAE with the full training objective and a sampler.",
       "extended": "Same trunk as `vqvae`, wrapped with the three-term objective of\nvan den Oord et al., 2017 — reconstruction, codebook, and\n$\\beta$-weighted commitment — plus a convenience sampler over\nthe uniform codebook prior.",
@@ -983,7 +983,7 @@
   "see_also": [],
   "canonical_name": "VQ-VAE",
   "citation": "van den Oord, Aaron, Oriol Vinyals, and Koray Kavukcuoglu. \"Neural Discrete Representation Learning.\" Advances in Neural Information Processing Systems, vol. 30, 2017, pp. 6306-6315.",
-  "theory": "The Vector-Quantised Variational Auto-Encoder replaces the continuous\nGaussian bottleneck of a VAE with a **discrete** one.  An encoder\n$z_e(x)$ maps an image to a spatial grid of $D$-dimensional\nvectors, and each grid position is snapped to its nearest neighbour in\na learned codebook $e \\in \\mathbb{R}^{K \\times D}$:\n\n\n\n$$\nq(z = k \\mid x) =\n    \\begin{cases}\n        1 & \\text{if } k = \\arg\\min_j \\| z_e(x) - e_j \\|_2 \\\\\n        0 & \\text{otherwise},\n    \\end{cases}\n\\qquad\nz_q(x) = e_k .\n$$\n\nThe decoder then reconstructs from $z_q(x)$.  Because the\n$\\arg\\min$ has zero gradient almost everywhere, training uses the\n**straight-through estimator** — the forward pass carries the quantised\nvector while the backward pass copies the decoder's gradient directly\nonto the encoder output, which is implemented as\n$z_q = z_e + \\mathrm{sg}[z_q - z_e]$ with $\\mathrm{sg}$\nthe stop-gradient operator.\n\nThe codebook receives no gradient from that path, so it is trained by\ntwo additional terms.  The **codebook loss** pulls each selected entry\ntoward the encoder output it was matched to, and the **commitment\nloss** pulls the encoder output toward the entry it chose, preventing\nthe encoder's output space from growing without bound.  The full\nobjective is\n\n\n\n$$\nL = \\underbrace{\\log p(x \\mid z_q(x))}_{\\text{reconstruction}}\n    + \\underbrace{\\big\\| \\mathrm{sg}[z_e(x)] - e \\big\\|_2^2}\n                _{\\text{codebook}}\n    + \\beta \\underbrace{\\big\\| z_e(x) - \\mathrm{sg}[e] \\big\\|_2^2}\n                _{\\text{commitment}},\n$$\n\nwith $\\beta = 0.25$ in the paper's experiments.  Note the\nasymmetry: the codebook term is unweighted because the codebook has no\nother learning signal, while $\\beta$ scales how strongly the\nencoder is held to its current assignment.\n\nUnlike a Gaussian VAE there is no KL term to anneal.  The prior over\nthe discrete latents is held **uniform** during training, which makes\nits KL the constant $\\log K$ and removes posterior collapse as a\nfailure mode entirely — the paper's central practical claim.  A\nfaithful *generative* prior is fit afterwards as a separate\nautoregressive model (PixelCNN over the latent grid), so the\nauto-encoder trained here is a representation learner and a discrete\ntokeniser rather than a stand-alone sampler.  That tokeniser role is\nwhat later made the architecture load-bearing across discrete\ngenerative modelling.",
+  "theory": "The Vector-Quantised Variational Auto-Encoder replaces the continuous\nGaussian bottleneck of a VAE with a **discrete** one.  An encoder\n$z_e(x)$ maps an image to a spatial grid of $D$-dimensional\nvectors, and each grid position is snapped to its nearest neighbour in\na learned codebook $e \\in \\mathbb{R}^{K \\times D}$:\n\n\n\n$$\nq(z = k \\mid x) =\n    \\begin{cases}\n        1 & \\text{if } k = \\arg\\min_j \\| z_e(x) - e_j \\|_2 \\\\\n        0 & \\text{otherwise},\n    \\end{cases}\n\\qquad\nz_q(x) = e_k .\n$$\n\nThe decoder then reconstructs from $z_q(x)$.  Because the\n$\\arg\\min$ has zero gradient almost everywhere, training uses the\n**straight-through estimator** — the forward pass carries the quantised\nvector while the backward pass copies the decoder's gradient directly\nonto the encoder output, which is implemented as\n$z_q = z_e + \\mathrm{sg}[z_q - z_e]$ with $\\mathrm{sg}$\nthe stop-gradient operator.\n\nThe codebook receives no gradient from that path, so it is trained by\ntwo additional terms.  The **codebook loss** pulls each selected entry\ntoward the encoder output it was matched to, and the **commitment\nloss** pulls the encoder output toward the entry it chose, preventing\nthe encoder's output space from growing without bound.  The full\nobjective is\n\n\n\n$$\nL = \\underbrace{\\log p(x \\mid z_q(x))}_{\\text{reconstruction}}\n    + \\underbrace{\\big\\| \\mathrm{sg}[z_e(x)] - e \\big\\|_2^2}\n                _{\\text{codebook}}\n    + \\beta \\underbrace{\\big\\| z_e(x) - \\mathrm{sg}[e] \\big\\|_2^2}\n                _{\\text{commitment}},\n$$\n\nwith $\\beta = 0.25$ in the paper's experiments.  Note the\nasymmetry: the codebook term is unweighted because the codebook has no\nother learning signal, while $\\beta$ scales how strongly the\nencoder is held to its current assignment.\n\nThe equation is written for one latent.  With a field of $N$\nlatents, section 3.2 averages the codebook and commitment terms over\nthe $N$: each squared norm is summed over $D$ and averaged\nover latents, while the reconstruction is summed over the pixels.\n\nUnlike a Gaussian VAE there is no KL term to anneal.  The prior over\nthe discrete latents is held **uniform** during training, which makes\nits KL the constant $\\log K$ and removes posterior collapse as a\nfailure mode entirely — the paper's central practical claim.  A\nfaithful *generative* prior is fit afterwards as a separate\nautoregressive model (PixelCNN over the latent grid), so the\nauto-encoder trained here is a representation learner and a discrete\ntokeniser rather than a stand-alone sampler.  That tokeniser role is\nwhat later made the architecture load-bearing across discrete\ngenerative modelling.",
   "tasks": [
     "image-generation"
   ]
