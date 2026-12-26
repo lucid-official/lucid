@@ -252,6 +252,16 @@ class TestAstraRefusals:
         with pytest.raises(ValueError, match="f.pt.*holds nothing for the module"):
             preprocess_astra(_net(), _config(astra_config=astra))
 
+    def test_astra_cannot_start_a_second_adapter_with_vectors_ready(self) -> None:
+        net, x = _net(), _data()
+        config = _config()
+        preprocess_astra(net, config, run_model=lambda: net(x))
+        peft = get_peft_model(net, LoraConfig(r=2, target_modules=["0"]))
+        before = peft(x)
+        with pytest.raises(ValueError, match="cannot start an adapter beside another"):
+            peft.add_adapter("second", config)
+        assert lucid.equal(peft(x), before)
+
     def test_astra_cannot_start_a_second_adapter(self) -> None:
         peft = get_peft_model(_net(), LoraConfig(r=2, target_modules=["0"]))
         with pytest.raises(ValueError, match="cannot start an adapter beside another"):

@@ -920,6 +920,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - only leave out pre_classifier when the loaded file lacks it
 
+- keep a stacked head on load; refuse astra beside an adapter (LCD-1266)
+
 ### Performance
 
 - `asinh`, `acosh` and `atanh` compute their values in one native kernel each instead of a chain of ops (LCD-1057).

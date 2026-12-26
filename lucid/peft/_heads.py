@@ -28,7 +28,8 @@ _FILE_HOLDS_IT: ContextVar[bool | None] = ContextVar("_FILE_HOLDS_IT", default=N
 @contextmanager
 def _reading_heads(keys: Iterable[str]) -> Iterator[None]:
     """Load the adapter file of these ``keys`` without making up a head it does not hold."""
-    pattern = re.compile(rf"(?:^|\.){_ADDED_SINCE}\.weight$")
+    # A layer or an ``nn.Sequential`` of them; ``pre_classifier.lora_A.weight`` is not the head.
+    pattern = re.compile(rf"(?:^|\.){_ADDED_SINCE}(?:\.\d+)*\.weight$")
     token = _FILE_HOLDS_IT.set(any(pattern.search(key) for key in keys))
     try:
         yield

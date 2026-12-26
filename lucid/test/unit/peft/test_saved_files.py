@@ -83,3 +83,28 @@ def test_load_adapter_adds_no_head_the_file_lacks() -> None:
     peft = get_peft_model(net, config)
     peft.load_adapter(directory, "old", strict_adapter_check="error")
     assert peft.peft_config["old"].modules_to_save == ["classifier"]
+
+
+def _stacked() -> nn.Module:
+    """The same model with its first head in an ``nn.Sequential``."""
+    lucid.manual_seed(0)
+    net = _Classifying()
+    net.pre_classifier = nn.Sequential(nn.Linear(4, 4), nn.Linear(4, 4))
+    return net
+
+
+@pytest.mark.parametrize(
+    ("targets", "held"),
+    [(["enc"], ["classifier", "pre_classifier"]), (["enc", "pre_classifier.1"], ["classifier"])],
+)
+def test_a_stacked_head_stays_saved_after_a_load(
+    targets: list[str], held: list[str], tmp_path: Path
+) -> None:
+    """A trained head is in the file as a whole, a targeted one only as its adapter."""
+    config = LoraConfig(r=2, target_modules=targets, task_type="SEQ_CLS")
+    first = get_peft_model(
+        _stacked(), LoraConfig(r=2, target_modules=targets, modules_to_save=held)
+    )
+    first.save_pretrained(tmp_path)
+    loaded = PeftModel.from_pretrained(_stacked(), tmp_path, config=config)
+    assert sorted(loaded.peft_config["default"].modules_to_save or []) == held
