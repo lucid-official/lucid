@@ -151,6 +151,52 @@ nodes = [
     "lucid/test/unit/test_check_cpp_layers.py::test_canonical_owner_files_and_downward_includes_are_allowed",
 ]
 
+# H3 says where each stream runs; this reads it from the other side, per backend.
+[[rule]]
+id = "H3"
+statement = """
+Each backend speaks one framework: backend/cpu names no MLX, backend/gpu no Accelerate; work
+crosses over through the dispatcher."""
+why = "A second framework inside a backend hides a device transfer and a second set of kernels."
+scope = ["lucid/_C/**"]
+doc = "engine"
+gap = """
+Only backend/cpu and backend/gpu are read, not the ops, kernels or nn that call them, nor the \
+headers beside the two directories. It reads names and #include lines: a call through a helper \
+that wraps the other framework, or one built by a macro, passes. That a CPU kernel uses \
+Accelerate rather than a loop is not checked."""
+enforce = [
+    { level = "commit", check = "cpp-layers" },
+    { level = "push", check = "cpp-layers" },
+    { level = "test", check = "test-cpp-layers" },
+]
+
+[[rule.control]]
+kind = "seed"
+check = ["cpp-layers"]
+tree = ["lucid/_C"]
+path = "lucid/_C/backend/cpu/_Seed.cpp"
+clean = "void f(float* a) { vDSP_vclr(a, 1, 4); } /* mlx::core::zeros */\n"
+text = "void f() { auto x = mlx::core::zeros({1}); }\n"
+expect = '_Seed\.cpp:1: \[backend-framework\]'
+
+[[rule.control]]
+kind = "seed"
+check = ["cpp-layers"]
+tree = ["lucid/_C"]
+path = "lucid/_C/backend/gpu/_Seed.cpp"
+clean = "void f() { auto x = mlx::core::zeros({1}); } /* vDSP_vclr */\n"
+text = "void f(float* a) { vDSP_vclr(a, 1, 4); }\n"
+expect = '_Seed\.cpp:1: \[backend-framework\]'
+
+[[rule.control]]
+kind = "pytest"
+check = ["test-cpp-layers"]
+nodes = [
+    "lucid/test/unit/test_check_cpp_layers.py::test_injected_violation_is_reported",
+    "lucid/test/unit/test_check_cpp_layers.py::test_canonical_owner_files_and_downward_includes_are_allowed",
+]
+
 # 578247379 put five virtuals on Node at ABI 40 and reached main; ABI 41 and 42 came as
 # follow-ups.  The backtest is in tools/README.md, "C++ at push".
 [[rule]]

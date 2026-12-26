@@ -3079,7 +3079,8 @@ def test_the_real_records_say_what_the_inventory_says() -> None:
     )
     partly = dict.fromkeys(
         ("H2", "H4", "H8", "H9", "S8", "T-XFAIL", "P-OUT-OF-SCOPE", "T-TOLERANCE-FLOOR")
-        + ("E-ABI-BUMP", "E-VERIFY-CPP", "E-GRAD-MASK"),
+        + ("E-ABI-BUMP", "E-VERIFY-CPP", "E-GRAD-MASK")
+        + ("H3",),
         Verdict.PARTLY,
     )
     assert verdicts == {**enforced, **partly}

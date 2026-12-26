@@ -3,12 +3,13 @@
 Verifies that:
 1. The current ``lucid/_C/`` tree passes with 0 new violations and 0 stale
    ``_ALLOWLIST`` entries.
-2. Injecting each of the 9 violation classes (upward ``#include``, unauthorized
+2. Injecting each of the 10 violation classes (upward ``#include``, unauthorized
    ``extern ... _op(``, ``cblas_`` outside ``Blas.cpp``, LAPACK symbol outside
    ``Lapack.cpp``, ``cpu::lapack_`` in ``backend/gpu``, ``goto``, a hand-built
    wanted-gradient mask, an MLX ``compile`` outside ``ShapelessFused.h``, and
    a bare TLS setter outside its owner / ``bindings/``) into a tree causes
-   ``check_cpp_layers`` to report the violation and return 1.
+   ``check_cpp_layers`` to report the violation and return 1; the tenth is a
+   backend naming the other backend's framework (H3).
 3. Canonical owner files (``autograd/GraphOps.h``, ``backend/cpu/Blas.cpp``,
    ``backend/cpu/Lapack.cpp``) and downward ``#include``s are permitted.
 4. Resolving a listed violation triggers the stale ``_ALLOWLIST`` ratchet.
@@ -202,6 +203,39 @@ def test_real_engine_tree_passes() -> None:
             "tls-setter",
             "PhantomMode::set_enabled",
         ),
+        # 10. Rule H3, read from the other side
+        (
+            "backend/cpu/BadMlx.h",
+            "auto f(const ::mlx::core::array& a);\n",
+            "backend-framework",
+            "mlx::",
+        ),
+        ("backend/cpu/BadMlxAlias.cpp", "namespace m = mx :: core;\n", "backend-framework", "mx::"),
+        (
+            "backend/cpu/BadMlxInclude.cpp",
+            "#include <mlx/ops.h>\n",
+            "backend-framework",
+            "mlx/ops.h",
+        ),
+        (
+            "backend/gpu/BadVdsp.cpp",
+            "void f(float* a) { vDSP_vclr(a, 1, 4); }\n",
+            "backend-framework",
+            "vDSP_vclr",
+        ),
+        (
+            "backend/gpu/BadVforce.h",
+            "void f(float* a, const int* n) { vvexpf(a, a, n); }\n",
+            "backend-framework",
+            "vvexpf",
+        ),
+        ("backend/gpu/BadBnns.mm", "BNNSFilter f;\n", "backend-framework", "BNNSFilter"),
+        (
+            "backend/gpu/BadAccelerate.h",
+            "#include <Accelerate/Accelerate.h>\n",
+            "backend-framework",
+            "Accelerate/Accelerate.h",
+        ),
     ],
 )
 def test_injected_violation_is_reported(
@@ -288,6 +322,19 @@ def test_canonical_owner_files_and_downward_includes_are_allowed(tmp_path: Path)
         "// mx::compile(f, true) in a comment is ignored\n"
         'const char* doc = "mlx::core::compile(f, true)";\n'
         "void f(lucid::compile::Tracer& t) { t.compile(1); set_current_tracer(&t); }\n",
+    )
+    _write(
+        engine,
+        "backend/cpu/Own.cpp",
+        "// mlx::core::add in a comment is ignored\n" "void f(float* a) { vDSP_vclr(a, 1, 4); }\n",
+    )
+    _write(
+        engine,
+        "backend/gpu/Own.h",
+        "#include <mlx/ops.h>\n"
+        "// vDSP_vclr and Accelerate in a comment are ignored\n"
+        'const char* kernel = "vvexpf(x) simd_sum(x)";\n'
+        "auto f(const ::mlx::core::array& a);\n",
     )
     _write(engine, "nn/Linear.cpp", '#include "../ops/bfunc/Add.h"\n')
     _write(

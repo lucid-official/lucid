@@ -64,6 +64,15 @@ Enforces the C++ architecture invariants documented in ``obsidian/DEVELOPMENT.md
    LCD-1045, LCD-1126); use ``NoGradGuard``, ``GradModeGuard``,
    ``compile::TracerDetach`` or ``PhantomModeGuard`` instead.
 
+10. ``backend-framework``:
+    Hard Rule H3 read from the other side: each backend speaks one framework.
+    ``backend/cpu/`` names nothing of MLX (``mlx::``, ``mx::``, ``<mlx/...>``)
+    and ``backend/gpu/`` nothing of Accelerate (``vDSP``, ``vForce``, ``vv*``,
+    ``BNNS``, ``vImage``, the Accelerate and vecLib headers); ``cblas_`` and
+    LAPACK there are invariants 3 and 4.  H3's two exceptions (linalg on MLX's
+    CPU stream, data-dependent output through the host) need no entry here:
+    both are reached through MLX or the dispatcher, from neither's sources.
+
 Existing legacy violations are recorded in ``_ALLOWLIST`` with a date and issue
 citation. The allow-list is a strict ratchet: any new violation OR any stale
 allow-list entry whose violation has been resolved causes the check to fail.
@@ -281,6 +290,15 @@ _TLS_SETTER = re.compile(
     r"\b(?P<sym>(?:GradMode::\s*)?set_inference_enabled|GradMode::\s*set_enabled"
     r"|PhantomMode::\s*set_enabled|set_current_tracer)\s*\("
 )
+_MLX_NAME = re.compile(r"\b(?:mlx|mx)\s*::")
+_MLX_HEADERS = ("mlx/",)
+# ``cblas_`` and the LAPACK symbols are left to invariants 3 and 4, which already
+# confine them to one file under ``backend/cpu``.
+_ACCELERATE_NAME = re.compile(
+    r"\b(?:vDSP_\w+|vDSP(?=\s*::)|vForce(?=\s*::)|vv[a-z][a-z0-9]*(?=\s*\()"
+    r"|BNNS\w+|bnns_\w+|vImage\w+|catlas_\w+)"
+)
+_ACCELERATE_HEADERS = ("Accelerate/", "vecLib/", "vDSP", "vForce", "BNNS")
 
 
 def _blank_match(m: re.Match[str]) -> str:
@@ -570,8 +588,37 @@ def _check_tls_setters(rel_posix: str, code: str) -> list[Violation]:
     return out
 
 
+def _check_backend_framework(rel_posix: str, raw: str, code: str) -> list[Violation]:
+    headers: tuple[str, ...]
+    if rel_posix.startswith("backend/cpu/"):
+        side, other, name, headers = "cpu", "MLX", _MLX_NAME, _MLX_HEADERS
+    elif rel_posix.startswith("backend/gpu/"):
+        side, other, name, headers = "gpu", "Accelerate", _ACCELERATE_NAME, _ACCELERATE_HEADERS
+    else:
+        return []
+    stripped = _strip_comments(raw)
+    found = [(_line_of(code, m.start()), m.group(0)) for m in name.finditer(code)]
+    found += [
+        (_line_of(stripped, m.start()), m.group(1))
+        for m in _INCLUDE.finditer(stripped)
+        if m.group(1).startswith(headers)
+    ]
+    return [
+        Violation(
+            rel_posix,
+            line,
+            "backend-framework",
+            re.sub(r"\s+", "", symbol),
+            f"'{symbol}' is {other}, named in backend/{side}/ (Hard Rule H3): the CPU stream is "
+            "Accelerate only and the GPU stream MLX only; cross over through "
+            "Dispatcher::for_device",
+        )
+        for line, symbol in found
+    ]
+
+
 def scan_file(path: Path, engine: Path = ENGINE) -> list[Violation]:
-    """Scan a single C++/ObjC++ file under ``engine`` for all 9 invariants."""
+    """Scan a single C++/ObjC++ file under ``engine`` for all 10 invariants."""
     rel_posix = path.resolve().relative_to(engine.resolve()).as_posix()
     raw = path.read_text(encoding="utf-8", errors="replace")
     code = _strip_code(raw)
@@ -585,6 +632,7 @@ def scan_file(path: Path, engine: Path = ENGINE) -> list[Violation]:
     violations.extend(_check_hand_grad_mask(rel_posix, code))
     violations.extend(_check_mlx_compile(rel_posix, code))
     violations.extend(_check_tls_setters(rel_posix, code))
+    violations.extend(_check_backend_framework(rel_posix, raw, code))
     return violations
 
 
@@ -649,7 +697,7 @@ def check(
 
     print(
         f"[check_cpp_layers] all C++ layer rules OK "
-        f"(9 invariants checked, {len(allowed_hits)} legacy site(s) on _ALLOWLIST)"
+        f"(10 invariants checked, {len(allowed_hits)} legacy site(s) on _ALLOWLIST)"
     )
     return 0
 
