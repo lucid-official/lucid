@@ -15,21 +15,6 @@
   ],
   "owner": "deferred",
   "deviations": {
-    "F.conv1d": {
-      "reason": "no integer kernel: CPU raises NotImplementedError (F32/F64 only), Metal the backend's InvalidArgument; the reference answers",
-      "cpu": {"int8": "over-refuse", "int16": "over-refuse", "int32": "over-refuse", "int64": "over-refuse"},
-      "metal": {"int8": "over-refuse", "int16": "over-refuse", "int32": "over-refuse", "int64": "over-refuse"}
-    },
-    "F.conv2d": {
-      "reason": "no integer kernel: CPU raises NotImplementedError (F32/F64 only), Metal the backend's InvalidArgument; the reference answers",
-      "cpu": {"int8": "over-refuse", "int16": "over-refuse", "int32": "over-refuse", "int64": "over-refuse"},
-      "metal": {"int8": "over-refuse", "int16": "over-refuse", "int32": "over-refuse", "int64": "over-refuse"}
-    },
-    "F.conv3d": {
-      "reason": "no integer kernel: CPU raises NotImplementedError (F32/F64 only), Metal the backend's InvalidArgument; the reference answers",
-      "cpu": {"int8": "over-refuse", "int16": "over-refuse", "int32": "over-refuse", "int64": "over-refuse"},
-      "metal": {"int8": "over-refuse", "int16": "over-refuse", "int32": "over-refuse", "int64": "over-refuse"}
-    },
     "F.conv_transpose1d": {
       "reason": "no integer kernel: CPU raises NotImplementedError (F32/F64 only), Metal the backend's InvalidArgument; the reference answers int64 (the narrower widths it refuses, as Lucid does)",
       "cpu": {"int64": "over-refuse"},

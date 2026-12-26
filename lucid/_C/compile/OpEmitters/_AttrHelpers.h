@@ -29,6 +29,7 @@
 
 #include "../TraceIR.h"
 #include "OpEmitter.h"
+#include "_OperandChecks.h"
 
 namespace lucid::compile {
 
@@ -59,14 +60,6 @@ inline std::int64_t int_attr(const OpNode& node, const char* key, std::int64_t d
     if (const auto* p = std::get_if<std::vector<std::int64_t>>(&it->second))
         return p->empty() ? def : (*p)[0] != 0;
     return def;
-}
-
-// True when every operand is a floating graph tensor; false for a nil one.  A
-// matrix product of anything else must be declined: eager answers integer
-// operands, and MPSGraph does not decline them, it aborts the process.
-template <typename... Tensors>
-[[maybe_unused]] inline bool all_float_operands(Tensors*... t) {
-    return ((t != nil && (t.dataType & MPSDataTypeFloatBit) != 0) && ...);
 }
 
 // Ceil-mode average pooling that counts the padding.  The reference divides

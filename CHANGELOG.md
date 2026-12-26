@@ -959,6 +959,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `nextafter` works on float16 and bfloat16, on CPU and Metal, bit for bit with the reference (LCD-1104).
 
+- integer F.conv1d, F.conv2d and F.conv3d (LCD-1059)
+
 ### Performance
 
 - `kl_divergence` of Beta, Dirichlet (up to 64 components) and Gamma on Metal, in float32, runs one native kernel per call that evaluates only each element's own form; forward + backward of 1e5 elements is 0.4-0.8x the time of the closed form used before the accuracy fixes (it was 2.2-3.9x). `lucid.compile`, `create_graph` backwards and more than 64 components keep the plain-op form (LCD-1050).

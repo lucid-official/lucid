@@ -305,11 +305,16 @@ Storage CpuBackend::conv_nd_forward(const Storage& x,
     const int W_per_group = Cout_g * K_flat;
 
     CpuStorage out_cpu = alloc_cpu(static_cast<std::size_t>(B) * Cout * O_total, dt);
-    const int slab = column_slab(O, N, K_flat);
-    CpuStorage cols_cpu = alloc_cpu(column_slab_elements(O, N, K_flat, slab), dt);
     const auto& x_cpu = std::get<CpuStorage>(x);
     const auto& W_cpu = std::get<CpuStorage>(W);
     const auto& b_cpu = std::get<CpuStorage>(b);
+    const auto geometry = cpu::int_conv_geometry(B, opts.groups, Cin_g, Cout_g, N, S, K, O,
+                                                 opts.stride, opts.pad, opts.dilation);
+    if (cpu::int_conv_by_dtype(dt, x_cpu.ptr.get(), W_cpu.ptr.get(), b_cpu.ptr.get(),
+                               out_cpu.ptr.get(), geometry))
+        return Storage{std::move(out_cpu)};
+    const int slab = column_slab(O, N, K_flat);
+    CpuStorage cols_cpu = alloc_cpu(column_slab_elements(O, N, K_flat, slab), dt);
 
     for (int bi = 0; bi < B; ++bi) {
         for (int g = 0; g < opts.groups; ++g) {
@@ -359,27 +364,21 @@ Storage CpuBackend::conv_nd_forward(const Storage& x,
             }
         }
 
-        if (dt == Dtype::F32) {
-            float* yp = reinterpret_cast<float*>(out_cpu.ptr.get()) +
-                        static_cast<std::size_t>(bi) * Cout * O_total;
-            const float* bp = reinterpret_cast<const float*>(b_cpu.ptr.get());
+        const auto add_bias = [&](auto tag) {
+            using T = decltype(tag);
+            T* yp = reinterpret_cast<T*>(out_cpu.ptr.get()) +
+                    static_cast<std::size_t>(bi) * Cout * O_total;
+            const T* bp = reinterpret_cast<const T*>(b_cpu.ptr.get());
             for (int c = 0; c < Cout; ++c) {
-                const float bv = bp[c];
-                float* row = yp + static_cast<std::size_t>(c) * O_total;
+                T* row = yp + static_cast<std::size_t>(c) * O_total;
                 for (int i = 0; i < O_total; ++i)
-                    row[i] += bv;
+                    row[i] += bp[c];
             }
-        } else if (dt == Dtype::F64) {
-            double* yp = reinterpret_cast<double*>(out_cpu.ptr.get()) +
-                         static_cast<std::size_t>(bi) * Cout * O_total;
-            const double* bp = reinterpret_cast<const double*>(b_cpu.ptr.get());
-            for (int c = 0; c < Cout; ++c) {
-                const double bv = bp[c];
-                double* row = yp + static_cast<std::size_t>(c) * O_total;
-                for (int i = 0; i < O_total; ++i)
-                    row[i] += bv;
-            }
-        }
+        };
+        if (dt == Dtype::F32)
+            add_bias(float{});
+        else if (dt == Dtype::F64)
+            add_bias(double{});
     }
     return Storage{std::move(out_cpu)};
 }

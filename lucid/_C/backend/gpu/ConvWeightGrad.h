@@ -53,6 +53,8 @@
 #include <mlx/array.h>
 #include <mlx/ops.h>
 
+#include "IntConv.h"  // the conv family's integer forward
+
 namespace lucid::gpu {
 
 // The most one product's im2col matrix may hold; a larger batch is split.

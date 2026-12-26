@@ -23,6 +23,7 @@
 #include <vector>
 
 #include "../OpEmitter.h"
+#include "../_OperandChecks.h"
 
 namespace lucid::compile {
 
@@ -73,7 +74,9 @@ public:
         MPSGraphTensor* b_t = nil;
         if (b_id >= 0)
             b_t = (__bridge MPSGraphTensor*)ctx.resolve(b_id);
-        if (x_t == nil || w_t == nil || graph == nil)
+        // Integer operands run eagerly: MPSGraph's convolution is floating-only and
+        // a graph it rejects aborts the process.
+        if (!all_float_operands(x_t, w_t) || graph == nil)
             return false;
 
         MPSGraphConvolution2DOpDescriptor* d =
@@ -157,7 +160,7 @@ public:
         MPSGraphTensor* x = (__bridge MPSGraphTensor*)ctx.resolve(x_id);
         MPSGraphTensor* W = (__bridge MPSGraphTensor*)ctx.resolve(w_id);
         MPSGraphTensor* b = (b_id >= 0) ? (__bridge MPSGraphTensor*)ctx.resolve(b_id) : nil;
-        if (g == nil || x == nil || W == nil) return false;
+        if (g == nil || !all_float_operands(x, W)) return false;
         if (x.shape.count != 3 || W.shape.count != 3) return false;
         // The lift to 2-D reshapes with the batch spelled out, which a
         // symbolic batch cannot carry — MPSGraph aborted resolving the
@@ -230,7 +233,7 @@ public:
         MPSGraphTensor* x = (__bridge MPSGraphTensor*)ctx.resolve(x_id);
         MPSGraphTensor* W = (__bridge MPSGraphTensor*)ctx.resolve(w_id);
         MPSGraphTensor* b = (b_id >= 0) ? (__bridge MPSGraphTensor*)ctx.resolve(b_id) : nil;
-        if (g == nil || x == nil || W == nil) return false;
+        if (g == nil || !all_float_operands(x, W)) return false;
         MPSGraphConvolution3DOpDescriptor* d =
             [MPSGraphConvolution3DOpDescriptor
                 descriptorWithStrideInX:(NSUInteger)(*S)[2]
@@ -294,7 +297,7 @@ public:
         MPSGraphTensor* x = (__bridge MPSGraphTensor*)ctx.resolve(x_id);
         MPSGraphTensor* W = (__bridge MPSGraphTensor*)ctx.resolve(w_id);
         MPSGraphTensor* b = (b_id >= 0) ? (__bridge MPSGraphTensor*)ctx.resolve(b_id) : nil;
-        if (g == nil || x == nil || W == nil) return false;
+        if (g == nil || !all_float_operands(x, W)) return false;
         if (W.shape.count != 4) return false;
         // Lucid stores ConvTranspose weights as ``(in, out, kH, kW)`` —
         // the same IOHW layout the reference framework uses, which
@@ -366,7 +369,7 @@ public:
         MPSGraphTensor* x = (__bridge MPSGraphTensor*)ctx.resolve(x_id);
         MPSGraphTensor* W = (__bridge MPSGraphTensor*)ctx.resolve(w_id);
         MPSGraphTensor* b = (b_id >= 0) ? (__bridge MPSGraphTensor*)ctx.resolve(b_id) : nil;
-        if (g == nil || x == nil || W == nil) return false;
+        if (g == nil || !all_float_operands(x, W)) return false;
         if (x.shape.count != 3 || W.shape.count != 3) return false;
         NSArray<NSNumber*>* x4 = @[x.shape[0], x.shape[1], @1, x.shape[2]];
         MPSGraphTensor* x_r = [g reshapeTensor:x withShape:x4 name:nil];
@@ -462,7 +465,7 @@ public:
         MPSGraphTensor* x = (__bridge MPSGraphTensor*)ctx.resolve(x_id);
         MPSGraphTensor* W = (__bridge MPSGraphTensor*)ctx.resolve(w_id);
         MPSGraphTensor* b = (b_id >= 0) ? (__bridge MPSGraphTensor*)ctx.resolve(b_id) : nil;
-        if (g == nil || x == nil || W == nil)
+        if (g == nil || !all_float_operands(x, W))
             return false;
         if (W.shape.count != 5)
             return false;

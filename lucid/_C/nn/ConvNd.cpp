@@ -50,10 +50,9 @@
 namespace lucid {
 
 // The reference has no bool convolution kernel in any dimension
-// (``NotImplementedError``).  It answers integers where this op does not (the
-// CPU kernel and MLX's conv are floating-only), so the message offers a float.
-// The guard stops a bool before MLX can raise its own "floating point types"
-// error on Metal.
+// (``NotImplementedError``), and neither has this op; the message offers a
+// float.  The integer dtypes are computed, wrapping at the operand width, on
+// both streams (dilation: see ``refuse_narrow_dilation``).
 template <>
 const OpSchema Conv1dBackward::schema_v1 =
     OpSchema{"conv1d", 1, AmpPolicy::Promote, true}.refusing_bool(DtypeRefusal::Kernel,
@@ -92,6 +91,22 @@ int window_count(std::int64_t S, int K, int stride, int pad, int dilation, const
     const std::int64_t padded =
         sliding_int(S + 2 * std::int64_t{pad}, op, "the padded input extent");
     return padded < eff ? 0 : static_cast<int>((padded - eff) / stride + 1);
+}
+
+// The reference's CPU stream has a dilated kernel for int64 and the floating
+// dtypes only, whatever the kernel size.  An empty batch never reaches a kernel
+// there, and is answered.
+template <int N>
+void refuse_narrow_dilation(Dtype dt, const int (&dilation)[N], int batch, const char* op) {
+    if (dt != Dtype::I8 && dt != Dtype::I16 && dt != Dtype::I32)
+        return;
+    if (batch == 0)
+        return;
+    for (int d : dilation)
+        if (d > 1)
+            ErrorBuilder(op).not_implemented(
+                "dilation above 1 is not implemented for int8, int16 or int32 operands; "
+                "cast them to int64 or a floating dtype");
 }
 
 }  // namespace
@@ -169,19 +184,18 @@ TensorImplPtr ConvNdBackward<N>::forward(const TensorImplPtr& x,
             throw ShapeMismatch(x_eff->shape(), W_eff->shape(), "conv: output shape non-positive");
     }
 
+    refuse_narrow_dilation(eff_dt, dilation, B, op.c_str());
     Shape out_shape;
     out_shape.reserve(N + 2);
     out_shape.push_back(static_cast<std::int64_t>(B));
     out_shape.push_back(static_cast<std::int64_t>(Cout));
-    for (int i = 0; i < N; ++i)
-        out_shape.push_back(static_cast<std::int64_t>(O[i]));
-
     int O_total = 1;
-    for (int i = 0; i < N; ++i)
-        O_total *= O[i];
     int K_total = 1;
-    for (int i = 0; i < N; ++i)
+    for (int i = 0; i < N; ++i) {
+        out_shape.push_back(static_cast<std::int64_t>(O[i]));
+        O_total *= O[i];
         K_total *= K[i];
+    }
 
     OpScopeFull scope{ConvNdBackward<N>::schema_v1.name, x_eff->device(), eff_dt, out_shape};
     // 2 ops (mul+add) per element of the output per input-channel-kernel position.

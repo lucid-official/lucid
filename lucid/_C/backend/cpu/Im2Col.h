@@ -22,6 +22,7 @@
 #include <cstddef>
 
 #include "../../api.h"
+#include "IntConv.h"  // the integer convolution, which unfolds patch by patch
 
 namespace lucid::backend::cpu {
 

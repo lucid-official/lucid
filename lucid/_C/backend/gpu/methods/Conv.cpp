@@ -204,7 +204,6 @@ Storage GpuBackend::conv_nd_forward(const Storage& x,
     (void)Cout_g;
     (void)S;
     (void)K;
-    (void)O;
     (void)B;
     const int N = opts.N;
     std::vector<int> sv(opts.stride, opts.stride + N);
@@ -213,6 +212,13 @@ Storage GpuBackend::conv_nd_forward(const Storage& x,
 
     if (gpu_conv_has_empty_operand(*gx.arr, *gW.arr, shape_numel(out_shape)))
         return Storage{gpu::wrap_mlx_array(gpu_conv_bias_only(*gb.arr, out_shape), dt)};
+
+    // MLX convolves only inexact types, the pointwise matmul below included.
+    if (is_integral(dt)) {
+        auto y = gpu::int_conv_nd(*gx.arr, *gW.arr, *gb.arr, sv, pv, dv, std::vector<int>(O, O + N),
+                                  opts.groups);
+        return Storage{gpu::wrap_mlx_array(std::move(y), dt)};
+    }
 
     // 1x1 POINTWISE fast-path: a stride-1, pad-0, dilation-1, groups-1, K=1
     // conv is exactly a per-position channel matmul. MLX conv_general is
