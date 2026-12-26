@@ -13,6 +13,8 @@ condition fires rather than to a time you name;
 built-in tableaux are exported, and a custom tableau is accepted anywhere a
 method name is.  :func:`canonical_method` reads a name the way the solvers
 do, and says whether the method can run with a fixed step.
+:class:`RightHandSide` and ``State`` are the types to annotate ``f`` and ``y``
+with.
 
 The tableau decides how ``t`` is read.  An **adaptive** method — the default
 :data:`DOPRI5`, plus :data:`DOPRI8`, :data:`TSIT5`, :data:`BOSH3`,
@@ -45,6 +47,9 @@ Stochastic differential equations are not implemented yet.
 
 Attributes
 ----------
+State : type alias
+    What a solve integrates: a ``Tensor``, or a tuple of them when more than
+    one quantity evolves together.
 DOPRI5 : ButcherTableau
     Dormand-Prince 5(4) — seven stages, adaptive, fifth order.  Method name
     ``"dopri5"``, and the default when ``method`` is left unset.  FSAL, so a
@@ -173,6 +178,7 @@ from lucid.diffeq._tableau import (
     TSIT5,
     ButcherTableau,
 )
+from lucid.diffeq._typing import RightHandSide, State
 
 __all__ = [
     "odeint",
@@ -182,6 +188,8 @@ __all__ = [
     "canonical_method",
     "ButcherTableau",
     "ImplicitSolveError",
+    "RightHandSide",
+    "State",
     "DOPRI5",
     "DOPRI8",
     "TSIT5",

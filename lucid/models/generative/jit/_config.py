@@ -1,18 +1,17 @@
 """JiT configuration — Li & He, 2025."""
 
 from dataclasses import dataclass
-from typing import ClassVar, Literal, override
+from typing import ClassVar, override
 
+from lucid.diffeq import HEUN2, canonical_method
 from lucid.models._meta import model_family_meta
 from lucid.models._utils._common import (
-    check_choice,
     check_divisible,
     check_dropout,
     check_finite,
     check_non_negative,
     check_positive,
     check_probability,
-    declared_choices,
 )
 from lucid.models.generative._common._config import (
     GenerativeModelConfig,
@@ -24,8 +23,14 @@ from lucid.models.generative._common._config import (
 
 __all__ = ["JiTConfig"]
 
-# The ODE steppers of the release's ``denoiser.py``.
-JiTSamplingMethod = Literal["heun", "euler"]
+
+def _sampling_solver(method: str) -> str:
+    """The :mod:`lucid.diffeq` name of a ``sampling_method``; ``"heun"`` is the release's name.
+
+    Raises ``ValueError`` for an unknown or an adaptive method: the sampler
+    steps on a grid of its own.
+    """
+    return HEUN2.name if method == "heun" else canonical_method(method, fixed_step=True)
 
 
 @model_family_meta(
@@ -125,8 +130,10 @@ class JiTConfig(GenerativeModelConfig):
         Normal the training time is the logistic of.
     time_eps : float, default=0.05
         Floor of :math:`1 - t` in the velocities.
-    sampling_method : {"heun", "euler"}, default="heun"
-        Stepper of the sampler.  Heun's last step is Euler's.
+    sampling_method : str, default="heun"
+        Stepper of the sampler: ``"heun"`` or ``"euler"``, the paper's two, or
+        any other fixed-step :mod:`lucid.diffeq` method.  The last step is
+        Euler's whatever it names, since the field has no value at ``t = 1``.
     num_inference_steps : int, default=50
         Sampling steps.
     guidance_scale : float, default=1.0
@@ -178,7 +185,7 @@ class JiTConfig(GenerativeModelConfig):
     lognorm_std: float = 0.8
     time_eps: float = 0.05
 
-    sampling_method: JiTSamplingMethod = "heun"
+    sampling_method: str = "heun"
     num_inference_steps: int = 50
     guidance_scale: float = 1.0
     guidance_interval: tuple[float, float] = (0.0, 1.0)
@@ -224,12 +231,10 @@ class JiTConfig(GenerativeModelConfig):
                 f"in_context_start must be a block index below depth={self.depth}, "
                 f"got {self.in_context_start}"
             )
-        check_choice(
-            owner,
-            "sampling_method",
-            self.sampling_method,
-            declared_choices(type(self), "sampling_method"),
-        )
+        try:
+            _sampling_solver(self.sampling_method)
+        except ValueError as exc:
+            raise ValueError(f"{owner}: sampling_method: {exc}") from exc
         low, high = self.guidance_interval
         if not 0.0 <= low <= high <= 1.0:
             raise ValueError(

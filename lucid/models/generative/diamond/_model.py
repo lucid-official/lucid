@@ -32,10 +32,13 @@ import lucid.nn.init as init
 import lucid.nn.functional as F
 from lucid._dtype import _float32_or_wider
 from lucid._tensor.tensor import Tensor
+from lucid.diffeq import EULER
 from lucid.models._base import PretrainedModel
 from lucid.models._output import ModelOutput
 from lucid.models._tasks import WorldModelingModel
+from lucid.models._utils._common import host_floats
 from lucid.models._utils._generative import model_dtype
+from lucid.models._utils._ode import odeint_grid
 from lucid.models.generative._common._pixel_nets import recurrent_inputs
 from lucid.models.generative.diamond._config import DIAMONDConfig, _attention_heads, _norm_groups
 from lucid.models.generative.diamond._imagination import _behaviour_objective, _burn_in
@@ -1624,26 +1627,23 @@ class DIAMONDModel(PretrainedModel):
         steps = self.config.denoise_steps if steps is None else steps
         if steps < 1:
             raise ValueError(f"steps must be positive, got {steps}")
-        batch, dt = int(frames.shape[0]), model_dtype(self)
-        device = frames.device.type
-        schedule = self.sigma_schedule(steps, device)
+        batch, dt, device = int(frames.shape[0]), model_dtype(self), frames.device.type
+        schedule = host_floats(self.sigma_schedule(steps, "cpu"))
 
-        # Unit variance, not sigma_max: the released sampler starts the
-        # walk at randn() and lets the first Euler step do the scaling.
-        # ``noise`` is therefore used as given, which is what makes it
-        # usable for reproducing a rollout.
+        # Unit variance, not sigma_max: the released sampler starts the walk at
+        # randn() and lets the first Euler step do the scaling.  ``noise`` is
+        # used as given, so that a rollout can be reproduced.
         shape = (batch, self.config.in_channels, *frames.shape[3:])
         x = lucid.randn(shape, dtype=dt, device=device) if noise is None else noise
-        level_cond = None
-        if cond_sigma is not None:
-            level_cond = cond_sigma + lucid.zeros((batch,), dtype=dt, device=device)
-        for index in range(steps):
-            sigma, step = schedule[index], schedule[index + 1] - schedule[index]
-            level = sigma.to(dt) + lucid.zeros((batch,), dtype=dt, device=device)
-            denoised = self.denoise(x, level, frames, actions, level_cond)
-            derivative = (x - denoised) / sigma.to(dt)
-            x = x + derivative * step.to(dt)
-        return x
+        zeros = lucid.zeros((batch,), dtype=dt, device=device)
+        level_cond = None if cond_sigma is None else cond_sigma + zeros
+
+        def slope(sigma: Tensor, noised: Tensor) -> Tensor:
+            level = sigma.to(dt) + zeros
+            denoised = self.denoise(noised, level, frames, actions, level_cond)
+            return (noised - denoised) / sigma.to(dt)
+
+        return odeint_grid(slope, x, schedule, method=EULER.name)
 
     @override
     def forward(

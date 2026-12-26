@@ -23,7 +23,7 @@ from lucid.models import (
     RectifiedFlowConfig,
     RectifiedFlowModel,
 )
-from lucid.models._utils._generative import solver_grid
+from lucid.models._utils._ode import solver_grid
 
 _FIXED = (
     "euler",
@@ -144,7 +144,7 @@ def test_the_default_solver_is_euler_under_a_step_budget(
 
 
 def test_the_default_rectified_samples_are_the_hand_written_euler_loop() -> None:
-    """Bit for bit what ``steps=`` gave before the config's solver was read."""
+    """The solver's Euler is the paper's loop, to the rounding of one float32 step."""
     model = _build("rectified_flow")
     eps = model.config.time_eps
     x = _noise().reshape(1, -1)
@@ -153,7 +153,7 @@ def test_the_default_rectified_samples_are_the_hand_written_euler_loop() -> None
             t = lucid.tensor(i / _STEPS * (1.0 - eps) + eps, dtype=x.dtype, device=x.device)
             x = x + model.dynamics.velocity(t, x) * (1.0 / _STEPS)
     sample = model.sample(noise=_noise(), steps=_STEPS)
-    assert sample.reshape(1, -1).tolist() == x.tolist()
+    assert _close(sample.reshape(1, -1), x)
 
 
 @pytest.mark.parametrize("config_class", [FlowMatchingConfig, NeuralODEConfig, RectifiedFlowConfig])

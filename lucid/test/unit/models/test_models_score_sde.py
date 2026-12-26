@@ -374,3 +374,36 @@ class TestControllableGeneration:
         lucid.manual_seed(2)
         low = model.generate(1, method="ode", steps=8, guidance=toward(-3.0)).samples
         assert float(high.mean().item()) > float(low.mean().item())
+
+
+class TestTheFlowSolves:
+    """The two solves of the probability-flow ODE."""
+
+    @staticmethod
+    def _model() -> ScoreSDEForImageGeneration:
+        return ScoreSDEForImageGeneration(ScoreSDEConfig(**_TINY)).eval()  # type: ignore[arg-type]
+
+    @pytest.mark.parametrize("steps", [1, 3])
+    def test_the_ode_sampler_takes_the_steps_it_is_told(
+        self, steps: int, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        model = self._model()
+        seen: list[float] = []
+        score = model.score_sde.score
+
+        def counted(x: lucid.Tensor, t: lucid.Tensor) -> lucid.Tensor:
+            seen.append(float(t[0].item()))
+            return score(x, t)
+
+        monkeypatch.setattr(model.score_sde, "score", counted)
+        assert model.generate(2, method="ode", steps=steps).samples.shape == (2, 3, 8, 8)
+        assert len(seen) == 4 * steps
+        assert seen[0] == 1.0 and seen[-1] == pytest.approx(model.sde.t_min)
+
+    def test_scoring_leaves_the_parameters_without_gradients(self) -> None:
+        """The divergence is a derivative in the data, not a training step."""
+        model = self._model()
+        with lucid.no_grad():
+            model.log_likelihood(lucid.randn((2, 3, 8, 8)), steps=2)
+        model.log_likelihood(lucid.randn((2, 3, 8, 8)), steps=2)
+        assert all(p.grad is None for p in model.parameters())

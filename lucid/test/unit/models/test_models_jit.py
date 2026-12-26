@@ -154,7 +154,8 @@ def test_the_factory_takes_overrides() -> None:
         ({"time_eps": 0.0}, "time_eps"),
         ({"guidance_interval": (0.5, 0.2)}, "guidance_interval"),
         ({"guidance_interval": (0.0, 1.5)}, "guidance_interval"),
-        ({"sampling_method": "rk4"}, "sampling_method"),
+        ({"sampling_method": "rk44"}, "sampling_method: unknown method"),
+        ({"sampling_method": "dopri5"}, "sampling_method: .* is adaptive"),
         ({"out_channels": 6}, "in_channels"),
         ({"bottleneck_dim": 0}, "bottleneck_dim"),
         ({"dropout": 1.0}, "dropout"),
@@ -424,6 +425,14 @@ def test_guidance_is_on_inside_the_interval_only() -> None:
     assert _calls(zero, labels=y, steps=4, guidance_scale=3.0) == [2, 2, 1, 1]
 
 
+def test_any_fixed_step_method_ends_on_an_euler_step() -> None:
+    """``t = 1`` is where the velocity is singular, so no method may evaluate there."""
+    model, y = _model().eval(), lucid.tensor([3]).long()
+    assert len(_calls(model, n_samples=1, labels=y, steps=4, method="rk4")) == 3 * 4 + 1
+    assert len(_calls(model, n_samples=1, labels=y, steps=4, method="heun")) == 3 * 2 + 1
+    assert len(_calls(model, n_samples=1, labels=y, steps=1, method="rk4")) == 1
+
+
 def test_heun_judges_the_interval_at_each_evaluation() -> None:
     model = _model(guidance_interval=(0.25, 0.75)).eval()
     y = lucid.tensor([1]).long()
@@ -449,7 +458,8 @@ def test_the_drawn_start_is_scaled_noise_and_a_given_one_is_not() -> None:
         ({"steps": 0}, "steps"),
         ({"guidance_scale": -1.0}, "guidance_scale"),
         ({"guidance_scale": float("inf")}, "guidance_scale"),
-        ({"method": "rk4"}, "method"),
+        ({"method": "rk44"}, "unknown method"),
+        ({"method": "dopri5"}, "is adaptive"),
         ({"labels": lucid.tensor([1]).long()}, "labels must be"),
         ({"noise": lucid.zeros(2, 3, 4, 4)}, "noise must be"),
     ],

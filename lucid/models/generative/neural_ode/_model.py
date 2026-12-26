@@ -16,14 +16,14 @@ inverse: it is the same field integrated from ``t = 1`` back to ``t = 0``.
 """
 
 import math
-from collections.abc import Callable
-from typing import ClassVar, final, override, overload
+from typing import ClassVar, final, override
 
 import lucid
 import lucid.autograd
 import lucid.diffeq
 import lucid.nn as nn
 from lucid._tensor.tensor import Tensor
+from lucid.diffeq import RightHandSide
 from lucid.models._base import PretrainedModel
 from lucid.models._tasks import ImageGenerationModel
 from lucid.models._output import GenerationOutput, NormalizingFlowOutput
@@ -33,11 +33,10 @@ from lucid.models._utils._generative import (
     flow_prior_log_prob,
     generative_activation,
     hutchinson_divergence,
-    odeint_endpoint,
-    solver_grid,
     start_noise,
     trace_probe,
 )
+from lucid.models._utils._ode import odeint_endpoint, solver_grid
 from lucid.models.generative.neural_ode._config import NeuralODEConfig
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -425,23 +424,9 @@ class NeuralODEModel(PretrainedModel):
     def _check_image(self, x: Tensor) -> None:
         check_image_shape(x, self._image_shape, "Neural ODE")
 
-    @overload
-    def _integrate(
-        self, func: Callable[..., object], state: Tensor, t0: float, t1: float
-    ) -> Tensor: ...
-
-    @overload
-    def _integrate(
-        self, func: Callable[..., object], state: tuple[Tensor, Tensor], t0: float, t1: float
-    ) -> tuple[Tensor, Tensor]: ...
-
-    def _integrate(
-        self,
-        func: Callable[..., object],
-        state: Tensor | tuple[Tensor, Tensor],
-        t0: float,
-        t1: float,
-    ) -> Tensor | tuple[Tensor, Tensor]:
+    def _integrate[S: (Tensor, tuple[Tensor, Tensor])](
+        self, func: RightHandSide[S], state: S, t0: float, t1: float
+    ) -> S:
         """Run one solve, adjoint or direct, and return the endpoint only."""
         if self._use_adjoint and lucid.is_grad_enabled():
             if self._adjoint_params is None:
@@ -462,19 +447,7 @@ class NeuralODEModel(PretrainedModel):
                 return out[-1]
             assert isinstance(out, tuple) and len(out) == 2
             return out[0][-1], out[1][-1]
-        if isinstance(state, Tensor):
-            direct_t = odeint_endpoint(
-                func,
-                state,
-                (t0, t1),
-                solver=self._solver,
-                steps=self._solver_steps,
-                rtol=self._rtol,
-                atol=self._atol,
-            )
-            self._nfe_forward = self.dynamics.nfe
-            return direct_t
-        direct_pair = odeint_endpoint(
+        end = odeint_endpoint(
             func,
             state,
             (t0, t1),
@@ -484,7 +457,7 @@ class NeuralODEModel(PretrainedModel):
             atol=self._atol,
         )
         self._nfe_forward = self.dynamics.nfe
-        return direct_pair
+        return end
 
     def encode(self, x: Tensor) -> tuple[Tensor, Tensor]:
         r"""Map samples to the latent space, accumulating the log-determinant.

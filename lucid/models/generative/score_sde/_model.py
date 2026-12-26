@@ -21,11 +21,17 @@ from typing import ClassVar, cast, override
 import lucid
 from lucid._dtype import _float32_or_wider
 from lucid._tensor.tensor import Tensor
-from lucid.diffeq import odeint
+from lucid.diffeq import EULER, RK4
 from lucid.models._base import PretrainedModel
 from lucid.models._tasks import ImageGenerationModel
 from lucid.models._output import GenerationOutput, ModelOutput
-from lucid.models._utils._generative import model_dtype, resolve_generation_device
+from lucid.models._utils._generative import (
+    hutchinson_divergence,
+    model_dtype,
+    resolve_generation_device,
+    trace_probe,
+)
+from lucid.models._utils._ode import odeint_grid
 from lucid.models.generative.ddpm._config import DDPMConfig
 from lucid.models.generative.ddpm._model import _DDPMUNet
 from lucid.models.generative.score_sde._config import ScoreSDEConfig
@@ -497,21 +503,21 @@ class ScoreSDEForImageGeneration(ImageGenerationModel):
         tested solver for.  No sampler is written here beyond the
         right-hand side.
         """
-        count = shape[0]
+        start = self.sde.prior_sampling(shape, device, dtype=dtype)
+        grid = host_floats(lucid.linspace(1.0, self.sde.t_min, steps + 1, device="cpu"))
 
-        def rhs(t_scalar: Tensor, flat: Tensor) -> Tensor:
-            x = flat.reshape(*shape)
-            t = lucid.ones((count,), dtype=flat.dtype, device=device) * float(t_scalar.item())
-            g = self.sde.diffusion(t).reshape(count, *([1] * (x.ndim - 1)))
-            drift = self.sde.drift(x, t) - 0.5 * g**2 * self._guided_score(x, t, guidance)
-            return drift.reshape(-1)
+        def velocity(time: Tensor, x: Tensor) -> Tensor:
+            return self._flow_velocity(time, x, guidance)
 
-        start = self.sde.prior_sampling(shape, device, dtype=dtype).reshape(-1)
-        path = odeint(
-            rhs, start, lucid.linspace(1.0, self.sde.t_min, steps, device=device), method="rk4"
-        )
-        assert isinstance(path, Tensor)
-        return path[-1].reshape(*shape)
+        return odeint_grid(velocity, start, grid, method=RK4.name)
+
+    def _flow_velocity(self, time: Tensor, x: Tensor, guidance: _Guidance | None = None) -> Tensor:
+        """The right-hand side of the probability-flow ODE at one 0-D ``time``."""
+        count = int(x.shape[0])
+        t = lucid.ones((count,), dtype=x.dtype, device=x.device) * time.to(x.dtype)
+        g = self.sde.diffusion(t).reshape(count, *([1] * (x.ndim - 1)))
+        velocity: Tensor = self.sde.drift(x, t) - 0.5 * g**2 * self._guided_score(x, t, guidance)
+        return velocity
 
     def log_likelihood(self, x: Tensor, *, steps: int = 100, eps: Tensor | None = None) -> Tensor:
         r"""Exact log-likelihood of the data, in nats.
@@ -575,38 +581,26 @@ class ScoreSDEForImageGeneration(ImageGenerationModel):
         (1,)
         """
         count = int(x.shape[0])
-        shape = tuple(int(v) for v in x.shape)
-        probe = eps
-        if probe is None:
-            # Rademacher: mean zero, identity covariance, as equation 40 asks.
-            draw = lucid.rand(shape, device=x.device)
-            probe = (draw > 0.5).to(x.dtype) * 2.0 - 1.0
-
-        # The times in the data's dtype, as the samplers keep theirs; the sums
-        # over every dimension at float32 or wider.
+        # Rademacher: mean zero, identity covariance, as equation 40 asks.
+        probe = trace_probe(x, "rademacher") if eps is None else eps
+        # The sums over every dimension at float32 or wider.
         work = _float32_or_wider(x.dtype)
-        divergence = lucid.zeros((count,), dtype=work, device=x.device)
-        current = x
-        times = lucid.linspace(self.sde.t_min, 1.0, steps + 1, device=x.device)
-        bounds = host_floats(times)
+        flat_probe = probe.reshape(count, -1).to(work)
 
-        for i in range(steps):
-            start = bounds[i]
-            step = bounds[i + 1] - start
-            t = lucid.ones((count,), dtype=x.dtype, device=x.device) * start
-            state = current.detach()
-            state.requires_grad = True
-            g = self.sde.diffusion(t).reshape(count, *([1] * (x.ndim - 1)))
-            drift = self.sde.drift(state, t) - 0.5 * g**2 * self.score_sde.score(state, t)
-            # eps^T (d drift / d x) eps, by one vector-Jacobian product.
-            (drift * probe).sum().backward()
-            assert state.grad is not None
-            trace = (state.grad * probe).reshape(count, -1).to(work).sum(dim=-1)
-            divergence = divergence + trace.detach() * step
-            current = (state + drift * step).detach()
+        def augmented(time: Tensor, state: tuple[Tensor, Tensor]) -> tuple[Tensor, Tensor]:
+            with lucid.enable_grad():
+                point = state[0].detach().reshape(count, -1).to(work).requires_grad_(True)
+                velocity = self._flow_velocity(time, point.to(x.dtype).reshape(x.shape))
+                trace = hutchinson_divergence(
+                    velocity.reshape(count, -1).to(work), point, flat_probe, create_graph=False
+                )
+            return velocity.detach(), trace.detach()
 
-        prior = self._prior_log_prob(current)
-        return prior + divergence
+        start = (x, lucid.zeros((count,), dtype=work, device=x.device))
+        grid = host_floats(lucid.linspace(self.sde.t_min, 1.0, steps + 1, device="cpu"))
+        with lucid.no_grad():
+            end, divergence = odeint_grid(augmented, start, grid, method=EULER.name)
+            return self._prior_log_prob(end) + divergence
 
     def _prior_log_prob(self, x: Tensor) -> Tensor:
         r"""log :math:`p_T(x(T))`, the density the ODE integrates up to.

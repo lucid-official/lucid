@@ -22,7 +22,6 @@ from typing import ClassVar, final, override
 
 import lucid
 import lucid.autograd
-import lucid.diffeq
 import lucid.nn as nn
 import lucid.nn.functional as F
 from lucid._dtype import _float32_or_wider
@@ -35,18 +34,14 @@ from lucid.models._utils._generative import (
     check_image_shape,
     cnf_gaussian_log_prob,
     generative_activation,
-    FlowSolveMixin,
-    budget_endpoint,
     resolve_generation_device,
     start_noise,
     timestep_mlp,
 )
+from lucid.models._utils._ode import FlowSolveMixin, budget_endpoint
 from lucid.models.generative._common._unet_blocks import TimestepResBlock
 from lucid.models.generative.flow_matching._config import FlowMatchingConfig
 from lucid.models._utils._common import unet_batch_time
-
-# What ``lucid.diffeq`` calls a state: one tensor, or a tuple of them when
-# more than one quantity is integrated at once.
 
 # The sinusoidal embedding was designed for the 0…1000 integer grid that
 # discrete-time diffusion models step over.  Flow Matching's time is

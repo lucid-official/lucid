@@ -11,7 +11,7 @@ from typing import ClassVar, Literal, get_args, override
 
 from lucid.models._meta import model_family_meta
 from lucid.models._utils._common import check_choice
-from lucid.models._utils._generative import solver_grid
+from lucid.models._utils._ode import solver_grid
 from lucid.models.generative._common._config import (
     FlowPrior,
     NormalizingFlowConfig,

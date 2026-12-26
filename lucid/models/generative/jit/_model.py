@@ -20,11 +20,13 @@ import lucid.nn as nn
 import lucid.nn.functional as F
 from lucid._dtype import _float32_or_wider
 from lucid._tensor.tensor import Tensor
+from lucid.diffeq import EULER
 from lucid.models._base import PretrainedModel
 from lucid.models._output import DiffusionModelOutput, GenerationOutput, ModelOutput
 from lucid.models._tasks import ImageGenerationModel
-from lucid.models._utils._common import check_choice, declared_choices, host_floats
+from lucid.models._utils._common import host_floats
 from lucid.models._utils._generative import resolve_generation_device, start_noise
+from lucid.models._utils._ode import odeint_grid
 from lucid.models._utils._patch_grid import check_patch_grid
 from lucid.models.generative._common._config import patch_grid_side
 from lucid.models.generative._common._transformers import (
@@ -36,7 +38,7 @@ from lucid.models.generative._common._transformers import (
     timestep_embedding,
     unpatchify,
 )
-from lucid.models.generative.jit._config import JiTConfig
+from lucid.models.generative.jit._config import JiTConfig, _sampling_solver
 
 __all__ = ["JiTModel", "JiTForImageGeneration", "JiTOutput"]
 
@@ -556,9 +558,9 @@ class JiTForImageGeneration(ImageGenerationModel):
         guidance_scale : float or None, optional
             Guidance scale inside :attr:`JiTConfig.guidance_interval`; ``None``
             takes the config's, ``1`` is no guidance.  Unused without labels.
-        method : {"heun", "euler"} or None, optional
-            Stepper; ``None`` takes :attr:`JiTConfig.sampling_method`.  Heun's last
-            step is an Euler step.
+        method : str or None, optional
+            Stepper, read as :attr:`JiTConfig.sampling_method` is; ``None``
+            takes the config's.  The last step is Euler's whatever it names.
         noise : Tensor or None, optional
             ``(n_samples, C, H, W)`` starting point :math:`z_0`, used as given.
             Drawn and multiplied by :attr:`JiTConfig.noise_scale` when absent.
@@ -592,10 +594,7 @@ class JiTForImageGeneration(ImageGenerationModel):
         scale = config.guidance_scale if guidance_scale is None else guidance_scale
         if not 0.0 <= scale < float("inf"):
             raise ValueError(f"guidance_scale must be finite and non-negative, got {scale}")
-        method = config.sampling_method if method is None else method
-        check_choice(
-            "JiT.generate", "method", method, declared_choices(JiTConfig, "sampling_method")
-        )
+        solver = _sampling_solver(config.sampling_method if method is None else method)
         side = patch_grid_side(config.sample_size)
         shape = (n_samples, config.in_channels, side, side)
         if labels is not None and tuple(int(s) for s in labels.shape) != (n_samples,):
@@ -613,16 +612,11 @@ class JiTForImageGeneration(ImageGenerationModel):
             lucid.tensor(list(config.guidance_interval), dtype=lucid.float32, device="cpu")
         )
 
-        def velocity(z_: Tensor, time: float) -> Tensor:
+        def velocity(t: Tensor, z: Tensor) -> Tensor:
+            time = float(t.item())
             inside = time < high and (low == 0.0 or time > low)
-            return self._velocity(z_, time, labels, scale if inside else 1.0)
+            return self._velocity(z, time, labels, scale if inside else 1.0)
 
-        z = noise
         with lucid.no_grad():
-            for index in range(steps):
-                t, t_next = grid[index], grid[index + 1]
-                v = velocity(z, t)
-                if method == "heun" and index < steps - 1:
-                    v = 0.5 * (v + velocity(z + (t_next - t) * v, t_next))
-                z = z + (t_next - t) * v
-        return GenerationOutput(samples=z)
+            samples = odeint_grid(velocity, noise, grid, method=solver, last_method=EULER.name)
+        return GenerationOutput(samples=samples)

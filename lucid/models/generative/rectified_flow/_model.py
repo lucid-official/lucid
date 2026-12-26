@@ -32,11 +32,11 @@ from functools import partial
 from typing import ClassVar, final, override
 
 import lucid
-import lucid.diffeq
 import lucid.nn as nn
 import lucid.nn.functional as F
 from lucid._dtype import _float32_or_wider
 from lucid._tensor.tensor import Tensor
+from lucid.diffeq import EULER
 from lucid.models._base import PretrainedModel
 from lucid.models._tasks import ImageGenerationModel
 from lucid.models._output import DiffusionModelOutput, GenerationOutput
@@ -45,20 +45,16 @@ from lucid.models._utils._generative import (
     check_image_shape,
     cnf_gaussian_log_prob,
     generative_activation,
-    FlowSolveMixin,
-    budget_endpoint,
     resolve_generation_device,
     start_noise,
 )
+from lucid.models._utils._ode import FlowSolveMixin, budget_endpoint
 from lucid.models.generative.rectified_flow._config import (
     RectifiedFlowConfig,
     TimeSchedule,
     _norm_groups,
 )
 from lucid.models._utils._common import unet_batch_time
-
-# What ``lucid.diffeq`` calls a state: one tensor, or a tuple of them when
-# more than one quantity is integrated at once.
 
 # The time embedding was designed for the integer step index of a
 # discrete-time diffusion model.  The reference implementation feeds it
@@ -1271,8 +1267,9 @@ class RectifiedFlowModel(FlowSolveMixin, PretrainedModel):
         self.dynamics.reset()
         batch = int(noise.shape[0])
         flat = noise.reshape(batch, -1)
-        t = lucid.tensor(self._time_eps, dtype=flat.dtype, device=flat.device)
-        out = flat + self.dynamics.velocity(t, flat)
+        out = budget_endpoint(
+            self.dynamics.velocity, flat, steps=1, solver=EULER.name, clock_start=self._time_eps
+        )
         return out.reshape(batch, *self._image_shape)
 
     @lucid.no_grad()
@@ -1356,20 +1353,17 @@ class RectifiedFlowModel(FlowSolveMixin, PretrainedModel):
         self.dynamics.reset()
         batch = int(noise.shape[0])
         z0 = noise.reshape(batch, -1)
-        dt = 1.0 / steps
-        span = 1.0 - self._time_eps
-
-        x = z0
         velocities: list[Tensor] = []
-        for index in range(steps):
-            t = lucid.tensor(
-                index / steps * span + self._time_eps, dtype=z0.dtype, device=z0.device
-            )
-            v = self.dynamics.velocity(t, x)
-            velocities.append(v)
-            x = x + v * dt
 
-        chord = x - z0
+        def recorded(t: Tensor, x: Tensor) -> Tensor:
+            velocities.append(self.dynamics.velocity(t, x))
+            return velocities[-1]
+
+        # Euler reads the field once a step, so this records one velocity each.
+        end = budget_endpoint(
+            recorded, z0, steps=steps, solver=EULER.name, clock_start=self._time_eps
+        )
+        chord = end - z0
         # The trapezoid rule would be gratuitous here: the integrand is
         # sampled at the same grid the solve used, so a left Riemann sum
         # keeps the two consistent.

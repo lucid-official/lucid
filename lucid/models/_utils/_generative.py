@@ -21,18 +21,17 @@ import math
 import struct
 from collections.abc import Callable, Mapping, Sequence
 from types import MappingProxyType
-from typing import Final, NamedTuple, Protocol, final, overload
+from typing import Final, NamedTuple, Protocol, final
 
 import lucid
 import lucid.autograd
-import lucid.diffeq
 import lucid.nn as nn
 import lucid.nn.functional as F
 from lucid._dtype import _float32_or_wider
 from lucid._globals import get_default_device
 from lucid._tensor.tensor import Tensor
 from lucid._types import Reduction
-from lucid.diffeq import DOPRI5, EULER, canonical_method
+from lucid.diffeq import RightHandSide
 from lucid.models._utils._common import host_floats
 
 __all__ = [
@@ -58,10 +57,6 @@ __all__ = [
     "hutchinson_divergence",
     "exact_divergence",
     "check_image_shape",
-    "odeint_endpoint",
-    "budget_endpoint",
-    "solver_grid",
-    "FlowSolveMixin",
     "LikelihoodDynamics",
     "cnf_gaussian_log_prob",
 ]
@@ -986,9 +981,9 @@ def trace_probe(like: Tensor, noise: str) -> Tensor:
     to imitate rather than a shape.
     """
     if noise == "rademacher":
-        # sign() of a centred uniform: ±1 with equal probability.
+        # Not sign(draw - 0.5): a half-precision draw hits 0.5 exactly, and a 0 is no probe.
         draw = lucid.rand(like.shape, dtype=like.dtype, device=like.device)
-        return lucid.sign(draw - 0.5)
+        return (draw >= 0.5).to(like.dtype) * 2.0 - 1.0
     if noise == "gaussian":
         return lucid.randn(like.shape, dtype=like.dtype, device=like.device)
     raise ValueError(f"trace_probe: noise must be 'rademacher' or 'gaussian', got {noise!r}")
@@ -1241,179 +1236,6 @@ def check_image_shape(x: Tensor, image_shape: tuple[int, int, int], what: str) -
         )
 
 
-def solver_grid(
-    solver: str, t0: float, t1: float, steps: int | None = None
-) -> tuple[str, list[float]]:
-    """The method and time grid of one solve of a continuous flow.
-
-    :func:`lucid.diffeq.odeint` takes its grid from the caller, so a fixed-step
-    method handed only the two end points crosses the whole flow in one step.
-    Such a method therefore needs a step count here.
-
-    Parameters
-    ----------
-    solver : str
-        The config's ``solver``.
-    t0, t1 : float
-        The end points.
-    steps : int, optional
-        Number of uniform steps from ``t0`` to ``t1``.  ``None`` leaves the
-        step sizes to an adaptive method.
-
-    Returns
-    -------
-    tuple[str, list[float]]
-        The method and the times to hand :func:`lucid.diffeq.odeint`.  With
-        ``steps``, the default ``dopri5``, which takes no fixed grid, stands
-        for the paper's sampler, Euler.
-
-    Raises
-    ------
-    ValueError
-        For an unknown ``solver``, a ``steps`` it cannot take or lacks, or
-        ``steps`` below 1.
-    """
-    name = canonical_method(solver)
-    if steps is None:
-        try:
-            canonical_method(name, fixed_step=True)
-        except ValueError:  # adaptive: it chooses its own steps
-            return name, [t0, t1]
-        raise ValueError(
-            f"solver {solver!r} takes a fixed step and this solve has no step count, so it "
-            f"would cross the flow in one; pass steps= (solver_steps= in NeuralODEConfig), "
-            f"or name an adaptive solver"
-        )
-    if steps <= 0:
-        raise ValueError(f"steps must be positive, got {steps}")
-    if name == DOPRI5.name:
-        name = EULER.name
-    name = canonical_method(name, fixed_step=True)
-    interior = [t0 + index * (t1 - t0) / steps for index in range(steps)]
-    return name, [*interior, t1]  # t1 itself: the sum above can round off it
-
-
-@overload
-def odeint_endpoint(
-    func: Callable[..., object],
-    state: Tensor,
-    span: tuple[float, float],
-    *,
-    solver: str,
-    steps: int | None = None,
-    rtol: float = 1e-7,
-    atol: float = 1e-9,
-) -> Tensor: ...
-
-
-@overload
-def odeint_endpoint(
-    func: Callable[..., object],
-    state: tuple[Tensor, Tensor],
-    span: tuple[float, float],
-    *,
-    solver: str,
-    steps: int | None = None,
-    rtol: float = 1e-7,
-    atol: float = 1e-9,
-) -> tuple[Tensor, Tensor]: ...
-
-
-def odeint_endpoint(
-    func: Callable[..., object],
-    state: Tensor | tuple[Tensor, Tensor],
-    span: tuple[float, float],
-    *,
-    solver: str,
-    steps: int | None = None,
-    rtol: float = 1e-7,
-    atol: float = 1e-9,
-) -> Tensor | tuple[Tensor, Tensor]:
-    """Integrate ``func`` across ``span`` as :func:`solver_grid` lays it out, endpoint only."""
-    method, grid = solver_grid(solver, span[0], span[1], steps)
-    res = lucid.diffeq.odeint(
-        func, state, grid, rtol=rtol, atol=atol, method=method, return_trajectory=False
-    )
-    if isinstance(state, Tensor):
-        assert isinstance(res, Tensor)
-        return res
-    assert isinstance(res, tuple) and len(res) == 2 and isinstance(res[1], Tensor)
-    return res[0], res[1]
-
-
-def budget_endpoint(
-    velocity: Callable[[Tensor, Tensor], Tensor],
-    x: Tensor,
-    *,
-    steps: int,
-    solver: str,
-    clock_start: float | None = None,
-) -> Tensor:
-    """Sample a continuous flow with ``steps`` uniform steps of a config's ``solver``.
-
-    Parameters
-    ----------
-    velocity : callable
-        The field ``v(t, x)``.
-    x : Tensor
-        The state at the start of the flow.
-    steps : int
-        Number of steps, each of size ``1 / steps``.
-    solver : str
-        The config's ``solver``, read by :func:`solver_grid`.
-    clock_start : float, optional
-        Read the field on ``[clock_start, 1]`` while the step size stays
-        ``1 / steps``, which is Rectified Flow's clock.  ``None`` reads it at
-        the solver's own times on ``[0, 1]``.
-
-    Returns
-    -------
-    Tensor
-        The state after the last step.
-
-    Raises
-    ------
-    ValueError
-        As :func:`solver_grid` raises for a step count.
-    """
-    if clock_start is None:
-        return odeint_endpoint(velocity, x, (0.0, 1.0), solver=solver, steps=steps)
-    span = 1.0 - clock_start
-    if solver_grid(solver, 0.0, 1.0, steps)[0] == EULER.name:
-        # Written out so each time is rounded once, from host arithmetic.
-        for index in range(steps):
-            t = lucid.tensor(index / steps * span + clock_start, dtype=x.dtype, device=x.device)
-            x = x + velocity(t, x) * (1.0 / steps)
-        return x
-
-    def warped(s: Tensor, y: Tensor) -> Tensor:
-        return velocity(s * span + clock_start, y)
-
-    return odeint_endpoint(warped, x, (0.0, 1.0), solver=solver, steps=steps)
-
-
-class FlowSolveMixin:
-    """The single solve of a flow whose config names a ``solver``, ``rtol`` and ``atol``."""
-
-    _solver: str
-    _rtol: float
-    _atol: float
-
-    def _integrate[S: (Tensor, tuple[Tensor, Tensor])](
-        self, func: Callable[..., object], state: S, t0: float, t1: float, steps: int | None = None
-    ) -> S:
-        """One solve, endpoint only."""
-        return odeint_endpoint(
-            func,
-            state,
-            (t0, t1),
-            solver=self._solver,
-            steps=steps,
-            rtol=self._rtol,
-            atol=self._atol,
-        )
-
-
 @final
 class LikelihoodDynamics:
     """Augmented right-hand side ``(x, Delta)`` for continuous-flow density evaluation."""
@@ -1483,7 +1305,8 @@ def cnf_gaussian_log_prob(
     x: Tensor,
     *,
     integrate: Callable[
-        [Callable[..., object], tuple[Tensor, Tensor], float, float], tuple[Tensor, Tensor]
+        [RightHandSide[tuple[Tensor, Tensor]], tuple[Tensor, Tensor], float, float],
+        tuple[Tensor, Tensor],
     ],
     trace_method: str,
     input_dim: int,

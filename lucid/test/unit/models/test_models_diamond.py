@@ -359,6 +359,20 @@ class TestSampling:
             many = model.imagine_frame(frames, actions, steps=5, noise=start)
         assert float((few - many).abs().max().item()) > 0.0
 
+    def test_the_solver_takes_the_released_euler_steps(self) -> None:
+        """``x += (x - D(x, sigma)) / sigma * (next - sigma)`` down the schedule."""
+        config = _tiny()
+        model = DIAMONDModel(config).eval()
+        frames, actions = _history(config=config), _actions(config=config)
+        x = start = lucid.randn((2, 3, 16, 16))
+        schedule = model.sigma_schedule(4, "cpu").tolist()
+        with lucid.no_grad():
+            for sigma, following in zip(schedule, schedule[1:], strict=False):
+                denoised = model.denoise(x, lucid.full((2,), sigma), frames, actions)
+                x = x + (x - denoised) / sigma * (following - sigma)
+            frame = model.imagine_frame(frames, actions, steps=4, noise=start)
+        assert bool(lucid.allclose(frame, x, rtol=0.0, atol=1e-5))
+
     def test_a_non_positive_step_count_is_refused(self) -> None:
         config = _tiny()
         model = DIAMONDModel(config)
