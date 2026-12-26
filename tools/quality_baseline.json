@@ -1083,7 +1083,7 @@
     "lucid/_tensor/tensor.py": 2332,
     "lucid/compile/_optim/compiler.py": 263,
     "lucid/coreml/_build.py": 1095,
-    "lucid/coreml/_emit.py": 1024,
+    "lucid/coreml/_emit.py": 1014,
     "lucid/fft/__init__.py": 339,
     "lucid/linalg/__init__.py": 1171,
     "lucid/models/_utils/_detection.py": 931,

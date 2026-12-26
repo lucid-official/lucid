@@ -8,6 +8,7 @@ a conversion is spelled, so neither reaches a package.
 """
 
 import math
+from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
 from lucid.coreml import _flex, _spec
@@ -23,6 +24,7 @@ __all__ = [
     "moved",
     "scalar_like",
     "scatter_along_axis",
+    "summed",
     "widened",
 ]
 
@@ -160,6 +162,64 @@ def moved(
     ]
     result = b.emit(mil_type, operands, b.result_dims(op), dtype=_MIL_INT32)
     return emit_cast(b, result, "bool")
+
+
+def summed(b: Builder, value: str, dims: Sequence[int], keepdim: bool) -> EmitResult:
+    """``value`` summed over ``dims``, exactly when it holds integers or bools.
+
+    Parameters
+    ----------
+    b : Builder
+        Builder appending the intermediate operations.
+    value : str
+        The tensor to sum.
+    dims : sequence of int
+        Axes to reduce, negative ones counted from the end.
+    keepdim : bool
+        Whether the reduced axes stay, at size one.
+
+    Returns
+    -------
+    EmitResult
+        The last operation, for the caller to append and declare.
+    """
+    if b.dtype_of(value) not in (_spec.INT32, _spec.BOOL):
+        return "reduce_sum", [
+            ("x", value),
+            ("axes", b.const_ints(list(dims))),
+            ("keep_dims", b.const_bool(keepdim)),
+        ]
+
+    value = widened(b, value)
+    shape = b.shape_of(value).declared()
+    rank = len(shape)
+    axes = sorted({d % rank for d in dims}) if rank else []
+    for axis in axes:
+        running = b.emit(
+            "cumsum",
+            [
+                ("x", value),
+                ("axis", b.const_int(axis)),
+                ("exclusive", b.const_bool(False)),
+                ("reverse", b.const_bool(False)),
+            ],
+            shape,
+            dtype=_spec.INT32,
+        )
+        # The last element, counted from the end: a flexible axis has no
+        # size to write down.
+        begin = [0] * rank
+        begin[axis] = -1
+        shape = shape[:axis] + [1] + shape[axis + 1 :]
+        value = b.emit(
+            "slice_by_size",
+            [("x", running), ("begin", b.const_ints(begin)), ("size", b.const_ints([-1] * rank))],
+            shape,
+            dtype=_spec.INT32,
+        )
+    if keepdim or not axes:
+        return "identity", [("x", value)]
+    return "squeeze", [("x", value), ("axes", b.const_ints(axes))]
 
 
 def _split_prefix(

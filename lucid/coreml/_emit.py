@@ -31,6 +31,7 @@ from lucid.coreml._convert import (
     moved,
     scalar_like,
     scatter_along_axis,
+    summed,
     widened,
 )
 from lucid.coreml._linear import fused_linear_gelu, fused_linear_relu, linear, matmul
@@ -1280,22 +1281,15 @@ def _ones(b: Builder, op: TracedOp, _ins: list[str]) -> Constant | EmitResult:
 # ── reductions ───────────────────────────────────────────────────────────────
 
 
-def _register_reduce(lucid_name: str, mil_name: str) -> None:
-    """Bind a Lucid reduction; ``dims``/``keepdim`` are MIL's ``axes``/``keep_dims``."""
-
-    def emit(b: Builder, op: TracedOp, ins: list[str]) -> EmitResult:
-        dims = [_as_int(d) for d in _as_seq(_attr(op, "dims"))]
-        return mil_name, [
-            ("x", ins[0]),
-            ("axes", b.const_ints(dims)),
-            ("keep_dims", b.const_bool(bool(_attr(op, "keepdim")))),
-        ]
-
-    EMITTERS[lucid_name] = emit
+@_emitter("prod")
+def _prod(b: Builder, op: TracedOp, ins: list[str]) -> EmitResult:
+    return _reduce(b, op, ins, "reduce_prod")
 
 
-for _lucid_name, _mil_name in {"sum": "reduce_sum", "prod": "reduce_prod"}.items():
-    _register_reduce(_lucid_name, _mil_name)
+@_emitter("sum")
+def _sum(b: Builder, op: TracedOp, ins: list[str]) -> EmitResult:
+    dims = [_as_int(d) for d in _as_seq(_attr(op, "dims"))]
+    return summed(b, ins[0], dims, bool(_attr(op, "keepdim")))
 
 
 def _reduce_every_axis(b: Builder, value: str, mil_name: str) -> EmitResult:
@@ -1514,11 +1508,7 @@ def _trace(b: Builder, _op: TracedOp, ins: list[str]) -> EmitResult:
         ],
         [len(steps)],
     )
-    return "reduce_sum", [
-        ("x", diagonal),
-        ("axes", b.const_ints([0])),
-        ("keep_dims", b.const_bool(False)),
-    ]
+    return summed(b, diagonal, [0], False)
 
 
 def _argsort_operands(b: Builder, op: TracedOp, x: str) -> Bindings:

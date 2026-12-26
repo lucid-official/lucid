@@ -1,4 +1,4 @@
-"""Integers Core ML would compute in float are refused at export (LCD-1244).
+"""Integers Core ML would compute in float: refused, or summed exactly (LCD-1244).
 
 A matmul or a sum over int32 came back rounded past ``2**24`` and saturated
 past int32, on every compute unit, with no error.  The operations Core ML
@@ -32,8 +32,6 @@ _REFUSED: dict[str, Callable[[lucid.Tensor], lucid.Tensor]] = {
     "matmul": lambda x: x @ x.permute(1, 0),
     "bilinear": lambda x: F.bilinear(x, x, lucid.ones((1, 3, 3), dtype=x.dtype)),
     "tensordot": lambda x: lucid.tensordot(x, x, dims=([1], [1])),
-    "trace": lambda x: lucid.trace(lucid.cat([x, x, x], dim=0)),
-    "sum": lambda x: x.sum(dim=1),
     "prod": lambda x: x.prod(dim=1),
 }
 
@@ -119,3 +117,74 @@ def test_an_int64_input_outside_int32_is_refused(value: int, tmp_path: Path) -> 
     with cml.export(model, example, str(tmp_path / "m.mlpackage")) as package:
         with pytest.raises(ValueError, match="int32"):
             package.predict(lucid.tensor([[value, 0]], dtype=lucid.int64))
+
+
+_SUMS: dict[str, Callable[[lucid.Tensor], lucid.Tensor]] = {
+    "every-axis": lambda x: x.sum(),
+    "one-axis": lambda x: x.sum(dim=1),
+    "negative-axis": lambda x: x.sum(dim=-1),
+    "several-axes": lambda x: x.sum(dim=(0, -1)),
+    "keepdim": lambda x: x.sum(dim=1, keepdim=True),
+    "every-axis-keepdim": lambda x: x.sum(dim=(0, 1, 2), keepdim=True),
+    "size-one-axis": lambda x: x[:, :1].sum(dim=1),
+    "int64": lambda x: x.long().sum(dim=-1),
+    "count": lambda x: (x > 0).sum(dim=-1),
+    "count-every": lambda x: (x > 0).sum(),
+    "count-float": lambda x: (x > 0).sum(dim=-1, keepdim=True).float(),
+}
+
+
+@pytest.mark.parametrize("name", list(_SUMS))
+def test_an_integer_sum_is_exact(name: str, tmp_path: Path) -> None:
+    model = _Of(_SUMS[name]).eval()
+    x = lucid.tensor(
+        [[[_WIDE, 2, -5], [1, 0, 7]], [[-_WIDE, -2, 0], [3, _WIDE, 1]]], dtype=lucid.int32
+    )
+    with cml.export(model, x, str(tmp_path / "m.mlpackage")) as package:
+        answer = package.predict(x)
+    assert isinstance(answer, lucid.Tensor)
+    expected = model(x)
+    assert answer.shape == expected.shape
+    assert answer.tolist() == expected.tolist()
+
+
+@pytest.mark.parametrize(
+    "rows", [[[2**31 - 5, 1, 1, 0, 0]], [[-(2**31 - 5), -1, -1, 0, 0]], [[2**30, 2**29, 5, 0, 0]]]
+)
+def test_a_sum_near_the_int32_limit(rows: list[list[int]], tmp_path: Path) -> None:
+    model = _Of(lambda x: x.sum(dim=1)).eval()
+    x = lucid.tensor(rows, dtype=lucid.int32)
+    with cml.export(model, x, str(tmp_path / "m.mlpackage")) as package:
+        answer = package.predict(x)
+    assert isinstance(answer, lucid.Tensor)
+    assert answer.tolist() == model(x).tolist()
+
+
+def test_a_long_integer_sum_is_exact_at_rank_five(tmp_path: Path) -> None:
+    model = _Of(lambda x: x.sum(dim=(1, 4))).eval()
+    x = lucid.full((1, 2, 2, 2, 5000), 2**17 + 1, dtype=lucid.int32)
+    with cml.export(model, x, str(tmp_path / "m.mlpackage")) as package:
+        answer = package.predict(x)
+    assert isinstance(answer, lucid.Tensor)
+    assert answer.tolist() == model(x).tolist()
+
+
+@pytest.mark.parametrize("dim", [0, 1])
+def test_an_integer_sum_over_a_flexible_axis(dim: int, tmp_path: Path) -> None:
+    model = _Of(lambda x: x.sum(dim=dim)).eval()
+    x = lucid.full((2, 3), _WIDE, dtype=lucid.int32)
+    with cml.export(model, x, str(tmp_path / "m.mlpackage"), shape_range={1: (1, 8)}) as package:
+        for length in (1, 3, 8):
+            fed = lucid.full((2, length), _WIDE, dtype=lucid.int32)
+            answer = package.predict(fed)
+            assert isinstance(answer, lucid.Tensor)
+            assert answer.tolist() == model(fed).tolist()
+
+
+def test_an_integer_trace_is_exact(tmp_path: Path) -> None:
+    model = _Of(lambda x: lucid.trace(x)).eval()
+    x = lucid.tensor([[_WIDE, 0, 0], [0, 1, 0], [0, 0, 1]], dtype=lucid.int32)
+    with cml.export(model, x, str(tmp_path / "m.mlpackage")) as package:
+        answer = package.predict(x)
+    assert isinstance(answer, lucid.Tensor)
+    assert answer.item() == _WIDE + 2

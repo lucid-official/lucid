@@ -6,10 +6,16 @@ past int32 saturates, on every compute unit and with no error.  ``conv``
 refuses int32 only when the package is compiled, long after the export
 reported it written.
 
+A sum has an exact form, so :func:`lucid.coreml._convert.summed` writes that
+instead: the running
+sum along each reduced axis, which Core ML computes in int32, and then its
+last element.  A product has none and is refused.
+
 :func:`checked` is asked about every operation on its way
 into the program, so an emitter states nothing about it.  Integer ``add``,
 ``mul``, ``cumsum``, the extrema, the comparisons and the gathers were
-measured exact over int32 and are not listed.
+measured exact over int32 and are not listed.  ``reduce_sum`` stays listed,
+so a translation that reaches it with integers by another road is stopped.
 """
 
 from collections.abc import Callable
