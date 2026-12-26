@@ -1109,6 +1109,8 @@ def gen_tensor_pyi() -> tuple[str, int]:
         "    def view(self, size: Sequence[_int]) -> Tensor: ...",
         "    @overload",
         "    def view(self, *size: _int) -> Tensor: ...",
+        "    @overload",
+        "    def view(self, dtype: _dtype_cls) -> Tensor: ...",
         "    def narrow(self, dim: _int, start: _int, length: _int) -> Tensor: ...",
         "    def scatter(self, dim: _int, index: Tensor, src: Tensor | _float | complex, reduce: str | None = None) -> Tensor: ...",
         "    def kthvalue(self, k: _int, dim: _int = -1, keepdim: _bool = False) -> _ValuesIndices[Tensor]: ...",

@@ -896,39 +896,52 @@ Examples
 >>> b = lucid.tensor([3, 4])
 >>> lucid.cartesian_prod(a, b)
 tensor([[1, 3], [1, 4], [2, 3], [2, 4]], dtype=lucid.int64)""",
-    "view": r"""Return ``input`` with a different shape.
+    "view": r"""Return ``input``'s storage under a new shape or element type.
 
-The total number of elements must be preserved.
+Never copies: the result reads the same buffer as ``input``, on either
+device, so an in-place write to one reaches the other.
 
-On the CPU a dense ``input`` is viewed, not copied: the result reads
-the same buffer, so an in-place write to either reaches the other.
-On metal the result is a copy.
+With ``size`` the total number of elements must be preserved.  With
+``dtype`` the same bytes are read as that type.  Elements of the same
+size keep the shape; otherwise the last dimension is scaled by the
+ratio of the element sizes.
 
 Parameters
 ----------
 input : Tensor
     Source tensor.
-size : int or sequence of int
+size : int or sequence of int, optional
     Target shape.  Exactly one entry may be ``-1`` (auto-inferred).
+dtype : lucid.dtype, optional
+    Element type to read the storage as; may also be passed in place of
+    ``size``.
 
 Returns
 -------
 Tensor
-    ``input`` under the new shape — a view on the CPU, a copy on metal.
+    A view of ``input``.  A ``dtype`` view carries no gradient.
+
+Raises
+------
+ValueError
+    The shape cannot be viewed without a copy.  For a ``dtype`` of
+    another element size: ``input`` is 0-d, its last dimension is not
+    contiguous, or, for a wider type, the last size, the storage offset
+    or another stride is not divisible by the ratio.
 
 Notes
 -----
-:func:`view` and :func:`reshape` behave the same, and neither ever
-refuses a layout: a CPU input that is not contiguous — a transpose, a
-column slice — is copied, unless the new shape only adds or drops
-size-1 axes.
+A ``dtype`` view has no traced form: inside a compiled function it
+raises ``NotImplementedError``.
 
 Examples
 --------
 >>> import lucid
 >>> x = lucid.arange(12)
 >>> lucid.view(x, (3, 4)).shape
-(3, 4)""",
+(3, 4)
+>>> lucid.view(lucid.tensor([1.0, -2.0]), lucid.int32)
+tensor([ 1065353216, -1073741824], dtype=lucid.int32)""",
     "squeeze": r"""Remove dimensions of size 1.
 
 When ``dim`` is ``None`` *every* size-1 axis is removed.  When ``dim``

@@ -22,6 +22,8 @@
 #include "../../autograd/Helpers.h"
 #include "../../autograd/Node.h"
 #include "../../backend/Dispatcher.h"
+#include "../../backend/gpu/MlxBridge.h"
+#include "../../compile/Tracer.h"
 #include "../../core/Error.h"
 #include "../../core/ErrorBuilder.h"
 #include "../../core/GradMode.h"
@@ -241,6 +243,42 @@ TensorImplPtr build_view_output(const TensorImplPtr& a,
     return out;
 }
 
+// The layout of ``a``'s bytes read as ``to_type``: the last dim is rescaled by
+// the ratio of the element sizes, and every other byte stride stays.  The
+// refusals are the reference's, in its order.
+void reinterpret_layout(const TensorImpl& a, Dtype to_type, Shape& shape, Stride& stride) {
+    const auto from = static_cast<std::int64_t>(dtype_size(a.dtype()));
+    const auto to = static_cast<std::int64_t>(dtype_size(to_type));
+    if (from == to)
+        return;
+    const auto refuse = [&](const std::string& what, const std::string& got) {
+        ErrorBuilder("view").invalid_argument(
+            what + " to view " + std::string(dtype_name(a.dtype())) + " as " +
+            std::string(dtype_name(to_type)) + " (different element sizes)" + got);
+    };
+    const auto divisible = [&](std::int64_t value, const std::string& what, const char* got) {
+        const std::int64_t ratio = to / from;
+        if (value % ratio != 0)
+            refuse(what + " must be divisible by " + std::to_string(ratio),
+                   got + std::to_string(value));
+    };
+    if (shape.empty())
+        refuse("self.dim() cannot be 0", "");
+    if (stride.back() != from)
+        refuse("self.stride(-1) must be 1", ", but got " + std::to_string(stride.back() / from));
+    if (to < from) {
+        shape.back() *= from / to;
+    } else {
+        divisible(shape.back(), "self.size(-1)", ", but got ");
+        divisible(static_cast<std::int64_t>(a.allocation_offset()) / from, "self.storage_offset()",
+                  ", but got ");
+        for (std::size_t d = 0; d + 1 < shape.size(); ++d)
+            divisible(stride[d] / from, "self.stride(" + std::to_string(d) + ")", ", but got ");
+        shape.back() /= to / from;
+    }
+    stride.back() = to;
+}
+
 }  // namespace
 
 // Backward for all view ops: reshape the incoming gradient from out_shape_
@@ -285,6 +323,24 @@ TensorImplPtr view_op(const TensorImplPtr& a, const std::vector<std::int64_t>& n
             "dimension spans across two contiguous subspaces) — use .reshape(...) instead");
     // Traced as the reshape it is: compile and Core ML know it by that name.
     return build_view_output(a, std::move(resolved), "reshape");
+}
+
+// ``view(dtype)``: the same bytes read as ``dtype``.  Always a view, in ``a``'s
+// ViewFamily, and no autograd follows it (the reference's result has no
+// gradient, and writes through it are untracked).
+TensorImplPtr view_dtype_op(const TensorImplPtr& a, Dtype dtype) {
+    Validator::input(a, "view.a").non_null();
+    if (compile::current_tracer() != nullptr)
+        ErrorBuilder("view").not_implemented("view(dtype) has no traced form");
+    if (a->device() == Device::GPU)
+        static_cast<void>(gpu::to_mlx_dtype(dtype));  // refuses what Metal does not hold
+    Shape shape = a->shape();
+    Stride stride = a->stride();
+    reinterpret_layout(*a, dtype, shape, stride);
+    OpScopeFull scope{"view", a->device(), dtype, shape};
+    TensorImplPtr out = TensorImpl::make_dtype_view(a, dtype, std::move(shape), std::move(stride));
+    out->set_detached_alias(true);
+    return out;
 }
 
 // Remove the size-1 dimension at `dim` by building a new shape that omits

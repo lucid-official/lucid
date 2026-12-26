@@ -114,6 +114,7 @@ void register_composite(py::module_& m) {
     m.def(
         "view", [](const TensorImplPtr& a, const Shape& shape) { return view_op(a, shape); },
         py::arg("a"), py::arg("shape"));
+    m.def("_view_dtype", &view_dtype_op, py::arg("a"), py::arg("dtype"));
     m.def("_bitcast", &bitcast_op, py::arg("a"), py::arg("dtype"));
     m.def("fma", &fma_op, py::arg("a"), py::arg("b"), py::arg("c"));
 

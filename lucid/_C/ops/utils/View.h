@@ -13,6 +13,7 @@
 #include "../../api.h"
 #include "../../autograd/FuncOp.h"
 #include "../../core/AmpPolicy.h"
+#include "../../core/Dtype.h"
 #include "../../core/OpSchema.h"
 #include "../../core/Storage.h"
 #include "../../core/fwd.h"
@@ -138,6 +139,32 @@ LUCID_API TensorImplPtr reshape_op(const TensorImplPtr& a,
 // LucidError
 //     ``a`` cannot be viewed as ``new_shape`` without a copy.
 LUCID_API TensorImplPtr view_op(const TensorImplPtr& a, const std::vector<std::int64_t>& new_shape);
+
+// ``view(dtype)``: ``a``'s bytes read as ``dtype``, sharing its storage and
+// version counter.
+//
+// Elements of the same size keep the shape.  Otherwise the last dimension is
+// rescaled by the ratio of the sizes, which needs a contiguous last axis and,
+// for a wider ``dtype``, a last size, offset and other strides the ratio
+// divides.  The result carries no autograd history.
+//
+// Parameters
+// ----------
+// a : TensorImplPtr
+//     Source tensor.
+// dtype : Dtype
+//     Element type to read the bytes as.
+//
+// Returns
+// -------
+// TensorImplPtr
+//     The view.
+//
+// Raises
+// ------
+// LucidError
+//     The layout cannot be read as ``dtype``, or the call is being traced.
+LUCID_API TensorImplPtr view_dtype_op(const TensorImplPtr& a, Dtype dtype);
 
 // Remove a single size-1 dimension.
 //

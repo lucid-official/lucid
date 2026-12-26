@@ -105,6 +105,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Hermitian ldl_factor / ldl_solve on complex (LCD-1131)
 
+- view(dtype) reads the same storage as another type (LCD-1207)
+
 ### Changed
 
 - **Behaviour change:** the MeanFlow package moved from `lucid.models.generative.mean_flow` to `lucid.models.generative.meanflow`, and its registry `family` is `"meanflow"`. The factories (`mean_flow_base_2` and the others), `model_type` and the weight names are unchanged, so saved configurations and weights still load.

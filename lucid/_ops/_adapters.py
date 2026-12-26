@@ -27,6 +27,7 @@ from lucid._dispatch import (
     _unwrap_or_scalar,
 )
 from lucid._dtype import _ENGINE_TO_DTYPE
+from lucid._dtype import dtype as _DType
 from lucid._factories._build import _fill
 from lucid._ops._bool_refusal import BOOL_CODE, bool_refusal, is_bool
 from lucid._ops._bool_refusal import refuse, refuse_unlike
@@ -568,7 +569,7 @@ def _unflatten_adapter(a_impl: _Impl, dim: int, sizes: Sequence[int]) -> _Impl:
     )
 
 
-def _int_list(value: int | Sequence[int], name: str = "op", what: str = "dims") -> list[int]:
+def _int_list(value: int | Sequence[int] | None, name: str = "op", what: str = "dims") -> list[int]:
     """An int-list argument as a list: one int is a list of one.
 
     The method spellings ``x.view(2, 3)`` reach these adapters as one tuple
@@ -581,9 +582,18 @@ def _int_list(value: int | Sequence[int], name: str = "op", what: str = "dims") 
     return _to_axes(value, name, what)
 
 
-def _view_adapter(a_impl: _Impl, size: int | Sequence[int]) -> _Impl:
-    """view(input, size) — ``x.view(2, 3)`` is ``x.view((2, 3))``."""
-    return _C_engine.view(a_impl, _int_list(size, "view", "size"))
+def _view_adapter(
+    a_impl: _Impl, size: int | Sequence[int] | _DType | None = None, *, dtype: _DType | None = None
+) -> _Impl:
+    """view(input, size) / view(input, dtype) — ``x.view(2, 3)`` is ``x.view((2, 3))``."""
+    if dtype is None:
+        if not isinstance(size, _DType):
+            return _C_engine.view(a_impl, _int_list(size, "view", "size"))
+    elif size is not None or not isinstance(dtype, _DType):
+        raise TypeError("view(): takes either a size or a dtype")
+    else:
+        size = dtype
+    return _C_engine._view_dtype(a_impl, size._engine)
 
 
 def _reshape_adapter(x_impl: _Impl, shape: int | Sequence[int]) -> _Impl:
