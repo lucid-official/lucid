@@ -55,14 +55,18 @@ def _rotary_tables(side: int, head_dim: int, context: int) -> tuple[Tensor, Tens
     step = lucid.arange(0, axis, 2, dtype=lucid.float32, device="cpu")
     freqs = 1.0 / (_ROPE_THETA ** (step / float(axis)))
     pos = lucid.arange(side, dtype=lucid.float32, device="cpu")
+
     angles = pos.reshape(-1, 1) * freqs.reshape(1, -1)
     angles = lucid.stack([angles, angles], dim=-1).reshape(side, axis)
+
     rows = angles.reshape(side, 1, axis).expand(side, side, axis)
     cols = angles.reshape(1, side, axis).expand(side, side, axis)
     grid = lucid.cat([rows, cols], dim=-1).reshape(side * side, head_dim)
     blank = lucid.zeros((context, head_dim), dtype=lucid.float32, device="cpu")
+
     cos = lucid.cat([blank + 1.0, lucid.cos(grid)], dim=0)
     sin = lucid.cat([blank, lucid.sin(grid)], dim=0)
+
     return cos, sin
 
 

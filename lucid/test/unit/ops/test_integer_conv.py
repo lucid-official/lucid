@@ -144,10 +144,7 @@ def _operands(
 
 
 def _check(
-    out: lucid.Tensor,
-    want: tuple[list[int], tuple[int, ...]],
-    dtype: str,
-    device: str,
+    out: lucid.Tensor, want: tuple[list[int], tuple[int, ...]], dtype: str, device: str
 ) -> None:
     values, shape = want
     assert out.dtype is getattr(lucid, dtype)
@@ -258,11 +255,7 @@ def test_int64_dilated_conv(name: str, device: str) -> None:
     ],
 )
 def test_narrow_dilated_conv_is_refused(
-    dtype: str,
-    size: tuple[int, ...],
-    kernel: tuple[int, ...],
-    dil: tuple[int, ...],
-    device: str,
+    dtype: str, size: tuple[int, ...], kernel: tuple[int, ...], dil: tuple[int, ...], device: str
 ) -> None:
     case = _Case(size, kernel)
     _, _, _, (x_t, w_t, b_t) = _operands(case, dtype, device, True)
@@ -561,11 +554,7 @@ def _theirs(ref: ModuleType, t: lucid.Tensor | None, dtype: str) -> object:
 
 
 def _match_reference(
-    ref: ModuleType,
-    case: _Case,
-    dil: tuple[int, ...],
-    dtype: str,
-    device: str,
+    ref: ModuleType, case: _Case, dil: tuple[int, ...], dtype: str, device: str
 ) -> None:
     ndim = len(case.size)
     _, _, _, (x_t, w_t, b_t) = _operands(case, dtype, device, True, seed=30)

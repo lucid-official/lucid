@@ -41,7 +41,7 @@ _EXTRA: dict[str, dict[str, object]] = {
         bottleneck_dim=8,
         in_context_len=2,
         in_context_start=0,
-    ),
+    )
 }
 
 _FACTORIES = sorted(name for name in _REGISTRY if _has_class_dropout(name))
