@@ -86,17 +86,26 @@ def test_a_hidden_key_is_never_attended(
 class _Extrema(nn.Module):
     """Rows that are all one infinity, mixed rows and a finite row."""
 
-    def forward(self, x: lucid.Tensor) -> tuple[lucid.Tensor, lucid.Tensor]:
-        return x.amax(dim=-1), x.amin(dim=-1)
+    def __init__(self, half: bool) -> None:
+        super().__init__()
+        self.half_operand = half
+
+    def forward(self, x: lucid.Tensor) -> tuple[lucid.Tensor, ...]:
+        if self.half_operand:
+            x = x.half()
+        found = x.amax(dim=-1), x.amin(dim=-1), x.amax(dim=0, keepdim=True)
+        return tuple(v.float() for v in found)
 
 
+@pytest.mark.parametrize("half", [False, True], ids=["body", "half-operand"])
 @pytest.mark.parametrize("precision", [cml.Precision.FLOAT16, cml.Precision.FLOAT32], ids=str)
 def test_an_all_infinite_slice_reduces_to_infinity(
-    precision: cml.Precision, tmp_path: Path
+    precision: cml.Precision, half: bool, tmp_path: Path
 ) -> None:
+    """An explicit half operand keeps its type in a float32 body, and so does its bound."""
     low, high = float("-inf"), float("inf")
     x = lucid.tensor([[low, low], [high, high], [low, 2.0], [high, 2.0], [1.0, 2.0]])
-    model = _Extrema().eval()
+    model = _Extrema(half).eval()
     path = str(tmp_path / "m.mlpackage")
     with cml.export(
         model, x, path, precision=precision, compute_units=cml.ComputeUnits.CPU_ONLY

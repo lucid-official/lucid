@@ -7,7 +7,7 @@ that mask is bool.  :func:`triangle` and :func:`extremum` keep the two exact.
 
 from typing import TYPE_CHECKING
 
-from lucid.coreml._convert import emit_cast
+from lucid.coreml._convert import emit_cast, scalar_like
 
 if TYPE_CHECKING:
     from lucid.coreml._build import Builder
@@ -53,11 +53,12 @@ def extremum(
         return reduction
     wide, shape = b.shape_of(operand), b.result_dims(op).declared()
     reduced = b.emit(name, bindings, shape)
-    hit = b.emit("equal", [("x", operand), ("y", b.const_float(bound))], wide, dtype=_MIL_BOOL)
+    edge = scalar_like(b, operand, bound)  # an explicit half keeps its type in a wide body
+    hit = b.emit("equal", [("x", operand), ("y", edge)], wide, dtype=_MIL_BOOL)
     counted = b.emit(*emit_cast(b, hit, "int32"), wide, dtype=_MIL_INT32)
     every = b.emit("reduce_min", [("x", counted), *bindings[1:]], shape, dtype=_MIL_INT32)
     whole = b.emit("not_equal", [("x", every), ("y", b.const_int(0))], shape, dtype=_MIL_BOOL)
-    return "select", [("cond", whole), ("a", b.const_float(bound)), ("b", reduced)]
+    return "select", [("cond", whole), ("a", edge), ("b", reduced)]
 
 
 def triangle(b: Builder, op: TracedOp, operand: str, offset: int, lower: bool) -> EmitResult:
@@ -99,14 +100,15 @@ def triangle(b: Builder, op: TracedOp, operand: str, offset: int, lower: bool) -
     if len(shape) < 2:
         raise UnsupportedOp(f"{op.name}: needs at least two axes, got {len(shape)}")
     rows, cols = shape[-2:]
-    keep = [
-        int(j - i <= offset if lower else j - i >= offset) for i in range(rows) for j in range(cols)
-    ]
     if b.result_is_float(op):
         import lucid
 
-        mask = lucid.tensor(keep, dtype=lucid.float32).reshape(rows, cols)
+        ones = lucid.ones(rows, cols)
+        mask = lucid.tril(ones, offset) if lower else lucid.triu(ones, offset)
         return "mul", [("x", operand), ("y", b.const_from_tensor(mask))]
+    keep = [
+        int(j - i <= offset if lower else j - i >= offset) for i in range(rows) for j in range(cols)
+    ]
     bits = b.const_ints_shaped(keep, [rows, cols])
     cond = b.emit(*emit_cast(b, bits, "bool"), [rows, cols], dtype=_MIL_BOOL)
     boolean = b.result_mil_dtype(op) == _MIL_BOOL

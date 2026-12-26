@@ -1251,7 +1251,7 @@ class Builder:
         values at all), so this follows it there.
         """
         name = self._const_name("float")
-        self.dtypes[name] = _C_engine.coreml.DTYPE_FLOAT32
+        self.dtypes[name] = self._body_mil
         if not self._half:
             self._program.add_float_const(name, [float(value)], True)
             return name

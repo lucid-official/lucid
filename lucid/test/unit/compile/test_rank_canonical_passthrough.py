@@ -13,7 +13,7 @@ either known to ``RankCanon.cpp`` or listed in :data:`_LEFT_OUT` with its reason
 
 import math
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
 import pytest
@@ -54,14 +54,14 @@ _SHAPES = {"rank5": R5, "rank6": R6}
 _DTYPES = [lucid.float32, lucid.float16]
 
 
-def _first(result: object) -> lucid.Tensor:
-    return result[0] if isinstance(result, (tuple, list)) else result  # type: ignore[return-value]
+def _first(result: lucid.Tensor | Sequence[lucid.Tensor]) -> lucid.Tensor:
+    return result if isinstance(result, lucid.Tensor) else result[0]
 
 
-def _weigh(pieces: object) -> lucid.Tensor:
+def _weigh(pieces: Sequence[lucid.Tensor]) -> lucid.Tensor:
     """One tensor from every piece of a multi-output op, each with its own factor."""
     out = None
-    for k, piece in enumerate(pieces):  # type: ignore[call-overload]
+    for k, piece in enumerate(pieces):
         term = piece * float(k + 1)
         out = term if out is None else out + term
     assert out is not None

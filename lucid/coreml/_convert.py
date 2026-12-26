@@ -42,8 +42,8 @@ MIL_CAST_NAMES = {
 }
 
 
-def scalar_like(b: Builder, value: str, number: int) -> str:
-    """A scalar ``number`` of ``value``'s type: MIL refuses int32 beside a float.
+def scalar_like(b: Builder, value: str, number: float) -> str:
+    """A scalar ``number`` of ``value``'s type: MIL refuses two types side by side.
 
     Parameters
     ----------
@@ -51,18 +51,22 @@ def scalar_like(b: Builder, value: str, number: int) -> str:
         Builder minting the constant.
     value : str
         The operand the scalar will meet.
-    number : int
-        The scalar.
+    number : float
+        The scalar, whole beside an int32 or bool value.
 
     Returns
     -------
     str
-        The constant's name: int32 beside an int32 or bool value, otherwise
-        a float at the body's precision.
+        The scalar's name: int32 beside an int32 or bool value, float16 beside
+        an explicit half in a float32 body, else a float at the body's precision.
     """
-    if b.dtype_of(value) in (_MIL_INT32, _MIL_BOOL):
-        return b.const_int(number)
-    return b.const_float(float(number))
+    kind = b.dtype_of(value)
+    if kind in (_MIL_INT32, _MIL_BOOL):
+        return b.const_int(int(number))
+    scalar = b.const_float(float(number))
+    if kind == _spec.FLOAT16 and b.dtype_of(scalar) != kind:
+        return b.emit("cast", [("x", scalar), ("dtype", b.const_str("fp16"))], [], dtype=kind)
+    return scalar
 
 
 def emit_cast(b: Builder, value: str, out_dtype: str) -> EmitResult:

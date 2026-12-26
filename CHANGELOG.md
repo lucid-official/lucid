@@ -880,6 +880,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - keep a hidden attention key at weight 0 (LCD-1268)
 
+- match an extremum's bound to a half operand (LCD-1268)
+
 ### Added
 
 - `lucid-audit --rules` runs the audit of the rule registry (LCD-841).
