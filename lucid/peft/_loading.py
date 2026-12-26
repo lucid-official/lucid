@@ -27,6 +27,8 @@ from lucid.serialization import load_safetensors
 
 _WEIGHTS_NAME: Final = "adapter_model.safetensors"
 _PICKLE_WEIGHTS_NAME: Final = "adapter_model.bin"
+#: The ``lora_B`` of an ``nn.MultiheadAttention``'s output projection, as a file keys it.
+_MHA_OUTPUT_B: Final = ".base_layer.out_proj.lora_B.weight"
 
 type StrictAdapterCheck = Literal["warn", "error", "ignore"]
 
@@ -159,12 +161,67 @@ def _stored_config(directory: str, config: PeftConfig | None, is_trainable: bool
     return dataclasses.replace(_require_config("config", given), inference_mode=not is_trainable)
 
 
+def _applied_twice(version: str) -> bool:
+    """Whether a file of ``version`` holds ``out_proj`` factors the reference applied twice.
+
+    As the reference decides it: every release before 0.22.0, but not the development builds
+    after 0.21.0, which already applied them once.
+    """
+    number, _, _ = version.partition("@")
+    parts = re.match(r"(\d+)\.(\d+)(?:\.(\d+))?", number)
+    if parts is None:
+        raise ValueError(f"peft_version={version!r} is not a version number")
+    release = tuple(int(part or 0) for part in parts.groups())
+    return release < (0, 21, 1) or ("dev" not in number and release < (0, 22, 0))
+
+
+def _in_current_convention(
+    weights: dict[str, Tensor], directory: str, adapter_name: str
+) -> dict[str, Tensor]:
+    """``weights``, with the ``MultiheadAttention`` output factors of an older file doubled.
+
+    The reference before 0.22.0 applied those factors twice, so one of each pair is doubled to
+    keep what such an adapter computes.  A file that records no release is left as it is, with
+    a warning: it may be from an old release of the reference or from this library.
+    """
+    doubled = [key for key in weights if key.endswith(_MHA_OUTPUT_B)]
+    if not doubled:
+        return weights
+    path = os.path.join(directory, "adapter_config.json")
+    version = PeftConfig.from_json_file(path).get("peft_version") if os.path.isfile(path) else None
+    if not isinstance(version, str):
+        warnings.warn(
+            f"Adapter '{adapter_name}' records no peft_version, so its file does not say how "
+            "often the out_proj LoRA weights of MultiheadAttention apply. They are loaded "
+            "unchanged, to apply once. If the file is from the reference adapter library "
+            f"before 0.22.0, which applied them twice, multiply every '*{_MHA_OUTPUT_B}' "
+            "tensor by 2.",
+            stacklevel=4,
+        )
+        return weights
+    if not _applied_twice(version):
+        return weights
+    warnings.warn(
+        f"Adapter '{adapter_name}' was saved with PEFT < 0.22.0, which applied the out_proj "
+        "LoRA weights of MultiheadAttention twice. They were doubled to keep the outputs of "
+        "the adapter unchanged.",
+        stacklevel=4,
+    )
+    return {key: value * 2 if key in doubled else value for key, value in weights.items()}
+
+
 def _read_converted(
-    model: nn.Module, directory: str, config: PeftConfig, is_trainable: bool, options: _ReadOptions
+    model: nn.Module,
+    directory: str,
+    config: PeftConfig,
+    adapter_name: str,
+    is_trainable: bool,
+    options: _ReadOptions,
 ) -> AdapterFile:
     """The adapter ``directory`` holds, for ``config``: renamed by ``key_mapping``, converted to ``model``'s layout."""
     _tuner_for(config)._check_loadable(config, is_trainable)
     read = _remapped(_adapter_weights(directory, options.device), options.key_mapping)
+    read = _in_current_convention(read, directory, adapter_name)
     return _converted(model, AdapterFile(config, read), options.convert)
 
 
@@ -235,6 +292,7 @@ def _load_adapter(
         _tuner_for(config)._check_loadable(config, is_trainable)
     # Read before anything is changed, so a missing file leaves the model alone.
     weights = _remapped(_adapter_weights(directory, options.device), options.key_mapping)
+    weights = _in_current_convention(weights, directory, adapter_name)
     if options.convert is not False:
         source = config if config is not None else PeftConfig.from_pretrained(directory)
         converted = _converted(

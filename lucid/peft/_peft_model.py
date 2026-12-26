@@ -16,6 +16,7 @@ from lucid.peft._config import (
     PeftConfig,
     PeftType,
     TaskType,
+    _PARITY_VERSION,
     _adapter_directory,
     _output_directory,
     _require_config,
@@ -897,6 +898,9 @@ class PeftModel(_AdaptedModel):
     def _config_to_save(self, adapter_name: str) -> PeftConfig:
         """The adapter's config as its file holds it: for inference, and naming the base model's class.
 
+        ``peft_version`` records the convention the tensors are written in, whatever
+        release the adapter was first read from.
+
         The class is what ``AutoPeftModel*`` rebuilds the base with, exactly, where the
         zoo's Auto classes would pick the first model of a ``model_type`` and task.
         """
@@ -906,7 +910,10 @@ class PeftModel(_AdaptedModel):
             "parent_library": model_class.__module__,
         }
         return dataclasses.replace(
-            self.peft_config[adapter_name], inference_mode=True, auto_mapping=mapping
+            self.peft_config[adapter_name],
+            inference_mode=True,
+            auto_mapping=mapping,
+            peft_version=_PARITY_VERSION,
         )
 
     def save_pretrained(
@@ -1178,7 +1185,7 @@ class PeftModel(_AdaptedModel):
         directory = _adapter_directory(model_id, subfolder)
         # Without a config, the file's ``peft_type`` picks the method.
         stored = _stored_config(directory, config, is_trainable)
-        converted = _read_converted(model, directory, stored, is_trainable, options)
+        converted = _read_converted(model, directory, stored, adapter_name, is_trainable, options)
         config = converted.config
         peft_model = cls._model_class(config.task_type)._filled(
             model, config, converted.tensors, adapter_name, strict_adapter_check

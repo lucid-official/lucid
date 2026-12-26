@@ -716,6 +716,7 @@ class PeftConfig:
         refuse_kwargs("PeftConfig.save_pretrained", kwargs, "it would configure a hub upload")
         path = _output_directory(save_directory)
         payload = self.to_dict()
+        payload.setdefault("peft_version", _PARITY_VERSION)
         if auto_mapping is not None:
             payload["auto_mapping"] = auto_mapping
         ordered = {key: payload[key] for key in sorted(payload)}

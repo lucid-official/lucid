@@ -233,7 +233,7 @@ class TestOFTFilesAreChecked:
         config = OFTConfig(oft_block_size=4, target_modules=["q"])
         config.save_pretrained(tmp_path)
         stored = json.loads((tmp_path / "adapter_config.json").read_text())
-        assert "peft_version" not in stored
+        assert stored["peft_version"] == "0.22.0"
         assert stored["use_cayley_neumann"] is True
         with warnings.catch_warnings():
             warnings.simplefilter("error")

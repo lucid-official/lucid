@@ -721,7 +721,7 @@ class PeftMixedModel(_AdaptedModel):
             raise ValueError(
                 f"Adapter of type {stored.peft_type} is not supported for mixed models."
             )
-        converted = _read_converted(model, directory, stored, is_trainable, options)
+        converted = _read_converted(model, directory, stored, adapter_name, is_trainable, options)
         mixed = _build_filled(
             cls,
             model,

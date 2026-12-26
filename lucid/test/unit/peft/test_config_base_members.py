@@ -347,7 +347,7 @@ def test_oft_check_kwargs_warns_as_the_reference_does(version: str) -> None:
 
 @pytest.mark.parity
 def test_oft_check_kwargs_is_quiet_on_a_missing_version_where_the_reference_warns() -> None:
-    """The one deliberate difference: this library writes no ``peft_version``, so it cannot warn on its absence."""
+    """The one deliberate difference: a config built here has no ``peft_version``, so nothing warns of its absence."""
     library = adapter_library()
     fields: dict[str, object] = {"oft_block_size": 4, "use_cayley_neumann": True}
     with warnings.catch_warnings(record=True) as theirs:
