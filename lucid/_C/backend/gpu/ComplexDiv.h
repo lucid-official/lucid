@@ -50,8 +50,8 @@
 // through their strides with no copy.
 //
 // The other special-value lanes of MLX's complex kernels are ComplexPow.h's (``pow``) and
-// ComplexLibm.h's (``log2``, the trigonometric, hyperbolic and arc functions).  ``cumprod``,
-// whose MLX scan gives NaN for an infinite first element, is still MLX's (LCD-1152).
+// ComplexLibm.h's (``log2``, the trigonometric, hyperbolic and arc functions, and
+// ``cumprod``).
 #pragma once
 
 #include <cstddef>

@@ -25,16 +25,18 @@ is the reference's own algorithm (``backend/cpu/ComplexMath.h``, LCD-1163), not 
 (``sqrt(-2 + 0j)`` is ``0 + 1.414j``, not ``1.07e-07 + 1.414j``), and ``rsqrt`` is ``1 / sqrt``
 through the reference's quotient, so the same cases run on both streams.
 
-Two differences are not CPU kernel arithmetic and stay strict expected failures:
+One difference is not CPU kernel arithmetic and stays a strict expected failure:
 
-* MLX's complex ``cumprod`` (Metal) scans from an identity and answers NaN in both lanes for an
-  infinite lane in the first element (and beyond), where the reference's ``1 * x`` is ``inf + nan j``.
 * Accelerate's ``cblas_cgemm`` / ``cblas_zgemm`` takes a different path for a 1x1 product, and
   there it is not the plain formula at an infinite or NaN operand (544 of the 2401 pairs differ in
   which lane is NaN).  At ``(49, 1) @ (1, 49)`` it is the plain formula, and the reference's own
   ``mm`` / ``tensordot`` / ``inner`` are the ones that are not (the same 544 pairs differ from the
   textbook), so the BLAS products are held to the formula, not to the reference, below.  A BLAS is
   not rewritten for operands that are already non-finite; the finite products agree.
+
+Metal's ``cumprod`` is MLX's scan with the non-finite lanes rewritten (``backend/gpu/ComplexCumprod.h``,
+LCD-1281).  Subnormal parts, which Metal flushes to zero, and ``tan`` at ``pi / 2`` and ``log2`` near
+the unit circle, where the CPU stream lost its digits, are at the end of this file.
 
 Gradients (LCD-1139).  ``z.grad`` is the reference's ``dL/dx + i dL/dy`` (``autograd/ComplexGrad.h``),
 and its backward formulas are written ``g / conj(b)``, ``-g * conj((a / b) / b)``, ``g * conj(other)``,
@@ -86,11 +88,6 @@ _PLACEMENTS = device_dtype_params([lucid.complex64, lucid.complex128])
 
 _TOL = {"complex64": {"rtol": 2e-4, "atol": 2e-5}, "complex128": {"rtol": 1e-11, "atol": 1e-12}}
 
-_METAL_CUMPROD = (
-    "LCD-1281: MLX's complex cumprod answers NaN in both lanes at an infinite first element where "
-    "the reference's 1 * x is inf + nan j (16 distinct operands, 992 of the 4802 lanes); the CPU "
-    "stream follows the reference"
-)
 _CPU_GEMM = (
     "LCD-1091: Accelerate cblas_cgemm / cblas_zgemm takes a different path for a 1x1 product, "
     "which is not the plain formula at an infinite or NaN operand (544 of the 2401 pairs differ "
@@ -229,11 +226,7 @@ _CASES = [
     _Case("sgn", lambda lib, a, b, dev: lib.sgn(a)),
     _Case("angle", lambda lib, a, b, dev: lib.angle(a)),
     _Case("prod", lambda lib, a, b, dev: lib.prod(_pairs_stack(lib, a, b), dim=1)),
-    _Case(
-        "cumprod",
-        lambda lib, a, b, dev: lib.cumprod(_pairs_stack(lib, a, b), dim=1),
-        metal_xfail=_METAL_CUMPROD,
-    ),
+    _Case("cumprod", lambda lib, a, b, dev: lib.cumprod(_pairs_stack(lib, a, b), dim=1)),
     _Case(
         "scatter-reduce-prod",
         lambda lib, a, b, dev: lib.scatter_reduce(
@@ -1025,3 +1018,134 @@ def test_one_element_value_and_gradient_are_those_of_a_longer_tensor(
                     rtol=_TOL[name]["rtol"],
                     atol=0,
                 )
+
+
+# LCD-1281: cumprod, subnormal parts, and two places where the digits were lost.
+
+_DEVICES = ["cpu", "metal"]
+
+
+def _sequential(x: np.ndarray, axis: int) -> np.ndarray:
+    """``(1 + 0j) * x0 * x1 ...`` by the plain product, in float32."""
+    moved = np.moveaxis(x.astype(np.complex64), axis, -1)
+    out = np.empty_like(moved)
+    for line in np.ndindex(moved.shape[:-1]):
+        acc = (np.float32(1), np.float32(0))
+        for k, z in enumerate(moved[line]):
+            re = acc[0] * z.real - acc[1] * z.imag
+            im = acc[0] * z.imag + acc[1] * z.real
+            acc = (re, im)
+            out[line + (k,)] = complex(float(re), float(im))
+    return np.moveaxis(out, -1, axis)
+
+
+@pytest.mark.parametrize("device", _DEVICES)
+def test_complex_cumprod_starts_from_one_and_follows_the_sequential_product(device: str) -> None:
+    x = lucid.tensor([complex(_INF, 0), 1, 2], dtype=lucid.complex64, device=device)
+    got = _numpy(lucid.cumprod(x, dim=0))
+    assert np.isinf(got[0].real) and np.isnan(got[0].imag)
+    assert np.isnan(got[1:].real).all() and np.isnan(got[1:].imag).all()
+
+
+@pytest.mark.parametrize("device", _DEVICES)
+@pytest.mark.parametrize("axis", [0, 1, 2])
+def test_complex_cumprod_rewrites_only_the_non_finite_lines(device: str, axis: int) -> None:
+    rng = np.random.default_rng(0)
+    base = (rng.standard_normal((5, 6, 7)) + 1j * rng.standard_normal((5, 6, 7))).astype(
+        np.complex64
+    )
+    base[1, 2, 3] = complex(_INF, 0)
+    base[4, 0, 0] = complex(0, _NAN)
+    base[2, 3] = 1e30 + 1e30j  # finite operands, overflowing product
+    x = lucid.tensor(base, device=device)
+    got = _numpy(lucid.cumprod(x, dim=axis))
+    want = _sequential(base, axis)
+    np.testing.assert_allclose(got.real, want.real, rtol=1e-4, atol=1e-5)
+    np.testing.assert_allclose(got.imag, want.imag, rtol=1e-4, atol=1e-5)
+    # A permuted (non-contiguous) operand takes the same road.
+    turned = _numpy(lucid.cumprod(x.permute(2, 0, 1), dim=(axis + 1) % 3))
+    want_turned = np.transpose(want, (2, 0, 1))
+    np.testing.assert_allclose(turned.real, want_turned.real, rtol=1e-4, atol=1e-5)
+    np.testing.assert_allclose(turned.imag, want_turned.imag, rtol=1e-4, atol=1e-5)
+
+
+@pytest.mark.parametrize("device", _DEVICES)
+def test_complex_cumprod_of_empty_and_zero_d_operands(device: str) -> None:
+    empty = lucid.zeros((3, 0), dtype=lucid.complex64, device=device)
+    assert _numpy(lucid.cumprod(empty, dim=1)).shape == (3, 0)
+    scalar = lucid.tensor(2 + 1j, dtype=lucid.complex64, device=device)
+    assert _numpy(lucid.cumprod(scalar, dim=0)) == 2 + 1j
+
+
+@pytest.mark.parametrize("device", _DEVICES)
+@pytest.mark.parametrize(
+    ("fn", "z", "want"),
+    [
+        ("cosh", complex(100, 1e-40), complex(_INF, _INF)),
+        ("cosh", complex(100, -1e-40), complex(_INF, -_INF)),
+        ("cosh", complex(-100, 1e-40), complex(_INF, -_INF)),
+        ("sinh", complex(100, 1e-40), complex(_INF, _INF)),
+        ("sinh", complex(-100, -1e-40), complex(-_INF, -_INF)),
+    ],
+)
+def test_subnormal_part_beside_an_overflow(device: str, fn: str, z: complex, want: complex) -> None:
+    x = lucid.tensor([z], dtype=lucid.complex64, device=device)
+    got = _numpy(getattr(lucid, fn)(x))[0]
+    assert got.real == want.real and got.imag == want.imag
+
+
+@pytest.mark.parametrize("device", _DEVICES)
+def test_cos_of_a_subnormal_has_a_negative_zero_imaginary_part(device: str) -> None:
+    x = lucid.tensor([complex(1e-40, 0.0)], dtype=lucid.complex64, device=device)
+    got = _numpy(lucid.cos(x))[0]
+    assert got.real == 1.0 and got.imag == 0.0 and np.signbit(got.imag)
+
+
+@pytest.mark.parametrize(
+    "device",
+    [
+        "cpu",
+        pytest.param(
+            "metal",
+            marks=pytest.mark.xfail(
+                strict=True,
+                reason="LCD-1281: expm1 is composed of real ops, and Metal flushes the subnormal "
+                "operand of sin to zero before exp's overflow meets it: inf * 0 is nan",
+            ),
+        ),
+    ],
+)
+def test_expm1_of_a_subnormal_beside_an_overflow(device: str) -> None:
+    x = lucid.tensor([complex(100, 1e-40)], dtype=lucid.complex64, device=device)
+    got = _numpy(lucid.expm1(x))[0]
+    assert got.real == _INF and got.imag == _INF
+
+
+@pytest.mark.parametrize("device", _DEVICES)
+def test_complex_tan_at_half_pi(device: str) -> None:
+    half_pi = float(np.float32(np.pi / 2))
+    x = lucid.tensor([complex(half_pi, 0.0)], dtype=lucid.complex64, device=device)
+    got = _numpy(lucid.tan(x))[0]
+    np.testing.assert_allclose(got.real, np.tan(np.float64(half_pi)), rtol=1e-6)
+    assert got.imag == 0.0
+    turned = _numpy(
+        lucid.tanh(lucid.tensor([complex(0.0, half_pi)], dtype=lucid.complex64, device=device))
+    )
+    np.testing.assert_allclose(turned.imag[0], np.tan(np.float64(half_pi)), rtol=1e-6)
+
+
+def test_complex128_tan_at_half_pi() -> None:
+    x = lucid.tensor([complex(np.pi / 2, 0.0)], dtype=lucid.complex128)
+    np.testing.assert_allclose(_numpy(lucid.tan(x))[0].real, np.tan(np.pi / 2), rtol=1e-12)
+
+
+@pytest.mark.parametrize("device", _DEVICES)
+def test_complex_log2_keeps_its_digits_near_the_unit_circle(device: str) -> None:
+    z = np.array(
+        [1 + 1e-4j, 1e-3j + 1, 0.6 + 0.8j, -0.8 + 0.6j, 1.0001 - 0.001j], dtype=np.complex64
+    )
+    re, im = z.real.astype(np.float64), z.imag.astype(np.float64)
+    big, small = np.maximum(abs(re), abs(im)), np.minimum(abs(re), abs(im))
+    want = 0.5 * np.log1p((big - 1) * (big + 1) + small**2) / np.log(2.0)
+    got = _numpy(lucid.log2(lucid.tensor(z, device=device))).real
+    np.testing.assert_allclose(got, want, rtol=1e-5, atol=0)

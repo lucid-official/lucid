@@ -75,6 +75,8 @@ Storage GpuBackend::cumprod(const Storage& a, const Shape&, int axis, Dtype dt) 
     const auto& gs = std::get<GpuStorage>(a);
     auto out = reduce_widened(
         *gs.arr, [axis](const ::mlx::core::array& w) { return ::mlx::core::cumprod(w, axis); });
+    if (dt == Dtype::C64)
+        out = gpu_complex_cumprod_lanes(*gs.arr, out, axis);
     return Storage{gpu::wrap_mlx_array(std::move(out), dt)};
 }
 

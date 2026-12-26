@@ -18,6 +18,7 @@
 #include <mlx/array.h>
 #include <mlx/fast.h>
 #include <mlx/ops.h>
+#include <mlx/transforms.h>
 
 #include "BinaryKernelLoad.h"
 #include "ComplexDiv.h"
@@ -143,16 +144,31 @@ inline complex64_t lucid_cpow(complex64_t x, complex64_t y) {
 // The trigonometric, hyperbolic and arc functions.  ``sin(z)`` is ``-i sinh(iz)``, ``tan``
 // and ``atan`` likewise from ``tanh`` and ``atanh``.  Special values are libc++'s.
 inline constexpr const char* kFunctionSrc = R"(
+// Zero in the bits: Metal's ``x == 0`` also holds for a subnormal, which it flushes.
+inline bool lucid_is_zero(float x) {
+    return (as_type<uint>(x) & 0x7fffffffu) == 0u;
+}
+
+// ``h * sin(y)`` or ``h * cos(y)`` (``t``) for a hyperbolic ``h``.  A subnormal ``y`` makes
+// ``sin`` flush to zero, and an overflowed ``h`` times that is NaN where the product is an
+// infinity of the sign of ``h`` times that of ``y``.
+inline float lucid_csin_scaled(float h, float y, float t) {
+    if (lucid_is_inf(h) && t == 0.0f && !lucid_is_zero(y))
+        return as_type<float>(as_type<uint>(h) ^ (as_type<uint>(y) & 0x80000000u));
+    return h * t;
+}
+
 inline complex64_t lucid_csinh(complex64_t z) {
     const float re = z.real;
     const float im = z.imag;
     const bool im_finite = !lucid_is_nan(im) && !lucid_is_inf(im);
-    if ((lucid_is_inf(re) || re == 0.0f) && !im_finite)
+    if ((lucid_is_inf(re) || lucid_is_zero(re)) && !im_finite)
         return complex64_t(re, as_type<float>(0x7fc00000u));
-    if (im == 0.0f && (lucid_is_nan(re) || lucid_is_inf(re)))
+    if (lucid_is_zero(im) && (lucid_is_nan(re) || lucid_is_inf(re)))
         return z;
-    return complex64_t(metal::precise::sinh(re) * metal::precise::cos(im),
-                       metal::precise::cosh(re) * metal::precise::sin(im));
+    return complex64_t(
+        metal::precise::sinh(re) * metal::precise::cos(im),
+        lucid_csin_scaled(metal::precise::cosh(re), im, metal::precise::sin(im)));
 }
 
 inline complex64_t lucid_ccosh(complex64_t z) {
@@ -162,14 +178,15 @@ inline complex64_t lucid_ccosh(complex64_t z) {
     const bool im_finite = !lucid_is_nan(im) && !lucid_is_inf(im);
     if (lucid_is_inf(re) && !im_finite)
         return complex64_t(metal::fabs(re), quiet_nan);
-    if (re == 0.0f && !im_finite)
+    if (lucid_is_zero(re) && !im_finite)
         return complex64_t(quiet_nan, re);
-    if (re == 0.0f && im == 0.0f)
+    if (lucid_is_zero(re) && lucid_is_zero(im))
         return complex64_t(1.0f, im);
-    if (im == 0.0f && (lucid_is_nan(re) || lucid_is_inf(re)))
+    if (lucid_is_zero(im) && (lucid_is_nan(re) || lucid_is_inf(re)))
         return complex64_t(metal::fabs(re), im);
-    return complex64_t(metal::precise::cosh(re) * metal::precise::cos(im),
-                       metal::precise::sinh(re) * metal::precise::sin(im));
+    return complex64_t(
+        metal::precise::cosh(re) * metal::precise::cos(im),
+        lucid_csin_scaled(metal::precise::sinh(re), im, metal::precise::sin(im)));
 }
 
 inline complex64_t lucid_ctanh(complex64_t z) {
@@ -432,6 +449,66 @@ inline ::mlx::core::array gpu_libm(ComplexLibmOp op, const ::mlx::core::array& x
         kernel({mx::reshape(mx::contiguous(x), shape)}, {shape}, {mx::complex64}, launch.grid,
                launch.threadgroup, {{"Op", static_cast<int>(op)}}, std::nullopt, false, {})[0];
     return x.ndim() == 0 ? mx::reshape(out, x.shape()) : out;
+}
+
+// ``cumprod``.  The reference's running product is ``(1 + 0j) * x0 * x1 ...``, so
+// ``[inf + 0j, 1, 2]`` gives ``inf + nan j, nan + nan j, nan + nan j``; MLX's scan gives NaN in
+// both lanes from the first element (LCD-1281).  A non-finite product never turns finite again
+// (``(inf + b j) * w`` has a non-finite lane for every ``w``), so a line has a non-finite value
+// exactly when its last one is non-finite.  That is all a finite operand pays for: one slice of
+// the result and a wait for the scan.  Only when it fails does one kernel pass rewrite the
+// non-finite lanes; the finite ones keep MLX's bits.  The first non-finite index ``k`` of a line
+// is where the sequential textbook product takes over, and it reaches ``nan + nan j`` within
+// three steps: once a lane is NaN every later one is, and two infinite lanes times anything
+// leave a NaN.  The pass therefore needs only the elements next to ``k``.
+//
+// ``scanned`` (``mx::cumprod(x, axis)`` of complex64 ``x``) with the reference's non-finite
+// lanes.  Evaluates ``scanned``.
+inline ::mlx::core::array gpu_complex_cumprod_lanes(const ::mlx::core::array& x,
+                                                    const ::mlx::core::array& scanned,
+                                                    int axis) {
+    namespace mx = ::mlx::core;
+    if (x.size() == 0 || x.ndim() == 0)
+        return scanned;
+    const int ax = axis < 0 ? axis + static_cast<int>(x.ndim()) : axis;
+    const auto last = mx::take(scanned, mx::array(x.shape(ax) - 1), ax);
+    const auto finite =
+        mx::all(mx::logical_and(mx::isfinite(mx::real(last)), mx::isfinite(mx::imag(last))));
+    mx::eval({scanned, finite});
+    if (finite.item<bool>())
+        return scanned;
+    // ``a`` is the operand, ``s`` MLX's scan of it, both row contiguous.
+    static const std::string source = std::string(unary_elem_index_src()) + R"(
+        const uint64_t step = uint64_t(a_strides[Axis]);
+        const uint64_t pos = (elem / step) % uint64_t(a_shape[Axis]);
+        const complex64_t v = s[elem];
+        if (pos == 0) {
+            out[elem] = lucid_cmul(complex64_t(1.0f, 0.0f), a[elem]);
+            return;
+        }
+        if (lucid_cfinite(v)) {
+            out[elem] = v;
+            return;
+        }
+        uint64_t back = 0;
+        while (back < 3 && back < pos && !lucid_cfinite(s[elem - (back + 1) * step]))
+            ++back;
+        if (back == 3) {
+            out[elem] = complex64_t(NAN, NAN);
+            return;
+        }
+        complex64_t acc = back == pos ? complex64_t(1.0f, 0.0f) : s[elem - (back + 1) * step];
+        for (uint64_t i = back + 1; i > 0; --i)
+            acc = lucid_cmul(acc, a[elem - (i - 1) * step]);
+        out[elem] = acc;
+    )";
+    static const auto kernel = mx::fast::metal_kernel(
+        "lucid_ccumprod_special", {"a", "s"}, {"out"}, source,
+        gpu_complex_libm_detail::special_header(), /*ensure_row_contiguous=*/true,
+        /*atomic_outputs=*/false, mx::CompileOptions{});
+    const auto launch = metal_launch_1d(x.size());
+    return kernel({mx::contiguous(x), mx::contiguous(scanned)}, {x.shape()}, {mx::complex64},
+                  launch.grid, launch.threadgroup, {{"Axis", ax}}, std::nullopt, false, {})[0];
 }
 
 }  // namespace lucid::backend

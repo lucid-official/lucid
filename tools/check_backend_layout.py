@@ -64,6 +64,31 @@ def _strip_cpp_noncode(raw: str) -> str:
 #: Strict ratchet allow-list of permitted ``std::<fn>`` sites in ``lucid/_C/backend/cpu/``:
 #: ``(rel_path, fn_name) -> (count, reason)``.
 CPU_LIBM_ALLOWLIST: dict[tuple[str, str], tuple[int, str]] = {
+    ("lucid/_C/backend/cpu/ComplexMath.h", "sin"): (
+        1,
+        "complex_tanh: the complex tanh / tan formula with a denominator that does not cancel "
+        "near a pole, per element; vForce has no complex entry (LCD-1281)",
+    ),
+    ("lucid/_C/backend/cpu/ComplexMath.h", "cos"): (
+        1,
+        "complex_tanh: the complex tanh / tan formula with a denominator that does not cancel "
+        "near a pole, per element; vForce has no complex entry (LCD-1281)",
+    ),
+    ("lucid/_C/backend/cpu/ComplexMath.h", "sinh"): (
+        1,
+        "complex_tanh: the complex tanh / tan formula with a denominator that does not cancel "
+        "near a pole, per element; vForce has no complex entry (LCD-1281)",
+    ),
+    ("lucid/_C/backend/cpu/ComplexMath.h", "cosh"): (
+        1,
+        "complex_tanh: the complex tanh / tan formula with a denominator that does not cancel "
+        "near a pole, per element; vForce has no complex entry (LCD-1281)",
+    ),
+    ("lucid/_C/backend/cpu/ComplexMath.h", "tanh"): (
+        1,
+        "complex_tanh: the complex tanh / tan formula with a denominator that does not cancel "
+        "near a pole, per element; vForce has no complex entry (LCD-1281)",
+    ),
     ("lucid/_C/backend/cpu/Vforce.cpp", "erf"): (
         1,
         "verf_f64: Accelerate has no double vForce erf symbol; runs std::erf across parallel_for chunks",
@@ -113,9 +138,8 @@ CPU_LIBM_ALLOWLIST: dict[tuple[str, str], tuple[int, str]] = {
         "that vForce has no entry for (1; LCD-1136)",
     ),
     ("lucid/_C/backend/cpu/methods/Unary.cpp", "tan"): (
-        2,
-        "int32 fallback in CpuBackend::tan (1) and the complex lane, a std::complex libm call "
-        "that vForce has no entry for (1; LCD-1136)",
+        1,
+        "int32 fallback in CpuBackend::tan (1); the complex lane is ComplexMath.h's",
     ),
     ("lucid/_C/backend/cpu/methods/Unary.cpp", "asin"): (
         2,
@@ -143,9 +167,8 @@ CPU_LIBM_ALLOWLIST: dict[tuple[str, str], tuple[int, str]] = {
         "that vForce has no entry for (1; LCD-1136)",
     ),
     ("lucid/_C/backend/cpu/methods/Unary.cpp", "tanh"): (
-        2,
-        "int32 fallback in CpuBackend::tanh (1) and the complex lane, a std::complex libm call "
-        "that vForce has no entry for (1; LCD-1136)",
+        1,
+        "int32 fallback in CpuBackend::tanh (1); the complex lane is ComplexMath.h's",
     ),
     ("lucid/_C/backend/cpu/methods/Activation.cpp", "erf"): (
         2,

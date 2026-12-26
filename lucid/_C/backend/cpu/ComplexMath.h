@@ -46,8 +46,11 @@ inline constexpr std::size_t kComplexLogTile = 1024;
 // no intermediate $x^2 + y^2$ overflows or underflows; a magnitude past the
 // type's maximum is still inf, as in ``std::log``) and the argument is
 // ``std::arg``; the logarithm of the magnitudes, the transcendental part, is
-// one vForce call per tile.
-template <typename Scalar>
+// one vForce call per tile.  ``NearOne`` takes the real part as
+// ``log1p(|z|^2 - 1) / 2`` near the unit circle, where the logarithm of the rounded
+// magnitude keeps few digits (``log2``; the Metal stream does the same,
+// ``backend/gpu/ComplexLibm.h``).
+template <bool NearOne = false, typename Scalar>
 void vzlog(const Scalar* in, Scalar* out, std::size_t n) {
     const auto* src = reinterpret_cast<const std::complex<Scalar>*>(in);
     auto* dst = reinterpret_cast<std::complex<Scalar>*>(out);
@@ -58,6 +61,17 @@ void vzlog(const Scalar* in, Scalar* out, std::size_t n) {
             for (std::size_t i = 0; i < count; ++i)
                 magnitude[i] = std::abs(src[start + i]);
             vlog(magnitude, magnitude, count);
+            if constexpr (NearOne) {
+                for (std::size_t i = 0; i < count; ++i) {
+                    const Scalar ax = std::abs(src[start + i].real());
+                    const Scalar ay = std::abs(src[start + i].imag());
+                    const Scalar m = std::max(ax, ay);
+                    const Scalar small = std::min(ax, ay);
+                    const Scalar s = (m - Scalar(1)) * (m + Scalar(1)) + small * small;
+                    if (std::abs(s) < Scalar(0.5))
+                        magnitude[i] = Scalar(0.5) * std::log1p(s);
+                }
+            }
             for (std::size_t i = 0; i < count; ++i)
                 dst[start + i] = std::complex<Scalar>(magnitude[i], std::arg(src[start + i]));
         }
@@ -181,6 +195,29 @@ template <typename T>
 template <typename T>
 [[nodiscard]] inline std::complex<T> complex_atan(const std::complex<T>& z) noexcept {
     const std::complex<T> w = complex_atanh(std::complex<T>(-z.imag(), z.real()));
+    return {w.imag(), -w.real()};
+}
+
+// ``tanh``, by the denominator ``sinh^2 x + cos^2 y`` at a finite operand: libc++'s
+// ``cosh 2x + cos 2y`` cancels near a pole (complex64 ``tan(pi / 2)`` was ``-inf``).  The Metal
+// stream has the same form (``backend/gpu/ComplexLibm.h``).  A NaN or infinite part, and the
+// large ``|x|`` whose squares overflow and where nothing cancels, are ``std::``'s.
+template <typename T>
+[[nodiscard]] inline std::complex<T> complex_tanh(const std::complex<T>& z) noexcept {
+    const T x = z.real();
+    if (!is_finite(z) || std::abs(x) > T(20))
+        return std::tanh(z);
+    const T sine = std::sin(z.imag());
+    const T cosine = std::cos(z.imag());
+    const T sh = std::sinh(x);
+    const T d = sh * sh + cosine * cosine;
+    return {sh * std::cosh(x) / d, sine * cosine / d};
+}
+
+// ``tan(z) = -i tanh(i z)``.
+template <typename T>
+[[nodiscard]] inline std::complex<T> complex_tan(const std::complex<T>& z) noexcept {
+    const std::complex<T> w = complex_tanh(std::complex<T>(-z.imag(), z.real()));
     return {w.imag(), -w.real()};
 }
 
