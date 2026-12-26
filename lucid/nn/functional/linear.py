@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING
 from lucid._C import engine as _C_engine
 from lucid._dispatch import _unwrap, _wrap
 from lucid._ops._real_lanes import _COMPLEX, _gauss_product
+from lucid._promotion import can_cast
 from lucid._types import GeluApproximate
 
 if TYPE_CHECKING:
@@ -37,17 +38,26 @@ def linear(input: Tensor, weight: Tensor, bias: Tensor | None = None) -> Tensor:
         Input activations, shape ``(..., in_features)``.  Any number of
         leading batch dimensions is allowed.
     weight : Tensor
-        Weight matrix, shape ``(out_features, in_features)``.
+        Weight matrix, shape ``(out_features, in_features)``, or a vector of
+        shape ``(in_features,)``, which gives the product ``input @ weight``.
     bias : Tensor, optional
         Bias vector, shape ``(out_features,)``.  When ``None`` (default)
         the kernel runs with an implicit zero bias allocated on the same
         device / dtype as ``weight`` — equivalent to the unbiased form
-        :math:`y = x W^\top`.
+        :math:`y = x W^\top`.  With a vector ``weight``, ``input`` must not be
+        2-D and ``bias`` must not be 1-D; it is added to the product, to whose
+        shape it has to broadcast.
 
     Returns
     -------
     Tensor
-        Output activations, shape ``(..., out_features)``.
+        Output activations, shape ``(..., out_features)``; shape ``(...)``
+        for a vector ``weight``.
+
+    Raises
+    ------
+    RuntimeError
+        If the shapes or dtypes do not agree, or ``weight`` is 0-d.
 
     Notes
     -----
@@ -78,6 +88,8 @@ def linear(input: Tensor, weight: Tensor, bias: Tensor | None = None) -> Tensor:
     (4, 32)
     >>> linear(x, w).shape                # bias=None, unbiased form
     (4, 32)
+    >>> linear(x, w[0]).shape             # a vector weight: x @ w
+    (4,)
 
     See Also
     --------
@@ -87,11 +99,55 @@ def linear(input: Tensor, weight: Tensor, bias: Tensor | None = None) -> Tensor:
     bilinear : two-input quadratic-interaction variant.
     """
     w_impl = _unwrap(weight)
+    if len(w_impl.shape) < 2:
+        return _vector_linear(input, w_impl, bias)
     if bias is not None:
         b_impl = _unwrap(bias)
     else:
         b_impl = _C_engine.zeros([w_impl.shape[0]], w_impl.dtype, w_impl.device)
     return _wrap(_C_engine.nn.linear(_unwrap(input), w_impl, b_impl))
+
+
+def _vector_linear(input: Tensor, weight: _C_engine.TensorImpl, bias: Tensor | None) -> Tensor:
+    """:func:`linear` for a 1-D ``weight``: ``input @ weight``, plus ``bias``.
+
+    The engine kernel takes a matrix, so the vector goes in as its one row and
+    the matching last axis of the result is dropped.
+    """
+    if not weight.shape:
+        raise _C_engine.ShapeMismatch("linear: weight must be at least 1-D, got 0-D")
+    x = _unwrap(input)
+    if bias is not None:
+        _check_vector_bias(x.shape, _unwrap(bias).shape)
+    row = _C_engine.reshape(weight, [1, weight.shape[0]])
+    zero = _C_engine.zeros([1], weight.dtype, weight.device)
+    product = _C_engine.nn.linear(x, row, zero)
+    out = _wrap(_C_engine.reshape(product, list(product.shape[:-1])))
+    if bias is None:
+        return out
+    total = out + bias
+    if not can_cast(_unwrap(total).dtype, product.dtype):
+        raise _C_engine.DtypeMismatch(
+            f"linear: a bias of dtype {bias.dtype} cannot be added to a " f"{out.dtype} result"
+        )
+    return total.to(out.dtype)
+
+
+def _check_vector_bias(input_shape: list[int], bias_shape: list[int]) -> None:
+    """Refuse the biases that a 1-D weight does not take."""
+    out_shape = list(input_shape[:-1])
+    lead = len(out_shape) - len(bias_shape)
+    if (
+        len(input_shape) == 2
+        or len(bias_shape) == 1
+        or lead < 0
+        or any(b not in (1, o) for b, o in zip(bias_shape, out_shape[lead:], strict=True))
+    ):
+        raise _C_engine.ShapeMismatch(
+            f"linear: with a 1-D weight, a bias of shape {tuple(bias_shape)} does "
+            f"not fit an input of shape {tuple(input_shape)}; the input must not "
+            "be 2-D, the bias not 1-D, and it must broadcast to input.shape[:-1]"
+        )
 
 
 def bilinear(input1: Tensor, input2: Tensor, weight: Tensor, bias: Tensor | None = None) -> Tensor:
