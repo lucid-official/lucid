@@ -1070,9 +1070,7 @@ def test_complex_cumprod_rewrites_only_the_non_finite_lines(device: str, axis: i
 
 
 @pytest.mark.parametrize("device", _DEVICES)
-def test_complex_cumprod_of_a_large_operand_with_and_without_a_non_finite_line(
-    device: str,
-) -> None:
+def test_complex_cumprod_of_a_large_operand_with_and_without_a_non_finite_line(device: str) -> None:
     n = 1 << 20  # from here Metal checks the last values before rewriting
     theta = lucid.linspace(0.0, 50.0, n, device=device)
     unit = lucid.complex(lucid.cos(theta), lucid.sin(theta))
@@ -1117,6 +1115,7 @@ def test_cos_of_a_subnormal_has_a_negative_zero_imaginary_part(device: str) -> N
     assert got.real == 1.0 and got.imag == 0.0 and np.signbit(got.imag)
 
 
+@pytest.mark.parametrize("fn", ["exp", "expm1"])
 @pytest.mark.parametrize(
     "device",
     [
@@ -1125,15 +1124,15 @@ def test_cos_of_a_subnormal_has_a_negative_zero_imaginary_part(device: str) -> N
             "metal",
             marks=pytest.mark.xfail(
                 strict=True,
-                reason="LCD-1281: expm1 is composed of real ops, and Metal flushes the subnormal "
-                "operand of sin to zero before exp's overflow meets it: inf * 0 is nan",
+                reason="LCD-1284: Metal flushes the subnormal operand of sin to zero before exp's "
+                "overflow meets it",
             ),
         ),
     ],
 )
-def test_expm1_of_a_subnormal_beside_an_overflow(device: str) -> None:
+def test_exponential_of_a_subnormal_beside_an_overflow(device: str, fn: str) -> None:
     x = lucid.tensor([complex(100, 1e-40)], dtype=lucid.complex64, device=device)
-    got = _numpy(lucid.expm1(x))[0]
+    got = _numpy(getattr(lucid, fn)(x))[0]
     assert got.real == _INF and got.imag == _INF
 
 

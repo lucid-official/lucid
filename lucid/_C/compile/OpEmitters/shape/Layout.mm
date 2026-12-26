@@ -176,9 +176,9 @@ private:
     std::string name_;
 };
 
-// Entry ``i * M + i`` of the last two axes (``N`` x ``M``) of ``x`` read as one: every value
-// arrives as it is, where summing a ``bandPart`` turned a -0.0 on the diagonal into +0.0.  nil
-// for an empty diagonal and for positions past int32.
+// Entry ``i * M + i`` of the last two axes (``N`` x ``M``) of ``x`` read as one.  Every value
+// arrives as it is, -0.0 included, which a sum over a ``bandPart`` would not keep.  nil for an
+// empty diagonal and for positions past int32.
 MPSGraphTensor*
 gather_main_diagonal(MPSGraph* g, MPSGraphTensor* x, std::int64_t N, std::int64_t M) {
     const std::int64_t K = N < M ? N : M;

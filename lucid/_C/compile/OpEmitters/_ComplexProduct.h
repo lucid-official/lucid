@@ -11,6 +11,9 @@
 // kernel, so the emitters decline it.  A mean is the sum over ``n + 0j`` by MLX's quotient,
 // ``((a n + b 0) / n^2) + ((b n - a 0) / n^2) j``.
 //
+// Limit: where finite parts overflow inside a sum, the order of the sum decides between
+// infinity and NaN, and eager and compiled may answer differently, as they do for reals.
+//
 // Objective-C++ only.
 
 #pragma once
@@ -54,13 +57,11 @@ inline bool either_complex(MPSGraphTensor* a, MPSGraphTensor* b) {
 
 // ``a @ b`` for operands of at least two axes, or nil when the three-product form is not
 // eager's for them (a mixed dtype, a vector-shaped or symbolic extent).
-inline MPSGraphTensor*
-complex_matmul_or_nil(MPSGraph* g, MPSGraphTensor* a, MPSGraphTensor* b) {
+inline MPSGraphTensor* complex_matmul_or_nil(MPSGraph* g, MPSGraphTensor* a, MPSGraphTensor* b) {
     const NSUInteger nda = a.shape.count;
     const NSUInteger ndb = b.shape.count;
     if (a.dataType != b.dataType || nda < 2 || ndb < 2 ||
-        !complex_product_is_proven(a.shape[nda - 2].longLongValue,
-                                   b.shape[ndb - 1].longLongValue))
+        !complex_product_is_proven(a.shape[nda - 2].longLongValue, b.shape[ndb - 1].longLongValue))
         return nil;
     return complex_matrix_product(g, a, b);
 }

@@ -65,6 +65,9 @@ The reduction is *not* numerically stable for long sequences of values
 much greater than 1 (overflow) or much less than 1 (underflow); consider
 accumulating in log-space when range is large.
 
+The product starts from 1, so a complex infinity in the first position
+becomes ``1 * x``, which is ``inf+nanj``.
+
 Examples
 --------
 >>> import lucid
