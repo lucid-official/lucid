@@ -181,6 +181,20 @@ class _Site(_Hook):
         """Change ``call`` — the module's arguments by name — so the prompt is in it."""
 
 
+class _RowSite(_Site):
+    """A site whose virtual tokens become rows of the decoding stack's cache.
+
+    ``generate`` asks every hook for them (its ``_CacheRowAdder``), to size the
+    cache and to number the positions past them.
+    """
+
+    __slots__ = ()
+
+    def _lucid_added_cache_rows(self) -> int:
+        applied = self._tuner._applying()
+        return 0 if applied is None else applied.virtual
+
+
 class _RequestSite(_Site):
     """On the model, for a prompt in front of the embeddings: what describes the whole input, widened.
 
@@ -217,7 +231,7 @@ class _RequestSite(_Site):
             call["labels"] = _pad(labels, virtual, _IGNORE)
 
 
-class _EmbeddingsSite(_Site):
+class _EmbeddingsSite(_RowSite):
     """On the trunk: input ids become embeddings with the prompt rows in front."""
 
     __slots__ = ("_table",)
@@ -243,7 +257,7 @@ class _EmbeddingsSite(_Site):
         call["inputs_embeds"] = lucid.cat([prompt, embeds], dim=1)
 
 
-class _PrefixSite(_Site):
+class _PrefixSite(_RowSite):
     """On the trunk: a cache that already holds the prefix, when the call starts from none.
 
     The keys the trunk attends over are the prefix's as well as the input's, on
@@ -295,7 +309,7 @@ class _MemoryMaskSite(_Site):
             call["memory_mask"] = _widen(mask, applied.virtual)
 
 
-class _DecoderPrefixSite(_Site):
+class _DecoderPrefixSite(_RowSite):
     """On the decoder stack: self-attention keys and values already holding the prefix."""
 
     @override

@@ -32,6 +32,7 @@ import lucid.nn as nn
 import lucid.nn.functional as F
 from lucid._tensor.tensor import Tensor
 from lucid.models._base import PretrainedModel
+from lucid.models._mixins import _added_cache_rows
 from lucid.models._output import ModelOutput, Seq2SeqLMOutput
 from lucid.models._tasks import LanguageModelingModel
 from lucid.models._utils._text import extended_attention_mask, text_activation
@@ -851,10 +852,11 @@ class T5ForSeq2SeqLM(LanguageModelingModel):
         start = decoder_start_token_id
         if start is None:
             start = config.decoder_start_token_id
+        added_rows = _added_cache_rows(self)
         start, length_cap, sampling = seq2seq_entry(
             config, input_ids, attention_mask, max_length=max_length,
             max_new_tokens=max_new_tokens, use_cache=use_cache, max_cache_len=max_cache_len,
-            cache_implementation=cache_implementation, fixed_positions=False,
+            cache_implementation=cache_implementation, fixed_positions=False, added_rows=added_rows,
             eos_token_id=eos_token_id, pad_token_id=pad_token_id, pads_with_start=True,
             start_name="decoder_start_token_id", start_token_id=start,
             do_sample=do_sample, temperature=temperature, top_k=top_k, top_p=top_p,
@@ -879,5 +881,5 @@ class T5ForSeq2SeqLM(LanguageModelingModel):
         return seq2seq_generate(
             next_logits, batch=int(input_ids.shape[0]), device=input_ids.device.type, start_token_id=start,
             max_length=length_cap, use_cache=use_cache, sampling=sampling,
-            max_cache_len=max_cache_len,
+            added_rows=added_rows, max_cache_len=max_cache_len,
         )  # fmt: skip

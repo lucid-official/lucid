@@ -10,7 +10,7 @@ import inspect
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Collection
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, ClassVar, cast
+from typing import TYPE_CHECKING, ClassVar, Protocol, cast, runtime_checkable
 
 import lucid
 from lucid._C import engine as _C_engine
@@ -632,17 +632,47 @@ def _generation_token_ids(
     return eos_token_id, pad_token_id
 
 
-def _validate_static_cache_bounds(cfg: object, max_cache_len: int | None, stop_len: int) -> None:
+@runtime_checkable
+class _CacheRowAdder(Protocol):
+    """A forward pre-hook that puts rows of its own in front of what a decoder is fed.
+
+    The rows take slots of the key/value cache and positions, ahead of the prompt's.
+    A hook says so here, so the zoo needs no name from the package that installed it.
+    """
+
+    def _lucid_added_cache_rows(self) -> int: ...
+
+
+def _added_cache_rows(model: nn.Module) -> int:
+    """How many rows the hooks in ``model``'s tree now add in front of what it is fed.
+
+    Asked on every generation: the answer follows the adapter in use (0 for a plain
+    model, or with adapters off).
+    """
+    return sum(
+        hook._lucid_added_cache_rows()
+        for module in model.modules()
+        for hook in module._forward_pre_hooks.values()
+        if isinstance(hook, _CacheRowAdder)
+    )
+
+
+def _validate_static_cache_bounds(
+    cfg: object, max_cache_len: int | None, stop_len: int, added_rows: int
+) -> None:
     """Verify the positions fed fit inside ``max_position_embeddings`` and ``max_cache_len``.
 
     The last token generated is never fed back, so ``stop_len - 1`` positions are
-    written.  ``cfg=None`` checks ``max_cache_len`` alone.
+    written, after the ``added_rows`` an adapter puts in front.  The rows take positions
+    of the model; ``max_cache_len`` counts the sequence only, so they are not held against
+    it.  ``cfg=None`` checks ``max_cache_len`` alone.
     """
     fed = stop_len - 1
     max_pos = getattr(cfg, "max_position_embeddings", None) if cfg else None
-    if max_pos is not None and fed > int(max_pos):
+    if max_pos is not None and fed + added_rows > int(max_pos):
+        extra = f" after the adapter's {added_rows} virtual tokens" if added_rows else ""
         raise ValueError(
-            f"generate(): target length {stop_len} feeds {fed} positions, more than the "
+            f"generate(): target length {stop_len} feeds {fed} positions{extra}, more than the "
             f"model's max_position_embeddings {int(max_pos)}"
         )
     if max_cache_len is not None and int(max_cache_len) < fed:
@@ -660,15 +690,16 @@ def _setup_causal_cache(
     stop_len: int,
     cfg: object,
 ) -> tuple[Cache | None, Callable[[Tensor, Tensor], Tensor] | None]:
-    """Build ``(past_key_values, compiled_step)`` for causal generation."""
+    """Build ``(past_key_values, compiled_step)`` for causal generation; a static cache must fit."""
     if not use_cache:
         return None, None
     if cache_implementation not in ("static", "compiled"):
         return DynamicCache(), None
-    # By default one slot more than is fed, because prompt tuning with one virtual token
-    # writes into it.  Never past the model's positions: the compiled step's causal mask
-    # is built to them.
-    capacity = stop_len if max_cache_len is None else max_cache_len
+    added_rows = _added_cache_rows(model)
+    _validate_static_cache_bounds(cfg, max_cache_len, stop_len, added_rows)
+    # The sequence's slots (by default one more than is fed) and the adapter's.  Never past
+    # the model's positions: the compiled step's causal mask is built to them.
+    capacity = (stop_len if max_cache_len is None else max_cache_len) + added_rows
     max_positions = getattr(cfg, "max_position_embeddings", None)
     past = StaticCache(
         max_cache_len=capacity if max_positions is None else min(capacity, max_positions)
@@ -693,7 +724,7 @@ class _CausalDecoder:
     so ``generate`` itself is only the token loop.
     """
 
-    __slots__ = ("_model", "_padding", "_past", "_compiled", "_prompt_length")
+    __slots__ = ("_model", "_padding", "_past", "_compiled", "_prefill_length")
 
     def __init__(
         self,
@@ -707,7 +738,8 @@ class _CausalDecoder:
         self._padding = padding
         self._past = past
         self._compiled = compiled_step
-        self._prompt_length = prompt_length
+        #: Positions taken before the first new token: the adapter's rows and the prompt.
+        self._prefill_length = _added_cache_rows(model) + prompt_length
 
     def next_logits(self, step: int, model_input: Tensor, out_tokens: list[Tensor]) -> Tensor:
         """``(B, vocab)`` logits for the token after ``out_tokens``.
@@ -719,7 +751,7 @@ class _CausalDecoder:
             self._padding.append_kept()  # the last step's token is in ``out_tokens`` now
         if self._compiled is not None and step > 0:
             position = lucid.tensor(
-                [self._prompt_length + step - 1], device=model_input.device.type
+                [self._prefill_length + step - 1], device=model_input.device.type
             ).long()
             return self._compiled(model_input, position)
         if self._past is None:
@@ -877,7 +909,9 @@ class CausalLMMixin:
             Buffer capacity for ``cache_implementation="static"`` or
             ``"compiled"``; defaults to the total target length (prompt +
             generated).  An over-sized buffer is free in eager ``"static"``
-            mode — attention narrows to the filled prefix regardless.
+            mode — attention narrows to the filled prefix regardless.  It counts
+            the sequence only: a prompt adapter's virtual tokens get slots on top
+            (they still count against the model's positions).
 
         Returns
         -------
@@ -948,8 +982,6 @@ class CausalLMMixin:
         if stop_len <= T_prompt:
             return input_ids
 
-        if use_cache and cache_implementation in ("static", "compiled"):
-            _validate_static_cache_bounds(cfg, max_cache_len, stop_len)
 
         finished: Tensor = lucid.zeros((B,), device=dev).bool()
         out_tokens: list[Tensor] = [input_ids[:, t] for t in range(T_prompt)]

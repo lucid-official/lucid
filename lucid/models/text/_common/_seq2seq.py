@@ -45,6 +45,7 @@ def seq2seq_entry(
     max_cache_len: int | None,
     cache_implementation: str,
     fixed_positions: bool,
+    added_rows: int,
     start_name: str,
     start_token_id: object,
     pads_with_start: bool,
@@ -81,6 +82,8 @@ def seq2seq_entry(
         As for ``generate``.
     use_cache, max_cache_len, fixed_positions : bool, int or None, bool
         The KV cache, its capacity, and whether positions are bounded.
+    added_rows : int
+        Rows an adapter puts in front of the target in the decoder's cache.
 
     Returns
     -------
@@ -112,7 +115,8 @@ def seq2seq_entry(
     _check_attention_mask("input_ids", input_ids, attention_mask, pre_broadcast=True)
     cap = resolve_generation_length(max_length, max_new_tokens, 1, prompt_name="decoder_input_ids")
     if use_cache and cache_implementation in ("static", "compiled"):
-        _validate_static_cache_bounds(config if fixed_positions else None, max_cache_len, cap)
+        bounded = config if fixed_positions else None
+        _validate_static_cache_bounds(bounded, max_cache_len, cap, added_rows)
     return start, cap, sampling
 
 
@@ -125,6 +129,7 @@ def seq2seq_generate(
     max_length: int,
     use_cache: bool,
     sampling: _SamplingParams,
+    added_rows: int,
     max_cache_len: int | None = None,
 ) -> Tensor:
     """Unroll a decoder from ``start_token_id`` until ``max_length`` tokens.
@@ -154,9 +159,12 @@ def seq2seq_generate(
         self-attention :class:`~lucid.utils.cache.StaticCache` with
         :func:`~lucid.compile._entry.decode_step.compiled_decode_step` so
         each decode step runs through a single cached executable.
+    added_rows : int
+        Rows an adapter puts in front of the target in the self-attention cache;
+        the cache gets slots for them and each position counts past them.
     max_cache_len : int or None, optional, keyword-only
-        Self-attention buffer capacity for ``"static"`` or ``"compiled"``;
-        defaults to ``max_length``.
+        Self-attention buffer capacity for ``"static"`` or ``"compiled"``,
+        ``added_rows`` not counted; defaults to ``max_length``.
 
     Returns
     -------
@@ -172,7 +180,10 @@ def seq2seq_generate(
     compiled_step = None
     if use_cache:
         self_cache = (
-            StaticCache(max_cache_len=(max_cache_len if max_cache_len is not None else max_length))
+            StaticCache(
+                max_cache_len=added_rows
+                + (max_cache_len if max_cache_len is not None else max_length)
+            )
             if cache_implementation in ("static", "compiled")
             else DynamicCache()
         )
@@ -191,7 +202,7 @@ def seq2seq_generate(
             else lucid.stack(out_tokens, dim=1)
         )
         if compiled_step is not None:
-            cp = lucid.tensor([pos], device=device).long()
+            cp = lucid.tensor([added_rows + pos], device=device).long()
             logits = compiled_step(tokens, cp)
         else:
             logits = next_token_logits(tokens, cache)
