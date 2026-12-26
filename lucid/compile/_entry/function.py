@@ -193,6 +193,22 @@ def _carried_writes(tracer: _C_engine.compile.Tracer, model: Module, x: Tensor) 
     )
 
 
+def _lowered(
+    tracer: _C_engine.compile.Tracer, loss_id: int, grad_ids: list[int], carried: CarriedWrites
+) -> _C_engine.compile.CompiledExecutable:
+    """The executable of the trace and its backward; raises naming :func:`make_step` for one it refuses."""
+    why = "the call runs an op the compiler has no form for"
+    try:
+        exe = _C_engine.compile.compile_trace_with_backward(
+            tracer.graph, tracer.external_feeds, loss_id, grad_ids, extra_output_ids=carried.out_ids
+        )
+    except RuntimeError as refusal:
+        exe, why = None, str(refusal).removeprefix("compile_trace_with_backward: ")
+    if exe is None:
+        raise _refused(why)
+    return exe
+
+
 def compiled_step(model: Module, x: Tensor, loss_fn: Callable[[Tensor], Tensor]) -> Tensor:
     """Run one compiled training step: forward + backward + grad accumulation.
 
@@ -284,8 +300,6 @@ def compiled_step(model: Module, x: Tensor, loss_fn: Callable[[Tensor], Tensor])
         carried = _carried_writes(tracer, model, x)
         if not g.ops:
             raise RuntimeError("compiled_step: empty trace (model produced no ops)")
-        if g.unsupported:
-            raise _refused(g.unsupported)
         maybe_probe_for_graph(g)
         found = tracer.read_id(_unwrap(loss_t))
         if found is None:
@@ -296,11 +310,7 @@ def compiled_step(model: Module, x: Tensor, loss_fn: Callable[[Tensor], Tensor])
         grad_ids = targets.ids
         refuse_custom_backward(tracer, loss_id, grad_ids)
 
-        exe = _C_engine.compile.compile_trace_with_backward(
-            g, ext, loss_id, grad_ids, extra_output_ids=carried.out_ids
-        )
-        if exe is None:
-            raise _refused("the call runs an op the compiler has no form for")
+        exe = _lowered(tracer, loss_id, grad_ids, carried)
 
     feed_impls = [ext[tid] for tid in exe.input_ids]
     outs = _C_engine.compile.run_executable(exe, feed_impls)

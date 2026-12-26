@@ -1940,7 +1940,7 @@
     "lucid/autograd/_backward.py": 80,
     "lucid/autograd/gradcheck.py": 30,
     "lucid/compile/__init__.py": 24,
-    "lucid/compile/_entry/function.py": 24,
+    "lucid/compile/_entry/function.py": 18,
     "lucid/compile/_entry/module.py": 5,
     "lucid/compile/_entry/segmented_step.py": 5,
     "lucid/coreml/__init__.py": 258,

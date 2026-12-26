@@ -223,7 +223,7 @@ def test_a_call_with_no_traced_form_names_the_entry_that_runs_it() -> None:
     assert _close(got, _loss(model(x)))
 
 
-def test_an_op_with_no_emitter_names_the_entry_that_runs_it() -> None:
+def test_an_op_the_compiler_refuses_names_the_entry_that_runs_it() -> None:
     model = nn.Linear(FEATURES, FEATURES).to(COMPILE_DEVICE)
     x = lucid.randn(4, FEATURES, device=COMPILE_DEVICE)
 
@@ -231,5 +231,7 @@ def test_an_op_with_no_emitter_names_the_entry_that_runs_it() -> None:
         eye = lucid.eye(FEATURES, device=COMPILE_DEVICE)
         return lucid.linalg.solve(y.mT @ y + eye, eye).sum()
 
-    with pytest.raises(RuntimeError, match=r"no form for.*lucid\.compile\.make_step"):
+    with pytest.raises(
+        RuntimeError, match=r"compiled_step: emitter for op 'solve'.*lucid\.compile\.make_step"
+    ):
         compiled_step(model, x, loss)
