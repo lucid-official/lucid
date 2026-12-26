@@ -10,6 +10,7 @@ a conversion is spelled, so neither reaches a package.
 import math
 from typing import TYPE_CHECKING
 
+import lucid
 from lucid.coreml import _flex, _spec
 from lucid.coreml._width import kept, narrow_power
 
@@ -21,7 +22,11 @@ __all__ = [
     "MIL_CAST_NAMES",
     "emit_cast",
     "emit_opmath_binary",
+    "follow_half",
+    "full_floats",
+    "half_constant",
     "moved",
+    "operand_lists",
     "padded",
     "scalar_like",
     "scatter_along_axis",
@@ -57,16 +62,12 @@ def scalar_like(b: Builder, value: str, number: float) -> str:
     Returns
     -------
     str
-        The scalar's name: int32 beside an int32 or bool value, float16 beside
-        an explicit half in a float32 body, else a float at the body's precision.
+        The scalar's name: int32 beside an int32 or bool value, else a float at the
+        body's precision (:func:`follow_half` matches it to an explicit half).
     """
-    kind = b.dtype_of(value)
-    if kind in (_MIL_INT32, _MIL_BOOL):
+    if b.dtype_of(value) in (_MIL_INT32, _MIL_BOOL):
         return b.const_int(int(number))
-    scalar = b.const_float(float(number))
-    if kind == _spec.FLOAT16 and b.dtype_of(scalar) != kind:
-        return b.emit("cast", [("x", scalar), ("dtype", b.const_str("fp16"))], [], dtype=kind)
-    return scalar
+    return b.const_float(float(number))
 
 
 def emit_cast(b: Builder, value: str, out_dtype: str) -> EmitResult:
@@ -552,3 +553,77 @@ def emit_opmath_binary(
     x_f32, y_f32 = b.agree_on_dtype([lhs, rhs], _spec.FLOAT32)
     res_f32 = b.emit(mil_name, [("x", x_f32), ("y", y_f32)], b.result_dims(op), dtype=_spec.FLOAT32)
     return emit_cast(b, res_f32, "fp16")
+
+
+def operand_lists(bindings: Bindings) -> list[tuple[str, list[str]]]:
+    """Parameter bindings in the shape the engine takes.
+
+    An emitter may bind a parameter to one operand or to several —
+    ``concat`` is variadic — and the engine wants a list either way.
+
+    Parameters
+    ----------
+    bindings : Bindings
+        Pairs of parameter name and operand name, or names.
+
+    Returns
+    -------
+    list[tuple[str, list[str]]]
+        The same pairs, with every operand side a list.
+    """
+    return [
+        (param, [value] if isinstance(value, str) else list(value)) for param, value in bindings
+    ]
+
+
+def half_constant(b: Builder, name: str, declared: int) -> str:
+    """The constant ``name``, or its float16 twin when the result is ``declared`` half."""
+    if declared != _spec.FLOAT16 or b.dtype_of(name) != _spec.FLOAT32 or name not in b.body_floats:
+        return name
+    return b.const_from_tensor(lucid.tensor(b.body_floats[name]).half())
+
+
+def full_floats(b: Builder, op_name: str, names: list[str], declared: list[int]) -> list[str]:
+    """``names`` with every half as float32, for an op that answers half in float32 (``var``)."""
+    if op_name == "astype" or declared[:1] != [_spec.FLOAT32]:
+        return names
+    return [
+        (
+            b.emit(*emit_cast(b, name, "fp32"), b.shape_of(name), dtype=_spec.FLOAT32)
+            if b.dtype_of(name) == _spec.FLOAT16
+            else name
+        )
+        for name in names
+    ]
+
+
+def follow_half(
+    b: Builder, operands: list[tuple[str, list[str]]], declared: int | None = None
+) -> list[tuple[str, list[str]]]:
+    """``operands`` with every body-precision constant in the type of a half beside it.
+
+    An explicit float16 value keeps its type in a float32 package, and Core ML
+    refuses one operation over both widths.  Emitters write their constants at
+    the body's precision, so the ones that meet a half are written again here,
+    once for every emitter.  They stay constants: MIL takes no computed value
+    for an ``epsilon`` or an ``alpha``.
+
+    Parameters
+    ----------
+    b : Builder
+        Builder that made the constants.
+    operands : list[tuple[str, list[str]]]
+        Pairs of parameter name and operand names.
+    declared : int or None, optional, default=None
+        MIL element type of the result, when it is known: a half one with no half
+        operand (a ``fill``) takes half constants too.
+
+    Returns
+    -------
+    list[tuple[str, list[str]]]
+        The same pairs, with half twins where they are needed.
+    """
+    half = _spec.FLOAT16
+    if declared != half and all(b.dtype_of(n) != half for _, names in operands for n in names):
+        return operands
+    return [(param, [half_constant(b, n, half) for n in names]) for param, names in operands]

@@ -29,7 +29,14 @@ import lucid.nn.functional as _F
 from lucid._C import engine as _C_engine
 from lucid._dispatch import _unwrap, _wrap
 from lucid.coreml import _exact, _flex, _fold, _shared, _spec, _staging, _width
-from lucid.coreml._convert import MIL_CAST_NAMES, emit_cast
+from lucid.coreml._convert import (
+    MIL_CAST_NAMES,
+    emit_cast,
+    follow_half,
+    full_floats,
+    half_constant,
+    operand_lists,
+)
 from lucid.coreml._flex import ShapeNotFlexible
 from lucid.coreml._emit import EMITTERS, Bindings, Bound, Constant, MultiOutput, TracedOp, _as_int
 from lucid.coreml._weights import _flatten, _worth_storing_compressed, _write_float_const
@@ -756,27 +763,6 @@ def _refuse_if_empty(tensor: Tensor) -> None:
     )
 
 
-def _operands(bindings: Bindings) -> list[tuple[str, list[str]]]:
-    """Parameter bindings in the shape the engine takes.
-
-    An emitter may bind a parameter to one operand or to several —
-    ``concat`` is variadic — and the engine wants a list either way.
-
-    Parameters
-    ----------
-    bindings : Bindings
-        Pairs of parameter name and operand name, or names.
-
-    Returns
-    -------
-    list[tuple[str, list[str]]]
-        The same pairs, with every operand side a list.
-    """
-    return [
-        (param, [value] if isinstance(value, str) else list(value)) for param, value in bindings
-    ]
-
-
 class Builder:
     """Mints the constants MIL requires and appends operations.
 
@@ -796,6 +782,8 @@ class Builder:
         self._program = program
         self._blob = blob
         self._body_mil = body_mil
+        #: Float constants made at the body's precision, by name (``follow_half``).
+        self.body_floats: dict[str, float | Tensor] = {}
         self._body_blob = body_blob
         self._half = half
         self._counter = 0
@@ -1252,6 +1240,7 @@ class Builder:
         """
         name = self._const_name("float")
         self.dtypes[name] = self._body_mil
+        self.body_floats[name] = value
         if not self._half:
             self._program.add_float_const(name, [float(value)], True)
             return name
@@ -1352,6 +1341,7 @@ class Builder:
         self._program.add_blob_const(name, (mil_dt, shape), offset)
         self._shapes[name] = shape
         self.dtypes[name] = mil_dt
+        self.body_floats[name] = tensor
         return name
 
     def emit(
@@ -1385,7 +1375,9 @@ class Builder:
             Name of the value this operation produces.
         """
         name = self._next(mil_type)
-        normalised = _exact.checked(self.current, mil_type, _operands(bindings), self.dtype_of)
+        normalised = _exact.checked(
+            self.current, mil_type, follow_half(self, operand_lists(bindings)), self.dtype_of
+        )
         declared = self._result_dtype(normalised) if dtype is None else int(dtype)
         dims = shape.declared() if isinstance(shape, _flex.Dims) else list(shape)
         self._program.add_op(mil_type, normalised, name, (declared, dims))
@@ -1425,7 +1417,7 @@ class Builder:
         list[str]
             Names of the values produced, in order.
         """
-        normalised = _operands(bindings)
+        normalised = operand_lists(bindings)
         declared = self._result_dtype(normalised)
         names = [self._next(f"{mil_type}{i}") for i in range(len(shapes))]
         self._program.add_op_multi(
@@ -1841,7 +1833,7 @@ def _declare_image(
         scaled = "_image_scaled"
         program.add_op(
             "mul",
-            _operands([("x", source), ("y", builder.const_float32(spec.scale))]),
+            operand_lists([("x", source), ("y", builder.const_float32(spec.scale))]),
             scaled,
             interface,
         )
@@ -1850,7 +1842,7 @@ def _declare_image(
     if spec.bias:
         biased = "_image_biased"
         offsets = builder.const_float32_shaped(list(spec.bias), [1, channels, 1, 1])
-        program.add_op("add", _operands([("x", source), ("y", offsets)]), biased, interface)
+        program.add_op("add", operand_lists([("x", source), ("y", offsets)]), biased, interface)
         builder.declare(biased, shape)
         source = biased
     return source
@@ -2191,7 +2183,7 @@ def _prepare_builder_and_inputs(ctx: _BuildCtx) -> None:
         ):
             cast_name = f"_cast_in_{name}"
             mil_type, raw = emit_cast(builder, source, "fp16")
-            ctx.program.add_op(mil_type, _operands(raw), cast_name, (ctx.body_mil, shape))
+            ctx.program.add_op(mil_type, operand_lists(raw), cast_name, (ctx.body_mil, shape))
             builder.declare(cast_name, shape)
             builder.dtypes[cast_name] = ctx.body_mil
             ctx.names[tid] = cast_name
@@ -2286,10 +2278,11 @@ def _emit_single_op(ctx: _BuildCtx, op: _C_engine.compile.OpNode) -> None:
     emitter = EMITTERS.get(op.name)
     if emitter is None:
         raise UnsupportedOp(op.name)
-    operands = _operand_names(ctx, op)
+    declared = [_spec.trace_dtype(str(o.dtype).split(".")[-1], ctx.body_mil) for o in op.outputs]
+    operands = full_floats(builder, op.name, _operand_names(ctx, op), declared)
     result = emitter(builder, _flex.GuardedOp(op, ctx.varying) if ctx.varying else op, operands)
     if isinstance(result, Constant):
-        ctx.names[op.outputs[0].id] = result.name
+        ctx.names[op.outputs[0].id] = half_constant(builder, result.name, declared[0])
         return
     if isinstance(result, Bound):
         for out, bound in zip(op.outputs, result.names, strict=True):
@@ -2299,19 +2292,20 @@ def _emit_single_op(ctx: _BuildCtx, op: _C_engine.compile.OpNode) -> None:
     mil_type, raw_bindings = (
         (result.mil_type, result.bindings) if isinstance(result, MultiOutput) else result
     )
-    bindings = _exact.checked(op.name, mil_type, _operands(raw_bindings), builder.dtype_of)
+    agreed = follow_half(builder, operand_lists(raw_bindings), declared[0])
+    bindings = _exact.checked(op.name, mil_type, agreed, builder.dtype_of)
     produced = [
         (
             ctx.wanted_name.get(o.id, f"_v{o.id}_{op.name}"),
             (
-                _spec.trace_dtype(str(o.dtype).split(".")[-1], ctx.body_mil),
+                kind,
                 _flex.flex(
                     [int(d) for d in o.shape][1 if o.id in ctx.thinned else 0 :],
                     ctx.varying.get(o.id),
                 ),
             ),
         )
-        for o in outs
+        for o, kind in zip(outs, declared[: len(outs)], strict=True)
     ]
     if isinstance(result, MultiOutput):
         ctx.program.add_op_multi(mil_type, bindings, produced)
@@ -2406,7 +2400,7 @@ def _declare_outputs_and_metadata(ctx: _BuildCtx) -> list[tuple[str, tuple[int, 
         )
         if ctx.cast_out and tensor.dtype == lucid.float32:
             mil_type, raw = emit_cast(ctx.builder, value, "fp32")
-            ctx.program.add_op(mil_type, _operands(raw), field, flexible_type)
+            ctx.program.add_op(mil_type, operand_lists(raw), field, flexible_type)
             value = field
         if value != field:
             _width.alias(ctx, value, field, flexible_type)

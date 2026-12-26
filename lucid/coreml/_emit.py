@@ -1096,7 +1096,7 @@ def _pow_scalar(b: Builder, op: TracedOp, ins: list[str]) -> EmitResult:
         opmath = emit_opmath_binary(b, op, "pow", "pow", ins[0], exp_int, _MIL_INT32)
         assert opmath is not None
         return opmath
-    return "pow", [("x", ins[0]), ("y", b.const_float32(_as_float(_attr(op, "exp"))))]
+    return "pow", [("x", ins[0]), ("y", scalar_like(b, ins[0], _as_float(_attr(op, "exp"))))]
 
 
 @_emitter("unfold_dim")

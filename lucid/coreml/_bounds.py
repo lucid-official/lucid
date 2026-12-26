@@ -28,6 +28,8 @@ def extremum(
     ``reduction`` is the plain MIL ``reduce_max`` / ``reduce_min``.  In float16
     Core ML answers ``-65504`` from the first for a slice that is all ``-inf``
     (``65504`` from the second for ``+inf``), so such slices are counted out.
+    A ``nan`` is skipped by both, where eager propagates it; the export does not
+    pay for a second reduction to find one.
 
     Parameters
     ----------
@@ -45,13 +47,18 @@ def extremum(
     Returns
     -------
     EmitResult
-        ``reduction`` itself for an integer or bool result, else the
-        ``select`` that restores ``bound``.
+        ``reduction`` itself for an integer result, the comparison that turns
+        a counted bool reduction back into bool, else the ``select`` that
+        restores ``bound``.
     """
     name, bindings = reduction
+    wide, shape = b.shape_of(operand), b.result_dims(op).declared()
+    if b.dtype_of(operand) == _MIL_BOOL:  # MIL reduces numbers only
+        truth = b.emit(*emit_cast(b, operand, "int32"), wide, dtype=_MIL_INT32)
+        best = b.emit(name, [("x", truth), *bindings[1:]], shape, dtype=_MIL_INT32)
+        return "not_equal", [("x", best), ("y", b.const_int(0))]
     if not b.result_is_float(op):
         return reduction
-    wide, shape = b.shape_of(operand), b.result_dims(op).declared()
     reduced = b.emit(name, bindings, shape)
     edge = scalar_like(b, operand, bound)  # an explicit half keeps its type in a wide body
     hit = b.emit("equal", [("x", operand), ("y", edge)], wide, dtype=_MIL_BOOL)
