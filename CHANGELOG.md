@@ -444,6 +444,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - make strip_code of check_cpp_layers public (LCD-1077)
 
+- spell tuple shapes with shape_to_tuple_string (LCD-1077)
+
 ### Fixed
 
 - `linalg.vector_norm` with `ord=2` no longer gives a NaN second derivative for a subnormal slice on the CPU (LCD-1270).

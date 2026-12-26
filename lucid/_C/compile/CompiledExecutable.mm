@@ -269,19 +269,6 @@ inline std::size_t shape_nbytes(const Shape& shape, Dtype dt) {
     return n * dtype_size(dt);
 }
 
-inline std::string shape_str(const Shape& shape) {
-    std::string out = "(";
-    for (std::size_t i = 0; i < shape.size(); ++i) {
-        if (i != 0)
-            out += ", ";
-        out += std::to_string(shape[i]);
-    }
-    if (shape.size() == 1)
-        out += ",";
-    out += ")";
-    return out;
-}
-
 // Check one feed slot against the contract recorded at trace time and
 // return the shape it should be bound with.
 //
@@ -315,21 +302,22 @@ inline Shape validate_feed(const CompiledExecutable* exe,
 
     if (!batch_varies) {
         if (got != want)
-            throw std::invalid_argument(at + " expects shape " + shape_str(want) + ", got " +
-                                        shape_str(got));
+            throw std::invalid_argument(at + " expects shape " + shape_to_tuple_string(want) +
+                                        ", got " + shape_to_tuple_string(got));
         return want;
     }
     // Dynamic-batch, non-parameter slot: the leading axis is symbolic,
     // every trailing axis was frozen at trace time.
     if (got.size() != want.size())
         throw std::invalid_argument(at + " expects rank " + std::to_string(want.size()) +
-                                    " (traced shape " + shape_str(want) +
+                                    " (traced shape " + shape_to_tuple_string(want) +
                                     ", leading axis free), got rank " + std::to_string(got.size()) +
-                                    " (shape " + shape_str(got) + ")");
+                                    " (shape " + shape_to_tuple_string(got) + ")");
     for (std::size_t d = 1; d < want.size(); ++d) {
         if (got[d] != want[d])
-            throw std::invalid_argument(at + " expects shape " + shape_str(want) +
-                                        " with only the leading axis free, got " + shape_str(got));
+            throw std::invalid_argument(at + " expects shape " + shape_to_tuple_string(want) +
+                                        " with only the leading axis free, got " +
+                                        shape_to_tuple_string(got));
     }
     return got;
 }

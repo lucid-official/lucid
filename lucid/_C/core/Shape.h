@@ -76,6 +76,19 @@ inline std::string shape_to_string(const Shape& shape) {
     return out;
 }
 
+// Spells ``shape`` as a tuple: ``(2, 3)``, ``(3,)``, and ``()`` for a scalar.
+//
+// For a message that quotes a shape the way the caller's Python writes it, as
+// the compiled-program diagnostics do.  Everything else uses
+// :func:`shape_to_string`, whose extents these are.
+inline std::string shape_to_tuple_string(const Shape& shape) {
+    const std::string list = shape_to_string(shape);
+    std::string body = list.substr(1, list.size() - 2);
+    if (shape.size() == 1)
+        body += ",";
+    return "(" + body + ")";
+}
+
 // Refuses a shape with a negative extent.
 //
 // Raises :class:`InvalidArgument` naming the innermost op on the error-context

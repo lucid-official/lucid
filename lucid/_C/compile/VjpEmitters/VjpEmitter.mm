@@ -18,6 +18,7 @@
 #include <vector>
 
 #include "../../core/Dtype.h"
+#include "../../core/Shape.h"
 #include "../ComplexOperands.h"
 #include "../OpEmitters/_SignedZero.h"
 #include "../RankCanon.h"
@@ -349,34 +350,20 @@ bool stops_gradient(const OpNode& node) {
 
 namespace {
 
-std::string format_shape(const std::vector<std::int64_t>& shape) {
-    if (shape.empty())
-        return "()";
-    std::ostringstream os;
-    os << '(';
-    for (std::size_t i = 0; i < shape.size(); ++i) {
-        os << shape[i];
-        if (i + 1 < shape.size())
-            os << ", ";
-    }
-    os << ')';
-    return os.str();
-}
-
 std::string format_node_signature(const TraceGraph& trace, const OpNode& node) {
     std::ostringstream os;
     os << "op='" << node.name << "'";
     os << " inputs=[";
     for (std::size_t i = 0; i < node.inputs.size(); ++i) {
         const TensorId tid = node.inputs[i];
-        os << format_shape(shape_of_tid(trace, tid)) << ':'
+        os << shape_to_tuple_string(shape_of_tid(trace, tid)) << ':'
            << std::string(dtype_name(dtype_of_tid(trace, tid)));
         if (i + 1 < node.inputs.size())
             os << ", ";
     }
     os << "] outputs=[";
     for (std::size_t i = 0; i < node.outputs.size(); ++i) {
-        os << format_shape(node.outputs[i].shape) << ':'
+        os << shape_to_tuple_string(node.outputs[i].shape) << ':'
            << std::string(dtype_name(node.outputs[i].dtype));
         if (i + 1 < node.outputs.size())
             os << ", ";
@@ -614,7 +601,7 @@ std::string format_region_outputs(const VjpRegion& region) {
     os << "custom VJP region outputs=[";
     for (std::size_t j = 0; j < region.output_metas.size(); ++j) {
         const TensorMeta& om = region.output_metas[j];
-        os << (j == 0 ? "" : ", ") << format_shape(om.shape) << ':'
+        os << (j == 0 ? "" : ", ") << shape_to_tuple_string(om.shape) << ':'
            << std::string(dtype_name(om.dtype));
     }
     os << "]";

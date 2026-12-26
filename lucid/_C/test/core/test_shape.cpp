@@ -107,3 +107,10 @@ TEST(ShapeEquality, DifferentShapeNotEqual) {
     Shape b{3, 2};
     EXPECT_NE(a, b);
 }
+
+TEST(ShapeSpelling, TupleFormIsTheListFormInParentheses) {
+    EXPECT_EQ(shape_to_tuple_string({}), "()");
+    EXPECT_EQ(shape_to_tuple_string({3}), "(3,)");
+    EXPECT_EQ(shape_to_tuple_string({2, 3}), "(2, 3)");
+    EXPECT_EQ(shape_to_tuple_string({0, -1}), "(0, -1)");
+}
