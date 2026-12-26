@@ -68,7 +68,7 @@ namespace lucid {
 //
 // See Also
 // --------
-// dot_op : 1-D × 1-D / 2-D × 2-D specialised dispatch without broadcasting.
+// dot_op : 1-D × 1-D inner product.
 // inner_op : Last-axis contraction (NumPy ``inner``).
 // outer_op : 1-D × 1-D outer product.
 //
@@ -190,7 +190,7 @@ public:
 //
 // See Also
 // --------
-// dot_op : Rank-1 / rank-2 specialised dispatch.
+// dot_op : 1-D × 1-D inner product.
 // MatmulBackward : Autograd node implementing the backward pass.
 LUCID_API TensorImplPtr matmul_op(const TensorImplPtr& a, const TensorImplPtr& b);
 

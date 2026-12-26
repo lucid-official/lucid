@@ -915,22 +915,21 @@ def test_integer_avg_pool_truncates_toward_zero() -> None:
             assert int(np.asarray(got.numpy()).ravel()[0]) == expected, device
 
 
-#: Layer ops that build their own forward, each with the engine op whose schema words its refusal
-#: (``softmin`` runs ``softmax``, ``std`` runs ``var``, the hard activations are
-#: ``hard_sigmoid`` / ``hard_swish`` in the engine).
+#: Layer ops that build their own forward; the engine op that words each one's refusal is
+#: :data:`lucid.test._helpers.dtype_refusal.ENGINE_OP`'s to say.
 _LAYER_OPS = {
-    "softmax": (F.softmax, "softmax"),
-    "log_softmax": (F.log_softmax, "log_softmax"),
-    "softmin": (F.softmin, "softmax"),
-    "silu": (F.silu, "silu"),
-    "elu": (F.elu, "elu"),
-    "leaky_relu": (F.leaky_relu, "leaky_relu"),
-    "hardsigmoid": (F.hardsigmoid, "hard_sigmoid"),
-    "hardswish": (F.hardswish, "hard_swish"),
+    "softmax": F.softmax,
+    "log_softmax": F.log_softmax,
+    "softmin": F.softmin,
+    "silu": F.silu,
+    "elu": F.elu,
+    "leaky_relu": F.leaky_relu,
+    "hardsigmoid": F.hardsigmoid,
+    "hardswish": F.hardswish,
     # ``normalize`` is not here: an integer norm is refused, as the
     # reference refuses it (LCD-384).
-    "var": (lucid.var, "var"),
-    "std": (lucid.std, "var"),
+    "var": lucid.var,
+    "std": lucid.std,
 }
 
 
@@ -947,8 +946,8 @@ def test_layer_ops_refuse_integers_on_both_devices(name: str, dtype_name: str) -
     turns the dtype away at the door, the same way on both devices; the call
     site casts (``x.float()``).
     """
-    fn, engine_op = _LAYER_OPS[name]
-    refusal = engine_refusal(engine_op, getattr(lucid, dtype_name))
+    fn = _LAYER_OPS[name]
+    refusal = engine_refusal(name, getattr(lucid, dtype_name))
     assert refusal is not None, f"{engine_op} answers {dtype_name} now"
     values = np.array([[1, 2, 3]], dtype=dtype_name)
     for device in _DEVICES:
@@ -963,7 +962,7 @@ def test_layer_ops_answer_floating_on_both_devices(name: str) -> None:
     values = np.array([[1, 2, 3]], dtype=np.float32)
     outs = []
     for device in _DEVICES:
-        got = _LAYER_OPS[name][0](lucid.tensor(values, dtype=lucid.float32, device=device))
+        got = _LAYER_OPS[name](lucid.tensor(values, dtype=lucid.float32, device=device))
         assert lucid.is_floating_point(got), f"{name} on {device} is not floating"
         outs.append(np.asarray(got.numpy(), dtype=np.float64))
     assert np.allclose(outs[0], outs[1], atol=1e-5), f"{name} disagrees across devices"

@@ -74,7 +74,7 @@ void register_op_registry(py::module_& m) {
         .def_property_readonly("refused_dtypes",
                                [](const OpSchema& s) {
                                    std::vector<Dtype> out;
-                                   for (unsigned code = 0; code < 16; ++code)
+                                   for (unsigned code = 0; code < kDtypeMaskBits; ++code)
                                        if ((s.refused >> code) & 1u)
                                            out.push_back(static_cast<Dtype>(code));
                                    return out;

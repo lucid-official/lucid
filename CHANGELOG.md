@@ -438,6 +438,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Behaviour change:** the engine extension no longer exposes `engine.transpose` or the unused `compile_fused_training_step`, `OptimizerSpec`, `OptimizerKind` and `use_manual_vjp*` bindings. The public Python API is unchanged (LCD-1189).
 
+- tidy dtype refusal owners, drop 2-D dot (LCD-1063)
+
 ### Fixed
 
 - Core ML export of `~x` on integers gives `-1 - x`; it failed with a raw compile error (LCD-1254).

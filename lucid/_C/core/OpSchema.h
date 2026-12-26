@@ -35,6 +35,7 @@
 
 #pragma once
 
+#include <climits>
 #include <cstdint>
 #include <initializer_list>
 #include <stdexcept>
@@ -92,8 +93,12 @@ constexpr std::string_view cast_hint_text(CastHint hint) noexcept {
 // word holds every dtype with room for five more.
 using DtypeMask = std::uint16_t;
 
-static_assert(static_cast<unsigned>(Dtype::C128) < 16 && static_cast<unsigned>(Dtype::BF16) < 16,
-              "DtypeMask is 16 bits wide: widen it before adding a dtype past code 15");
+// The number of codes a mask can hold.
+constexpr unsigned kDtypeMaskBits = sizeof(DtypeMask) * CHAR_BIT;
+
+static_assert(static_cast<unsigned>(Dtype::C128) < kDtypeMaskBits &&
+                  static_cast<unsigned>(Dtype::BF16) < kDtypeMaskBits,
+              "widen DtypeMask before adding a dtype past its last bit");
 
 constexpr DtypeMask dtype_bit(Dtype dt) noexcept {
     return static_cast<DtypeMask>(DtypeMask{1} << static_cast<unsigned>(dt));
@@ -110,6 +115,7 @@ constexpr DtypeMask kNarrowSigned =
 
 // A bool counts as an integer for every op the reference turns away both of.
 constexpr DtypeMask kBoolAndSignedIntegers = dtype_bit(Dtype::Bool) | kSignedIntegers;
+constexpr DtypeMask kBoolAndNarrowSigned = dtype_bit(Dtype::Bool) | kNarrowSigned;
 
 // Per-op metadata record stored by pointer in the :class:`OpRegistry`.
 //

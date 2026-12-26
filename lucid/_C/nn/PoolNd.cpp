@@ -72,16 +72,16 @@ const OpSchema MaxPool3dBackward::schema_v1 =
                                                                         CastHint::Number);
 template <>
 const OpSchema AvgPool1dBackward::schema_v1 =
-    OpSchema{"avg_pool1d", 1, AmpPolicy::KeepInput, true}.refusing(
-        dtype_bit(Dtype::Bool) | kNarrowSigned, DtypeRefusal::Kernel);
+    OpSchema{"avg_pool1d", 1, AmpPolicy::KeepInput, true}.refusing(kBoolAndNarrowSigned,
+                                                                   DtypeRefusal::Kernel);
 template <>
 const OpSchema AvgPool2dBackward::schema_v1 =
-    OpSchema{"avg_pool2d", 1, AmpPolicy::KeepInput, true}.refusing(
-        dtype_bit(Dtype::Bool) | kNarrowSigned, DtypeRefusal::Kernel);
+    OpSchema{"avg_pool2d", 1, AmpPolicy::KeepInput, true}.refusing(kBoolAndNarrowSigned,
+                                                                   DtypeRefusal::Kernel);
 template <>
 const OpSchema AvgPool3dBackward::schema_v1 =
-    OpSchema{"avg_pool3d", 1, AmpPolicy::KeepInput, true}.refusing(
-        dtype_bit(Dtype::Bool) | kNarrowSigned, DtypeRefusal::Kernel);
+    OpSchema{"avg_pool3d", 1, AmpPolicy::KeepInput, true}.refusing(kBoolAndNarrowSigned,
+                                                                   DtypeRefusal::Kernel);
 
 namespace {
 

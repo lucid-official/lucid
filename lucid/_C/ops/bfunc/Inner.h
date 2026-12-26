@@ -77,7 +77,7 @@ namespace lucid {
 //
 // See Also
 // --------
-// dot_op : 1-D × 1-D / 2-D × 2-D specialised dispatch.
+// dot_op : 1-D × 1-D inner product.
 // matmul_op : Standard matmul with NumPy batch broadcasting.
 // outer_op : 1-D outer product (the rank-1 "anti-inner").
 // einsum_op : The lowering target for the gradient-tracked path.

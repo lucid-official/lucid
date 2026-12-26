@@ -760,7 +760,7 @@ EAGER_REJECTS: dict[tuple[str, str], Refusal] = {
     **_engine_refusals("relu", "relu", _NON_FLOAT),
     **_engine_refusals("mean", "mean", _NON_FLOAT),
     **_engine_refusals("var", "var", _NON_FLOAT),
-    **_engine_refusals("std", "var", _NON_FLOAT),
+    **_engine_refusals("std", "std", _NON_FLOAT),
     **_engine_refusals("nextafter", "nextafter", _NON_FLOAT),
 }
 

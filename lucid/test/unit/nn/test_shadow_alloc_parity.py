@@ -296,11 +296,6 @@ def test_unary_free_fn_and_method_parity(
     _assert_same_answer(method_out, eager_out)
 
 
-#: The engine op whose schema words the refusal of a reduction that is not its own (``std`` runs
-#: the engine's ``var``).
-_ENGINE_OP = {"std": "var"}
-
-
 @pytest.mark.parametrize(
     "op_name",
     [
@@ -328,7 +323,7 @@ def test_reduction_free_fn_and_method_parity(
     if op_name == "logsumexp" and dim is None:
         dim = (0, 1, 2)  # logsumexp has no reduce-all default, as in the reference
     eager_x = lucid.ones((2, 3, 4), dtype=dt, device=device)
-    refusal = engine_refusal(_ENGINE_OP.get(op_name, op_name), dt)
+    refusal = engine_refusal(op_name, dt)
     if refusal is not None:
         # An integer mean, variance or deviation is refused (LCD-1026); the phantom is refused
         # the same way, class and message, through the free function and the method.

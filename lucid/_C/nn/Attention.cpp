@@ -199,10 +199,6 @@ ForwardCore run_forward(const TensorImplPtr& q,
                        std::move(out_shape), std::move(weights_shape)};
 }
 
-}  // namespace
-
-namespace {
-
 // The guard-less entry sees no operand by itself: each of Q, K and V is held
 // to the schema, so a float Q beside an integer K is refused as the integer.
 void check_operand_dtypes(const TensorImplPtr& q, const TensorImplPtr& k, const TensorImplPtr& v) {

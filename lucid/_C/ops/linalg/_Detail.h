@@ -201,7 +201,7 @@ inline std::int64_t leading_batch_count(const Shape& shape, std::size_t mat_dims
 //     ``F64``.
 inline void require_float(Dtype dt, const char* op) {
     if (dt != Dtype::F32 && dt != Dtype::F64)
-        ErrorBuilder(op).not_implemented("only F32/F64 supported (got" +
+        ErrorBuilder(op).not_implemented("only F32/F64 supported (got " +
                                          std::string(dtype_name(dt)) + ")");
 }
 

@@ -45,6 +45,17 @@ UNREGISTERED: Final[dict[str, tuple[str, str, frozenset[_C_engine.Dtype]]]] = {
 }
 
 
+#: The public names that run another engine op, whose schema words their refusal
+#: (``std`` runs ``var``, ``softmin`` runs ``softmax``, the hard activations are spelled
+#: ``hard_sigmoid`` / ``hard_swish`` in the engine).
+ENGINE_OP: Final[dict[str, str]] = {
+    "std": "var",
+    "softmin": "softmax",
+    "hardsigmoid": "hard_sigmoid",
+    "hardswish": "hard_swish",
+}
+
+
 @dataclass(frozen=True)
 class Refusal:
     """What the engine says for one (op, dtype): the class and the message it raises."""
@@ -70,9 +81,10 @@ class Refusal:
 def engine_refusal(op: str, dtype: lucid.dtype) -> Refusal | None:
     """The refusal the engine declares for ``op`` on ``dtype``, or ``None`` if it answers.
 
-    ``op`` is the engine's name for the operation (``hard_sigmoid`` for ``F.hardsigmoid``,
-    ``var`` for ``std``), the one its error message words.
+    ``op`` is the engine's name for the operation, the one its error message words, or a
+    public name :data:`ENGINE_OP` maps to it.
     """
+    op = ENGINE_OP.get(op, op)
     schema = _C_engine.op_lookup(op)
     if schema is not None:
         rule = schema.refusal_for(dtype._engine)
