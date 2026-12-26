@@ -656,7 +656,7 @@ class DETRForObjectDetection(ObjectDetectionModel):
         # at every depth rather than adding per-layer heads.
         hs_bn = hs_out[-1] if want_aux else hs_out
         logits: Tensor = self.class_embed(hs_bn)  # (B, N, K+1)
-        pred_boxes: Tensor = F.sigmoid(self.bbox_embed(hs_bn))  # (B, N, 4)
+        pred_boxes: Tensor = F.sigmoid(_box_coords(self.bbox_embed(hs_bn)))  # (B, N, 4)
 
         # 5. Loss
         loss: Tensor | None = None
@@ -669,7 +669,7 @@ class DETRForObjectDetection(ObjectDetectionModel):
                 for li in range(n_layers - 1):
                     h_l = hs_out[li]
                     aux_logits = self.class_embed(h_l)
-                    aux_boxes = F.sigmoid(self.bbox_embed(h_l))
+                    aux_boxes = F.sigmoid(_box_coords(self.bbox_embed(h_l)))
                     loss = loss + self._set_loss(aux_logits, aux_boxes, targets)
 
         return ObjectDetectionOutput(logits=logits, pred_boxes=pred_boxes, loss=loss)
@@ -774,8 +774,8 @@ class DETRForObjectDetection(ObjectDetectionModel):
             # and is gathered the same way, so it stays on its device.
             pi_t = lucid.tensor(pred_idx, device=dev).long()
             gi_t = lucid.tensor(gt_idx, device=dev).long()
-            pred_matched = pb_b.index_select(0, pi_t)  # (P, 4)
             gt_matched = gt_boxes_cxcywh.index_select(0, gi_t)  # (P, 4)
+            pred_matched = _as_coded(pb_b.index_select(0, pi_t), logits, gt_matched)  # (P, 4)
             # sum over the 4 coordinates; the /num_boxes division happens
             # once at batch level, not per image and not over coordinates.
             l1_losses.append(lucid.abs(pred_matched - gt_matched).sum())

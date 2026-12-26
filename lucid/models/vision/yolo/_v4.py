@@ -87,6 +87,7 @@ from lucid.models.vision.yolo._v3 import (
 from lucid.models._utils._common import apply_overrides, check_positive
 from lucid.models.vision._common._yolo import check_yolo_head
 from lucid.models._utils._targets import check_box_targets
+from lucid.models._utils._box_dtype import _box_coords
 
 # yolov4.cfg, the same on all three [yolo] layers.
 _IGNORE_IOU_THRESH = 0.7  # ignore_thresh
@@ -608,15 +609,15 @@ def _decode_predictions(
     fW = int(raw.shape[3])
     nA = len(anchors_wh)
     C = int(raw.shape[1]) // nA - 5
-    # Grids and priors take the head's device and dtype.
-    device, dt = raw.device, raw.dtype
-
     raw = raw.reshape(B, nA, 5 + C, fH, fW).permute(0, 1, 3, 4, 2)
 
-    tx = raw[..., 0]
-    ty = raw[..., 1]
-    tw = raw[..., 2]
-    th = raw[..., 3]
+    coords = _box_coords(raw[..., :4])  # boxes are decoded wide
+    # Grids and priors take the coordinates' device and dtype.
+    device, dt = raw.device, coords.dtype
+    tx = coords[..., 0]
+    ty = coords[..., 1]
+    tw = coords[..., 2]
+    th = coords[..., 3]
     tc = raw[..., 4]
     cls_logits = raw[..., 5:]
 
@@ -914,8 +915,7 @@ def _yolov4_loss(
 
         raw_r = raw.reshape(B, nA, 5 + C, fH, fW).permute(0, 1, 3, 4, 2)
         # The ignore mask only selects: decoded wide, without gradient.
-        wide = raw.detach().to(_float32_or_wider(raw.dtype))
-        _, pred_boxes, _ = _decode_predictions(wide, anchors_wh, stride)
+        _, pred_boxes, _ = _decode_predictions(raw.detach(), anchors_wh, stride)
 
         for b in range(B):
             gt_boxes = targets[b]["boxes"]

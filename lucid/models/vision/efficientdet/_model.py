@@ -823,7 +823,6 @@ class EfficientDetForObjectDetection(ObjectDetectionModel):
         all_boxes_parts: list[Tensor] = []
         for b in range(B):
             boxes_b = decode_boxes(all_deltas[b], all_anchors)  # (A, 4)
-            boxes_b = boxes_b.to(all_deltas.dtype)  # boxes are predictions
             boxes_b = clip_boxes_to_image(boxes_b, (iH, iW))
             all_boxes_parts.append(boxes_b.unsqueeze(0))
         all_boxes: Tensor = lucid.cat(all_boxes_parts, dim=0)  # (B, A, 4)

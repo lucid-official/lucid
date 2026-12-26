@@ -14,6 +14,7 @@ import lucid.nn.functional as F
 from lucid._dtype import _float32_or_wider
 from lucid._tensor.tensor import Tensor
 from lucid.models._output import MaskClassificationOutput
+from lucid.models._utils._box_dtype import _box_coords
 from lucid.models._utils._common import host_floats, host_ints
 from lucid.models._utils._detection_results import (
     check_per_image,
@@ -58,6 +59,7 @@ def _semantic(
 def _tight_boxes(masks: Tensor) -> Tensor:
     """``(K, 4)`` xyxy pixel boxes around ``(K, H, W)`` binary masks, none empty."""
     k, h, w = (int(d) for d in masks.shape)
+    masks = _box_coords(masks)  # pixel indices: half is off by up to 3 px
     xs = lucid.arange(w, device=masks.device.type).to(masks.dtype)
     ys = lucid.arange(h, device=masks.device.type).to(masks.dtype)
     cols = masks.max(dim=1).values  # (K, W)
@@ -263,7 +265,8 @@ class MaskClassificationPostprocessMixin:
             ]
         dtype = output.logits.dtype
         return [
-            {k: v.to(dtype) if v.is_floating_point() else v for k, v in r.items()} for r in results
+            {k: v.to(dtype) if v.is_floating_point() and k != "boxes" else v for k, v in r.items()}
+            for r in results
         ]
 
     def _query_logits(

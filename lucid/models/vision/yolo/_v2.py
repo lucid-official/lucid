@@ -83,6 +83,7 @@ from lucid.models.vision.yolo._weights import YOLOV2Weights
 from lucid.models._utils._common import apply_overrides, check_non_negative, check_positive
 from lucid.models.vision._common._yolo import LossWeightedYOLOConfig, check_yolo_head
 from lucid.models._utils._targets import check_box_targets
+from lucid.models._utils._box_dtype import _box_coords
 import lucid.weights as weights_mod
 
 if TYPE_CHECKING:
@@ -533,11 +534,11 @@ class YOLOV2ForObjectDetection(_YOLODetector):
         fH = int(raw_r.shape[1])
         fW = int(raw_r.shape[2])
         A = int(raw_r.shape[3])
+        raw_r = _box_coords(raw_r)  # exp() of a half offset is pixels off
         device, dt = raw_r.device, raw_r.dtype
         stride_h = H / fH
         stride_w = W / fW
 
-        # Offsets and priors in the head's dtype: a half model decodes in half.
         col_offsets = lucid.arange(fW, dtype=dt, device=device).reshape(1, 1, fW, 1)
         row_offsets = lucid.arange(fH, dtype=dt, device=device).reshape(1, fH, 1, 1)
         priors = lucid.tensor(anchors, dtype=dt, device=device)  # (A, 2)
@@ -627,9 +628,8 @@ class YOLOV2ForObjectDetection(_YOLODetector):
         raw_r = raw.reshape(B_batch, A, 5 + C, fH, fW).permute(0, 3, 4, 1, 2)
         n_pred = fH * fW * A
         flat = raw_r.reshape(B_batch, n_pred, 5 + C)
-        # The matching IoU is a target, so it is decoded without gradient, and
-        # wide: a half head would overflow exp() and round large coordinates.
-        boxes = self._decode_boxes(raw_r.detach().to(_float32_or_wider(raw.dtype)), image_size)
+        # The matching IoU is a target, so it is decoded without gradient.
+        boxes = self._decode_boxes(raw_r.detach(), image_size)
         boxes = boxes.reshape(B_batch, n_pred, 4)
 
         parts = [

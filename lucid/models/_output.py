@@ -305,7 +305,8 @@ class ObjectDetectionOutput(ModelOutput):
         for R-CNN-family per-RoI scoring.
     pred_boxes : Tensor
         Predicted bounding box coordinates.  Box format is family-specific
-        (cxcywh-normalised for DETR, xyxy-pixel for R-CNN).
+        (cxcywh-normalised for DETR, xyxy-pixel for R-CNN).  Coordinates, not
+        activations: float32 from a half model, as ``proposals`` are.
     loss : Tensor or None, optional
         Total detection loss (classification + box regression + matching
         cost where applicable) when targets were supplied.
@@ -366,7 +367,8 @@ class InstanceSegmentationOutput(ModelOutput):
     logits : Tensor
         Per-proposal class logits.
     pred_boxes : Tensor
-        Predicted bounding boxes.
+        Predicted bounding boxes; float32 from a half model, as ``proposals``
+        are.
     pred_masks : Tensor
         Per-instance binary mask logits, typically shape
         ``(N, num_classes, mh, mw)`` for R-CNN-style or

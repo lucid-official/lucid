@@ -13,6 +13,7 @@ from collections.abc import Sized
 import lucid
 from lucid._tensor.tensor import Tensor
 from lucid._types import DeviceLike
+from lucid.models._utils._box_dtype import _box_coords
 
 
 def check_per_image(owner: str, batch: int, **per_image: Sized | None) -> None:
@@ -63,7 +64,7 @@ def detection_result(
     Parameters
     ----------
     boxes : Tensor
-        ``(K, 4)`` xyxy pixel boxes.
+        ``(K, 4)`` xyxy pixel boxes; half boxes are returned in float32.
     scores : Tensor
         ``(K,)`` detection scores.
     labels : Tensor
@@ -90,7 +91,7 @@ def detection_result(
     >>> out["labels"].dtype
     lucid.int64
     """
-    out = {"boxes": boxes, "scores": scores, "labels": labels.long()}
+    out = {"boxes": _box_coords(boxes), "scores": scores, "labels": labels.long()}
     if masks is not None:
         out["masks"] = masks
     return out

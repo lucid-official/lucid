@@ -408,15 +408,15 @@ def decode_boxes(
     wx, wy, ww, wh = weights
 
     anc = box_xyxy_to_cxcywh(_box_coords(anchors))
+    wide = _box_coords(deltas)  # exp() of a half delta is pixels off
     acx = anc[:, 0]
     acy = anc[:, 1]
     aw = anc[:, 2]
     ah = anc[:, 3]
 
-    dx = deltas[:, 0] / wx
-    dy = deltas[:, 1] / wy
-    dw = (deltas[:, 2] / ww).clamp(max=bbox_xform_clip)
-    dh = (deltas[:, 3] / wh).clamp(max=bbox_xform_clip)
+    dx, dy = wide[:, 0] / wx, wide[:, 1] / wy
+    dw = (wide[:, 2] / ww).clamp(max=bbox_xform_clip)
+    dh = (wide[:, 3] / wh).clamp(max=bbox_xform_clip)
 
     pred_cx = dx * aw + acx
     pred_cy = dy * ah + acy

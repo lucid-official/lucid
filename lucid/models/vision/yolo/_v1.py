@@ -54,6 +54,7 @@ from lucid.models._utils._common import (
     check_input_sides,
 )
 from lucid.models._utils._targets import check_box_targets
+from lucid.models._utils._box_dtype import _box_coords
 from lucid.models.vision.yolo._v3 import _YOLODetector
 
 if TYPE_CHECKING:
@@ -400,6 +401,7 @@ class YOLOForObjectDetection(_YOLODetector):
         """
         S = self.config.split_size
         H, W = image_size
+        box_preds = _box_coords(box_preds)  # a half grid is pixels off
         device, dt = box_preds.device, box_preds.dtype
         cols = lucid.arange(S, dtype=dt, device=device).reshape(1, 1, S, 1)
         rows = lucid.arange(S, dtype=dt, device=device).reshape(1, S, 1, 1)
@@ -495,8 +497,7 @@ class YOLOForObjectDetection(_YOLODetector):
         box_preds = raw[..., : B_boxes * 5].reshape(batch_size, S, S, B_boxes, 5)
         # Matching IoUs are targets, so the boxes are decoded without gradient
         # — and with the same parameterisation the decoder and the loss use.
-        wide = box_preds.detach().to(_float32_or_wider(raw.dtype))
-        boxes = self._decode_boxes(wide, image_size)
+        boxes = self._decode_boxes(box_preds.detach(), image_size)
 
         loss_parts = [
             self._image_loss(raw[bi], boxes[bi], targets[bi], image_size)

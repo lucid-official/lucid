@@ -85,6 +85,7 @@ from lucid.models.vision._common._yolo import (
 )
 import lucid.weights as weights_mod
 from lucid.models._utils._targets import check_box_targets
+from lucid.models._utils._box_dtype import _box_coords
 
 # ---------------------------------------------------------------------------
 # Configuration
@@ -547,10 +548,11 @@ def _decode_predictions(
     raw = raw.reshape(B, nA, 5 + C, fH, fW)
     raw = raw.permute(0, 1, 3, 4, 2)  # (B, nA, fH, fW, 5+C)
 
-    tx = raw[..., 0]  # (B, nA, fH, fW)
-    ty = raw[..., 1]
-    tw = raw[..., 2]
-    th = raw[..., 3]
+    coords = _box_coords(raw[..., :4])  # boxes are decoded wide
+    tx = coords[..., 0]  # (B, nA, fH, fW)
+    ty = coords[..., 1]
+    tw = coords[..., 2]
+    th = coords[..., 3]
     tc = raw[..., 4]  # objectness logit
     cls_logits = raw[..., 5:]  # (B, nA, fH, fW, C)
 
@@ -558,9 +560,9 @@ def _decode_predictions(
     col_data: list[list[float]] = [[float(c) for c in range(fW)] for _ in range(fH)]
     row_data: list[list[float]] = [[float(r)] * fW for r in range(fH)]
 
-    # The grids and priors take the head's device and dtype.
-    col_t = lucid.tensor(col_data, dtype=raw.dtype, device=raw.device)  # (fH, fW)
-    row_t = lucid.tensor(row_data, dtype=raw.dtype, device=raw.device)  # (fH, fW)
+    # The grids and priors take the coordinates' device and dtype.
+    col_t = lucid.tensor(col_data, dtype=coords.dtype, device=raw.device)  # (fH, fW)
+    row_t = lucid.tensor(row_data, dtype=coords.dtype, device=raw.device)  # (fH, fW)
 
     # Decode box centres
     px = (F.sigmoid(tx) + col_t) * float(stride)  # (B, nA, fH, fW)
@@ -582,8 +584,8 @@ def _decode_predictions(
         aw_data.append(b_aw)
         ah_data.append(b_ah)
 
-    aw_t = lucid.tensor(aw_data, dtype=raw.dtype, device=raw.device)  # (B, nA, fH, fW)
-    ah_t = lucid.tensor(ah_data, dtype=raw.dtype, device=raw.device)
+    aw_t = lucid.tensor(aw_data, dtype=coords.dtype, device=raw.device)  # (B, nA, fH, fW)
+    ah_t = lucid.tensor(ah_data, dtype=coords.dtype, device=raw.device)
 
     pw = lucid.exp(tw) * aw_t  # (B, nA, fH, fW)
     ph = lucid.exp(th) * ah_t
@@ -724,8 +726,7 @@ def _yolov3_loss(
         raw_r = raw.reshape(B, nA, 5 + C, fH, fW).permute(0, 1, 3, 4, 2)
 
         # The ignore mask only selects: decoded wide, without gradient.
-        wide = raw.detach().to(_float32_or_wider(raw.dtype))
-        _, pred_boxes, _ = _decode_predictions(wide, anchors_wh, stride)
+        _, pred_boxes, _ = _decode_predictions(raw.detach(), anchors_wh, stride)
 
         for b in range(B):
             gt_boxes = targets[b]["boxes"]  # (M, 4) xyxy pixels
