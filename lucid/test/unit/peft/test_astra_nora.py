@@ -221,3 +221,11 @@ def test_nora_scales_columns_as_the_reference_does_and_the_file_is_read_both_way
         assert library.LoraConfig.from_pretrained(tmp_path / "lucid").init_lora_weights == "nora"
         fresh = PeftModel.from_pretrained(_net(), tmp_path / "ref")
     assert gap(ref, fresh(x), theirs(ref.tensor(x.tolist()))) < 1e-5
+
+
+@pytest.mark.parametrize(
+    "flag", ["verbose", "use_float16_for_covariance", "prune_temporary_fields"]
+)
+def test_an_astra_flag_that_is_not_a_bool_is_refused(flag: str) -> None:
+    with pytest.raises(TypeError, match="must each be a bool"):
+        AstraConfig(**{flag: "yes"})

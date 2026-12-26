@@ -227,9 +227,12 @@ class AstraConfig:
     prune_temporary_fields: bool = True
 
     def __post_init__(self) -> None:
-        for name in ("verbose", "use_float16_for_covariance", "prune_temporary_fields"):
-            if not isinstance(getattr(self, name), bool):
-                raise TypeError(f"AstraConfig.{name} must be a bool")
+        flags = (self.verbose, self.use_float16_for_covariance, self.prune_temporary_fields)
+        if not all(isinstance(flag, bool) for flag in flags):
+            raise TypeError(
+                "AstraConfig.verbose, use_float16_for_covariance and prune_temporary_fields "
+                "must each be a bool"
+            )
 
 
 @dataclass
