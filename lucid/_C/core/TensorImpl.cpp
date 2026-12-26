@@ -2879,20 +2879,27 @@ void TensorImpl::detach_inplace() {
         autograd_->is_leaf = true;
     }
     // Views made of this tensor stay its views; one that is itself a view
-    // leaves its base behind.
+    // leaves its base behind.  The reference refuses that; here many ops hand
+    // out a reshape of a temporary, which it returns as a tensor of its own.
     if (is_view_) {
         start_alias_group();
         return;
     }
     // An alias (``Parameter``, ``.data =``) stops counting as a view of what it
-    // was made of.
+    // was made of, and so do the views made of it.
     view_lineage_.reset();
-    for (const auto& m : live_views())
+    for (const auto& m : live_views()) {
+        for (auto cur = m->view_lineage_; cur; cur = cur->parent)
+            if (cur->self.lock().get() == this) {
+                const_cast<ViewLineage&>(*cur).parent.reset();
+                break;
+            }
         if (m->alias_group_ == alias_group_) {
             m->stranded_ = true;
             // Its base has no graph left for a write through it to lose.
             m->no_grad_view_ = false;
         }
+    }
 }
 
 std::shared_ptr<TensorImpl> TensorImpl::custom_function_view(bool tracked) {
