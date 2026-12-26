@@ -275,7 +275,7 @@ def test_a_reload_of_the_first_file_after_stacking_is_ignored_there_and_loaded_h
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
         result = theirs.load_adapter(str(tmp_path / "newer"), "lora")
-    assert not [str(w.message) for w in caught if "keys" in str(w.message)]
+    assert any("adapter keys" in str(w.message) for w in caught)  # it warns, and loads nothing
     assert result.unexpected_keys and result.missing_keys
     assert _far(ref, _drive(ref, theirs, xs, ["lora"]), before_alone) < _TOLERANCE
     assert _far(ref, _drive(ref, theirs, xs, both), before_both) < _TOLERANCE
