@@ -97,7 +97,9 @@ def test_results_keep_device_and_dtype(device: str, dtype: lucid.dtype) -> None:
         for name, value in result.items():
             assert value.device.type == device, name
             integral = name in ("labels", "segmentation")
-            assert value.dtype == (lucid.int64 if integral else dtype), name
+            # Boxes are pixel coordinates: float32 from a half model (LCD-1264).
+            floating = lucid.float32 if name == "boxes" else dtype
+            assert value.dtype == (lucid.int64 if integral else floating), name
 
 
 def test_instance_boxes_bound_their_masks() -> None:
