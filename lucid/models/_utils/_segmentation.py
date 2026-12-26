@@ -106,12 +106,18 @@ def pairwise_sigmoid_ce(mask_logits: Tensor, gt_masks: Tensor) -> Tensor:
     Hungarian matcher needs — not a loss between aligned pairs.
     """
     p = int(mask_logits.shape[1])
-    # Through logsigmoid so saturated logits stay finite.
-    neg_log_p = -F.logsigmoid(mask_logits)
-    neg_log_1mp = -F.logsigmoid(-mask_logits)
+    out = mask_logits.dtype
+    # Summed over every point, past float16's 65504; autocast would put the
+    # matmuls back into half.
+    with lucid.amp.autocast(mask_logits.device.type, enabled=False):
+        wide = mask_logits.to(_float32_or_wider(out))
+        # Through logsigmoid so saturated logits stay finite.
+        neg_log_p = -F.logsigmoid(wide)
+        neg_log_1mp = -F.logsigmoid(-wide)
 
-    gt_t = gt_masks.permute(1, 0)  # (P, M)
-    return (neg_log_p @ gt_t + neg_log_1mp @ (1.0 - gt_t)) / float(p)
+        gt_t = gt_masks.to(wide.dtype).permute(1, 0)  # (P, M)
+        cost = (neg_log_p @ gt_t + neg_log_1mp @ (1.0 - gt_t)) / float(p)
+    return cost.to(out)
 
 
 def pairwise_dice(mask_logits: Tensor, gt_masks: Tensor) -> Tensor:
@@ -138,10 +144,14 @@ def pairwise_dice(mask_logits: Tensor, gt_masks: Tensor) -> Tensor:
     prefers predicting nothing when masks are small; dice does not,
     which is why matchers use both.
     """
-    prob = F.sigmoid(mask_logits)
-    inter = prob @ gt_masks.permute(1, 0)
-    denom = prob.sum(dim=-1).reshape(-1, 1) + gt_masks.sum(dim=-1).reshape(1, -1)
-    return 1.0 - (2.0 * inter + 1.0) / (denom + 1.0)
+    out = mask_logits.dtype
+    with lucid.amp.autocast(mask_logits.device.type, enabled=False):
+        prob = F.sigmoid(mask_logits.to(_float32_or_wider(out)))
+        gt = gt_masks.to(prob.dtype)
+        inter = prob @ gt.permute(1, 0)
+        denom = prob.sum(dim=-1).reshape(-1, 1) + gt.sum(dim=-1).reshape(1, -1)
+        cost = 1.0 - (2.0 * inter + 1.0) / (denom + 1.0)
+    return cost.to(out)
 
 
 def num_target_masks(targets: list[dict[str, Tensor]]) -> float:

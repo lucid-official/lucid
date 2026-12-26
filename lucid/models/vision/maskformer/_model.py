@@ -48,6 +48,7 @@ from dataclasses import dataclass
 import lucid
 import lucid.nn as nn
 import lucid.nn.functional as F
+from lucid._dtype import _float32_or_wider
 from lucid._tensor.tensor import Tensor
 from lucid.models._tasks import SemanticSegmentationModel
 from lucid.models._output import MaskClassificationOutput
@@ -624,26 +625,32 @@ def _focal_dice_terms(
         ``(focal, dice)``, each ``(N, M)``.
     """
     P = int(mask_logits.shape[1])
-    prob: Tensor = F.sigmoid(mask_logits)  # (N, P)
+    # Summed over every pixel: a 256 x 256 mask passes float16's 65504, and
+    # autocast would put the matmuls back into half.
+    out = mask_logits.dtype
+    with lucid.amp.autocast(mask_logits.device.type, enabled=False):
+        mask_logits = mask_logits.to(_float32_or_wider(out))
+        gt_masks = gt_masks.to(mask_logits.dtype)
+        prob: Tensor = F.sigmoid(mask_logits)  # (N, P)
 
-    # -log sigmoid(x) and -log(1 - sigmoid(x)), computed through logsigmoid so
-    # saturated logits do not produce inf.
-    neg_log_p: Tensor = -F.logsigmoid(mask_logits)
-    neg_log_1mp: Tensor = -F.logsigmoid(-mask_logits)
+        # -log sigmoid(x) and -log(1 - sigmoid(x)), computed through logsigmoid so
+        # saturated logits do not produce inf.
+        neg_log_p: Tensor = -F.logsigmoid(mask_logits)
+        neg_log_1mp: Tensor = -F.logsigmoid(-mask_logits)
 
-    pos: Tensor = _FOCAL_ALPHA * ((1.0 - prob) ** _FOCAL_GAMMA) * neg_log_p
-    neg: Tensor = (1.0 - _FOCAL_ALPHA) * (prob**_FOCAL_GAMMA) * neg_log_1mp
+        pos: Tensor = _FOCAL_ALPHA * ((1.0 - prob) ** _FOCAL_GAMMA) * neg_log_p
+        neg: Tensor = (1.0 - _FOCAL_ALPHA) * (prob**_FOCAL_GAMMA) * neg_log_1mp
 
-    gt_t: Tensor = gt_masks.permute(1, 0)  # (P, M)
-    ones_t: Tensor = 1.0 - gt_t
-    focal: Tensor = (pos @ gt_t + neg @ ones_t) / P  # (N, M)
+        gt_t: Tensor = gt_masks.permute(1, 0)  # (P, M)
+        ones_t: Tensor = 1.0 - gt_t
+        focal: Tensor = (pos @ gt_t + neg @ ones_t) / P  # (N, M)
 
-    inter: Tensor = prob @ gt_t  # (N, M)
-    denom: Tensor = prob.sum(dim=-1).reshape(-1, 1) + gt_masks.sum(dim=-1).reshape(1, -1)
-    # The reference smooths with +1 on *both* numerator and denominator; a bare
-    # epsilon guard would score an empty mask 1.0 instead of the reference's 0.
-    dice: Tensor = 1.0 - (2.0 * inter + 1.0) / (denom + 1.0)
-    return focal, dice
+        inter: Tensor = prob @ gt_t  # (N, M)
+        denom: Tensor = prob.sum(dim=-1).reshape(-1, 1) + gt_masks.sum(dim=-1).reshape(1, -1)
+        # The reference smooths with +1 on *both* numerator and denominator; a bare
+        # epsilon guard would score an empty mask 1.0 instead of the reference's 0.
+        dice: Tensor = 1.0 - (2.0 * inter + 1.0) / (denom + 1.0)
+    return focal.to(out), dice.to(out)
 
 
 def _hungarian_match_masks(
