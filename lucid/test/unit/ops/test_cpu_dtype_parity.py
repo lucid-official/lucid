@@ -948,7 +948,7 @@ def test_layer_ops_refuse_integers_on_both_devices(name: str, dtype_name: str) -
     """
     fn = _LAYER_OPS[name]
     refusal = engine_refusal(name, getattr(lucid, dtype_name))
-    assert refusal is not None, f"{engine_op} answers {dtype_name} now"
+    assert refusal is not None, f"{name} answers {dtype_name} now"
     values = np.array([[1, 2, 3]], dtype=dtype_name)
     for device in _DEVICES:
         x = lucid.tensor(values, dtype=getattr(lucid, dtype_name), device=device)
