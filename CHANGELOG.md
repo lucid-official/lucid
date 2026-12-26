@@ -442,6 +442,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Behaviour change:** the engine extension no longer exposes `engine.transpose` or the unused `compile_fused_training_step`, `OptimizerSpec`, `OptimizerKind` and `use_manual_vjp*` bindings. The public Python API is unchanged (LCD-1189).
 
+- make strip_code of check_cpp_layers public (LCD-1077)
+
 ### Fixed
 
 - `linalg.vector_norm` with `ord=2` no longer gives a NaN second derivative for a subnormal slice on the CPU (LCD-1270).

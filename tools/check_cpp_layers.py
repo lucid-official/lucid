@@ -311,8 +311,11 @@ def _strip_comments(text: str) -> str:
     return re.sub(r"//[^\n]*|/\*.*?\*/", _blank_match, text, flags=re.DOTALL)
 
 
-def _strip_code(text: str) -> str:
-    """Blank out comments, string/char literals, and preprocessor directives."""
+def strip_code(text: str) -> str:
+    """``text`` with comments, literals and preprocessor lines blanked, offsets and lines kept.
+
+    What every invariant scans, so a test of one reads the source the same way.
+    """
     no_cs = _COMMENTS_AND_STRINGS.sub(_blank_match, text)
     return _PREPROCESSOR.sub(_blank_match, no_cs)
 
@@ -621,7 +624,7 @@ def scan_file(path: Path, engine: Path = ENGINE) -> list[Violation]:
     """Scan a single C++/ObjC++ file under ``engine`` for all 10 invariants."""
     rel_posix = path.resolve().relative_to(engine.resolve()).as_posix()
     raw = path.read_text(encoding="utf-8", errors="replace")
-    code = _strip_code(raw)
+    code = strip_code(raw)
     violations: list[Violation] = []
     violations.extend(_check_includes(rel_posix, raw, engine))
     violations.extend(_check_extern_ops(rel_posix, code))

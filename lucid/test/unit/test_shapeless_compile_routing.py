@@ -29,7 +29,7 @@ _OWNER = _ENGINE / check_cpp_layers.SHAPELESS_OWNER
 
 def _calls(source: str) -> list[str]:
     """The MLX ``compile`` uses the rule finds in ``source``."""
-    code = check_cpp_layers._strip_code(source)
+    code = check_cpp_layers.strip_code(source)
     return [m.group(0) for m in check_cpp_layers.mlx_compile_calls(code)]
 
 
