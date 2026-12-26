@@ -77,6 +77,11 @@ from lucid.models.generative._common._config import (
     other learning signal, while :math:`\beta` scales how strongly the
     encoder is held to its current assignment.
 
+    The equation is written for one latent.  With a field of :math:`N`
+    latents, section 3.2 averages the codebook and commitment terms over
+    the :math:`N`: each squared norm is summed over :math:`D` and averaged
+    over latents, while the reconstruction is summed over the pixels.
+
     Unlike a Gaussian VAE there is no KL term to anneal.  The prior over
     the discrete latents is held **uniform** during training, which makes
     its KL the constant :math:`\log K` and removes posterior collapse as a

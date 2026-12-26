@@ -18,6 +18,10 @@ Architecture per van den Oord et al., 2017 (Section 4.1):
          + ||sg[z_e] - e||^2            (codebook)
          + beta * ||z_e - sg[e]||^2     (commitment)
 
+``recon`` is summed over a sample's pixels; the two squared norms are summed
+over the code dimensions and averaged over the latents (section 3.2 of the
+paper).  All three are averaged over the batch.
+
 The quantiser itself is not defined here: codebook lookup is a general
 layer, not a VQ-VAE detail, so it lives in the core API as
 :class:`lucid.nn.VectorQuantizer` (built on
@@ -80,10 +84,12 @@ class VQVAEOutput(ModelOutput):
         Reconstruction term alone.
     codebook_loss : Tensor or None, optional
         :math:`\| \mathrm{sg}[z_e] - e \|_2^2` — moves the codebook
-        toward the encoder outputs assigned to it.
+        toward the encoder outputs assigned to it.  Summed over the code
+        dimensions, averaged over the batch and the latent positions.
     commitment_loss : Tensor or None, optional
         :math:`\| z_e - \mathrm{sg}[e] \|_2^2` — moves the encoder
-        toward the entry it selected.  Reported *unweighted*; the
+        toward the entry it selected.  Reduced like ``codebook_loss``.
+        Reported *unweighted*; the
         :math:`\beta` scaling is applied only inside ``loss``.
 
     Notes
@@ -370,9 +376,21 @@ class VQVAEModel(PretrainedModel):
         trailing-axis convention, so the channel axis is moved last for
         the lookup and moved back afterwards; the returned ``quantized``
         is in image layout, while ``indices`` is ``(B, H', W')``.
+
+        ``codebook_loss`` and ``commitment_loss`` are the squared L2 norm
+        over the :math:`D` code dimensions, averaged over the batch and the
+        :math:`N = H' W'` latents, as in section 3.2 of van den Oord et al.,
+        2017 ("an average over N terms for k-means and commitment loss - one
+        for each latent").  The core layer averages over :math:`D` too, so
+        its terms are multiplied by :math:`D` here.
         """
         out = self.quantizer(z_e.permute(0, 2, 3, 1))
-        return out._replace(quantized=out.quantized.permute(0, 3, 1, 2))
+        code_dim = int(z_e.shape[1])
+        return out._replace(
+            quantized=out.quantized.permute(0, 3, 1, 2),
+            codebook_loss=out.codebook_loss * code_dim,
+            commitment_loss=out.commitment_loss * code_dim,
+        )
 
     @lucid.no_grad()
     def encode_indices(self, x: Tensor) -> Tensor:
@@ -448,6 +466,12 @@ class VQVAEForImageGeneration(ImageGenerationModel):
         L = \log p(x \mid z_q(x))
             + \big\| \mathrm{sg}[z_e(x)] - e \big\|_2^2
             + \beta \big\| z_e(x) - \mathrm{sg}[e] \big\|_2^2 .
+
+    The reconstruction term is summed over the pixels of a sample and
+    averaged over the batch.  The paper writes the other two for one latent;
+    section 3.2 averages them over the :math:`N` latents of a field, so each
+    is the squared norm summed over the :math:`D` code dimensions, then
+    averaged over latents and batch.
 
     **On ``generate``.** The prior over the discrete latents is uniform
     *during training* — that is the paper's choice, and it is why the KL

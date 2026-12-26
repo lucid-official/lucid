@@ -93,10 +93,24 @@ def is_hub_document(document: Mapping[str, object]) -> bool:
     )
 
 
+def _family_types(config_cls: type[ModelConfig]) -> set[str]:
+    """The ``model_type`` of ``config_cls``, of the configs it extends and of those extending it."""
+    related: list[type] = list(config_cls.__mro__)
+    queue: list[type] = [config_cls]
+    while queue:
+        found = queue.pop().__subclasses__()
+        related += found
+        queue += found
+    return {getattr(c, "model_type", "base") for c in related} - {"base"}
+
+
 def require_known_fields(
     values: Mapping[str, object], config_cls: type[ModelConfig], config_file: Path
 ) -> None:
-    """Refuse ``values`` that hold none of ``config_cls``'s fields.
+    """Refuse ``values`` of another family, or holding none of ``config_cls``'s fields.
+
+    A file that names a ``model_type`` is read only by that family's configs (or one
+    that extends them); one without the key is judged by its fields alone.
 
     A config built from them would be the class's defaults: another model than the one the
     file describes, built without an error.
@@ -112,11 +126,19 @@ def require_known_fields(
 
     Raises
     ------
+    TypeError
+        Naming both ``model_type``s, when the file is another family's.
     ValueError
         Naming the file and the keys it holds.
     """
     if not is_dataclass(config_cls):
         return
+    saved, own = values.get("model_type"), _family_types(config_cls)
+    if isinstance(saved, str) and own and saved not in own:
+        raise TypeError(
+            f"{config_file} holds a model_type {saved!r} checkpoint; {config_cls.__name__} "
+            f"reads model_type {getattr(config_cls, 'model_type', 'base')!r}"
+        )
     known = {f.name for f in fields(config_cls) if f.init}
     if known and known.isdisjoint(values):
         raise ValueError(
@@ -211,7 +233,8 @@ def _for_class(
     if not fit:
         raise TypeError(
             f"{config_file} holds {found[0].name!r} (model_type "
-            f"{found[0].entry.model_type!r}), which {model_class.__name__} cannot take"
+            f"{found[0].entry.model_type!r}), which {model_class.__name__} cannot take: "
+            f"it reads model_type {getattr(wanted, 'model_type', None)!r}"
         )
     return fit
 

@@ -261,6 +261,12 @@ def test_auto_model_loads_the_backbone_of_a_task_folder(
 @pytest.mark.parametrize("strict", [True, False])
 def test_a_checkpoint_of_which_nothing_matches_raises(strict: bool, tmp_path: Path) -> None:
     create_model("gpt_lm", **_TEXT).save_pretrained(str(tmp_path))
+    # Without ``model_type`` the folder is judged by its fields and weights; with
+    # it, another family's folder is refused before a weight is read.
+    config_file = tmp_path / "config.json"
+    document = json.loads(config_file.read_text())
+    del document["model_type"]
+    config_file.write_text(json.dumps(document))
     match = "none of the checkpoint's" if not strict else "not in the checkpoint"
     with pytest.raises(RuntimeError, match=match):
         BERTModel.from_pretrained(

@@ -457,6 +457,7 @@ NAMES: dict[str, tuple[tuple[str, str, str | None], ...]] = {
         ("DataclassInstance", "_typeshed", "DataclassInstance"),
         ("Tensor", "lucid._tensor.tensor", "Tensor"),
     ),
+    "lucid.models._utils._config_types": (("DataclassInstance", "_typeshed", "DataclassInstance"),),
     "lucid.models.generative.diamond._imagination": (
         ("DIAMONDConfig", "lucid.models.generative.diamond._config", "DIAMONDConfig"),
         ("DIAMONDModel", "lucid.models.generative.diamond._model", "DIAMONDModel"),

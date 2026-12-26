@@ -1036,10 +1036,27 @@ class TestMaskRCNNTraining:
         target = project_masks_on_boxes(gt_masks, proposals, matched, 4, lucid.float32)
 
         assert tuple(target.shape) == (2, 4, 4)
-        # The proposal sitting on the square is entirely inside it; the one on
-        # the opposite quadrant sees none of it.
-        assert float(target[0].mean().item()) == 1.0
+        # The proposal sitting on the square is inside it but for its last row
+        # and column, which reach half a pixel past the edge (no half-pixel
+        # offset, as in the reference); the opposite quadrant sees none of it.
+        assert float(target[0, :3, :3].mean().item()) == 1.0
+        assert float(target[0].mean().item()) > 0.8
         assert float(target[1].mean().item()) == 0.0
+
+    def test_mask_targets_average_the_mask_under_each_bin(self) -> None:
+        """A stripe pattern finer than the output bins keeps its mean (LCD-1277)."""
+        from lucid.models._utils._detection import project_masks_on_boxes
+
+        side = 64
+        stripes = [[1.0 if c % 4 == 0 else 0.0 for c in range(side)] for _ in range(side)]
+        target = project_masks_on_boxes(
+            lucid.tensor([stripes]),
+            lucid.tensor([[0.0, 0.0, 64.0, 64.0]]),
+            lucid.tensor([0]),
+            8,
+            lucid.float32,
+        )
+        assert abs(float(target.mean().item()) - 0.25) < 0.01
 
     def test_no_positive_roi_yields_zero_not_nan(self) -> None:
         from lucid.models._utils._detection import maskrcnn_loss

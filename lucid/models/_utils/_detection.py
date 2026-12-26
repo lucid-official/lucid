@@ -1781,8 +1781,8 @@ def project_masks_on_boxes(
     Mask R-CNN 3.1: "The mask target is the intersection between an RoI and
     its associated ground-truth mask."  Concretely, the ground-truth mask is
     RoI-aligned with the proposal's own box, so the target lands in the same
-    ``m x m`` frame the head predicts in — which is why the head can be a
-    small fixed-size FCN at all.
+    ``m x m`` frame the head predicts in, so a small fixed-size FCN suffices.
+    It takes ``ceil(box_side / m)`` samples per bin and side, as the reference.
 
     Args:
         gt_masks:     ``(M, H, W)`` binary ground-truth masks for the image.
@@ -1816,7 +1816,7 @@ def project_masks_on_boxes(
     picked = gt_masks[matched_idxs.long()].unsqueeze(1).to(proposals.dtype)
     rois = [proposals[i : i + 1] for i in range(int(proposals.shape[0]))]
     cropped = roi_align(
-        picked, rois, output_size=mask_size, spatial_scale=1.0, sampling_ratio=1, aligned=True
+        picked, rois, output_size=mask_size, spatial_scale=1.0, sampling_ratio=-1, aligned=False
     )
     return _as_dtype(cropped[:, 0], dtype)
 

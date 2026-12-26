@@ -33,6 +33,7 @@ from lucid.models._embeddings import (
     resolved_padding,
 )
 from lucid.models._utils._common import TokenIdRangeError
+from lucid.models._utils._config_types import check_integer_fields
 from lucid.models._utils._text import init_text_module_weights
 
 #: Keys ``config.json`` holds beside the config's own fields: ``model_type`` names the family,
@@ -111,6 +112,11 @@ class ModelConfig(ABC):
     """
 
     model_type: ClassVar[str] = "base"
+
+    def __new__(cls, *args: object, **kwargs: object) -> Self:
+        r"""Refuse a non-integer in an integer field before ``__init__`` runs."""
+        check_integer_fields(cls, args, kwargs)
+        return super().__new__(cls)
 
     @override
     def __init_subclass__(cls, **kwargs: object) -> None:
@@ -277,9 +283,10 @@ class ModelConfig(ABC):
         FileNotFoundError
             If there is no file at ``path``.
         TypeError
-            If ``path`` does not contain a JSON object, or is a hub ``config.json`` of
-            another family.  A flat file is not checked for its family: one that shares a
-            field with ``cls`` loads, with a warning naming the rest.
+            If ``path`` does not contain a JSON object, or holds another family's config
+            (a ``model_type`` that is not ``cls``'s).  A flat file without ``model_type``
+            is judged by its fields: one that shares a field with ``cls`` loads, with a
+            warning naming the rest.
         ValueError
             If it holds none of the config's fields, so that only defaults would remain.
 
@@ -478,8 +485,8 @@ class PretrainedModel(nn.Module):
             If a directory was supplied but required files are absent.
         TypeError
             If the registered factory yields a non-subclass of ``cls``,
-            or ``config_class`` is unset, or the weights file lacks a
-            state-dict, or ``config_overrides`` names a field the config lacks.
+            ``config_class`` is unset, the weights file lacks a state-dict, an
+            override names no field, or the directory is another family's.
         RuntimeError
             If the checkpoint does not fit: the message counts each kind of mismatch
             and names the first few weights, and the class the checkpoint was saved from.

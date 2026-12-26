@@ -146,6 +146,50 @@ class TestVQVAEForward:
         )
         assert abs(float(out.loss.item()) - expected) < 1e-4
 
+    def test_each_term_matches_a_hand_computation(self) -> None:
+        # Reconstruction: summed over a sample's pixels.  Codebook and
+        # commitment (section 3.2): squared norm over D, averaged over the
+        # N latents and the batch.
+        lucid.manual_seed(0)
+        cfg = _tiny_cfg(commitment_cost=0.5)
+        model = VQVAEForImageGeneration(cfg).eval()
+        x = lucid.randn((2, 3, 16, 16))
+        out = model(x)
+
+        z_e = model.vqvae.encode(x).permute(0, 2, 3, 1).reshape(-1, cfg.embedding_dim)
+        code = model.vqvae.quantizer.weight
+        latents = z_e.tolist()
+        chosen = [code.tolist()[i] for i in out.indices.reshape(-1).tolist()]
+        norms = [
+            sum((a - b) ** 2 for a, b in zip(z, e, strict=True))
+            for z, e in zip(latents, chosen, strict=True)
+        ]
+        latent_term = sum(norms) / len(norms)
+        recon = ((out.sample - x) ** 2).sum().item() / 2
+
+        assert out.loss is not None
+        assert out.recon_loss is not None
+        assert out.codebook_loss is not None
+        assert out.commitment_loss is not None
+        assert float(out.recon_loss.item()) == pytest.approx(recon, rel=1e-5)
+        assert float(out.codebook_loss.item()) == pytest.approx(latent_term, rel=1e-5)
+        assert float(out.commitment_loss.item()) == pytest.approx(latent_term, rel=1e-5)
+        assert float(out.loss.item()) == pytest.approx(recon + 1.5 * latent_term, rel=1e-5)
+
+    def test_latent_terms_do_not_grow_with_the_latent_grid(self) -> None:
+        # The same field tiled twice has twice the latents and the same
+        # mean over them.
+        lucid.manual_seed(0)
+        model = VQVAEModel(_tiny_cfg()).eval()
+        z_e = model.encode(lucid.randn((1, 3, 16, 16)))
+        one = model.quantize(z_e)
+        two = model.quantize(lucid.cat([z_e, z_e], dim=3))
+
+        for name in ("codebook_loss", "commitment_loss"):
+            assert float(getattr(two, name).item()) == pytest.approx(
+                float(getattr(one, name).item()), rel=1e-6
+            )
+
     def test_non_square_and_deeper_stacks(self) -> None:
         cfg = _tiny_cfg(sample_size=(16, 32), num_downsample_layers=3)
         out = VQVAEModel(cfg).eval()(lucid.randn((1, 3, 16, 32)))
