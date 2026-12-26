@@ -146,11 +146,13 @@ struct LUCID_API CacheKeyHash {
     std::size_t operator()(const CacheKey& key) const noexcept;
 };
 
-// The environment settings, read now, that change what a compile emits: every
+// The settings, read now, that change what a compile emits: every
 // one that is resolved at each compile rather than once per process.
 //   [0] ``rank_canon_min_lead()``    (``LUCID_COMPILE_RANK_CANON_MIN_LEAD``)
 //   [1] ``use_manual_vjp()``         (``LUCID_MANUAL_VJP``)
 //   [2] ``use_manual_vjp_require()`` (``LUCID_MANUAL_VJP_REQUIRE``)
+//   [3] ``Determinism::is_enabled()`` (``use_deterministic_algorithms``), which
+//       picks the compile descriptor's optimization level
 // Logging switches (``LUCID_COMPILE_VERBOSE``, ``LUCID_MANUAL_VJP_DEBUG``) are not
 // here, nor are the settings latched at first read (``LUCID_COMPILE_ASYNC``,
 // ``LUCID_COMPILE_ALIAS_INPLACE``, ``LUCID_COMPILE_FUSED_SDPA``): those cannot

@@ -21,6 +21,7 @@
 
 #include <unistd.h>
 
+#include "../core/Determinism.h"
 #include "../core/Dtype.h"
 #include "../core/Shape.h"
 #include "OpEmitters/OpEmitter.h"
@@ -325,7 +326,8 @@ std::size_t CacheKeyHash::operator()(const CacheKey& key) const noexcept {
 }
 
 std::vector<std::int64_t> compile_policy() {
-    return {rank_canon_min_lead(), use_manual_vjp() ? 1 : 0, use_manual_vjp_require() ? 1 : 0};
+    return {rank_canon_min_lead(), use_manual_vjp() ? 1 : 0, use_manual_vjp_require() ? 1 : 0,
+            ::lucid::Determinism::is_enabled() ? 1 : 0};
 }
 
 CacheKey make_cache_key(const TraceGraph& graph,

@@ -876,6 +876,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - export an integer ~x as -1 - x (LCD-1254)
 
+- key executables on the determinism flag
+
 ### Added
 
 - `lucid-audit --rules` runs the audit of the rule registry (LCD-841).

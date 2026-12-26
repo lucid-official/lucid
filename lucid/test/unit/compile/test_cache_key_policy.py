@@ -70,16 +70,46 @@ def _run(x: lucid.Tensor) -> lucid.Tensor:
 
 
 def test_the_policy_reads_each_setting_at_every_call() -> None:
-    assert _C_engine.compile.compile_policy() == (64, 1, 0)
+    assert _C_engine.compile.compile_policy() == (64, 1, 0, 0)
     with mock.patch.dict(os.environ, {_LEAD: "0"}):
-        assert _C_engine.compile.compile_policy() == (0, 1, 0)
+        assert _C_engine.compile.compile_policy() == (0, 1, 0, 0)
     with mock.patch.dict(os.environ, {_LEAD: "-1"}):
-        assert _C_engine.compile.compile_policy() == (-1, 1, 0)
+        assert _C_engine.compile.compile_policy() == (-1, 1, 0, 0)
     with mock.patch.dict(os.environ, {_VJP: "0"}):
-        assert _C_engine.compile.compile_policy() == (64, 0, 0)
+        assert _C_engine.compile.compile_policy() == (64, 0, 0, 0)
     with mock.patch.dict(os.environ, {_VJP_REQUIRE: "1"}):
-        assert _C_engine.compile.compile_policy() == (64, 1, 1)
-    assert _C_engine.compile.compile_policy() == (64, 1, 0)
+        assert _C_engine.compile.compile_policy() == (64, 1, 1, 0)
+    assert _C_engine.compile.compile_policy() == (64, 1, 0, 0)
+
+
+@pytest.fixture
+def _deterministic_off() -> Iterator[None]:
+    was = lucid.are_deterministic_algorithms_enabled()
+    lucid.use_deterministic_algorithms(False)
+    yield
+    lucid.use_deterministic_algorithms(was)
+
+
+@needs_metal
+def test_turning_determinism_on_compiles_again(_deterministic_off: None) -> None:
+    """The flag picks the optimization level, so an executable built before it was set
+    must not serve a call made after (session cache and per-module cache alike)."""
+    x = _input()
+    compiled = lucid.compile(_fn)
+    with lucid.no_grad():
+        compiled(x)
+    assert _C_engine.compile.session_cache_size() == 1
+    lucid.use_deterministic_algorithms(True)
+    assert _C_engine.compile.compile_policy()[3] == 1
+    with lucid.no_grad():
+        compiled(x)
+    assert _C_engine.compile.session_cache_size() == 2
+    _run(x)
+    assert _C_engine.compile.session_cache_size() == 2
+    lucid.use_deterministic_algorithms(False)
+    with lucid.no_grad():
+        compiled(x)
+    assert _C_engine.compile.session_cache_size() == 2
 
 
 # ── Python's per-module cache ─────────────────────────────────────────────────────────

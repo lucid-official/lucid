@@ -391,8 +391,8 @@ void bind_rank_canon(py::module_& m) {
                 out[i] = py::int_(policy[i]);
             return out;
         },
-        "The environment settings read at each compile that change what it emits "
-        "(rank-canonical lead gate, manual-VJP switches), as a tuple of ints. "
+        "The settings read at each compile that change what it emits (rank-canonical "
+        "lead gate, manual-VJP switches, determinism flag), as a tuple of ints. "
         "Part of the executable cache key; Python's per-module cache keys on it too.");
 }
 
