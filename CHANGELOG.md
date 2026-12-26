@@ -17,6 +17,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `lucid.coreml.export` refuses `linear`, `matmul`, `conv`, `bilinear`, `tensordot` and `prod` over integers with `UnsupportedOp`. Core ML computes them in float32, so results past 2**24 were rounded and results past int32 saturated. Cast to a float first to export (LCD-1244).
+
+- `sum` and `trace` over integers are exact in a Core ML export (LCD-1244).
+
+- `CoreMLModel.predict` raises `ValueError` for an int64 input outside int32. It used to wrap (LCD-1244).
+
+- a saved `yolo_v3_tiny` loads through `AutoModelForObjectDetection` (LCD-1246).
+
 - `F.linear` takes every bias shape the reference takes, such as `()` and `(1,)`, for matrix and vector weights. A vector weight no longer accepts a bias with a single axis longer than 1 (LCD-1242).
 
 - `F.bilinear` refuses a bias whose first dimension is not `out_features`. On CPU it used to read past the end of a shorter one (LCD-1242).
@@ -799,12 +807,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Score SDE `generate(steps=0)` ran the default number of steps. A `steps` below 1 now raises `ValueError`, as DiT, MeanFlow and TVM do. (LCD-1219)
 
 - Per-class suppression of detections keeps classes apart when a box has negative coordinates; before, such a box could remove one of another class. (LCD-1219)
-
-- refuse integers Core ML computes in float (LCD-1244)
-
-- sum integers and bools exactly with a running sum (LCD-1244)
-
-- load a saved yolo_v3_tiny through its Auto class (LCD-1246)
 
 ### Added
 
