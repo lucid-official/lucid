@@ -117,15 +117,15 @@ def test_an_all_infinite_slice_reduces_to_infinity(
 
 
 class _Triangle(nn.Module):
-    """Both triangles of a bool and of an integer matrix."""
+    """Both triangles of a bool, an integer and a float matrix."""
 
     def forward(self, x: lucid.Tensor) -> tuple[lucid.Tensor, ...]:
         flags, whole = x > 0.0, x.to(lucid.int32)
         kept = lucid.tril(flags, -1).to(lucid.int32), lucid.triu(flags).to(lucid.int32)
-        return (*kept, lucid.tril(whole), lucid.triu(whole, 1))
+        return (*kept, lucid.tril(whole), lucid.triu(whole, 1), lucid.tril(x), lucid.triu(x, 1))
 
 
-def test_a_triangle_of_a_bool_or_integer_matrix_exports(tmp_path: Path) -> None:
+def test_a_triangle_of_any_dtype_exports(tmp_path: Path) -> None:
     x = lucid.tensor([[1.0, -2.0, 3.0], [4.0, 5.0, -6.0], [-7.0, 8.0, 9.0]])
     model = _Triangle().eval()
     path = str(tmp_path / "m.mlpackage")
