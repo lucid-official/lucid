@@ -21,6 +21,11 @@ magnitude and a direction: the adapted weight is
 unit and treated as a constant for the gradient (section 4.3 of the paper),
 with a trainable magnitude vector :math:`m` per adapter, initialised to
 :math:`\lVert W + s\,BA\rVert_c`.
+
+A zero row has no direction, and its magnitude starts at zero.  A unit whose
+magnitude or whose norm is zero is therefore left un-normalised (gain 1): it
+is a plain LoRA row, zero until :math:`B` moves, and its magnitude receives no
+gradient.  (The reference divides without a guard and returns NaN there.)
 """
 
 from abc import ABC, abstractmethod
@@ -31,6 +36,7 @@ import lucid.linalg as linalg
 import lucid.nn as nn
 from lucid._tensor.tensor import Tensor
 from lucid.nn.parameter import Parameter
+from lucid.peft.tuners._ratio import _over_norm
 from lucid.peft.tuners.lora._subconfigs import ArrowConfig
 
 if TYPE_CHECKING:
@@ -170,7 +176,7 @@ class _Dora(_Variant, variant="dora"):
     weight is :math:`W + (g - 1)\,W + g\,sBA = g\,(W + sBA)` — the
     forward pass written as one weight, which is also what the reference
     merges for a single adapter.  The norm is read in the adapter's dtype
-    and carries no gradient.
+    and carries no gradient.  Where the magnitude or the norm is zero, :math:`g = 1`.
     """
 
     __slots__ = ()
@@ -194,6 +200,13 @@ class _Dora(_Variant, variant="dora"):
             total = (weight if weight.dtype == delta.dtype else weight.to(delta.dtype)) + delta
             return linalg.norm(total.reshape(total.shape[0], -1), dim=1)
 
+    @staticmethod
+    def gain(magnitude: Tensor, norm: Tensor) -> Tensor:
+        r""":math:`m / \lVert\cdot\rVert` per output unit, and 1 where either of them is zero."""
+        ratio = _over_norm(magnitude, norm)
+        plain = (norm == 0) | (magnitude == 0)
+        return lucid.where(plain, lucid.ones_like(ratio), ratio)
+
     @override
     def attach(
         self, layer: _Residual, adapter: str, arrow_config: ArrowConfig | None = None
@@ -216,7 +229,7 @@ class _Dora(_Variant, variant="dora"):
         # Dropout on the update's input also reaches the base term, as in the reference.
         seen = layer.base_layer(dropped, **extras) if layer._applies_dropout(adapter) else result
         gain = layer._output_vector(
-            self._magnitude(layer, adapter).weight / self.weight_norm(layer, adapter)
+            self.gain(self._magnitude(layer, adapter).weight, self.weight_norm(layer, adapter))
         )
         return (gain - 1) * layer._without_bias(seen) + gain * layer._lowrank(
             adapter, dropped, extras
@@ -229,7 +242,7 @@ class _Dora(_Variant, variant="dora"):
         original = layer._original_rows(rows)
         with lucid.no_grad():
             norm = self.weight_norm(layer, adapter, original)
-            gain = self._magnitude(layer, adapter).weight.detach() / norm
+            gain = self.gain(self._magnitude(layer, adapter).weight.detach(), norm)
         column = _rows_view(gain, original)
         return (column - 1) * original + column * delta, gain
 

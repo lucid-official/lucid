@@ -27,6 +27,7 @@ from lucid.peft._config import _TargetedConfig
 from lucid.peft.tuners._layer import _parameter_at
 from lucid.peft.tuners._cayley import _block_diagonal, _Cayley, _IdentityDropout
 from lucid.peft.tuners._orthogonal import _OrthogonalLayer
+from lucid.peft.tuners._ratio import _over_norm
 from lucid.peft.tuners._support import _adapter_dtype, _config_as, _SpecField
 from lucid.peft.tuners.oft._config import OFTConfig
 
@@ -169,7 +170,7 @@ class OFTLayer(_OrthogonalLayer, family=True):
             skew = _Cayley.skew(rotation, spec.oft_block_size)
             radius = spec.eps / math.sqrt(skew.shape[0])
             norm = (skew * skew).sum(dim=(1, 2), keepdim=True).sqrt()
-            pulled = skew * (radius / norm.clamp(min=radius))
+            pulled = skew * _over_norm(radius, norm.clamp(min=radius))
             rotation.copy_(_Cayley.upper(pulled, spec.oft_block_size))
 
     def _blocks(self, adapter: str, *, stochastic: bool = False) -> Tensor:

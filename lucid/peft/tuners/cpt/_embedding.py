@@ -9,6 +9,7 @@ import lucid.nn.functional as F
 from lucid._tensor.tensor import Tensor
 from lucid.nn.parameter import Parameter
 from lucid.peft._config import PromptLearningConfig
+from lucid.peft.tuners._ratio import _over_norm
 from lucid.peft.tuners._support import _with_loss
 from lucid.peft.tuners._prompt._encoder import _Injection, _PromptEncoder
 from lucid.peft.tuners.cpt._config import CPTConfig
@@ -196,7 +197,7 @@ class CPTEmbedding(_PromptEncoder):
             weight = delta.weight
             radius = self.epsilon.reshape(-1, 1)
             norm = (weight * weight).sum(dim=1, keepdim=True).sqrt()
-            return weight * (radius / lucid.maximum(norm, radius))
+            return weight * _over_norm(radius, lucid.maximum(norm, radius))
 
     @staticmethod
     def calculate_loss(
