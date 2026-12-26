@@ -16,6 +16,7 @@ The convention (see CONTRIBUTING.md (Commit style)):
 * ``!``       — optional breaking-change marker (``type(scope)!: ...``).
 * ``subject`` — non-empty, no trailing period.  Header ≤ 72 chars recommended,
                 ≤ 100 enforced.
+* ``ABI:``    — a line that starts so must be a trailer (``--file`` only).
 
 Usage
 -----
@@ -53,6 +54,9 @@ _HEADER_RE = re.compile(
 
 # git-generated / system subjects that the convention does not govern.
 _SKIP_RE = re.compile(r'^(Merge |merge |fixup! |squash! |Revert ")')
+
+# The line tools/check_abi_bump.py reads.
+_ABI_RE = re.compile(r"^ABI:\s*\S")
 
 RECOMMENDED_LEN = 72
 MAX_LEN = 100
@@ -99,6 +103,30 @@ def validate_subject(subject: str) -> tuple[list[str], list[str]]:
     return errors, warnings
 
 
+def validate_abi_trailer(message: str) -> list[str]:
+    """Errors for an ``ABI:`` line that git does not read as a trailer.
+
+    The push check (tools/check_abi_bump.py) takes the reason from the trailer,
+    so one stray blank line after it hides the reason until the push.
+    """
+    lines = [line for line in message.splitlines() if _ABI_RE.match(line)]
+    if not lines:
+        return []
+    parsed = subprocess.run(
+        ["git", "interpret-trailers", "--parse", "--no-divider"],
+        input=message,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+    if any(_ABI_RE.match(line) for line in parsed.splitlines()):
+        return []
+    return [
+        f"{lines[-1]!r} is not a trailer: put it in the last paragraph, "
+        "with no blank line between it and the other trailers"
+    ]
+
+
 def _first_subject_from_file(path: str) -> str:
     """First non-blank, non-comment line of a commit message file."""
     with open(path, encoding="utf-8") as fh:
@@ -140,8 +168,14 @@ def main(argv: list[str] | None = None) -> int:
     group.add_argument("--range", dest="rev_range", help="git revision range (CI)")
     args = parser.parse_args(argv)
 
+    failed = 0
     if args.file is not None:
         subjects = [_first_subject_from_file(args.file)]
+        with open(args.file, encoding="utf-8") as fh:
+            misplaced = validate_abi_trailer(fh.read())
+        if misplaced:
+            _report(subjects[0], misplaced, [])
+            failed = 1
     elif args.rev_range is not None:
         try:
             subjects = _subjects_from_range(args.rev_range)
@@ -160,7 +194,6 @@ def main(argv: list[str] | None = None) -> int:
         )
         subjects = [out.stdout.strip()]
 
-    failed = 0
     for subject in subjects:
         errors, warnings = validate_subject(subject)
         if errors or warnings:
