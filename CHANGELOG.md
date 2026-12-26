@@ -17,6 +17,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- FCN, U-Net and Attention U-Net with `num_classes=1` train on binary masks. The loss was always zero (LCD-1241).
+
 - YOLOv4 training assigns each object to its best of all nine priors and to every other prior of shape IoU above 0.213, weighs the box term by 0.07, and uses darknet's box gradients clipped at 5. The loss no longer turns into `nan` with float16 heads at large logits, or into `inf` on a large float16 batch (LCD-1235).
 
 - `interpolate` (linear, bilinear, trilinear, bicubic) computes sample weights from exact positions, rounded once, on CPU, Metal and in compiled code. On long axes this is closer to the exact value than the reference, so the last digits can differ from it (LCD-1177).
@@ -794,13 +796,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Per-class suppression of detections keeps classes apart when a box has negative coordinates; before, such a box could remove one of another class. (LCD-1219)
 
-- weigh the YOLOv2/v3 losses as darknet's cfgs do
-
-- train one-channel segmentation heads as binary masks
-
-- review fixes for the YOLO and one-channel losses
-
 ### Added
+
+- `F.conv1d`, `F.conv2d` and `F.conv3d` take int8, int16, int32 and int64 operands on CPU and Metal, wrapping at the operand width. int8, int16 and int32 raise `NotImplementedError` for a dilation above 1. Compiled graphs run integer convolutions eagerly (LCD-1059).
 
 - `F.linear` and `F.bilinear` take int8, int16, int32 and int64 operands on CPU and Metal, wrapping at the operand width. Compiled code runs them eagerly (LCD-1059).
 
@@ -965,8 +963,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `nextafter` works on float16 and bfloat16, on CPU and Metal, bit for bit with the reference (LCD-1104).
 
-- integer F.conv1d, F.conv2d and F.conv3d (LCD-1059)
-
 ### Performance
 
 - `kl_divergence` of Beta, Dirichlet (up to 64 components) and Gamma on Metal, in float32, runs one native kernel per call that evaluates only each element's own form; forward + backward of 1e5 elements is 0.4-0.8x the time of the closed form used before the accuracy fixes (it was 2.2-3.9x). `lucid.compile`, `create_graph` backwards and more than 64 components keep the plain-op form (LCD-1050).
@@ -1049,8 +1045,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `lucid.erfc` runs as one native kernel per device, for the value and the first gradient, where it ran about 35 engine operations. It is within 5.5 units in the last place in float32 and 3.6 in float64, a little tighter than before, so the last bits of a result can change. Compiled traces and second derivatives use the plain form as before. (LCD-1209)
 
-- keep the conv bias in a local while adding it (LCD-1059)
-
 ### Tooling
 
 - The commit gate checks nine more rules: H2, H8, H9, S7, S8, S9, strict `xfail` pins, out-of-scope names, and the docs site's wording. H6 also sees the other GPU vendor's name inside an identifier. Sites that predate a check are dated exemptions, and one that no longer matches anything fails. H2 has none left: every engine import is bound as `_C_{name}` (LCD-841).
@@ -1065,6 +1059,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The zoo's accept-side config guard (`test_the_zoo_matrix_shrunken_config_is_not_refused`) replays the compile-matrix shrink over every registered default in every domain, not only vision (LCD-1113).
 
 ### Changed
+
+- **Behaviour change:** the YOLOv2 training loss follows `yolov2.cfg`: every term is summed and divided by the batch size only, object confidence weighs 5, classes use softmax cross-entropy, and the last of several objects on one predictor is its target. `YOLOV2Config.lambda_coord` and `lambda_noobj` default to 1.0. Loss values are far larger than before, so retune the learning rate (LCD-1240).
+
+- **Behaviour change:** the YOLOv3 box loss is half the squared error with darknet's gradient on the box centre, and `lambda_coord` and `lambda_noobj` now apply, with a default of 1.0. A saved YOLOv2 or YOLOv3 config that holds the old 5.0 and 0.5 keeps them and warns when it loads (LCD-1240).
 
 - **Behaviour change:** the YOLOv3 and YOLOv4 training losses are summed over objects and anchors and divided by the batch size only, as darknet does. Loss values and gradients are larger than before, so a learning rate tuned on an earlier release needs another look (LCD-1235).
 
