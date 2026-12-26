@@ -1,0 +1,127 @@
+"""A hidden key of an exported attention has weight exactly 0 (LCD-1268).
+
+The emitter hid the future of ``is_causal=True`` with ``-1e4``, so a package attended to it
+when the visible scores were lower than that.  A causal mask with a cache offset or an
+``attn_mask`` arrives as a traced ``-inf`` mask; a query with no visible key answers zeros,
+as eager does.
+"""
+
+from collections.abc import Callable
+from pathlib import Path
+
+import pytest
+
+import lucid
+import lucid.coreml as cml
+import lucid.nn as nn
+import lucid.nn.functional as F
+from lucid._C import engine as _C_engine
+
+pytestmark = pytest.mark.skipif(
+    not hasattr(_C_engine, "coreml"), reason="the engine was built without the Core ML writer"
+)
+
+
+class _Attend(nn.Module):
+    """Queries of ``x`` against keys whose first row scores far below the others."""
+
+    def __init__(self, keys: int, **kwargs: object) -> None:
+        super().__init__()
+        self.kwargs = kwargs
+        signs = [[-1.0, -1.0]] + [[1.0, 1.0]] * (keys - 1)
+        self.register_buffer("signs", lucid.tensor(signs))
+        self.register_buffer("v", lucid.arange(keys * 2).float().reshape(1, 1, keys, 2))
+
+    def forward(self, x: lucid.Tensor) -> lucid.Tensor:
+        k = self.signs * x[..., :1, :1]
+        return F.scaled_dot_product_attention(x, k, self.v, **self.kwargs)
+
+
+def _causal() -> nn.Module:
+    return _Attend(4, is_causal=True)
+
+
+def _cache_offset() -> nn.Module:
+    """Four queries after two cached keys: not square, so the mask is traced."""
+    return _Attend(6, is_causal=True)
+
+
+def _bool_mask_with_a_dead_row() -> nn.Module:
+    keep = lucid.tril(lucid.ones(4, 4, dtype=lucid.bool_), -1)
+    return _Attend(4, attn_mask=keep)
+
+
+def _float_mask_and_causal() -> nn.Module:
+    bias = lucid.zeros(4, 4)
+    bias = lucid.masked_fill(bias, lucid.eye(4) > 0.5, float("-inf"))
+    return _Attend(4, attn_mask=bias, is_causal=True)
+
+
+_CASES: dict[str, Callable[[], nn.Module]] = {
+    "causal": _causal,
+    "cache-offset": _cache_offset,
+    "dead-row": _bool_mask_with_a_dead_row,
+    "float-mask-causal": _float_mask_and_causal,
+}
+
+
+@pytest.mark.parametrize("units", [cml.ComputeUnits.CPU_ONLY, cml.ComputeUnits.ALL], ids=str)
+@pytest.mark.parametrize("precision", [cml.Precision.FLOAT16, cml.Precision.FLOAT32], ids=str)
+@pytest.mark.parametrize("scale", [1.0, 100.0, 150.0])
+@pytest.mark.parametrize("name", list(_CASES))
+def test_a_hidden_key_is_never_attended(
+    name: str, scale: float, precision: cml.Precision, units: cml.ComputeUnits, tmp_path: Path
+) -> None:
+    model = _CASES[name]().eval()
+    x = lucid.ones(1, 1, 4, 2) * scale
+    want = model(x)
+    path = str(tmp_path / "m.mlpackage")
+    with cml.export(model, x, path, precision=precision, compute_units=units) as package:
+        answer = package.predict(x)
+    assert isinstance(answer, lucid.Tensor)
+    assert bool(lucid.isfinite(answer).all().item()), answer.tolist()
+    assert answer.reshape(-1).tolist() == pytest.approx(want.reshape(-1).tolist(), abs=2e-2)
+
+
+class _Extrema(nn.Module):
+    """Rows that are all one infinity, mixed rows and a finite row."""
+
+    def forward(self, x: lucid.Tensor) -> tuple[lucid.Tensor, lucid.Tensor]:
+        return x.amax(dim=-1), x.amin(dim=-1)
+
+
+@pytest.mark.parametrize("precision", [cml.Precision.FLOAT16, cml.Precision.FLOAT32], ids=str)
+def test_an_all_infinite_slice_reduces_to_infinity(
+    precision: cml.Precision, tmp_path: Path
+) -> None:
+    low, high = float("-inf"), float("inf")
+    x = lucid.tensor([[low, low], [high, high], [low, 2.0], [high, 2.0], [1.0, 2.0]])
+    model = _Extrema().eval()
+    path = str(tmp_path / "m.mlpackage")
+    with cml.export(
+        model, x, path, precision=precision, compute_units=cml.ComputeUnits.CPU_ONLY
+    ) as package:
+        answer = package.predict(x)
+    assert isinstance(answer, dict)
+    for got, want in zip(answer.values(), model(x), strict=True):
+        assert got.tolist() == want.tolist()
+
+
+class _Triangle(nn.Module):
+    """Both triangles of a bool and of an integer matrix."""
+
+    def forward(self, x: lucid.Tensor) -> tuple[lucid.Tensor, ...]:
+        flags, whole = x > 0.0, x.to(lucid.int32)
+        kept = lucid.tril(flags, -1).to(lucid.int32), lucid.triu(flags).to(lucid.int32)
+        return (*kept, lucid.tril(whole), lucid.triu(whole, 1))
+
+
+def test_a_triangle_of_a_bool_or_integer_matrix_exports(tmp_path: Path) -> None:
+    x = lucid.tensor([[1.0, -2.0, 3.0], [4.0, 5.0, -6.0], [-7.0, 8.0, 9.0]])
+    model = _Triangle().eval()
+    path = str(tmp_path / "m.mlpackage")
+    with cml.export(model, x, path, compute_units=cml.ComputeUnits.CPU_ONLY) as package:
+        answer = package.predict(x)
+    assert isinstance(answer, dict)
+    for got, want in zip(answer.values(), model(x), strict=True):
+        assert got.tolist() == want.tolist()

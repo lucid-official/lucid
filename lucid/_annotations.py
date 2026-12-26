@@ -372,6 +372,11 @@ NAMES: dict[str, tuple[tuple[str, str, str | None], ...]] = {
         ("Module", "lucid.nn.module", "Module"),
         ("Tensor", "lucid._tensor.tensor", "Tensor"),
     ),
+    "lucid.coreml._bounds": (
+        ("Builder", "lucid.coreml._build", "Builder"),
+        ("EmitResult", "lucid.coreml._emit", "EmitResult"),
+        ("TracedOp", "lucid.coreml._emit", "TracedOp"),
+    ),
     "lucid.coreml._build": (
         ("Module", "lucid.nn.module", "Module"),
         ("Tensor", "lucid._tensor.tensor", "Tensor"),

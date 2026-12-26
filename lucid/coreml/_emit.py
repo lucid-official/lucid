@@ -25,6 +25,7 @@ import math
 from typing import TYPE_CHECKING, Callable, NamedTuple, Protocol, Sequence
 
 from lucid.coreml import _flex, _sized, _spec
+from lucid.coreml._bounds import extremum, triangle
 from lucid.coreml._convert import (
     emit_cast,
     emit_opmath_binary,
@@ -775,15 +776,16 @@ def _sdpa(b: Builder, op: TracedOp, ins: list[str]) -> EmitResult:
         scaled = b.emit("add", [("x", scaled), ("y", ins[3])], scores_shape)
     if attrs.get("is_causal"):
         # A causal mask is a constant here: the trace fixed the sequence
-        # length, so the forbidden positions are known.  ``-1e4`` rather
-        # than ``-inf`` because the softmax may run in float16, where
-        # ``inf - inf`` is a NaN rather than a zero weight.
+        # length.  ``-inf``, not a large finite score, which visible scores
+        # below it would lose to.  The trace records ``is_causal`` only for a
+        # square, unmasked call, so every row keeps a key and the softmax sees
+        # no all ``-inf`` row; any other causal mask arrives as ``ins[3]``.
         import lucid
 
         rows, cols = _flex.Dims(scores_shape, op.name)[-2:]
         offset = cols - rows
         mask = lucid.tensor(
-            [[0.0 if j <= i + offset else -1.0e4 for j in range(cols)] for i in range(rows)]
+            [[0.0 if j <= i + offset else -math.inf for j in range(cols)] for i in range(rows)]
         )
         scaled = b.emit("add", [("x", scaled), ("y", b.const_from_tensor(mask))], scores_shape)
     weights = b.emit("softmax", [("x", scaled), ("axis", b.const_int(-1))], scores_shape)
@@ -953,12 +955,12 @@ def _astype(b: Builder, op: TracedOp, ins: list[str]) -> EmitResult:
 
 @_emitter("max")
 def _max(b: Builder, op: TracedOp, ins: list[str]) -> EmitResult:
-    return _reduce(b, op, ins, "reduce_max")
+    return extremum(b, op, ins[0], _reduce(b, op, ins, "reduce_max"), -math.inf)
 
 
 @_emitter("min")
 def _min(b: Builder, op: TracedOp, ins: list[str]) -> EmitResult:
-    return _reduce(b, op, ins, "reduce_min")
+    return extremum(b, op, ins[0], _reduce(b, op, ins, "reduce_min"), math.inf)
 
 
 def _reduce(b: Builder, op: TracedOp, ins: list[str], mil_type: str) -> EmitResult:
@@ -1597,42 +1599,14 @@ def _pad(b: Builder, op: TracedOp, ins: list[str]) -> EmitResult:
     return padded(b, ins[0], pads, fill, b.result_mil_dtype(op) == _MIL_BOOL)
 
 
-def _triangle(b: Builder, op: TracedOp, ins: list[str], lower: bool) -> EmitResult:
-    """Keep one triangle of the trailing two axes, zero the other.
-
-    MIL has ``band_part``, but its bounds are "negative means unbounded",
-    so it cannot say *strictly* upper — and ``triu(x, 1)`` is how a
-    causal mask is built, which makes the unexpressible case the common
-    one. The mask depends only on the shape and the offset, both known
-    while tracing, so it goes out as a constant and the operation is a
-    multiply.
-    """
-    import lucid
-
-    from lucid.coreml._build import UnsupportedOp
-
-    if not b.result_is_float(op):
-        raise UnsupportedOp(
-            f"{op.name}: Core ML has no dtype-preserving triangle for a "
-            "non-float tensor — cast to float before masking"
-        )
-    shape = b.shape_of(ins[0])
-    if len(shape) < 2:
-        raise UnsupportedOp(f"{op.name}: needs at least two axes, got {len(shape)}")
-    offset = _as_int(_attr(op, "k"))
-    ones = lucid.ones(*shape[-2:])
-    mask = lucid.tril(ones, offset) if lower else lucid.triu(ones, offset)
-    return "mul", [("x", ins[0]), ("y", b.const_from_tensor(mask))]
-
-
 @_emitter("tril")
 def _tril(b: Builder, op: TracedOp, ins: list[str]) -> EmitResult:
-    return _triangle(b, op, ins, lower=True)
+    return triangle(b, op, ins[0], _as_int(_attr(op, "k")), lower=True)
 
 
 @_emitter("triu")
 def _triu(b: Builder, op: TracedOp, ins: list[str]) -> EmitResult:
-    return _triangle(b, op, ins, lower=False)
+    return triangle(b, op, ins[0], _as_int(_attr(op, "k")), lower=False)
 
 
 @_emitter("masked_fill")
