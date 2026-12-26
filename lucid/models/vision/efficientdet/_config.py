@@ -121,8 +121,11 @@ class EfficientDetConfig(ModelConfig):
         box_loss_weight:  Multiplier on the box term of the total loss (50).
         focal_prior_prob: Class-head bias prior probability (0.01).
         iou_fg_thresh:    IoU at or above which an anchor is foreground.
-        iou_bg_thresh:    IoU below which an anchor is background; the
-                          [bg, fg) band is ignored by the class loss.
+        iou_bg_thresh:    IoU below which an anchor is background.  Equal to
+                          ``iou_fg_thresh`` by default, as in the reference;
+                          set it lower to leave a [bg, fg) band out of the
+                          class loss.  Each object's best anchor is positive
+                          for it whatever these thresholds say.
 
         -- Inference --
         score_thresh:   Minimum sigmoid class score.
@@ -178,11 +181,11 @@ class EfficientDetConfig(ModelConfig):
     # Prior probability the class head's bias is initialised to, so that at
     # step 0 every anchor predicts p ~= 0.01 rather than 0.5.
     focal_prior_prob: float = 0.01
-    # Anchors below ``iou_bg_thresh`` are background, at or above
-    # ``iou_fg_thresh`` are foreground, and the band between the two is
-    # *ignored* — excluded from the classification loss entirely.
+    # Anchors at or above ``iou_fg_thresh`` are foreground and those below
+    # ``iou_bg_thresh`` background.  The reference sets both to 0.5; a lower
+    # ``iou_bg_thresh`` opens a band excluded from the classification loss.
     iou_fg_thresh: float = 0.5
-    iou_bg_thresh: float = 0.4
+    iou_bg_thresh: float = 0.5
 
     # Input resolution, the third scaled axis (paper eq. R = 512 + 128*phi).
     # Table 1: 512/640/768/896/1024/1280/1280/1536.

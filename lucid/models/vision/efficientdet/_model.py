@@ -437,6 +437,11 @@ def _init_head_priors(
         nn.init.zeros_(box_bias)
 
 
+#: Values of :func:`_match_anchors` for an anchor matched to no object.
+_BACKGROUND = -1
+_IGNORED = -2
+
+
 # ---------------------------------------------------------------------------
 # Smooth-L1 and focal loss helpers
 # ---------------------------------------------------------------------------
@@ -498,6 +503,33 @@ def _focal_loss(
     if mask is not None:
         per_slot = per_slot * mask
     return per_slot.sum()
+
+
+def _match_anchors(iou_mat: Tensor, fg_thresh: float, bg_thresh: float) -> list[int]:
+    """Match each anchor to an object row, as the reference's ``ArgMaxMatcher``.
+
+    Args:
+        iou_mat: ``(A, M)`` IoU of every anchor with every object, ``M >= 1``.
+
+    Returns:
+        One entry per anchor: the object's row, ``_BACKGROUND``, or
+        ``_IGNORED`` for an overlap in ``[bg_thresh, fg_thresh)``.
+    """
+    best_iou, best_row = iou_mat.max(dim=1)
+    matches = [
+        row if iou >= fg_thresh else (_BACKGROUND if iou < bg_thresh else _IGNORED)
+        for iou, row in zip(host_floats(best_iou), host_ints(best_row), strict=True)
+    ]
+    # ``force_match_for_each_row``: every object takes its best anchor whatever
+    # the IoU (anchor 0 when it overlaps none).  The forced row *replaces* the
+    # anchor's threshold match; of several objects forcing one anchor the
+    # lowest row keeps it.
+    forced: dict[int, int] = {}
+    for row, anchor in enumerate(host_ints(lucid.argmax(iou_mat, dim=0))):
+        forced.setdefault(anchor, row)
+    for anchor, row in forced.items():
+        matches[anchor] = row
+    return matches
 
 
 # ---------------------------------------------------------------------------
@@ -847,7 +879,9 @@ class EfficientDetForObjectDetection(ObjectDetectionModel):
 
             iou_mat = _box_iou(all_anchors, gt_boxes)  # (A, M)
 
-            # Assign each anchor: best GT, then label
+            matches = _match_anchors(iou_mat, self._cfg.iou_fg_thresh, self._cfg.iou_bg_thresh)
+            labels_list = host_ints(gt_labels)
+
             tgt_cls_data = [[0.0] * K for _ in range(A)]
             # Slot mask: 1 everywhere except the ignore band, which the
             # reference removes from the class loss with
@@ -855,54 +889,19 @@ class EfficientDetForObjectDetection(ObjectDetectionModel):
             cls_mask_data = [[1.0] * K for _ in range(A)]
             pos_idx: list[int] = []
             pos_gt: list[int] = []
-
-            # Vectorised per-anchor reductions.
-            best_v_t, best_m_t = iou_mat.max(dim=1)
-            best_v_list = host_floats(best_v_t)
-            best_m_list = host_ints(best_m_t)
-            labels_list = host_ints(gt_labels)
-
-            fg_thr = self._cfg.iou_fg_thresh
-            bg_thr = self._cfg.iou_bg_thresh
-            num_ignored = 0
-            for a in range(A):
-                best_v = best_v_list[a]
-                best_m = best_m_list[a]
-                if best_v >= fg_thr:
-                    c = labels_list[best_m] - 1  # 0-indexed
+            for a, m_i in enumerate(matches):
+                if m_i == _IGNORED:
+                    cls_mask_data[a] = [0.0] * K
+                elif m_i != _BACKGROUND:
+                    c = labels_list[m_i] - 1  # 0-indexed
                     if 0 <= c < K:
                         tgt_cls_data[a][c] = 1.0
                     pos_idx.append(a)
-                    pos_gt.append(best_m)
-                elif best_v < bg_thr:
-                    pass  # background — all zeros (already set)
-                else:
-                    # Ignore band: ambiguous supervision, so the anchor is
-                    # dropped from the class loss rather than trained as
-                    # background.
-                    cls_mask_data[a] = [0.0] * K
-                    num_ignored += 1
-
-            # Force-match: every GT row takes its best anchor regardless of IoU
-            # (``force_match_for_each_row=True``).  Anchor-major assignment
-            # alone leaves an object with no positive at all whenever its best
-            # overlap falls under the foreground threshold — common for small
-            # or oddly-shaped boxes — so it contributes only background loss.
-            best_a_per_gt = host_ints(lucid.argmax(iou_mat, dim=0))
-            for m_i in range(M):
-                a_forced = best_a_per_gt[m_i]
-                if a_forced in pos_idx:
-                    continue
-                c_f = labels_list[m_i] - 1
-                if 0 <= c_f < K:
-                    tgt_cls_data[a_forced][c_f] = 1.0
-                cls_mask_data[a_forced] = [1.0] * K
-                pos_idx.append(a_forced)
-                pos_gt.append(m_i)
+                    pos_gt.append(m_i)
 
             tgt_cls = lucid.tensor(tgt_cls_data, dtype=dt, device=dev)  # (A, K)
             cls_mask: Tensor | None = None
-            if num_ignored:
+            if _IGNORED in matches:
                 cls_mask = lucid.tensor(cls_mask_data, dtype=dt, device=dev)
             n_positive += len(pos_idx)
             cls_sums.append(
