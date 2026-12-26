@@ -136,14 +136,13 @@ template <class T>
 inline void blend_row(const T* row, T* out, const std::vector<resample::LinearTap<T>>& xs) {
     for (std::size_t w = 0; w < xs.size(); ++w) {
         const auto& t = xs[w];
-        out[w] = row[t.lo] * (T{1} - t.frac) + row[t.hi] * t.frac;
+        out[w] = row[t.lo] * t.keep + row[t.hi] * t.frac;
     }
 }
 
-// ``out = a * (1 - frac) + b * frac``, element by element.
+// ``out = a * keep + b * frac``, element by element.
 template <class T>
-inline void blend_rows(const T* a, const T* b, T frac, T* out, std::int64_t n) {
-    const T keep = T{1} - frac;
+inline void blend_rows(const T* a, const T* b, T keep, T frac, T* out, std::int64_t n) {
     for (std::int64_t i = 0; i < n; ++i)
         out[i] = a[i] * keep + b[i] * frac;
 }
@@ -163,7 +162,7 @@ void linear_forward(const T* x, T* y, const Request& r) {
                 const auto& t = plan.y[static_cast<std::size_t>(h)];
                 blend_row(src + (z * r.in.h + t.lo) * r.in.w, lo_row.data(), plan.x);
                 blend_row(src + (z * r.in.h + t.hi) * r.in.w, hi_row.data(), plan.x);
-                blend_rows(lo_row.data(), hi_row.data(), t.frac, out + h * ow, ow);
+                blend_rows(lo_row.data(), hi_row.data(), t.keep, t.frac, out + h * ow, ow);
             }
         };
         for (std::size_t p = begin; p < end; ++p) {
@@ -177,7 +176,7 @@ void linear_forward(const T* x, T* y, const Request& r) {
                 const auto& t = plan.z[static_cast<std::size_t>(d)];
                 blend_plane(src, t.lo, plane_lo.data());
                 blend_plane(src, t.hi, plane_hi.data());
-                blend_rows(plane_lo.data(), plane_hi.data(), t.frac, dst + d * r.out.h * ow,
+                blend_rows(plane_lo.data(), plane_hi.data(), t.keep, t.frac, dst + d * r.out.h * ow,
                            r.out.h * ow);
             }
         }
@@ -198,12 +197,12 @@ void linear_backward(const T* g, T* dx, const Request& r) {
             for (std::int64_t d = 0; d < r.out.d; ++d) {
                 const auto& tz = plan.z[static_cast<std::size_t>(d)];
                 const std::int64_t zs[2] = {deep ? tz.lo : 0, deep ? tz.hi : 0};
-                const T wz[2] = {deep ? T{1} - tz.frac : T{1}, deep ? tz.frac : T{0}};
+                const T wz[2] = {deep ? tz.keep : T{1}, deep ? tz.frac : T{0}};
                 const int z_taps = deep ? 2 : 1;
                 for (std::int64_t h = 0; h < r.out.h; ++h) {
                     const auto& ty = plan.y[static_cast<std::size_t>(h)];
                     const std::int64_t ys[2] = {ty.lo, ty.hi};
-                    const T wy[2] = {T{1} - ty.frac, ty.frac};
+                    const T wy[2] = {ty.keep, ty.frac};
                     const T* g_row = src + (d * r.out.h + h) * r.out.w;
                     for (int a = 0; a < z_taps; ++a)
                         for (int b = 0; b < 2; ++b) {
@@ -212,7 +211,7 @@ void linear_backward(const T* g, T* dx, const Request& r) {
                             for (std::int64_t w = 0; w < r.out.w; ++w) {
                                 const auto& tx = plan.x[static_cast<std::size_t>(w)];
                                 const T gw = g_row[w] * wzy;
-                                row[tx.lo] += gw * (T{1} - tx.frac);
+                                row[tx.lo] += gw * tx.keep;
                                 row[tx.hi] += gw * tx.frac;
                             }
                         }

@@ -123,7 +123,7 @@ void fill_resample(double* m, int in_dim, int out_dim, bool align, bool transpos
             return transposed ? m[static_cast<std::size_t>(i) * out_dim + o]
                               : m[static_cast<std::size_t>(o) * in_dim + i];
         };
-        at(t.lo) += static_cast<double>(R{1} - t.frac);
+        at(t.lo) += static_cast<double>(t.keep);
         at(t.hi) += static_cast<double>(t.frac);
     }
 }

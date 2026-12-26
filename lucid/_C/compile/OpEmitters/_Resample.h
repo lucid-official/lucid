@@ -92,7 +92,7 @@ inline MPSGraphTensor* resample_axis(MPSGraph* g,
     for (const auto& t : rs::linear_axis<float>(in, out, align_corners)) {
         lo.push_back(static_cast<std::int32_t>(t.lo));
         hi.push_back(static_cast<std::int32_t>(t.hi));
-        keep.push_back(1.0f - t.frac);
+        keep.push_back(t.keep);
         frac.push_back(t.frac);
     }
     const NSUInteger ndim = x.shape.count;

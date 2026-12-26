@@ -709,11 +709,17 @@ def _base_axis(steps: int, align_corners: bool, like: Tensor) -> Tensor:
     Tensor
         ``(steps,)`` coordinates; a single pixel sits at ``0``.
     """
+    # The rule of the 2-D grid (``lucid/_C/core/PixelCentres.h``): pixel ``i``
+    # sits at ``(2i + 1 - steps) / d``, rounded once.  Divided on the host, so
+    # every device and a compiled graph hold the same bits.  The reference
+    # scales a linspace, which is never closer and misses the correctly rounded
+    # float32 value at 1977 (align_corners) / 1849 of 4635 points (n = 2..69,
+    # 224, 997, 1000; up to 160 ulp).
     if steps <= 1:
         return _lucid.zeros(steps, dtype=like.dtype, device=like.device)
-    axis = _lucid.linspace(-1.0, 1.0, steps, dtype=like.dtype, device=like.device)
-    # Multiplied then divided, in that order: scaling by the quotient moves last bits.
-    return axis if align_corners else axis * (steps - 1) / steps
+    d = steps - 1 if align_corners else steps
+    centres = [(2 * i + 1 - steps) / d for i in range(steps)]
+    return _lucid.tensor(centres, dtype=like.dtype, device=like.device)
 
 
 def affine_grid_3d(theta: Tensor, size: list[int], align_corners: bool) -> Tensor:

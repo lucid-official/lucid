@@ -2,7 +2,9 @@
 //
 // The normalised coordinates of the pixels along one axis of a 2-D
 // ``affine_grid``: the one owner of that rule, read by both backends (forward
-// and backward) and by the compiled constant.
+// and backward) and by the compiled constant.  The volumetric grid is a
+// Python composite and states the same quotient on the host
+// (``nn/functional/_grid_sampling.py``, ``_base_axis``).
 //
 // Pixel ``i`` of ``n`` sits at ``(2i + 1 - n) / d``, with ``d = n - 1`` when the
 // corner pixels are at -1 and +1 (``align_corners``) and ``d = n`` otherwise.

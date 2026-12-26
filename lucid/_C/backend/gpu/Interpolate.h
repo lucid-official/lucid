@@ -83,7 +83,7 @@ inline LinearAxis linear_axis(std::int64_t in, std::int64_t out, bool align_corn
     for (const auto& t : taps) {
         lo.push_back(static_cast<std::int32_t>(t.lo));
         hi.push_back(static_cast<std::int32_t>(t.hi));
-        keep.push_back(1.0f - t.frac);
+        keep.push_back(t.keep);
         frac.push_back(t.frac);
     }
     return {int32_array(lo), int32_array(hi), float_array(keep), float_array(frac)};

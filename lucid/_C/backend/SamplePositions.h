@@ -8,14 +8,21 @@
 // different samples (1137 axis pairs between 1000 and 9000 long, LCD-403).
 // The Metal linear kernels also built their coordinates in the input's
 // dtype, so a bfloat16 resize read neighbours a whole sample away.  Now one
-// rule, the reference's, decides every position, and both backends ask it.
+// header decides every position, and both backends ask it.
 //
-// The reference computes a position in its accumulation type ``R`` —
-// ``double`` for a float64 tensor, ``float`` for float32, float16 and
-// bfloat16 — and floors it in ``float`` whatever ``R`` is.  So a float64
-// resize lands where float32 arithmetic says, except where the product
-// rounds across an integer in float but not in double.  The fraction a
-// linear tap blends with stays in ``R``.
+// Nearest follows the reference: it computes a position in its accumulation
+// type ``R`` (``double`` for a float64 tensor, ``float`` for float32,
+// float16 and bfloat16) and floors it in ``float`` whatever ``R`` is.  Which
+// sample is copied is a discrete choice, so it is matched.
+//
+// A linear tap does not follow it.  The reference rounds the step
+// ``in / out``, rounds again placing the centre, and subtracts the sample
+// index from that rounded position, so on a long axis its weight carries the
+// error of the whole position.  Here the position is a ratio of integers,
+// the sample index is its exact floor, and each of the two weights is rounded
+// once (LCD-1177).  Against exact arithmetic, float32, mean / max ulp of a
+// resized value: 7 -> 13 half-pixel 7x7 2.3 / 481 before, 0.49 / 2.7 now;
+// 9000 -> 9001 about 1270 / 3e5 before, 0.35 / 1.5 now.
 //
 // Only sizes reach the resize positions: a scale factor that maps
 // differently from ``in / out`` never reaches the engine kernels
@@ -83,47 +90,44 @@ std::int64_t nearest_source(std::int64_t dst, std::int64_t in, std::int64_t out)
     return std::min(index_of(std::floor(static_cast<float>(position))), in - 1);
 }
 
-// Output sample ``d`` blends ``lo`` and ``hi`` as ``(1 - frac) * x[lo] +
-// frac * x[hi]``.  ``hi`` is ``lo`` on the last sample.
+// Output sample ``d`` blends ``lo`` and ``hi`` as ``keep * x[lo] + frac *
+// x[hi]``, with ``keep = 1 - frac`` taken before rounding.  ``hi`` is ``lo``
+// on the last sample.
 template <class R>
 struct LinearTap {
     std::int64_t lo;
     std::int64_t hi;
+    R keep;
     R frac;
 };
-
-// Distance in input samples between neighbouring output samples.
-template <class R>
-R linear_scale(std::int64_t in, std::int64_t out, bool align_corners) {
-    if (align_corners)
-        return out > 1 ? static_cast<R>(in - 1) / static_cast<R>(out - 1) : R{0};
-    return static_cast<R>(in) / static_cast<R>(out);
-}
 
 // The tap of output ``dst``.  Half-pixel centres unless the corners are
 // aligned, and a centre left of the first sample is clamped onto it.  An
 // axis that keeps its length copies.
 //
-// The half-pixel centre is one fused multiply-add, rounded once, because
-// the reference's is: its compiler contracts ``scale * (dst + 0.5) - 0.5``.
-// Rounded twice, the centre of output 5382 of a 2155 -> 5387 resize moved
-// by 1e-4 of a sample in float32, and so did its blend.
+// The position is ``num / den`` in integers: ``dst * (in - 1) / (out - 1)``
+// with aligned corners, ``((2 * dst + 1) * in - out) / (2 * out)`` without.
+// A weight is divided in double and then cast, which for a quotient equals
+// one rounding to ``R``.
 template <class R>
-LinearTap<R>
-linear_tap(R scale, std::int64_t dst, std::int64_t in, std::int64_t out, bool align_corners) {
+LinearTap<R> linear_tap(std::int64_t dst, std::int64_t in, std::int64_t out, bool align_corners) {
     if (in == out)
-        return {dst, dst, R{0}};
-    R source;
-    if (align_corners) {
-        source = scale * static_cast<R>(dst);
-    } else {
-        source = std::fma(scale, static_cast<R>(dst) + R{0.5}, R{-0.5});
-        if (source < R{0})
-            source = R{0};
+        return {dst, dst, R{1}, R{0}};
+    std::int64_t num = 0;
+    std::int64_t den = 1;
+    if (!align_corners) {
+        num = std::max<std::int64_t>((2 * dst + 1) * in - out, 0);
+        den = 2 * out;
+    } else if (out > 1) {
+        num = dst * (in - 1);
+        den = out - 1;
     }
-    const std::int64_t lo = std::min(index_of(std::floor(static_cast<float>(source))), in - 1);
-    const R frac = std::clamp(source - static_cast<R>(lo), R{0}, R{1});
-    return {lo, lo < in - 1 ? lo + 1 : lo, frac};
+    const std::int64_t lo = std::min(num / den, in - 1);
+    const std::int64_t rest = std::min(num - lo * den, den);
+    const auto part = [den](std::int64_t n) {
+        return static_cast<R>(static_cast<double>(n) / static_cast<double>(den));
+    };
+    return {lo, lo < in - 1 ? lo + 1 : lo, part(den - rest), part(rest)};
 }
 
 // Every nearest source along an axis of ``in`` resampled to ``out``.
@@ -138,10 +142,9 @@ std::vector<std::int64_t> nearest_axis(std::int64_t in, std::int64_t out) {
 // Every linear tap along an axis of ``in`` resampled to ``out``.
 template <class R>
 std::vector<LinearTap<R>> linear_axis(std::int64_t in, std::int64_t out, bool align_corners) {
-    const R scale = linear_scale<R>(in, out, align_corners);
     std::vector<LinearTap<R>> taps(static_cast<std::size_t>(out));
     for (std::int64_t d = 0; d < out; ++d)
-        taps[static_cast<std::size_t>(d)] = linear_tap<R>(scale, d, in, out, align_corners);
+        taps[static_cast<std::size_t>(d)] = linear_tap<R>(d, in, out, align_corners);
     return taps;
 }
 

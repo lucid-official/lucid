@@ -10,8 +10,11 @@ resize was off by 1.13.  Both now ask one rule, the reference's
 Nearest is held to the reference's indices exactly — each output sample
 reports the index it copied.  The linear modes are held to the
 reference's values in the same dtype, and their gradients to the
-reference's, within that dtype's rounding.  Sizes go through the engine
-kernels (a size is the mapping they compute).
+reference's, within that dtype's rounding plus the error of the
+reference's own positions, which it places in several rounded steps and
+Lucid does not (LCD-1177; exactness is held in
+``unit/nn/functional/test_interpolate_coordinates.py``).  Sizes go through
+the engine kernels (a size is the mapping they compute).
 """
 
 import math
@@ -28,6 +31,25 @@ _DTYPES = ["float32", "float16", "bfloat16", "float64"]
 # Every value a resize can produce from standard-normal input, rounded the
 # way the dtype rounds: blends of a few samples, so a few ulp of ~4.
 _ATOL = {"float32": 2e-6, "float16": 4e-3, "bfloat16": 3.2e-2, "float64": 1e-12}
+
+
+def _unit_roundoff(dtype: str) -> float:
+    """The unit roundoff of the type the reference places positions in."""
+    return 2.0**-53 if dtype == "float64" else 2.0**-24
+
+
+def _position_slack(data: np.ndarray, dtype: str) -> float:
+    """How far the reference's rounded positions can move a resized value.
+
+    A position along an axis of ``n`` is off by a few ``u * n``, and the
+    value moves by that times the step between neighbouring samples.
+    """
+    moved = sum(
+        data.shape[a] * float(np.abs(np.diff(data, axis=a)).max())
+        for a in range(2, data.ndim)
+        if data.shape[a] > 1
+    )
+    return 4.0 * _unit_roundoff(dtype) * moved
 
 
 def _skip_unsupported(device: str, dtype: str) -> None:
@@ -150,12 +172,18 @@ class TestLinearValues:
         l_out = F.interpolate(lx, **kw)
         r_out = ref.nn.functional.interpolate(rx, **kw)
         atol = _ATOL[dtype]
-        np.testing.assert_allclose(_host(l_out), _host(r_out), atol=atol, rtol=0)
+        slack = _position_slack(data, dtype)
+        np.testing.assert_allclose(_host(l_out), _host(r_out), atol=atol + slack, rtol=0)
         l_out.backward(lucid.tensor(cotangent, dtype=getattr(lucid, dtype), device=device))
         r_out.backward(ref.tensor(cotangent, dtype=getattr(ref, dtype)))
         assert lx.grad is not None
         # A gradient sample sums every output that read it: a few ulp each.
-        np.testing.assert_allclose(_host(lx.grad), _host(rx.grad), atol=8 * atol, rtol=0)
+        # The same position error, in every output that read one sample.
+        readers = max(1.0, math.prod(size) / math.prod(shape[2:]))
+        moved = (
+            4.0 * _unit_roundoff(dtype) * sum(shape[2:]) * float(np.abs(cotangent).max()) * readers
+        )
+        np.testing.assert_allclose(_host(lx.grad), _host(rx.grad), atol=8 * atol + moved, rtol=0)
 
 
 # A scale factor that does not divide the axis maps by ``1 / scale``, which
@@ -213,7 +241,10 @@ class TestScaleFactorPositions:
         want = ref.nn.functional.interpolate(
             ref.tensor(data, dtype=getattr(ref, dtype)), mode=mode, **kw
         )
-        np.testing.assert_allclose(_host(got), _host(want), atol=_ATOL[dtype], rtol=0)
+        atol = _ATOL[dtype]
+        if not mode.startswith("nearest"):
+            atol += _position_slack(data, dtype)
+        np.testing.assert_allclose(_host(got), _host(want), atol=atol, rtol=0)
 
 
 # Plain nearest on a 2-D input copies an axis that keeps its length and

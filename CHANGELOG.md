@@ -778,6 +778,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Per-class suppression of detections keeps classes apart when a box has negative coordinates; before, such a box could remove one of another class. (LCD-1219)
 
+- round interpolate weights and 3-D grid centres once (LCD-1177)
+
 ### Added
 
 - `lucid.models`: the JiT family (Li and He, arXiv:2511.13720), a plain pixel-space Transformer that predicts the clean image. Nine variants (`jit_base_16/32/64`, `jit_large_16/32`, `jit_huge_16/32`, `jit_giant_16/32`), each with a `_gen` model carrying the velocity-space loss and the Heun or Euler sampler with interval guidance. `pretrained=True` loads the authors' weights for the B, L and H models at 256 and 512 pixels (MIT, hosted under `lucid-dl`); no autoencoder is needed to get images (LCD-1234).

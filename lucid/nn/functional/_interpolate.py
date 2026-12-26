@@ -9,16 +9,14 @@ it reads it with.  An axis is applied as a sum of gathers, or — while it
 is short enough for the dense ``(out, in)`` matrix to cost less — as one
 matrix product; the plan for each configuration is cached.
 
-Where an output sample lands in the input is decided in one place,
-:func:`_coordinate_scale` and :func:`_source_index`, which follow the
-reference framework's rules: with ``align_corners`` the end samples are
-pinned together; otherwise the step is ``1 / scale_factor`` whenever a
-scale factor was given (and not recomputed), and ``in / out`` only when
-the size was.  The two differ whenever ``in * scale_factor`` is not a
-whole number, and that difference is the whole of what used to be wrong.
-Positions are computed in the tensor's accumulation type — double for
-float64, float otherwise — and floored in float, as the engine kernels
-compute them (``lucid/_C/backend/SamplePositions.h``).
+Where an output sample lands in the input follows the reference
+framework's mapping: with ``align_corners`` the end samples are pinned
+together; otherwise the step is ``1 / scale_factor`` whenever a scale
+factor was given (and not recomputed), and ``in / out`` only when the size
+was.  The two differ whenever ``in * scale_factor`` is not a whole number.
+The arithmetic is the engine kernels' (``lucid/_C/backend/SamplePositions.h``):
+a linear or cubic tap is placed in exact integers and its weight rounded
+once (:func:`_source_tap`); nearest floors the reference's rounded position.
 
 The engine kernels take sizes only and step by ``in / out``.  They run
 when that is the same mapping — a size, a recomputed or whole-number
@@ -78,12 +76,9 @@ def _f32(value: float) -> float:
 
 
 # Where a sample lands follows ``lucid/_C/backend/SamplePositions.h``, the
-# rule the engine kernels use, which is the reference's: positions are
-# computed in its accumulation type — double for a float64 tensor (``wide``),
-# float for every other dtype — and floored in float whatever that type is.
-# A half-pixel centre is one fused multiply-add.  The functions below are
-# that header, line for line, extended by the scale factor the kernels
-# never see.
+# rule the engine kernels use, extended by the scale factor the kernels
+# never see.  ``wide`` is a float64 tensor: its accumulation type is double,
+# every other dtype's is float.
 
 
 def _opmath(value: float, wide: bool) -> float:
@@ -107,19 +102,6 @@ def _coordinate_scale(
     else:
         ratio = in_size / out_size
     return _opmath(ratio, wide)
-
-
-def _source_index(ratio: float, dst: int, align_corners: bool, cubic: bool, wide: bool) -> float:
-    """Input coordinate output sample ``dst`` is centred on.
-
-    Half-pixel centres unless the corners are aligned.  Linear filters
-    clamp a coordinate left of the first sample onto it; the cubic
-    filter keeps it, because its taps clamp instead.
-    """
-    if align_corners:
-        return _opmath(ratio * dst, wide)
-    source = _opmath(math.fma(ratio, dst + 0.5, -0.5), wide)
-    return source if cubic or source >= 0 else 0.0
 
 
 # The reference's plain-nearest 2-D resize has two kernels.  The one it
@@ -159,10 +141,44 @@ def _nearest_indices(
     return [min(_floor_index(_opmath(d * ratio, wide)), last) for d in range(out_size)]
 
 
-def _floor_and_fraction(source: float, in_size: int, wide: bool) -> tuple[int, float]:
-    """The sample left of ``source`` (never past the last) and the distance to it."""
-    base = min(_floor_index(source), in_size - 1)
-    return base, min(max(_opmath(source - base, wide), 0.0), 1.0)
+def _step(
+    in_size: int, out_size: int, align_corners: bool, scale: float | None, wide: bool
+) -> tuple[int, int]:
+    """:func:`_coordinate_scale` as an exact ratio of integers.
+
+    A scale factor whose reciprocal agrees with ``in / out`` in the
+    accumulation type is read as that ratio, as the engine kernel reads it.
+    """
+    if align_corners:
+        return (in_size - 1, out_size - 1) if out_size > 1 else (0, 1)
+    ratio = _coordinate_scale(in_size, out_size, False, scale, wide)
+    if ratio != _opmath(in_size / out_size, wide):
+        assert scale is not None
+        numerator, denominator = scale.as_integer_ratio()
+        return denominator, numerator
+    return in_size, out_size
+
+
+def _source_tap(
+    step: tuple[int, int], dst: int, in_size: int, align_corners: bool, cubic: bool
+) -> tuple[int, int, int]:
+    """Where output sample ``dst`` is centred, in exact integers.
+
+    Returns ``(base, rest, whole)``: the sample left of the centre (never
+    past the last) and the distance ``rest / whole`` from it, in ``[0, 1]``.
+    Half-pixel centres unless the corners are aligned.  Linear filters clamp
+    a centre left of the first sample onto it; the cubic filter keeps it,
+    because its taps clamp instead.
+    """
+    num, den = step
+    if align_corners:
+        top, whole = dst * num, den
+    else:
+        top, whole = (2 * dst + 1) * num - den, 2 * den
+        if not cubic:
+            top = max(top, 0)
+    base = min(top // whole, in_size - 1)
+    return base, min(top - base * whole, whole), whole
 
 
 def _linear_taps(
@@ -170,30 +186,28 @@ def _linear_taps(
 ) -> _Taps:
     if out_size == in_size:
         return [(list(range(out_size)), None)]
-    ratio = _coordinate_scale(in_size, out_size, align_corners, scale, wide)
+    step = _step(in_size, out_size, align_corners, scale, wide)
     low: list[int] = []
     high: list[int] = []
-    upper: list[float] = []
+    keep: list[float] = []
+    frac: list[float] = []
     for d in range(out_size):
-        base, frac = _floor_and_fraction(
-            _source_index(ratio, d, align_corners, False, wide), in_size, wide
-        )
+        base, rest, whole = _source_tap(step, d, in_size, align_corners, False)
         low.append(base)
         high.append(base + 1 if base < in_size - 1 else base)
-        upper.append(frac)
-    return [(low, [_opmath(1.0 - f, wide) for f in upper]), (high, upper)]
+        keep.append(_opmath((whole - rest) / whole, wide))
+        frac.append(_opmath(rest / whole, wide))
+    return [(low, keep), (high, frac)]
 
 
 def _cubic_taps(
     in_size: int, out_size: int, align_corners: bool, scale: float | None, wide: bool
 ) -> _Taps:
-    ratio = _coordinate_scale(in_size, out_size, align_corners, scale, wide)
+    step = _step(in_size, out_size, align_corners, scale, wide)
     taps: _Taps = [([], []) for _ in range(4)]
     for d in range(out_size):
-        base, frac = _floor_and_fraction(
-            _source_index(ratio, d, align_corners, True, wide), in_size, wide
-        )
-        for tap, weight in enumerate(cubic_coefficients(frac)):
+        base, rest, whole = _source_tap(step, d, in_size, align_corners, True)
+        for tap, weight in enumerate(cubic_coefficients(_opmath(rest / whole, wide))):
             indices, weights = taps[tap]
             indices.append(min(max(base + tap - 1, 0), in_size - 1))
             assert weights is not None
@@ -413,7 +427,7 @@ def _resolve(
     if size is not None:
         if recompute_scale_factor:
             raise _C_engine.InvalidArgument(
-                "interpolate: recompute_scale_factor is not meaningful with an " "explicit size"
+                "interpolate: recompute_scale_factor is not meaningful with an explicit size"
             )
         sizes = _size_per_axis(size, spatial)
     else:
