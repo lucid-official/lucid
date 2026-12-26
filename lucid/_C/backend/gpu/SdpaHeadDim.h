@@ -27,6 +27,11 @@
 // MLX's float32 kernel at that width is slow, and it fuses a native 128
 // the same way (LCD-498).  The cutoff also implies MLX's own condition of
 // more than 8 queries.
+//
+// Half operands: only the fused kernel accumulates them in float32.  The
+// unfused fallback holds the scores in half — inaccurate, and in float16
+// infinite past 65504, so the output is NaN — so a half call the fused
+// kernel does not take is computed in float32 and narrowed (LCD-1257).
 #pragma once
 
 #include <algorithm>
@@ -34,10 +39,15 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include <mlx/array.h>
 #include <mlx/fast.h>
 #include <mlx/ops.h>
+
+#include "HalfAccumulation.h"
+#include "SdpaCompute.h"
 
 namespace lucid::gpu {
 
@@ -49,6 +59,12 @@ inline int sdpa_fused_width(int dq, int dv) {
         if (w >= need)
             return w;
     return 0;
+}
+
+// Whether MLX takes its fused kernel for operands of these widths and this
+// many queries (72 and 80 are fused only for more than 8).
+inline bool sdpa_runs_fused(int dq, int dv, std::int64_t lq) {
+    return dq == dv && sdpa_fused_width(dq, dv) == dq && (lq > 8 || (dq != 72 && dq != 80));
 }
 
 inline ::mlx::core::array sdpa_fused(const ::mlx::core::array& q,
@@ -64,6 +80,19 @@ inline ::mlx::core::array sdpa_fused(const ::mlx::core::array& q,
     const int width = sdpa_fused_width(q.shape(-1), dv);
     const bool pad =
         width != 0 && (q.shape(-1) != width || dv != width) && lq * lk >= 4 * (lq + lk) * width;
+    const int run_dq = pad ? width : q.shape(-1);
+    const int run_dv = pad ? width : dv;
+    if (backend::is_half(q.dtype()) && !sdpa_runs_fused(run_dq, run_dv, lq)) {
+        std::vector<mx::array> ins{q, k, v};
+        if (mask)
+            ins.push_back(*mask);
+        return backend::compute_widened(
+            std::move(ins), q.dtype(),
+            [&](const std::vector<mx::array>& in) -> std::vector<mx::array> {
+                return {sdpa_fused(in[0], in[1], in[2], scale, mask_mode,
+                                   in.size() > 3 ? std::optional<mx::array>{in[3]} : std::nullopt)};
+            })[0];
+    }
     if (!pad)
         return mx::fast::scaled_dot_product_attention(q, k, v, scale, mask_mode, mask);
 

@@ -258,36 +258,17 @@ std::vector<Storage> GpuBackend::sdpa_forward(const Storage& q,
     // ── Weights-materializing path (``scaled_dot_product_attention_with_weights``):
     // the fused kernel exposes no dense W, so build W = softmax(s·QKᵀ + M) by
     // hand.  Inherently O(T²); used only when the caller asks for the weights.
-    const auto mlx_dt = gpu::to_mlx_dtype(dt);
-    auto scale_arr = ::mlx::core::astype(::mlx::core::array(scale_f), mlx_dt);
-    auto k_t = ::mlx::core::swapaxes(*gK.arr, -2, -1);
-    auto scores = ::mlx::core::multiply(::mlx::core::matmul(*gQ.arr, k_t), scale_arr);
+    // Half operands are widened: a float16 score overflows past 65504 before
+    // the softmax sees it.
+    std::vector<::mlx::core::array> ins{*gQ.arr, *gK.arr, *gV.arr};
+    if (has_custom_mask)
+        ins.push_back(*std::get<GpuStorage>(*attn_mask).arr);
+    auto outs = compute_widened(std::move(ins), gpu::to_mlx_dtype(dt), [&](const auto& in) {
+        return gpu::sdpa_dense(in, scale, custom_mask_is_additive, is_causal);
+    });
 
-    auto neg_inf =
-        ::mlx::core::astype(::mlx::core::array(-std::numeric_limits<float>::infinity()), mlx_dt);
-    if (custom_mask_is_additive) {
-        scores = ::mlx::core::add(scores, *std::get<GpuStorage>(*attn_mask).arr);
-    } else if (is_causal) {
-        // Bottom-right aligned causal mask (lower-triangular when Lq == Lk):
-        // keep key j for query i iff j <= i + (Lk - Lq).
-        const int Lq = static_cast<int>(q_shape[q_shape.size() - 2]);
-        const int Lk = static_cast<int>(k_shape[k_shape.size() - 2]);
-        auto rows =
-            ::mlx::core::reshape(::mlx::core::arange(static_cast<double>(Lq), mlx_dt), {Lq, 1});
-        auto cols =
-            ::mlx::core::reshape(::mlx::core::arange(static_cast<double>(Lk), mlx_dt), {1, Lk});
-        auto offset = ::mlx::core::astype(::mlx::core::array(static_cast<double>(Lk - Lq)), mlx_dt);
-        auto keep = ::mlx::core::less_equal(cols, ::mlx::core::add(rows, offset));
-        scores = ::mlx::core::where(keep, scores, neg_inf);
-    } else if (has_custom_mask) {  // bool keep-mask (true = attend)
-        scores = ::mlx::core::where(*std::get<GpuStorage>(*attn_mask).arr, scores, neg_inf);
-    }
-
-    auto weights = ::mlx::core::softmax(scores, std::vector<int>{-1}, true);
-    auto output = ::mlx::core::matmul(weights, *gV.arr);
-
-    return {Storage{gpu::wrap_mlx_array(std::move(weights), dt)},
-            Storage{gpu::wrap_mlx_array(std::move(output), dt)}};
+    return {Storage{gpu::wrap_mlx_array(std::move(outs[0]), dt)},
+            Storage{gpu::wrap_mlx_array(std::move(outs[1]), dt)}};
 }
 
 std::vector<Storage> GpuBackend::sdpa_backward(const Storage& grad_out,
@@ -308,40 +289,29 @@ std::vector<Storage> GpuBackend::sdpa_backward(const Storage& grad_out,
     const auto& gV = std::get<GpuStorage>(v);
     const auto& gG = std::get<GpuStorage>(grad_out);
     const auto& gW = std::get<GpuStorage>(saved_weights);
-    const float scale_f = static_cast<float>(scale);
     const auto mlx_dt = gpu::to_mlx_dtype(dt);
+    const bool has_custom_mask = (attn_mask != nullptr);
+    const bool custom_mask_is_additive = has_custom_mask && (mask_dtype != Dtype::Bool);
+    const auto wrap = [dt](std::vector<::mlx::core::array> grads) {
+        std::vector<Storage> out;
+        out.reserve(grads.size());
+        for (auto& g : grads)
+            out.push_back(Storage{gpu::wrap_mlx_array(std::move(g), dt)});
+        return out;
+    };
 
+    // Both branches compute in float32, as the CPU kernel does.  MLX's VJP
+    // of the fused kernel rebuilds the scores and the softmax in the operand
+    // dtype, where its forward accumulates in float32: in half that lost up to
+    // 40x in accuracy, and a float16 score past 65504 made every gradient NaN.
     if (gW.arr->ndim() > 1) {
-        // ── Materialized forward saved the real (masked) weight matrix W.
-        // The backward is then mask-agnostic — W already encodes the mask —
-        // so use the closed-form softmax-attention VJP directly on W.  This
-        // avoids the fused ``mask_arr`` kernel entirely (which miscomputes on
-        // lazy inputs), yet stays correct for additive/bool masks.
-        auto scale_arr = ::mlx::core::astype(::mlx::core::array(scale_f), mlx_dt);
-        ::mlx::core::array W = *gW.arr;
-
-        auto W_t = ::mlx::core::swapaxes(W, -2, -1);
-        auto dV = ::mlx::core::matmul(W_t, *gG.arr);
-
-        auto V_t = ::mlx::core::swapaxes(*gV.arr, -2, -1);
-        auto dW = ::mlx::core::matmul(*gG.arr, V_t);
-        auto sum_wdw = ::mlx::core::sum(::mlx::core::multiply(W, dW), std::vector<int>{-1}, true);
-        auto dscores = ::mlx::core::multiply(W, ::mlx::core::subtract(dW, sum_wdw));
-
-        auto dQ = ::mlx::core::multiply(scale_arr, ::mlx::core::matmul(dscores, *gK.arr));
-        auto dscores_t = ::mlx::core::swapaxes(dscores, -2, -1);
-        auto dK = ::mlx::core::multiply(scale_arr, ::mlx::core::matmul(dscores_t, *gQ.arr));
-
-        // S = QK^T·s + M ⇒ dL/dM == dL/dS, which ``dscores`` already is.
-        // The slot is always emitted so the vector matches the node's edge
-        // count; the engine drops it when the mask edge is null.
-        auto dM = (attn_mask != nullptr && mask_dtype != Dtype::Bool)
-                      ? std::move(dscores)
-                      : ::mlx::core::zeros({1}, mlx_dt);
-        return {Storage{gpu::wrap_mlx_array(std::move(dQ), dt)},
-                Storage{gpu::wrap_mlx_array(std::move(dK), dt)},
-                Storage{gpu::wrap_mlx_array(std::move(dV), dt)},
-                Storage{gpu::wrap_mlx_array(std::move(dM), dt)}};
+        // The materialized forward saved the real (masked) weight matrix.
+        // This avoids the fused ``mask_arr`` kernel entirely (which
+        // miscomputes on lazy inputs).
+        return wrap(compute_widened(
+            {*gG.arr, *gQ.arr, *gK.arr, *gV.arr, *gW.arr}, mlx_dt, [&](const auto& in) {
+                return gpu::sdpa_vjp_from_weights(in, scale, custom_mask_is_additive);
+            }));
     }
 
     // ── Fused forward saved a {1} placeholder (no-mask / causal / masked).
@@ -349,49 +319,16 @@ std::vector<Storage> GpuBackend::sdpa_backward(const Storage& grad_out,
     // mask routing the forward used: an additive float mask wins over
     // is_causal; else causal; else a bool keep-mask.  The saved mask is the
     // query-expanded one recorded at forward, so it applies correctly.
-    const bool has_custom_mask = (attn_mask != nullptr);
-    const bool custom_mask_is_additive = has_custom_mask && (mask_dtype != Dtype::Bool);
+    std::vector<::mlx::core::array> ins{*gG.arr, *gQ.arr, *gK.arr, *gV.arr};
     std::string mask_mode;
-    std::optional<::mlx::core::array> mlx_mask;
-    if (custom_mask_is_additive) {
-        mlx_mask = *std::get<GpuStorage>(*attn_mask).arr;
-    } else if (is_causal) {
+    if (is_causal && !custom_mask_is_additive)
         mask_mode = "causal";
-    } else if (has_custom_mask) {
-        mlx_mask = *std::get<GpuStorage>(*attn_mask).arr;
-    }
-    // An additive mask is differentiable, so it has to enter the VJP as an
-    // *input* rather than a closure capture — captured, MLX has nothing to
-    // return a cotangent for and the bias table silently never trains.
-    if (custom_mask_is_additive) {
-        auto fwd_m =
-            [scale_f](
-                const std::vector<::mlx::core::array>& in) -> std::vector<::mlx::core::array> {
-            return {::mlx::core::fast::scaled_dot_product_attention(in[0], in[1], in[2], scale_f,
-                                                                    std::string{}, in[3])};
-        };
-        auto vjp_m = ::mlx::core::vjp(fwd_m, {*gQ.arr, *gK.arr, *gV.arr, *mlx_mask}, {*gG.arr});
-        std::vector<::mlx::core::array>& gm = vjp_m.second;  // {dQ, dK, dV, dM}
-
-        return {Storage{gpu::wrap_mlx_array(std::move(gm[0]), dt)},
-                Storage{gpu::wrap_mlx_array(std::move(gm[1]), dt)},
-                Storage{gpu::wrap_mlx_array(std::move(gm[2]), dt)},
-                Storage{gpu::wrap_mlx_array(std::move(gm[3]), dt)}};
-    }
-
-    auto fwd = [scale_f, mask_mode, mlx_mask](
-                   const std::vector<::mlx::core::array>& in) -> std::vector<::mlx::core::array> {
-        return {::mlx::core::fast::scaled_dot_product_attention(in[0], in[1], in[2], scale_f,
-                                                                mask_mode, mlx_mask)};
-    };
-
-    auto vjp_res = ::mlx::core::vjp(fwd, {*gQ.arr, *gK.arr, *gV.arr}, {*gG.arr});
-    std::vector<::mlx::core::array>& grads = vjp_res.second;  // {dQ, dK, dV}
-
-    return {Storage{gpu::wrap_mlx_array(std::move(grads[0]), dt)},
-            Storage{gpu::wrap_mlx_array(std::move(grads[1]), dt)},
-            Storage{gpu::wrap_mlx_array(std::move(grads[2]), dt)},
-            Storage{gpu::wrap_mlx_array(::mlx::core::zeros({1}, mlx_dt), dt)}};
+    else if (has_custom_mask)
+        ins.push_back(*std::get<GpuStorage>(*attn_mask).arr);
+    return wrap(compute_widened(std::move(ins), mlx_dt, [&](const auto& in) {
+        return gpu::sdpa_vjp_fused(in, static_cast<float>(scale), mask_mode,
+                                   custom_mask_is_additive);
+    }));
 }
 
 Storage GpuBackend::embedding_forward(const Storage& weight,

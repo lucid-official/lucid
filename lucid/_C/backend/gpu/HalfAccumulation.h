@@ -87,6 +87,22 @@ template <class Reduce>
     return narrow_half(reduce(widen_half(x)), x.dtype());
 }
 
+// ``compute(ins)`` with every float16 / bfloat16 operand widened to float32
+// and every result narrowed once to ``out_dt``, when that is a half dtype.
+// Other operands (float32, a bool mask, indices) pass through, so for them
+// this adds no op.  For the computations MLX would run in the operand dtype —
+// its VJPs above all, which rebuild scores and probabilities there.
+template <class Compute>
+std::vector<::mlx::core::array>
+compute_widened(std::vector<::mlx::core::array> ins, ::mlx::core::Dtype out_dt, Compute&& compute) {
+    for (auto& a : ins)
+        a = widen_half(a);
+    std::vector<::mlx::core::array> outs = compute(ins);
+    for (auto& r : outs)
+        r = narrow_half(r, out_dt);
+    return outs;
+}
+
 inline ::mlx::core::array reshape_contig(const ::mlx::core::array& x,
                                          const ::mlx::core::Shape& shape) {
     namespace mx = ::mlx::core;

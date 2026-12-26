@@ -61,8 +61,8 @@ MPSGraphTensor* swap_last2(MPSGraph* g, MPSGraphTensor* t) {
 class SdpaVjp final : public VjpEmitter {
 public:
     std::string_view op_name() const override { return "scaled_dot_product_attention"; }
-    bool emit(BackwardContext& bctx, const OpNode& node,
-              const std::vector<void*>& grad_outs) override {
+    bool
+    emit(BackwardContext& bctx, const OpNode& node, const std::vector<void*>& grad_outs) override {
         if (node.inputs.size() < 3 || grad_outs.empty() || grad_outs[0] == nullptr)
             return false;
         const bool has_mask = attr_bool(node, "has_mask", false);
@@ -72,14 +72,19 @@ public:
         MPSGraph* g = (__bridge MPSGraph*)bctx.graph();
         MPSGraphTensor* go = as_tensor(grad_outs[0]);
         const MPSDataType dt = go.dataType;
+        // Half operands are differentiated in float32, as the forward
+        // computes them, and each gradient is narrowed once.
+        const MPSDataType cdt =
+            dt == MPSDataTypeFloat16 || dt == MPSDataTypeBFloat16 ? MPSDataTypeFloat32 : dt;
         MPSGraphTensor* q = as_tensor(bctx.forward(node.inputs[0]));
         MPSGraphTensor* k = as_tensor(bctx.forward(node.inputs[1]));
         MPSGraphTensor* v = as_tensor(bctx.forward(node.inputs[2]));
         if (g == nil || go == nil || q == nil || k == nil || v == nil)
             return false;
-        q = cast_if_needed(g, q, dt);
-        k = cast_if_needed(g, k, dt);
-        v = cast_if_needed(g, v, dt);
+        q = cast_if_needed(g, cast_if_needed(g, q, dt), cdt);
+        k = cast_if_needed(g, cast_if_needed(g, k, dt), cdt);
+        v = cast_if_needed(g, cast_if_needed(g, v, dt), cdt);
+        go = cast_if_needed(g, go, cdt);
         if (q.shape.count < 2 || k.shape.count < 2 || v.shape.count < 2)
             return false;
 
@@ -90,21 +95,22 @@ public:
                 return false;
             scale = 1.0 / std::sqrt(dk);
         }
-        MPSGraphTensor* scale_c = [g constantWithScalar:scale dataType:dt];
+        MPSGraphTensor* scale_c = [g constantWithScalar:scale dataType:cdt];
 
         // Rebuild the forward's probabilities, mask for mask.
-        MPSGraphTensor* scores = [g multiplicationWithPrimaryTensor:
-                                        [g matrixMultiplicationWithPrimaryTensor:q
-                                                                 secondaryTensor:swap_last2(g, k)
-                                                                            name:nil]
-                                                    secondaryTensor:scale_c
-                                                               name:nil];
+        MPSGraphTensor* scores = [g
+            multiplicationWithPrimaryTensor:[g matrixMultiplicationWithPrimaryTensor:q
+                                                                     secondaryTensor:swap_last2(g,
+                                                                                                k)
+                                                                                name:nil]
+                            secondaryTensor:scale_c
+                                       name:nil];
         if (has_mask) {
             MPSGraphTensor* m = as_tensor(bctx.forward(node.inputs[3]));
             if (m == nil || (m.dataType & MPSDataTypeFloatBit) == 0)
                 return false;
             scores = [g additionWithPrimaryTensor:scores
-                                  secondaryTensor:cast_if_needed(g, m, dt)
+                                  secondaryTensor:cast_if_needed(g, m, cdt)
                                              name:nil];
         } else if (is_causal) {
             const NSUInteger n = scores.shape.count;
@@ -114,7 +120,7 @@ public:
                 return false;
             // Same host-built constant as the forward — see there for why it
             // is not a select, and why the fill is finite.
-            const float neg_big = dt == MPSDataTypeFloat16 ? -6.0e4f : -1.0e30f;
+            const float neg_big = -1.0e30f;
             std::vector<float> mask((std::size_t)(lq * lk));
             for (long long i = 0; i < lq; ++i)
                 for (long long j = 0; j < lk; ++j)
@@ -125,7 +131,7 @@ public:
                               shape:@[ @(lq), @(lk) ]
                            dataType:MPSDataTypeFloat32];
             scores = [g additionWithPrimaryTensor:scores
-                                  secondaryTensor:cast_if_needed(g, cm, dt)
+                                  secondaryTensor:cast_if_needed(g, cm, cdt)
                                              name:nil];
         }
         const NSInteger last = (NSInteger)scores.shape.count - 1;
@@ -150,15 +156,9 @@ public:
         // An additive mask can be learnt — CoaT's relative-position bias is
         // one — and its gradient is dS before the scale.  A mask built from
         // constants has no parameter upstream and the walker skips it.
-        if (has_mask && node.inputs[3] >= 0) {
-            MPSGraphTensor* m = as_tensor(bctx.forward(node.inputs[3]));
-            const auto want = shape_of_mps(m);
-            const auto have = shape_of_mps(ds);
-            void* dm = want == have ? from_tensor(ds) : bctx.unreduce(from_tensor(ds), want, have);
-            if (dm == nullptr)
-                return false;
-            bctx.accumulate_grad(node.inputs[3], dm);
-        }
+        if (has_mask && node.inputs[3] >= 0 &&
+            !accumulate(bctx, node.inputs[3], ds, as_tensor(bctx.forward(node.inputs[3])), dt))
+            return false;
         ds = [g multiplicationWithPrimaryTensor:ds secondaryTensor:scale_c name:nil];
         MPSGraphTensor* dq = [g matrixMultiplicationWithPrimaryTensor:ds
                                                       secondaryTensor:k
@@ -171,16 +171,27 @@ public:
         NSArray<MPSGraphTensor*>* fwd = @[ q, k, v ];
         for (NSUInteger i = 0; i < 3; ++i) {
             const TensorId id = node.inputs[i];
-            if (id < 0)
-                continue;
-            MPSGraphTensor* gi = grads[i];
-            const auto want = shape_of_mps(fwd[i]);
-            const auto have = shape_of_mps(gi);
-            void* out = want == have ? from_tensor(gi) : bctx.unreduce(from_tensor(gi), want, have);
-            if (out == nullptr)
+            if (id >= 0 && !accumulate(bctx, id, grads[i], fwd[i], dt))
                 return false;
-            bctx.accumulate_grad(id, out);
         }
+        return true;
+    }
+
+private:
+    // ``grad`` narrowed to ``dt``, summed back to ``like``'s shape and added
+    // to the gradient of ``id``.
+    static bool accumulate(BackwardContext& bctx,
+                           TensorId id,
+                           MPSGraphTensor* grad,
+                           MPSGraphTensor* like,
+                           MPSDataType dt) {
+        MPSGraphTensor* t = cast_if_needed((__bridge MPSGraph*)bctx.graph(), grad, dt);
+        const auto want = shape_of_mps(like);
+        const auto have = shape_of_mps(t);
+        void* out = want == have ? from_tensor(t) : bctx.unreduce(from_tensor(t), want, have);
+        if (out == nullptr)
+            return false;
+        bctx.accumulate_grad(id, out);
         return true;
     }
 };

@@ -35,6 +35,7 @@
 #include <string_view>
 #include <vector>
 
+#include "../../MpsDtype.h"
 #include "../_AttrHelpers.h"
 
 namespace lucid::compile {
@@ -71,10 +72,12 @@ public:
         NSUInteger nd_k = k.shape.count;
         if (nd_k < 2)
             return false;
-        if (MPSGraphTensor* fused = emit_fused(g, q, k, v, ctx, node, has_mask, is_causal, scale)) {
-            ctx.bind(node.outputs[0].id, (__bridge void*)fused);
-            return true;
-        }
+        const MPSDataType out_dt = q.dataType;
+        q = in_float32(g, q);
+        k = in_float32(g, k);
+        v = in_float32(g, v);
+        if (MPSGraphTensor* fused = emit_fused(g, q, k, v, ctx, node, has_mask, is_causal, scale))
+            return bind_narrowed(ctx, g, node, fused, out_dt);
         MPSGraphTensor* k_t = [g transposeTensor:k
                                        dimension:(NSInteger)(nd_k - 1)
                                    withDimension:(NSInteger)(nd_k - 2)
@@ -105,9 +108,7 @@ public:
                 // where false), so route those to eager instead.
                 if ((m.dataType & MPSDataTypeFloatBit) == 0)
                     return false;
-                if (m.dataType != scores.dataType) {
-                    m = [g castTensor:m toType:scores.dataType name:nil];
-                }
+                m = cast_mps_tensor(g, m, scores.dataType);
                 scores = [g additionWithPrimaryTensor:scores secondaryTensor:m name:nil];
             }
         }
@@ -128,9 +129,8 @@ public:
                 return false;
             // Disallowed positions get a large *finite* negative (NOT −inf,
             // which can crash the graph compiler) whose exp() underflows to 0,
-            // so it is softmax-equivalent.  f16 saturates at 65504, so the
-            // half-precision score path uses a smaller magnitude.
-            const float neg_big = (scores.dataType == MPSDataTypeFloat16) ? -6.0e4f : -1.0e30f;
+            // so it is softmax-equivalent.
+            const float neg_big = -1.0e30f;
             // Keep key j for query i iff  j ≤ i + (Lk − Lq): lower-triangular,
             // since the engine only records a square causal call.
             const long long offset = Lk - Lq;
@@ -193,17 +193,29 @@ public:
                                            dimension:(NSInteger)(nd_av - 1)
                                        withDimension:(NSInteger)(nd_av - 2)
                                                 name:@"sdpa_out"];
-            ctx.bind(node.outputs[0].id, (__bridge void*)out);
-            return true;
+            return bind_narrowed(ctx, g, node, out, out_dt);
         }
         MPSGraphTensor* out = [g matrixMultiplicationWithPrimaryTensor:attn
                                                        secondaryTensor:v
                                                                   name:@"sdpa_av"];
-        ctx.bind(node.outputs[0].id, (__bridge void*)out);
-        return true;
+        return bind_narrowed(ctx, g, node, out, out_dt);
     }
 
 private:
+    // Half operands are computed in float32 and the result narrowed once, as
+    // eager does: half scores lose accuracy before the softmax, and a float16
+    // score past 65504 is infinite.
+    static MPSGraphTensor* in_float32(MPSGraph* g, MPSGraphTensor* t) {
+        const bool half = t.dataType == MPSDataTypeFloat16 || t.dataType == MPSDataTypeBFloat16;
+        return half ? cast_mps_tensor(g, t, MPSDataTypeFloat32) : t;
+    }
+
+    static bool bind_narrowed(
+        BuilderContext& ctx, MPSGraph* g, const OpNode& node, MPSGraphTensor* out, MPSDataType dt) {
+        ctx.bind(node.outputs[0].id, (__bridge void*)cast_mps_tensor(g, out, dt));
+        return true;
+    }
+
     // MPSGraph's own fused attention (macOS 15+), opt-in, where it is known
     // to be right.  The decomposition below materialises the full score matrix;
     // at long key lengths that made a compiled attention block slower than
@@ -255,14 +267,13 @@ private:
             mask = (__bridge MPSGraphTensor*)ctx.resolve(node.inputs[3]);
             if (mask == nil || (mask.dataType & MPSDataTypeFloatBit) == 0)
                 return nil;
-            if (mask.dataType != q.dataType)
-                mask = [g castTensor:mask toType:q.dataType name:nil];
+            mask = cast_mps_tensor(g, mask, q.dataType);
         } else if (is_causal) {
             const long long Lq = q.shape[2].longLongValue;
             const long long Lk = k.shape[2].longLongValue;
             if (Lq <= 0 || Lk <= 0)
                 return nil;
-            const float neg_big = (q.dataType == MPSDataTypeFloat16) ? -6.0e4f : -1.0e30f;
+            const float neg_big = -1.0e30f;
             const long long offset = Lk - Lq;
             std::vector<float> mask_data((std::size_t)(Lq * Lk));
             for (long long i = 0; i < Lq; ++i)

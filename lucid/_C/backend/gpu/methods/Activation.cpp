@@ -288,11 +288,17 @@ Storage GpuBackend::softmax_backward(
     const auto& z_gpu = std::get<GpuStorage>(z);
     const auto& g_gpu = std::get<GpuStorage>(grad_out);
     (void)shape_param;
-    auto gz = ::mlx::core::multiply(*g_gpu.arr, *z_gpu.arr);
-    auto sum_gz = ::mlx::core::sum(gz, std::vector<int>{axis}, true);
-    auto diff = ::mlx::core::subtract(*g_gpu.arr, sum_gz);
-    auto result = ::mlx::core::multiply(*z_gpu.arr, diff);
-    return Storage{gpu::wrap_mlx_array(std::move(result), dt)};
+    // ``z * (g - sum(g * z))`` in float32 for half operands: MLX sums in the
+    // operand dtype, and the difference magnifies what that loses.
+    auto outs = compute_widened(
+        {*z_gpu.arr, *g_gpu.arr}, gpu::to_mlx_dtype(dt),
+        [axis](const std::vector<::mlx::core::array>& in) -> std::vector<::mlx::core::array> {
+            auto gz = ::mlx::core::multiply(in[1], in[0]);
+            auto sum_gz = ::mlx::core::sum(gz, std::vector<int>{axis}, true);
+            auto diff = ::mlx::core::subtract(in[1], sum_gz);
+            return {::mlx::core::multiply(in[0], diff)};
+        });
+    return Storage{gpu::wrap_mlx_array(std::move(outs[0]), dt)};
 }
 
 Storage GpuBackend::log_softmax_backward(
