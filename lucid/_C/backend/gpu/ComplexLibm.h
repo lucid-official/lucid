@@ -6,15 +6,27 @@
 // an infinite real part, and ``operator*`` with its C99 Annex G recovery of an infinity
 // from a NaN pair, so ``std::pow(x, y) = exp(y * log(x))``.  NaN and infinity are read
 // from the float bits, which do not depend on how the library was compiled.
+//
+// ``gpu_libm`` is ``log2`` and the trigonometric, hyperbolic and arc functions: for
+// complex64 one kernel over the operand in place of MLX's, as a second pass over MLX's
+// result would double their cost.
 #pragma once
 
+#include <optional>
 #include <string>
 
+#include <mlx/array.h>
+#include <mlx/fast.h>
+#include <mlx/ops.h>
+
+#include "BinaryKernelLoad.h"
 #include "ComplexDiv.h"
 
 namespace lucid::backend {
 
 namespace gpu_complex_libm_detail {
+
+namespace mx = ::mlx::core;
 
 inline constexpr const char* kHeaderSrc = R"(
 inline bool lucid_is_nan(float x) {
@@ -28,6 +40,11 @@ inline bool lucid_is_inf(float x) {
 inline bool lucid_cfinite(complex64_t z) {
     return (as_type<uint>(z.real) & 0x7fffffffu) < 0x7f800000u &&
            (as_type<uint>(z.imag) & 0x7fffffffu) < 0x7f800000u;
+}
+
+// The plain product.
+inline complex64_t lucid_cmul(complex64_t z, complex64_t w) {
+    return complex64_t(z.real * w.real - z.imag * w.imag, z.real * w.imag + z.imag * w.real);
 }
 
 // ``1`` or ``0`` with the sign of ``x``, by whether it is infinite.
@@ -123,14 +140,251 @@ inline complex64_t lucid_cpow(complex64_t x, complex64_t y) {
 }
 )";
 
+// libc++'s trigonometric, hyperbolic and arc functions.  ``sin(z)`` is
+// ``-i sinh(iz)``, ``tan`` and ``atan`` likewise from ``tanh`` and ``atanh``.
+inline constexpr const char* kFunctionSrc = R"(
+inline complex64_t lucid_csinh(complex64_t z) {
+    const float re = z.real;
+    const float im = z.imag;
+    const bool im_finite = !lucid_is_nan(im) && !lucid_is_inf(im);
+    if ((lucid_is_inf(re) || re == 0.0f) && !im_finite)
+        return complex64_t(re, as_type<float>(0x7fc00000u));
+    if (im == 0.0f && (lucid_is_nan(re) || lucid_is_inf(re)))
+        return z;
+    return complex64_t(metal::precise::sinh(re) * metal::precise::cos(im),
+                       metal::precise::cosh(re) * metal::precise::sin(im));
+}
+
+inline complex64_t lucid_ccosh(complex64_t z) {
+    const float re = z.real;
+    const float im = z.imag;
+    const float quiet_nan = as_type<float>(0x7fc00000u);
+    const bool im_finite = !lucid_is_nan(im) && !lucid_is_inf(im);
+    if (lucid_is_inf(re) && !im_finite)
+        return complex64_t(metal::fabs(re), quiet_nan);
+    if (re == 0.0f && !im_finite)
+        return complex64_t(quiet_nan, re);
+    if (re == 0.0f && im == 0.0f)
+        return complex64_t(1.0f, im);
+    if (im == 0.0f && (lucid_is_nan(re) || lucid_is_inf(re)))
+        return complex64_t(metal::fabs(re), im);
+    return complex64_t(metal::precise::cosh(re) * metal::precise::cos(im),
+                       metal::precise::sinh(re) * metal::precise::sin(im));
+}
+
+inline complex64_t lucid_ctanh(complex64_t z) {
+    const float re = z.real;
+    const float im = z.imag;
+    if (lucid_is_inf(re)) {
+        const float one = metal::copysign(1.0f, re);
+        if (lucid_is_nan(im) || lucid_is_inf(im))
+            return complex64_t(one, 0.0f);
+        return complex64_t(one, metal::copysign(0.0f, metal::precise::sin(2.0f * im)));
+    }
+    if (lucid_is_nan(re) && im == 0.0f)
+        return z;
+    // cosh(2 re) + cos(2 im) = 2 (sinh^2 re + cos^2 im), which does not cancel near a pole.
+    const float sine = metal::precise::sin(im);
+    const float cosine = metal::precise::cos(im);
+    if (metal::fabs(re) > 20.0f)
+        return complex64_t(metal::copysign(1.0f, re),
+                           4.0f * sine * cosine * metal::precise::exp(-2.0f * metal::fabs(re)));
+    const float sh = metal::precise::sinh(re);
+    const float d = sh * sh + cosine * cosine;
+    return complex64_t(sh * metal::precise::cosh(re) / d, sine * cosine / d);
+}
+
+// ``asinh``, ``atanh`` and ``acos`` at an operand with a NaN or infinite part.
+inline complex64_t lucid_casinh_special(complex64_t z) {
+    const float re = z.real;
+    const float im = z.imag;
+    const float pi = 3.14159274f;
+    const float quiet_nan = as_type<float>(0x7fc00000u);
+    if (lucid_is_inf(re)) {
+        if (lucid_is_nan(im))
+            return z;
+        return complex64_t(re, metal::copysign(lucid_is_inf(im) ? 0.25f * pi : 0.0f, im));
+    }
+    if (lucid_is_nan(re)) {
+        if (lucid_is_inf(im))
+            return complex64_t(im, re);
+        return im == 0.0f ? z : complex64_t(re, re);
+    }
+    if (lucid_is_inf(im))
+        return complex64_t(metal::copysign(im, re), metal::copysign(0.5f * pi, im));
+    return complex64_t(quiet_nan, quiet_nan);
+}
+
+inline complex64_t lucid_catanh_special(complex64_t z) {
+    const float re = z.real;
+    const float im = z.imag;
+    const float half_pi = 1.57079637f;
+    if (lucid_is_inf(im))
+        return complex64_t(metal::copysign(0.0f, re), metal::copysign(half_pi, im));
+    if (lucid_is_nan(im)) {
+        if (lucid_is_inf(re) || re == 0.0f)
+            return complex64_t(metal::copysign(0.0f, re), im);
+        return complex64_t(im, im);
+    }
+    if (lucid_is_nan(re))
+        return complex64_t(re, re);
+    return complex64_t(metal::copysign(0.0f, re), metal::copysign(half_pi, im));
+}
+
+inline complex64_t lucid_cacos_special(complex64_t z) {
+    const float re = z.real;
+    const float im = z.imag;
+    const float pi = 3.14159274f;
+    const float quiet_nan = as_type<float>(0x7fc00000u);
+    const bool im_neg = (as_type<uint>(im) >> 31) != 0u;
+    if (lucid_is_inf(re)) {
+        if (lucid_is_nan(im))
+            return complex64_t(im, re);
+        if (lucid_is_inf(im))
+            return complex64_t(re < 0.0f ? 0.75f * pi : 0.25f * pi, -im);
+        if (re < 0.0f)
+            return complex64_t(pi, im_neg ? -re : re);
+        return complex64_t(0.0f, im_neg ? re : -re);
+    }
+    if (lucid_is_nan(re))
+        return lucid_is_inf(im) ? complex64_t(re, -im) : complex64_t(re, re);
+    if (lucid_is_inf(im) || re == 0.0f)
+        return complex64_t(0.5f * pi, -im);
+    return complex64_t(quiet_nan, quiet_nan);
+}
+
+// The same three at a finite operand, ``log(z + sqrt(z^2 +- 1))`` and
+// ``log((1 + z) / (1 - z)) / 2`` with the signs libc++ gives each lane.
+inline complex64_t lucid_casinh_finite(complex64_t z) {
+    const complex64_t q = lucid_cmul(z, z);
+    const complex64_t root = lucid_complex_sqrt(complex64_t(q.real + 1.0f, q.imag));
+    const complex64_t w = lucid_clog(complex64_t(z.real + root.real, z.imag + root.imag));
+    return complex64_t(metal::copysign(w.real, z.real), metal::copysign(w.imag, z.imag));
+}
+
+inline complex64_t lucid_catanh_finite(complex64_t z) {
+    if (metal::fabs(z.real) == 1.0f && z.imag == 0.0f)
+        return complex64_t(metal::copysign(as_type<float>(0x7f800000u), z.real),
+                           metal::copysign(0.0f, z.imag));
+    const complex64_t q = lucid_complex_div(complex64_t(1.0f + z.real, z.imag),
+                                            complex64_t(1.0f - z.real, -z.imag));
+    const complex64_t w = lucid_clog(q);
+    return complex64_t(metal::copysign(0.5f * w.real, z.real),
+                       metal::copysign(0.5f * w.imag, z.imag));
+}
+
+inline complex64_t lucid_cacos_finite(complex64_t z) {
+    if (z.real == 0.0f && z.imag == 0.0f)
+        return complex64_t(1.57079637f, -z.imag);
+    const complex64_t q = lucid_cmul(z, z);
+    const complex64_t root = lucid_complex_sqrt(complex64_t(q.real - 1.0f, q.imag));
+    const complex64_t w = lucid_clog(complex64_t(z.real + root.real, z.imag + root.imag));
+    const bool im_neg = (as_type<uint>(z.imag) >> 31) != 0u;
+    return complex64_t(metal::fabs(w.imag),
+                       im_neg ? metal::fabs(w.real) : -metal::fabs(w.real));
+}
+
+// ``op`` (ComplexLibmOp) of ``z``.
+inline complex64_t lucid_complex_libm(complex64_t z, int op) {
+    if (op == 0)
+        return lucid_complex_div(lucid_clog(z), complex64_t(0.693147182f, 0.0f));
+    if (op == 4)
+        return lucid_csinh(z);
+    if (op == 5)
+        return lucid_ccosh(z);
+    if (op == 6)
+        return lucid_ctanh(z);
+    if (op == 8)
+        return lucid_cfinite(z) ? lucid_cacos_finite(z) : lucid_cacos_special(z);
+    // sin, cos, tan, asin and atan are their hyperbolic partners at ``i z``.
+    const complex64_t iz = complex64_t(-z.imag, z.real);
+    if (op == 2)
+        return lucid_ccosh(iz);
+    complex64_t w;
+    if (op == 1)
+        w = lucid_csinh(iz);
+    else if (op == 3)
+        w = lucid_ctanh(iz);
+    else if (op == 7)
+        w = lucid_cfinite(z) ? lucid_casinh_finite(iz) : lucid_casinh_special(iz);
+    else
+        w = lucid_cfinite(z) ? lucid_catanh_finite(iz) : lucid_catanh_special(iz);
+    return complex64_t(w.imag, -w.real);
+}
+)";
+
 // Everything a special-lane kernel needs: the quotient and magnitude of ComplexDiv.h
 // and the libm above.
 inline const std::string& special_header() {
     static const std::string header =
-        std::string(gpu_complex_div_detail::header_src()) + kHeaderSrc;
+        std::string(gpu_complex_div_detail::header_src()) + kHeaderSrc + kFunctionSrc;
     return header;
 }
 
 }  // namespace gpu_complex_libm_detail
+
+// The functions ``gpu_libm`` answers.  The values are the kernel's ``Op``.
+enum class ComplexLibmOp : int {
+    Log2 = 0,
+    Sin,
+    Cos,
+    Tan,
+    Sinh,
+    Cosh,
+    Tanh,
+    Asin,
+    Acos,
+    Atan,
+};
+
+namespace gpu_complex_libm_detail {
+
+inline mx::array mlx_value(ComplexLibmOp op, const mx::array& x) {
+    switch (op) {
+    case ComplexLibmOp::Log2:
+        return mx::log2(x);
+    case ComplexLibmOp::Sin:
+        return mx::sin(x);
+    case ComplexLibmOp::Cos:
+        return mx::cos(x);
+    case ComplexLibmOp::Tan:
+        return mx::tan(x);
+    case ComplexLibmOp::Sinh:
+        return mx::sinh(x);
+    case ComplexLibmOp::Cosh:
+        return mx::cosh(x);
+    case ComplexLibmOp::Tanh:
+        return mx::tanh(x);
+    case ComplexLibmOp::Asin:
+        return mx::arcsin(x);
+    case ComplexLibmOp::Acos:
+        return mx::arccos(x);
+    case ComplexLibmOp::Atan:
+        return mx::arctan(x);
+    }
+    return x;
+}
+
+}  // namespace gpu_complex_libm_detail
+
+// ``op`` of ``x``: MLX's function, and for complex64 the reference's formulas, which
+// answer the special lanes MLX's own kernels do not.
+inline ::mlx::core::array gpu_libm(ComplexLibmOp op, const ::mlx::core::array& x) {
+    namespace mx = ::mlx::core;
+    if (x.dtype() != mx::complex64 || x.size() == 0)
+        return gpu_complex_libm_detail::mlx_value(op, x);
+    static const std::string source =
+        std::string(unary_elem_index_src()) + "out[elem] = lucid_complex_libm(a[elem], Op);";
+    static const auto kernel = mx::fast::metal_kernel(
+        "lucid_clibm", {"a"}, {"out"}, source, gpu_complex_libm_detail::special_header(),
+        /*ensure_row_contiguous=*/true, /*atomic_outputs=*/false, mx::CompileOptions{});
+    // A 0-d operand runs as one element.
+    const mx::Shape shape = x.ndim() == 0 ? mx::Shape{1} : x.shape();
+    const auto launch = metal_launch_1d(x.size());
+    auto out =
+        kernel({mx::reshape(mx::contiguous(x), shape)}, {shape}, {mx::complex64}, launch.grid,
+               launch.threadgroup, {{"Op", static_cast<int>(op)}}, std::nullopt, false, {})[0];
+    return x.ndim() == 0 ? mx::reshape(out, x.shape()) : out;
+}
 
 }  // namespace lucid::backend

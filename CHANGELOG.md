@@ -109,6 +109,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Set `LUCID_STRICT_INDEX=1` to make an out-of-range index raise `IndexError` on Metal as it does on the CPU, including in the Python-side index checks; compiled calls that index run eagerly under it. The default behaviour on Metal is unchanged (LCD-892, LCD-991).
 
+- add the Metal complex libm the reference's specials need
+
 ### Changed
 
 - **Behaviour change:** VQ-VAE `codebook_loss` and `commitment_loss` are summed over the code dimensions and averaged over the latents, as in the paper, so they are `embedding_dim` times larger; `recon_loss` and `nn.VectorQuantizer` are unchanged. For the old commitment weight set `commitment_cost = 0.25 / embedding_dim` (LCD-1277).
