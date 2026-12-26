@@ -54,6 +54,7 @@ from typing import ClassVar, cast, final, override
 import lucid
 import lucid.nn as nn
 import lucid.nn.functional as F
+from lucid._dtype import _float32_or_wider
 from lucid._tensor.tensor import Tensor
 from lucid.models._base import ModelConfig
 from lucid.models._meta import model_family_meta
@@ -642,6 +643,11 @@ def _gt_rows(target: dict[str, Tensor]) -> list[tuple[tuple[float, float, float,
     ]
 
 
+def _wide_sum(terms: Tensor) -> Tensor:
+    """Sum in float32 or wider: a batch's anchors pass float16's 65504."""
+    return terms.to(_float32_or_wider(terms.dtype)).sum()
+
+
 def _yolov3_loss(
     raw_preds: list[Tensor], targets: list[dict[str, Tensor]], config: YOLOV3Config
 ) -> Tensor:
@@ -799,7 +805,7 @@ def _yolov3_loss(
             box_loss_sy = ((F.sigmoid(pred_ty) - tgt_ty) ** 2) * _cw
             box_loss_w = ((pred_tw - tgt_tw) ** 2) * _cw
             box_loss_h = ((pred_th - tgt_th) ** 2) * _cw
-            box_loss = (box_loss_sx + box_loss_sy + box_loss_w + box_loss_h).sum()
+            box_loss = _wide_sum(box_loss_sx + box_loss_sy + box_loss_w + box_loss_h)
 
             # Objectness BCE
             obj_bce = F.binary_cross_entropy_with_logits(pred_tc, tgt_obj, reduction="none")
@@ -812,11 +818,11 @@ def _yolov3_loss(
             noobj_mask = (1.0 - obj_mask) * (1.0 - ignore)
             # v3 drops v1's lambda weighting — "we use sum of squared error
             # loss" — and lets the ignore mask do the negative balancing.
-            obj_loss = (obj_bce * obj_mask + obj_bce * noobj_mask).sum()
+            obj_loss = _wide_sum(obj_bce * obj_mask + obj_bce * noobj_mask)
 
             # Class BCE (positive anchors only)
             cls_bce = F.binary_cross_entropy_with_logits(pred_cls_logits, tgt_cls, reduction="none")
-            cls_loss = (cls_bce * obj_mask[..., None]).sum()
+            cls_loss = _wide_sum(cls_bce * obj_mask[..., None])
 
             localisation.append((box_loss + cls_loss).reshape(1))
             objectness.append(obj_loss.reshape(1))
@@ -825,7 +831,7 @@ def _yolov3_loss(
         return raw_preds[0].new_zeros(1)
     # Sums over the batch, as darknet steps by deltas / batch: dividing by the
     # positives would shrink each object's gradient as objects are added.
-    return (lucid.cat(localisation).sum() + lucid.cat(objectness).sum()) / B
+    return (lucid.cat(localisation + objectness).sum() / B).to(raw_preds[0].dtype)
 
 
 def _yolov3_output(

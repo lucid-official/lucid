@@ -50,6 +50,8 @@ def _dx_box_iou(pred: Box, truth: Box) -> list[float]:
     tl, tt, tr, tb = _corners(truth)
     iw = min(r, tr) - max(l, tl)
     ih = min(b, tb) - max(t, tt)
+    # Not ``box.c`` here: it feeds the unclipped ``iw * ih`` of disjoint boxes to
+    # ``alpha``; the implementation departs from that, and so does this oracle.
     empty = iw <= 0 or ih <= 0
     inter = 0.0 if empty else iw * ih
     union = w * h + truth[2] * truth[3] - inter
@@ -276,3 +278,18 @@ def test_v4_box_gradient_stays_finite_on_extreme_logits(dtype: lucid.dtype) -> N
     for grad in _grads(raws, _targets([(_OBJECT, 0)])):
         assert grad.dtype is dtype
         assert bool(grad.isfinite().all().item())
+
+
+@pytest.mark.parametrize("cfg", [_CFG, YOLOV3Config(num_classes=_C)], ids=["v4", "v3"])
+def test_half_heads_sum_a_large_batch_without_overflow(cfg: object) -> None:
+    # 252 anchors of background loss 8 are about 2000 an image: the batch sum
+    # passes float16's 65504 although the loss itself is far below it.
+    batch = 40
+    raws = [lucid.full_like(r, 8.0) for r in _raws(batch, 0)]
+    targets = _targets(*[[(_OBJECT, 0)]] * batch)
+    loss = _yolov4_loss if isinstance(cfg, YOLOV4Config) else _yolov3_loss
+    exact = loss(raws, targets, cfg)
+    half = loss([r.to(lucid.float16) for r in raws], targets, cfg)
+    assert half.dtype is lucid.float16
+    assert float(exact.item()) * batch > 65504.0
+    assert float(half.item()) == pytest.approx(float(exact.item()), rel=5e-3)

@@ -77,7 +77,13 @@ import lucid.weights as weights_mod
 # v4 reuses v3's anchor-ignore rule verbatim; only the threshold differs
 # (yolov4.cfg says .7, yolov3's paper text says .5).  Its detection scoring
 # and NMS are v3's too.
-from lucid.models.vision.yolo._v3 import _gt_rows, _ignore_mask, _YOLODetector, _scale_priors
+from lucid.models.vision.yolo._v3 import (
+    _gt_rows,
+    _ignore_mask,
+    _scale_priors,
+    _wide_sum,
+    _YOLODetector,
+)
 from lucid.models._utils._common import apply_overrides, check_positive
 from lucid.models.vision._common._yolo import check_yolo_head
 from lucid.models._utils._targets import check_box_targets
@@ -728,9 +734,10 @@ def _ciou_delta(pred: Tensor, truth: Tensor) -> Tensor:
     enclosing-diagonal part of the centre rows has the opposite sign, the IoU
     part of the width and height rows is twice the derivative, and the
     aspect-ratio term omits ``1 / (w^2 + h^2)``.  All three are kept, so a
-    box gets the gradient darknet gives it.  One departure: without overlap
-    the trade-off ``alpha`` uses IoU 0, where darknet multiplies two negative
-    extents into a positive intersection.
+    box gets the gradient darknet gives it.  One departure: for boxes that do
+    not overlap, the trade-off ``alpha`` uses IoU 0, where darknet keeps the
+    unclipped product of the extents, negative with one gap and positive with
+    two.
     """
     x, y, w, h = (pred[:, i] for i in range(4))
     tx, ty, tw, th = (truth[:, i] for i in range(4))
@@ -956,22 +963,22 @@ def _yolov4_loss(
             confident = F.sigmoid(pred_cls_logits.detach()).max(dim=-1).values
             ignore = ignore * (confident > _IGNORE_CLASS_PROB).to(dt)
             noobj_mask = (1.0 - tgt_obj) * (1.0 - ignore)
-            obj_loss = (obj_bce * tgt_obj + obj_bce * noobj_mask * config.lambda_noobj).sum()
+            obj_loss = _wide_sum(obj_bce * tgt_obj + obj_bce * noobj_mask * config.lambda_noobj)
 
             # Class BCE
             cls_bce = F.binary_cross_entropy_with_logits(pred_cls_logits, tgt_cls, reduction="none")
-            cls_loss = (cls_bce * tgt_obj[..., None]).sum()
+            cls_loss = _wide_sum(cls_bce * tgt_obj[..., None])
 
             box_loss = raw.new_zeros(1)
             if pos_cells:
                 shares = [1.0 / max(1.0, sum(cls_arr[a][r][c])) for a, r, c in pos_cells]
                 box_loss = _box_term(pred_b, pos_cells, pos_anchor_wh, pos_gt_boxes, shares, stride)
 
-            total_loss.append((box_loss.sum() + obj_loss + cls_loss).reshape(1))
+            total_loss.append((_wide_sum(box_loss) + obj_loss + cls_loss).reshape(1))
 
     if not total_loss:
         return raw_preds[0].new_zeros(1)
-    return lucid.cat(total_loss).sum() / B  # darknet steps by deltas / batch
+    return (lucid.cat(total_loss).sum() / B).to(raw_preds[0].dtype)
 
 
 # ---------------------------------------------------------------------------
@@ -1027,8 +1034,10 @@ class YOLOV4ForObjectDetection(_YOLODetector):
     Training follows ``yolov4.cfg``: each object is assigned to its best of
     the nine priors and to every other prior of shape IoU above 0.213; the
     box (weight 0.07), objectness and class terms are summed, not averaged,
-    and divided by the batch size; box gradients are darknet's deltas,
-    clipped at 5.
+    and divided by the batch size.  Box gradients are darknet's deltas,
+    clipped at 5: they are not the derivative of the returned loss, so a
+    finite difference of the loss does not reproduce them, and the box term
+    has no second derivative.
 
     See Bochkovskiy et al., "YOLOv4: Optimal Speed and Accuracy of
     Object Detection", arXiv 2020 (arXiv:2004.10934).  Complete-IoU
