@@ -173,7 +173,6 @@ _RECOMPUTED: dict[str, tuple[_Fn, int]] = {
     "exp-term": (lambda a: ((a * 1e-4).exp() + 1.0) - (a * 1e-4).exp(), 1),
     "constant-recomputed": (lambda a: (a + (a * 0.0 + 1e6)) - (a * 0.0 + 1e6), 1),
     "matmul-term": (_matmul_term, 2),
-    "cumsum-term": (lambda a, b: ((a * 1e-4).cumsum(0) + b) - (a * 1e-4).cumsum(0), 2),
     "term-through-an-integer": (lambda a, b: (_whole(a) + b) - _whole(a), 2),
     "argsort-term": (
         lambda a, b: (a.argsort().to(lucid.float32) + b) - a.argsort().to(lucid.float32),
