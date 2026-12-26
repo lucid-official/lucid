@@ -153,29 +153,38 @@ def _is_eager(fn: _Fn, args: list[lucid.Tensor]) -> bool:
 _SIMPLIFIER_FOLDS = int((platform.mac_ver()[0] or "0").split(".")[0]) >= 27
 
 
-@pytest.mark.xfail(
-    strict=_SIMPLIFIER_FOLDS,
-    reason="LCD-1033 follow-up: operands are matched by graph-tensor identity, so a term that is "
-    "recomputed (two `a * 4097` nodes) rather than reused is not seen to cancel before MPSGraph "
-    "merges them",
-)
-def test_a_term_recomputed_rather_than_reused_is_not_yet_seen(device_gpu_only: str) -> None:
-    def fn(a: lucid.Tensor) -> lucid.Tensor:
-        return (a * 4097.0) - ((a * 4097.0) - a)
+# A term or a sum computed twice rather than reused: two nodes in the trace, one
+# after MPSGraph merges them, which it does before it simplifies (LCD-1038).
+_RECOMPUTED: dict[str, tuple[_Fn, int]] = {
+    "dekker-two-products": (lambda a: (a * 4097.0) - ((a * 4097.0) - a), 1),
+    "sum-of-three": (lambda a, b, c: ((a + b) + c) - (a + b), 3),
+    "commuted-sum": (lambda a, b: (a + b) - (b + a) + ((a + b) - b), 2),
+    "commuted-term": (lambda a, b: ((a * b) + a) - (b * a), 2),
+    "term-through-a-view": (lambda a, b: (a * 3.0 + b) - (a * 3.0).reshape(-1), 2),
+    "exp-term": (lambda a: ((a * 1e-4).exp() + 1.0) - (a * 1e-4).exp(), 1),
+    "constant-recomputed": (lambda a: (a + (a * 0.0 + 1e6)) - (a * 0.0 + 1e6), 1),
+    "matmul-term": (
+        lambda a, b: (a.reshape(64, 64) @ b.reshape(64, 64) + 1.0)
+        - a.reshape(64, 64) @ b.reshape(64, 64),
+        2,
+    ),
+}
 
-    assert _is_eager(fn, _operands(device_gpu_only, 1))
+
+@pytest.mark.parametrize("name", list(_RECOMPUTED))
+def test_a_recomputed_term_is_seen_to_cancel(name: str, device_gpu_only: str) -> None:
+    fn, arity = _RECOMPUTED[name]
+    want, got = _eager_and_compiled(fn, _operands(device_gpu_only, arity))
+    assert _differing(got.reshape(-1), want.reshape(-1)) == 0, name
 
 
-@pytest.mark.xfail(
-    strict=_SIMPLIFIER_FOLDS,
-    reason="LCD-1033 follow-up: a sum computed twice (two add nodes) is two tensors to the guard "
-    "and one after MPSGraph's CSE, so `((a + b) + c) - (a + b)` is cancelled",
-)
-def test_a_sum_recomputed_rather_than_reused_is_not_yet_seen(device_gpu_only: str) -> None:
-    def fn(a: lucid.Tensor, b: lucid.Tensor, c: lucid.Tensor) -> lucid.Tensor:
-        return ((a + b) + c) - (a + b)
+def test_the_gradient_through_a_recomputed_term_is_eagers(device_gpu_only: str) -> None:
+    def fn(p: lucid.Tensor, b: lucid.Tensor) -> lucid.Tensor:
+        return ((p * 4097.0 + b) - p * 4097.0) * p
 
-    assert _is_eager(fn, _operands(device_gpu_only, 3))
+    _compiled_gradient_is_eagers(
+        fn, [1e-8, 0.5, -3.0, 1e6], [1.0, 2.0, 0.25, 7.0], device_gpu_only
+    )
 
 
 # A moves-only op between the sum and the subtraction, or on the term taken off:
@@ -239,7 +248,7 @@ _COMPLEX: dict[str, _Fn] = {
     "(z+1)-1": lambda z, w: (z + 1.0) - 1.0,
     "(z+c)-c": lambda z, w: (z + (1e6 + 2e6j)) - (1e6 + 2e6j),
     "c-(c-z)": lambda z, w: (1e6 + 2e6j) - ((1e6 + 2e6j) - z),
-    "(z+r)-r": lambda z, w: (lambda r: (z + r) - r)(w.real),
+    "(z+r)-r": lambda z, w: (z + w.real) - w.real,
     "view": lambda z, w: (z + w).reshape(64, 64).reshape(-1) - z,
     "real-of": lambda z, w: (z + w).real - z.real,
     "imag-of": lambda z, w: (z + w).imag - z.imag,

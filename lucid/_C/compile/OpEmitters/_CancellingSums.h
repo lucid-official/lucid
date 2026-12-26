@@ -26,11 +26,16 @@
 // ``commit_before`` whether its own operands close a cancelling pair.  Only
 // those pairs pay for the extra ops.
 //
-// Operands are matched by value, not by tensor: MPSGraph sees through an op
-// that only moves values, so ``note_value`` (called by ``emit_node`` after every
-// node) gives such an op's output the value of its input and carries the
-// records across it (LCD-1038).  Two values taken for equal that are not cost
-// one value-neutral commit, never a wrong answer.
+// Operands are matched by value, not by tensor, because MPSGraph sees through an
+// op that only moves values and merges two nodes that compute the same thing
+// before it simplifies (LCD-1038).  ``note_value``, called by ``emit_node`` after
+// every node, numbers each result: a moves-only op's output has the value of its
+// input (and carries its records), and a pure op's output has the value of the
+// first node with the same name, attributes, input values, dtype and shape.
+// That is one hash lookup a node, with no walk over the graph.  An op that is
+// not listed as pure (random draws, dropout, anything with state) is never
+// merged.  Two values taken for equal that are not (a permutation and its
+// operand) cost one value-neutral commit, never a wrong answer.
 //
 // A constant is told from another constant by kind, not by value: any ``full``
 // splat marked in _SignedZero.h counts.  ``(x + C1) - C2`` with C1 != C2 is not
@@ -38,21 +43,25 @@
 // where eager rounds twice, so committing it too is the faithful answer, and the
 // pair is rare enough that the three extra ops are not a cost anyone sees.
 //
-// What the guard does not reach (each pinned by a strict xfail in
+// What the guard does not reach (pinned by a strict xfail in
 // test_cancelling_sums_compiled.py):
 //
 // * float16 / bfloat16: the commit is emitted, but Lucid's half pipeline keeps a
 //   fused chain's intermediates at float32 and rounds once, so ``(x + 1) - 1``
 //   still comes back ``x``; the cause is the width of the op-math, not a rewrite.
-// * a term recomputed rather than reused (``(x * k) - ((x * k) - x)``, or
-//   ``((a + b) + c) - (a + b)`` with two add nodes): two nodes are two tensors
-//   here, and MPSGraph merges them before it simplifies.
 //
 // Objective-C++ only.
 
 #pragma once
 
 #import <MetalPerformanceShadersGraph/MetalPerformanceShadersGraph.h>
+
+#include <algorithm>
+#include <string>
+#include <string_view>
+#include <unordered_set>
+#include <variant>
+#include <vector>
 
 #include "../../core/Dtype.h"
 #include "../TraceIR.h"
@@ -145,6 +154,89 @@ inline bool rounds(const OpNode& node) {
     return is_floating_point(dt) || is_complex(dt);
 }
 
+// The table of first nodes, kept in the saved-state side table under an id no
+// trace value has.
+inline constexpr std::int64_t kValueTableId = -2;
+
+// Ops whose result is fixed by their inputs and attributes.  An allowlist: an op
+// that draws, keeps state or is unknown here is never taken for equal to another.
+inline bool is_pure(const std::string& name) {
+    static const std::unordered_set<std::string_view> kPure{
+        // fills
+        "arange", "full", "linspace", "ones", "zeros",
+        // elementwise
+        "abs", "add", "arccos", "arcsin", "arctan", "ceil", "clip", "cos", "cosh", "cube",
+        "cube_root", "div", "elu", "erf", "erfinv", "exp", "floor", "floordiv", "fmod", "gelu",
+        "gelu_exact", "hard_sigmoid", "hard_swish", "leaky_relu", "log", "log2", "log_softmax",
+        "maximum", "minimum", "mish", "mul", "neg", "nextafter", "pow", "pow_scalar", "reciprocal",
+        "relu", "relu6", "remainder", "round", "rpow_scalar", "rsqrt", "selu", "sigmoid", "sign",
+        "silu", "sin", "sinh", "softmax", "softplus", "sqrt", "square", "sub", "tan", "tanh",
+        "trunc",
+        // products, reductions, layers without state
+        "conv1d", "conv2d", "conv3d", "dot", "inner", "layer_norm", "linear", "matmul", "mean",
+        "outer", "prod", "rms_norm", "sum", "var",
+        // lanes and data movement that is not a plain move
+        "bitcast", "complex", "concatenate", "conj", "embedding", "gather", "imag", "masked_fill",
+        "real", "split", "split_at", "stack", "unbind", "view_as_complex", "view_as_real", "where"};
+    return kPure.count(name) != 0;
+}
+
+inline void append_raw(std::string& key, const void* data, std::size_t size) {
+    key.append(static_cast<const char*>(data), size);
+}
+
+// ``value`` by content, so that two constants are equal only bit for bit.
+inline void append_attribute(std::string& key, const AttributeValue& value) {
+    const std::size_t kind = value.index();
+    append_raw(key, &kind, sizeof kind);
+    std::visit(
+        [&key](const auto& held) {
+            using Held = std::decay_t<decltype(held)>;
+            if constexpr (std::is_same_v<Held, std::string> ||
+                          std::is_same_v<Held, std::vector<std::int64_t>>) {
+                const std::size_t count = held.size();
+                append_raw(key, &count, sizeof count);
+                append_raw(key, held.data(), count * sizeof(typename Held::value_type));
+            } else {
+                append_raw(key, &held, sizeof held);
+            }
+        },
+        value);
+}
+
+// What output ``index`` of ``node`` computes, as a string two equal nodes share.
+inline std::string value_key(const BuilderContext& ctx, const OpNode& node, std::size_t index) {
+    std::vector<const void*> operands;
+    operands.reserve(node.inputs.size());
+    for (const TensorId id : node.inputs)
+        operands.push_back(value_of(ctx, id));
+    if (node.name == "add" || node.name == "mul" || node.name == "maximum" ||
+        node.name == "minimum")
+        std::sort(operands.begin(), operands.end());
+    std::vector<const std::pair<const std::string, AttributeValue>*> attrs;
+    attrs.reserve(node.attrs.size());
+    for (const auto& attr : node.attrs)
+        attrs.push_back(&attr);
+    std::sort(attrs.begin(), attrs.end(),
+              [](const auto* a, const auto* b) { return a->first < b->first; });
+
+    std::string key = node.name;
+    key.push_back('\0');
+    const std::size_t arity = operands.size();
+    append_raw(key, &arity, sizeof arity);
+    append_raw(key, operands.data(), arity * sizeof(const void*));
+    for (const auto* attr : attrs) {
+        key += attr->first;
+        key.push_back('\0');
+        append_attribute(key, attr->second);
+    }
+    const TensorMeta& out = node.outputs[index];
+    append_raw(key, &index, sizeof index);
+    append_raw(key, &out.dtype, sizeof out.dtype);
+    append_raw(key, out.shape.data(), out.shape.size() * sizeof(out.shape[0]));
+    return key;
+}
+
 }  // namespace cancelling_sums_detail
 
 // The commits the add / sub about to be emitted owes its operands ``P`` and ``Q``.
@@ -188,27 +280,45 @@ inline void record_additive(BuilderContext& ctx, const OpNode& node, Additive ki
         ctx.stash_saved(out, kConstTermSlot, lhs_const ? lhs : rhs);
 }
 
-// Give the output of an op that only moves values the value of its input, and
-// the sum / difference records with it.  ``emit_node`` calls it after every op.
+// Number the results of ``node``; ``emit_node`` calls it after every op.  The
+// output of a moves-only op takes the value of its input and the sum /
+// difference records with it, and the output of a pure op takes the value of the
+// first node that computed the same thing.
 inline void note_value(BuilderContext& ctx, const OpNode& node) {
+    using namespace cancelling_sums_detail;
+    if (is_complex_const(ctx, node)) {
+        const TensorId made = node.outputs[0].id;
+        ctx.stash_saved(made, kComplexConstSlot, ctx.resolve(made));
+    }
     // ``moves_values_only`` answers for a zero splat, so it leaves out a cast
     // to complex, which moves a value all the same.
     const bool widens_to_complex =
         node.name == "astype" && !node.outputs.empty() && is_complex(node.outputs[0].dtype);
-    if (cancelling_sums_detail::is_complex_const(ctx, node)) {
-        const TensorId made = node.outputs[0].id;
-        ctx.stash_saved(made, kComplexConstSlot, ctx.resolve(made));
-    }
-    if (node.inputs.empty() || node.outputs.size() != 1 ||
-        !(moves_values_only(node) || widens_to_complex))
+    if (!node.inputs.empty() && node.outputs.size() == 1 &&
+        (moves_values_only(node) || widens_to_complex)) {
+        const TensorId in = node.inputs[0];
+        const TensorId out = node.outputs[0].id;
+        ctx.stash_saved(out, kValueSlot, value_of(ctx, in));
+        for (const char* slot : {kSumLhsSlot, kSumRhsSlot, kDiffLhsSlot, kDiffRhsSlot,
+                                 kConstTermSlot, kComplexConstSlot})
+            if (void* record = ctx.resolve_saved(in, slot))
+                ctx.stash_saved(out, slot, record);
         return;
-    const TensorId in = node.inputs[0];
-    const TensorId out = node.outputs[0].id;
-    ctx.stash_saved(out, kValueSlot, cancelling_sums_detail::value_of(ctx, in));
-    for (const char* slot :
-         {kSumLhsSlot, kSumRhsSlot, kDiffLhsSlot, kDiffRhsSlot, kConstTermSlot, kComplexConstSlot})
-        if (void* record = ctx.resolve_saved(in, slot))
-            ctx.stash_saved(out, slot, record);
+    }
+    if (!is_pure(node.name))
+        return;
+    const TensorId table{kValueTableId};
+    for (std::size_t i = 0; i < node.outputs.size(); ++i) {
+        const TensorId out = node.outputs[i].id;
+        void* tensor = ctx.resolve(out);
+        if (tensor == nullptr)
+            continue;  // a dead piece of a multi-output op
+        const std::string key = value_key(ctx, node, i);
+        if (void* first = ctx.resolve_saved(table, key))
+            ctx.stash_saved(out, kValueSlot, first);
+        else
+            ctx.stash_saved(table, key, tensor);
+    }
 }
 
 }  // namespace lucid::compile

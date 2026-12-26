@@ -866,6 +866,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - commit complex cancelling sums per lane (LCD-1038)
 
+- see recomputed terms as the same value (LCD-1038)
+
 ### Added
 
 - `lucid-audit --rules` runs the audit of the rule registry (LCD-841).
