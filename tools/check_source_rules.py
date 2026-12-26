@@ -206,7 +206,6 @@ def _exempt(rule: str, path: str, reason: str, *symbols: str) -> Iterator[Exempt
         yield Exemption(rule, path, symbol, _DATED, reason, "LCD-841")
 
 
-_SIMPLIFIER = "lucid/test/unit/compile/test_cancelling_sums_compiled.py"
 _WALK_BUDGET = "lucid/test/unit/compile/test_compile_walk_budget.py"
 
 EXEMPTIONS: tuple[Exemption, ...] = (
@@ -234,12 +233,6 @@ EXEMPTIONS: tuple[Exemption, ...] = (
         "lucid/_tensor/tensor.py",
         "declared None so that a foreign override protocol is refused, not supported",
         "__lucid_function__",
-    ),
-    *_exempt(
-        "xfail-pin",
-        _SIMPLIFIER,
-        "strict only where MPSGraph's simplifier folds the graph (macOS 27 on)",
-        "test_a_half_precision_sum_is_not_yet_rounded_before_the_subtraction:not-strict",
     ),
     *_exempt(
         "xfail-pin",

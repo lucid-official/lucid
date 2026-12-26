@@ -135,6 +135,11 @@ def test_the_gradient_through_a_cancelling_pair_is_eagers(device_gpu_only: str) 
     assert model.a.grad.tolist() == eager.a.grad.tolist()
 
 
+# MPSGraph's simplifier folds these graphs from macOS 27 on; on the hosted
+# runner's macOS 26 they pass without the guard.
+_SIMPLIFIER_FOLDS = int((platform.mac_ver()[0] or "0").split(".")[0]) >= 27
+
+
 def _eager_and_compiled(fn: _Fn, args: list[lucid.Tensor]) -> tuple[lucid.Tensor, lucid.Tensor]:
     with lucid.no_grad():
         want = fn(*args)
@@ -146,15 +151,13 @@ def _is_eager(fn: _Fn, args: list[lucid.Tensor]) -> bool:
     return _differing(got.to(lucid.float32), want.to(lucid.float32)) == 0
 
 
-# What the guard does not reach.  Each is a strict xfail: it passes the day the
-# mechanism is closed, and the XPASS says so.  The identity-based cases depend on
-# MPSGraph's simplifier, which folds them from macOS 27 on (the hosted runner's
-# macOS 26 does not, so they pass there): strict only where the fold happens.
-_SIMPLIFIER_FOLDS = int((platform.mac_ver()[0] or "0").split(".")[0]) >= 27
-
-
 # A term or a sum computed twice rather than reused: two nodes in the trace, one
 # after MPSGraph merges them, which it does before it simplifies (LCD-1038).
+def _matmul_term(a: lucid.Tensor, b: lucid.Tensor) -> lucid.Tensor:
+    a, b = a.reshape(64, 64), b.reshape(64, 64)
+    return (a @ b + 1.0) - a @ b
+
+
 _RECOMPUTED: dict[str, tuple[_Fn, int]] = {
     "dekker-two-products": (lambda a: (a * 4097.0) - ((a * 4097.0) - a), 1),
     "sum-of-three": (lambda a, b, c: ((a + b) + c) - (a + b), 3),
@@ -164,8 +167,7 @@ _RECOMPUTED: dict[str, tuple[_Fn, int]] = {
     "exp-term": (lambda a: ((a * 1e-4).exp() + 1.0) - (a * 1e-4).exp(), 1),
     "constant-recomputed": (lambda a: (a + (a * 0.0 + 1e6)) - (a * 0.0 + 1e6), 1),
     "matmul-term": (
-        lambda a, b: (a.reshape(64, 64) @ b.reshape(64, 64) + 1.0)
-        - a.reshape(64, 64) @ b.reshape(64, 64),
+        _matmul_term,
         2,
     ),
 }
@@ -182,9 +184,7 @@ def test_the_gradient_through_a_recomputed_term_is_eagers(device_gpu_only: str) 
     def fn(p: lucid.Tensor, b: lucid.Tensor) -> lucid.Tensor:
         return ((p * 4097.0 + b) - p * 4097.0) * p
 
-    _compiled_gradient_is_eagers(
-        fn, [1e-8, 0.5, -3.0, 1e6], [1.0, 2.0, 0.25, 7.0], device_gpu_only
-    )
+    _compiled_gradient_is_eagers(fn, [1e-8, 0.5, -3.0, 1e6], [1.0, 2.0, 0.25, 7.0], device_gpu_only)
 
 
 # A moves-only op between the sum and the subtraction, or on the term taken off:
@@ -218,21 +218,66 @@ def test_a_sum_seen_through_a_view_keeps_its_rounding(
     assert _is_eager(fn, _operands(device_gpu_only, 2))
 
 
+def _half_operands(device: str, count: int, dtype: lucid.dtype) -> list[lucid.Tensor]:
+    return [(x * 1e-3).to(dtype) for x in _operands(device, count)]
+
+
+_HALF: dict[str, tuple[_Fn, int]] = {
+    "(a+1)-1": (lambda a: (a + 1.0) - 1.0, 1),
+    "(a+b)-a": (lambda a, b: (a + b) - a, 2),
+    "a-(a-b)": (lambda a, b: a - (a - b), 2),
+    "(a-b)+b": (lambda a, b: (a - b) + b, 2),
+    "C-(C-a)": (lambda a: 1.0 - (1.0 - a), 1),
+    "two-sum-error": (_two_sum_error, 2),
+    "view": (lambda a, b: (a + b).reshape(64, 64).reshape(-1) - a, 2),
+}
+
+
+@pytest.mark.parametrize("dtype", [lucid.float16, lucid.bfloat16], ids=["float16", "bfloat16"])
+@pytest.mark.parametrize("name", list(_HALF))
+def test_a_half_precision_sum_is_rounded_before_the_subtraction(
+    name: str, dtype: lucid.dtype, device_gpu_only: str
+) -> None:
+    fn, arity = _HALF[name]
+    args = _half_operands(device_gpu_only, arity, dtype)
+    assert _is_eager(fn, args), name
+
+
+# What is left in half needs a rounding where nothing cancels: ``t - s`` of the
+# Kahan step is read by a subtraction of another value, and the ``a + b`` inside
+# the outer sum is not read by the term that cancels.  Of 4096 pairs, 529 / 888
+# (float16 / bfloat16) and 641 / 1025 still differ.
 @pytest.mark.xfail(
-    strict=_SIMPLIFIER_FOLDS,
-    reason="LCD-1033 follow-up: the commit is emitted for float16 / bfloat16 but Lucid's half "
-    "pipeline keeps a fused elementwise chain's intermediates at float32 and rounds once, so "
-    "`(a + 1) - 1` compiled is `a` where eager rounds the sum to half",
+    strict=True,
+    reason="LCD-1038: a fused half chain keeps a value nothing cancels against at float32",
 )
 @pytest.mark.parametrize("dtype", [lucid.float16, lucid.bfloat16], ids=["float16", "bfloat16"])
-def test_a_half_precision_sum_is_not_yet_rounded_before_the_subtraction(
-    dtype: lucid.dtype, device_gpu_only: str
+@pytest.mark.parametrize("name", ["kahan-step", "recomputed-sum"])
+def test_a_half_chain_is_not_yet_rounded_op_by_op(
+    name: str, dtype: lucid.dtype, device_gpu_only: str
 ) -> None:
-    def fn(a: lucid.Tensor) -> lucid.Tensor:
-        return (a + 1.0) - 1.0
+    fn, arity = {
+        "kahan-step": (_kahan_step, 2),
+        "recomputed-sum": _RECOMPUTED["sum-of-three"],
+    }[name]
+    assert _is_eager(fn, _half_operands(device_gpu_only, arity, dtype))
 
-    (a,) = _operands(device_gpu_only, 1)
-    assert _is_eager(fn, [(a * 1e-3).to(dtype)])
+
+@pytest.mark.skipif(
+    not _SIMPLIFIER_FOLDS, reason="what a fused half chain keeps was measured on macOS 27"
+)
+@pytest.mark.parametrize("dtype", [lucid.float16, lucid.bfloat16], ids=["float16", "bfloat16"])
+def test_an_ordinary_sum_is_not_committed(dtype: lucid.dtype, device_gpu_only: str) -> None:
+    """The control: a commit would round ``a + b`` early and make this eager's.
+
+    A sum with no term to cancel stays inside the fused kernel, which is what
+    makes a compiled chain fast; it rounds once where eager rounds twice.
+    """
+
+    def fn(a: lucid.Tensor, b: lucid.Tensor, c: lucid.Tensor) -> lucid.Tensor:
+        return (a + b) + c
+
+    assert not _is_eager(fn, _half_operands(device_gpu_only, 3, dtype))
 
 
 def _complex_operands(device: str) -> list[lucid.Tensor]:
@@ -265,9 +310,7 @@ def test_a_complex_sum_keeps_its_rounding(name: str, device_gpu_only: str) -> No
         assert _differing(got, want) == 0, name
 
 
-def _compiled_gradient_is_eagers(
-    fn: _Fn, values: list[float], b: list[float], device: str
-) -> None:
+def _compiled_gradient_is_eagers(fn: _Fn, values: list[float], b: list[float], device: str) -> None:
     """``make_step`` of ``sum(fn(p, b) * target)`` gives eager's gradient of ``p``."""
 
     class _Probe(nn.Module):
@@ -299,6 +342,4 @@ def test_the_gradient_through_a_viewed_sum_is_eagers(device_gpu_only: str) -> No
     def fn(p: lucid.Tensor, b: lucid.Tensor) -> lucid.Tensor:
         return ((p + b).reshape(2, 2).reshape(-1) - p) * p
 
-    _compiled_gradient_is_eagers(
-        fn, [1e-8, 0.5, -3.0, 1e6], [1.0, 2.0, 0.25, 7.0], device_gpu_only
-    )
+    _compiled_gradient_is_eagers(fn, [1e-8, 0.5, -3.0, 1e6], [1.0, 2.0, 0.25, 7.0], device_gpu_only)

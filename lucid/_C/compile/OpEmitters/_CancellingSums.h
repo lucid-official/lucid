@@ -43,12 +43,8 @@
 // where eager rounds twice, so committing it too is the faithful answer, and the
 // pair is rare enough that the three extra ops are not a cost anyone sees.
 //
-// What the guard does not reach (pinned by a strict xfail in
-// test_cancelling_sums_compiled.py):
-//
-// * float16 / bfloat16: the commit is emitted, but Lucid's half pipeline keeps a
-//   fused chain's intermediates at float32 and rounds once, so ``(x + 1) - 1``
-//   still comes back ``x``; the cause is the width of the op-math, not a rewrite.
+// Only a cancelling pair is rounded early.  A fused half chain with nothing to
+// cancel (``(a + b) + c``) still rounds once at its end, unlike eager.
 //
 // Objective-C++ only.
 
@@ -64,6 +60,7 @@
 #include <vector>
 
 #include "../../core/Dtype.h"
+#include "../MpsDtype.h"
 #include "../TraceIR.h"
 #include "OpEmitter.h"
 #include "_SignedZero.h"
@@ -89,7 +86,10 @@ struct RoundingCommit {
 
 // ``x`` itself, as a value no later rewrite can see through.  A complex value
 // is committed lane by lane: the simplifier cancels complex pairs too, and the
-// launder's ``abs`` / ``min`` are real ops.
+// launder's ``abs`` / ``min`` are real ops.  A half value is also rounded here:
+// a fused half chain keeps its intermediates in float32 and rounds once, where
+// eager rounded the sum before the subtraction read it (the int16 round trip of
+// ``commit_half_before_widen``, MpsDtype.h).
 inline MPSGraphTensor* commit_rounding(MPSGraph* g, MPSGraphTensor* x) {
     if (x.dataType == MPSDataTypeComplexFloat32) {
         MPSGraphTensor* re = [g realPartOfTensor:x name:nil];
@@ -98,7 +98,8 @@ inline MPSGraphTensor* commit_rounding(MPSGraph* g, MPSGraphTensor* x) {
                               imaginaryTensor:sub_pos_zero(g, im, zero_splat_like(g, im))
                                          name:nil];
     }
-    return sub_pos_zero(g, x, zero_splat_like(g, x));
+    MPSGraphTensor* laundered = sub_pos_zero(g, x, zero_splat_like(g, x));
+    return commit_half_before_widen(g, laundered, MPSDataTypeFloat32);
 }
 
 namespace cancelling_sums_detail {
