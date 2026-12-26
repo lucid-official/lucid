@@ -77,10 +77,11 @@ inline bool sdpa_full_kernel_fused(std::int64_t lq, std::int64_t lk, int dq, int
     return dq == dv && std::ranges::find(kDims, dq) != kDims.end();
 }
 
-// has_fused_kernel()'s vector kernel, at most 8 queries.
+// has_fused_kernel()'s vector kernel, at most 8 queries.  It has a 192 kernel
+// too, but use_fallback() prefers the unfused path for it.
 inline bool sdpa_vector_kernel_fused(
     std::int64_t lq, std::int64_t lk, int dq, int dv, std::int64_t gqa, bool arr_mask) {
-    constexpr std::array<int, 5> kDims{64, 96, 128, 192, 256};
+    constexpr std::array<int, 4> kDims{64, 96, 128, 256};
     if (lq > lk || lq * gqa > 32)
         return false;
     if (dq != dv)
