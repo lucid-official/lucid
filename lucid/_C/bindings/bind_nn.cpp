@@ -35,6 +35,7 @@
 #include "../backend/IBackend.h"
 #include "../core/Dtype.h"
 #include "../core/Generator.h"
+#include "../core/Helpers.h"
 #include "../core/Shape.h"
 #include "../core/TensorImpl.h"
 #include "../core/Validate.h"
@@ -90,8 +91,7 @@ conv_bias_or_zero(const TensorImplPtr& W, py::object bias_obj, int cout_axis, in
     Shape s{cout};
     auto& be = backend::Dispatcher::for_device(W->device());
     Storage zero_s = be.zeros(s, W->dtype());
-    return std::make_shared<TensorImpl>(std::move(zero_s), std::move(s), W->dtype(), W->device(),
-                                        false);
+    return helpers::fresh(std::move(zero_s), std::move(s), W->dtype(), W->device());
 }
 
 namespace {
@@ -578,7 +578,7 @@ void register_nn(py::module_& m) {
                 Shape s{static_cast<std::int64_t>(rows), static_cast<std::int64_t>(batch),
                         static_cast<std::int64_t>(last)};
                 auto st = backend::Dispatcher::for_device(dev).zeros(s, dt);
-                return std::make_shared<TensorImpl>(std::move(st), s, dt, dev, false);
+                return helpers::fresh(std::move(st), s, dt, dev);
             };
             TensorImplPtr h0 = h0_obj.is_none() ? make_zeros(num_layers * num_dirs, Hrec)
                                                 : h0_obj.cast<TensorImplPtr>();

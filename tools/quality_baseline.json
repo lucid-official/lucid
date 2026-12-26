@@ -1907,7 +1907,7 @@
     "lucid/_C/backend/cpu/methods/Reduction.cpp": 70,
     "lucid/_C/backend/cpu/methods/Sequence.cpp": 121,
     "lucid/_C/backend/gpu/methods/Spatial.cpp": 160,
-    "lucid/_C/bindings/bind.cpp": 57,
+    "lucid/_C/bindings/bind.cpp": 56,
     "lucid/_C/bindings/bind_compile.cpp": 421,
     "lucid/_C/bindings/bind_coreml.cpp": 362,
     "lucid/_C/bindings/bind_nn.cpp": 412,

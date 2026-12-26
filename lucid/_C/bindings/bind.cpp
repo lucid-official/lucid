@@ -27,6 +27,7 @@
 #include "../backend/gpu/SharedStreams.h"
 #include "../compile/Tracer.h"
 #include "../core/Error.h"
+#include "../core/Helpers.h"
 #include "../core/TensorImpl.h"
 #include "../core/Validate.h"
 #include "../core/fwd.h"
@@ -156,7 +157,7 @@ lucid::TensorImplPtr fused_linear_forward(const char* name,
     }
     return lucid::compile::traced_derive(
         op, std::vector<lucid::TensorImplPtr>{x, w, b},
-        std::make_shared<lucid::TensorImpl>(std::move(out), out_shape, dt, x->device(), false));
+        lucid::helpers::fresh(std::move(out), out_shape, dt, x->device()));
 }
 
 }  // namespace
@@ -310,8 +311,7 @@ PYBIND11_MODULE(engine, m) {
             // ordinary ops run on it, and .to(device='metal') relabels it without a copy.
             return lucid::compile::traced_derive(
                 "_run_metal_kernel", inputs,
-                std::make_shared<lucid::TensorImpl>(std::move(out), out_shape, dt,
-                                                    lucid::Device::CPU, false));
+                lucid::helpers::fresh(std::move(out), out_shape, dt, lucid::Device::CPU));
         },
         py::arg("kernel_source"), py::arg("function_name"), py::arg("inputs"),
         py::arg("output_shape"), py::arg("dtype") = "f32", py::arg("grid"), py::arg("threads"),

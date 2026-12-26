@@ -15,6 +15,7 @@
 #include "../../compile/Tracer.h"
 #include "../../core/ErrorBuilder.h"
 #include "../../core/GradMode.h"
+#include "../../core/Helpers.h"
 #include "../../core/Scope.h"
 #include "../../core/TensorImpl.h"
 #include "../../core/Validate.h"
@@ -254,8 +255,7 @@ TensorImplPtr kthvalue_op(const TensorImplPtr& a, std::int64_t k, int dim, bool 
     idx_shape[static_cast<std::size_t>(d)] = 1;
     Storage idx_storage = backend::Dispatcher::for_device(a->device())
                               .full(idx_shape, Dtype::I64, static_cast<double>(k - 1));
-    auto idx_tensor = std::make_shared<TensorImpl>(std::move(idx_storage), idx_shape, Dtype::I64,
-                                                   a->device(), false);
+    auto idx_tensor = helpers::fresh(std::move(idx_storage), idx_shape, Dtype::I64, a->device());
 
     auto val = gather_op(sorted, idx_tensor, d);
     if (keepdim)

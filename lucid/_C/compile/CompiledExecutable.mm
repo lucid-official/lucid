@@ -29,6 +29,7 @@
 #include "../backend/gpu/mps/MpsBridge.h"
 #include "../core/Determinism.h"
 #include "../core/ElementWrite.h"
+#include "../core/Helpers.h"
 #include "../core/Storage.h"
 #include "../core/TensorImpl.h"
 #include "CompiledExecutable.h"
@@ -872,14 +873,14 @@ LUCID_API std::vector<TensorImplPtr> run_executable(CompiledExecutable* exe,
             // from the tensor's.  Left at their defaults (F32, 0) every
             // integer or bool output claimed to be float32 to any reader
             // that asks the storage — ``.numpy()`` returned an int64
-            // ``x * 2 + 1`` as float32 bit patterns — and ``nbytes == 0``
-            // made every compiled output look non-dense.
+            // ``x * 2 + 1`` as float32 bit patterns.  The count is the
+            // array's own, so ``fresh`` checks it against the shape.
             GpuStorage gs;
             gs.dtype = exe->output_dtypes[j];
-            gs.nbytes = detail::shape_nbytes(wrap_shape, exe->output_dtypes[j]);
+            gs.nbytes = arr.nbytes();
             gs.arr = std::make_shared<::mlx::core::array>(std::move(arr));
-            outputs.push_back(std::make_shared<TensorImpl>(
-                Storage{std::move(gs)}, wrap_shape, exe->output_dtypes[j], Device::GPU, false));
+            outputs.push_back(helpers::fresh(Storage{std::move(gs)}, wrap_shape,
+                                             exe->output_dtypes[j], Device::GPU));
         }
     }
 
