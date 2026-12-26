@@ -99,9 +99,12 @@ def save_directory(
         Which of ``model.safetensors`` and ``weights.lucid`` is written.
     """
     names = ("weights.lucid", "model.safetensors")
-    weights, weights_staged = _staged_beside(os.path.join(directory, names[safetensors]))
-    config, config_staged = _staged_beside(os.path.join(directory, "config.json"))
+    named = os.path.join(directory, names[safetensors])
     stale = os.path.join(directory, names[not safetensors])
+    weights, weights_staged = _staged_beside(named)
+    if weights == os.path.realpath(stale):
+        weights = named  # a link to the file removed below: written in the link's own place
+    config, config_staged = _staged_beside(os.path.join(directory, "config.json"))
     staged = ((weights, weights_staged), (config, config_staged))
     try:
         write_weights(weights_staged)

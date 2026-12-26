@@ -205,6 +205,26 @@ def test_a_link_stays_a_link_and_modes_are_kept(safe: bool, tmp_path: Path) -> N
     assert _weights(LeNetForImageClassification.from_pretrained(str(directory))) == _weights(second)
 
 
+@pytest.mark.parametrize("linked", ["written", "stale"])
+@pytest.mark.parametrize("safe", [True, False], ids=["safetensors", "lucid"])
+def test_a_link_between_the_two_formats_does_not_lose_the_weights(
+    linked: str, safe: bool, tmp_path: Path
+) -> None:
+    written, stale = "weights.lucid", "model.safetensors"
+    if safe:
+        written, stale = stale, written
+    link, target = (written, stale) if linked == "written" else (stale, written)
+    (tmp_path / target).write_bytes(b"old")
+    (tmp_path / link).symlink_to(target)
+    model = _model(1)
+
+    model.save_pretrained(str(tmp_path), safe_serialization=safe)
+
+    assert sorted(p.name for p in tmp_path.iterdir()) == sorted(["config.json", written])
+    loaded = LeNetForImageClassification.from_pretrained(str(tmp_path))
+    assert _weights(loaded) == _weights(model)
+
+
 def test_a_new_file_has_the_mode_an_ordinary_open_gives(tmp_path: Path) -> None:
     (tmp_path / "ordinary").write_bytes(b"")
 
