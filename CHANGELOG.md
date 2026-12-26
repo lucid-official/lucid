@@ -796,6 +796,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Per-class suppression of detections keeps classes apart when a box has negative coordinates; before, such a box could remove one of another class. (LCD-1219)
 
+- take the biases the reference takes in F.linear (LCD-1242)
+
 ### Added
 
 - `F.conv1d`, `F.conv2d` and `F.conv3d` take int8, int16, int32 and int64 operands on CPU and Metal, wrapping at the operand width. int8, int16 and int32 raise `NotImplementedError` for a dilation above 1. Compiled graphs run integer convolutions eagerly (LCD-1059).
