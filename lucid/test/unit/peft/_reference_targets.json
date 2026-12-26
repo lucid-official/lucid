@@ -1,5 +1,5 @@
 {
- "peft_version": "0.21.2",
+ "peft_version": "0.22.0",
  "tables": {
   "ADALORA": {
    "base": null,
@@ -884,6 +884,11 @@
      "c_proj"
     ]
    },
+   "removed": []
+  },
+  "PACA": {
+   "base": "LORA",
+   "rows": {},
    "removed": []
   },
   "PEANUT": {

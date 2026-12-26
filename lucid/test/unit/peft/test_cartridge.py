@@ -244,7 +244,7 @@ class TestTuner:
         assert peft.active_adapter == "default"
         assert not any(p.requires_grad for p in _encoder(peft, "b").parameters())
         with pytest.raises(ValueError, match="one adapter at a time"):
-            peft.set_adapter(["default", "b"])
+            peft.base_model.set_adapter(["default", "b"])
         peft.set_adapter("b")
         assert _encoder(peft, "b").trainable_embedding.requires_grad
         assert _encoder(peft, "b").frozen_embedding is None

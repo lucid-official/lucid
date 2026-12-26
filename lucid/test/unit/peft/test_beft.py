@@ -98,7 +98,7 @@ class TestBias:
         config = BeftConfig(target_modules=["0"], init_weights=False)
         peft = get_peft_model(net, config)
         peft.add_adapter("b", config)
-        peft.set_adapter(["default", "b"])
+        peft.base_model.set_adapter(["default", "b"])
         layer = peft.base_model.model[0]
         x = lucid.randn(5, 4)
         with lucid.no_grad():
@@ -162,7 +162,7 @@ class TestMerging:
         layer = peft.base_model.model[0]
         old = layer.get_base_layer().bias.clone()
         total = old + layer.get_delta_bias("default") + layer.get_delta_bias("b")
-        peft.set_adapter(["b", "default"])
+        peft.base_model.set_adapter(["b", "default"])
         peft.base_model.merge_adapter()
         assert span(layer.get_base_layer().bias, total) <= _TOLERANCE * magnitude(total)
         peft.base_model.unmerge_adapter()

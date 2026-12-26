@@ -404,7 +404,7 @@ class TestUpdate:
         peft = get_peft_model(net, config)
         peft.add_adapter("b", config.__class__.from_dict({**config.to_dict(), "random_seed": 9}))
         layer = peft.base_model.model[0]
-        peft.set_adapter(["default", "b"])
+        peft.base_model.set_adapter(["default", "b"])
         x = lucid.randn(5, 4)
         with lucid.no_grad():
             both = (

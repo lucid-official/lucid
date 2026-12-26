@@ -2,7 +2,7 @@
 
 Two ways in, both held here.  A config that leaves ``target_modules`` out takes a default per
 ``model_type``, and the reference's default tables (read from its source by
-``tools/snapshot_peft_targets.py`` into ``_reference_targets.json``, release 0.21.2) are the
+``tools/snapshot_peft_targets.py`` into ``_reference_targets.json``, release 0.22.0) are the
 yardstick: for every method this library has and every model type the zoo shares with a row,
 the reference's names — through the aliases — are the zoo's default.  A config that names modules
 (``["query", "value"]`` from a ViT recipe, ``["q_proj", "v_proj"]`` from a CLIP one) must
@@ -110,7 +110,7 @@ def _shared() -> list[tuple[str, str]]:
 
 
 def test_the_snapshot_is_of_the_release_the_signatures_are() -> None:
-    assert _SNAPSHOT["peft_version"] == _SIGNATURES["peft_version"] == "0.21.2"
+    assert _SNAPSHOT["peft_version"] == _SIGNATURES["peft_version"] == "0.22.0"
 
 
 def test_a_copied_table_is_its_base_with_its_own_rows() -> None:

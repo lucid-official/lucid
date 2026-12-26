@@ -226,6 +226,11 @@ class AstraConfig:
     use_float16_for_covariance: bool = False
     prune_temporary_fields: bool = True
 
+    def __post_init__(self) -> None:
+        for name in ("verbose", "use_float16_for_covariance", "prune_temporary_fields"):
+            if not isinstance(getattr(self, name), bool):
+                raise TypeError(f"AstraConfig.{name} must be a bool")
+
 
 @dataclass
 class LoftQConfig:

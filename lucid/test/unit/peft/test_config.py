@@ -47,6 +47,7 @@ GOLDEN_CONFIG = {
     "modules_to_save": None,
     "monteclora_config": None,
     "peft_type": "LORA",
+    "peft_version": "0.22.0",
     "qalora_group_size": 16,
     "r": 8,
     "rank_pattern": {},
