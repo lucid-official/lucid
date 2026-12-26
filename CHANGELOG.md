@@ -17,6 +17,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `F.linear` takes every bias shape the reference takes, such as `()` and `(1,)`, for matrix and vector weights. A vector weight no longer accepts a bias with a single axis longer than 1 (LCD-1242).
+
+- `F.bilinear` refuses a bias whose first dimension is not `out_features`. On CPU it used to read past the end of a shorter one (LCD-1242).
+
 - FCN, U-Net and Attention U-Net with `num_classes=1` train on binary masks. The loss was always zero (LCD-1241).
 
 - YOLOv4 training assigns each object to its best of all nine priors and to every other prior of shape IoU above 0.213, weighs the box term by 0.07, and uses darknet's box gradients clipped at 5. The loss no longer turns into `nan` with float16 heads at large logits, or into `inf` on a large float16 batch (LCD-1235).
@@ -795,8 +799,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Score SDE `generate(steps=0)` ran the default number of steps. A `steps` below 1 now raises `ValueError`, as DiT, MeanFlow and TVM do. (LCD-1219)
 
 - Per-class suppression of detections keeps classes apart when a box has negative coordinates; before, such a box could remove one of another class. (LCD-1219)
-
-- take the biases the reference takes in F.linear (LCD-1242)
 
 ### Added
 
