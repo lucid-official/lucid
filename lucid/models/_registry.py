@@ -189,6 +189,18 @@ def _naming(fn: ModelFactory, name: str) -> ModelFactory:
     return named
 
 
+def _check_saved_type(name: str, model_type: str, default_config: ModelConfig | None) -> None:
+    """Refuse an entry whose saved models it could not be found for.
+
+    A saved folder is looked up by the ``model_type`` its config writes.
+    """
+    if default_config is not None and default_config.model_type != model_type:
+        raise ValueError(
+            f"Model {name!r} is registered with model_type={model_type!r}, but its "
+            f"default_config writes {default_config.model_type!r}"
+        )
+
+
 def register_model(
     *,
     task: str = "base",
@@ -260,7 +272,7 @@ def register_model(
     Raises
     ------
     ValueError
-        If a model is already registered under the same normalised name.
+        If the normalised name is taken, or ``default_config`` writes another ``model_type``.
 
     Notes
     -----
@@ -296,7 +308,7 @@ def register_model(
             family_resolved = family
 
         mt = model_type if model_type is not None else family_resolved
-
+        _check_saved_type(name, mt, default_config)
         _REGISTRY[name] = _RegistryEntry(
             factory=_naming(fn, name),
             task=task,

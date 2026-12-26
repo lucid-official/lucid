@@ -120,7 +120,6 @@ DEFAULT_LORA_TARGET_MODULES: Final[Mapping[str, frozenset[str]]] = MappingProxyT
             *("0.0", "1.0", "2.0", "3.0", "4.0", "det1.0", "det2.0", "det3.0", "route_reduce.0")
         ),
         "yolo_v3": _names("conv"),
-        "yolo_v3_tiny": _names("conv"),
         "yolo_v4": _names("conv"),
         "fcn": _BOTTLENECK_CONVS,
         "unet": _names("body.0", "body.3", "up"),

@@ -1357,7 +1357,7 @@ def yolo_v3(
 @register_model(
     task="object-detection",
     family="yolo",
-    model_type="yolo_v3_tiny",
+    model_type="yolo_v3",
     model_class=YOLOV3TinyForObjectDetection,
     default_config=_CFG_V3_TINY,
     params=8852366,

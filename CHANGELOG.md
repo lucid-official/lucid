@@ -804,6 +804,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - sum integers and bools exactly with a running sum (LCD-1244)
 
+- load a saved yolo_v3_tiny through its Auto class (LCD-1246)
+
 ### Added
 
 - `F.conv1d`, `F.conv2d` and `F.conv3d` take int8, int16, int32 and int64 operands on CPU and Metal, wrapping at the operand width. int8, int16 and int32 raise `NotImplementedError` for a dilation above 1. Compiled graphs run integer convolutions eagerly (LCD-1059).

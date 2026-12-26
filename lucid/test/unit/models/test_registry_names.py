@@ -19,8 +19,16 @@ from pathlib import Path
 
 import pytest
 
-from lucid.models import AutoConfig, create_model, is_model, list_models, model_entrypoint
-from lucid.models._registry import _REGISTRY, _registry_lookup
+from lucid.models import (
+    AutoConfig,
+    AutoModelForObjectDetection,
+    PretrainedModel,
+    create_model,
+    is_model,
+    list_models,
+    model_entrypoint,
+)
+from lucid.models._registry import _REGISTRY, _registry_lookup, register_model
 
 # Things that are not a ``str``, including the near misses: a ``Path`` to a real
 # directory, and ``bytes`` of a registered name.
@@ -76,3 +84,43 @@ def test_auto_config_refuses_a_name_that_is_not_a_string_or_path() -> None:
     name: object = 5
     with pytest.raises(TypeError):
         AutoConfig.from_pretrained(name)
+
+
+def test_every_entry_is_registered_under_the_type_its_config_writes() -> None:
+    """A saved model is looked up by ``config.json``'s model_type (LCD-1246)."""
+    wrong = {
+        name: (entry.model_type, entry.default_config.model_type)
+        for name, entry in _REGISTRY.items()
+        if entry.default_config is not None and entry.default_config.model_type != entry.model_type
+    }
+    assert wrong == {}
+
+
+def test_a_registration_under_another_type_is_refused() -> None:
+    entry = _REGISTRY["yolo_v3_tiny"]
+    register = register_model(
+        task=entry.task,
+        family="yolo",
+        model_type="yolo_v3_tiny",
+        model_class=entry.model_class,
+        default_config=entry.default_config,
+    )
+
+    def lcd_1246_probe(pretrained: bool = False, **overrides: object) -> PretrainedModel:
+        raise AssertionError("never built")
+
+    with pytest.raises(ValueError, match="model_type='yolo_v3_tiny'.*writes 'yolo_v3'"):
+        register(lcd_1246_probe)
+    assert "lcd_1246_probe" not in _REGISTRY
+
+
+@pytest.mark.parametrize("name", ["yolo_v3", "yolo_v3_tiny"])
+def test_a_saved_yolo_v3_loads_the_class_it_was(name: str, tmp_path: Path) -> None:
+    """Both classes share a model_type, so the saved architecture has to choose."""
+    model = create_model(name, num_classes=2)
+    model.save_pretrained(tmp_path)
+    loaded = AutoModelForObjectDetection.from_pretrained(tmp_path)
+    assert type(loaded) is type(model)
+    assert loaded.config == model.config
+    first, second = next(iter(model.parameters())), next(iter(loaded.parameters()))
+    assert bool((first == second).all().item())

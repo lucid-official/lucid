@@ -354,7 +354,9 @@ _GAPS: Final[Mapping[str, Gap]] = {}
 
 
 def _from_cases() -> list[ZooRow]:
-    return [ZooRow.from_case(case) for case in CASES]
+    rows = [ZooRow.from_case(case) for case in CASES]
+    # The second class of model_type "yolo_v3"; the first has its row in ``_VISION``.
+    return [row for row in rows if row.factory != "yolo_v3_tiny"]
 
 
 def _distinguished(row: ZooRow) -> ZooRow:
