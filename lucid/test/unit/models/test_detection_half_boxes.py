@@ -25,16 +25,18 @@ from lucid.models._utils import _detection
 from lucid.models._utils._detection import (
     AnchorGenerator,
     Matcher,
+    _ReferenceAnchorGenerator,
     _fpn_level_for_boxes,
     _label_proposals,
-    _ReferenceAnchorGenerator,
     assign_anchors_to_targets,
     box_area,
     box_iou,
     decode_boxes,
     encode_boxes,
     generalized_box_iou,
+    maskrcnn_loss,
     nms,
+    project_masks_on_boxes,
     roi_align,
 )
 from lucid.models._utils._mask_paste import paste_masks_in_image
@@ -573,3 +575,64 @@ def test_labels_and_sampled_counts_are_those_of_float32(
             assert bool(((a > 0.5) == (b > 0.5)).all().item())
         else:
             assert bool((a == b).all().item())
+
+
+@pytest.mark.parametrize("empty_at", [0, 1], ids=["empty-first", "empty-second"])
+@pytest.mark.parametrize(
+    "name", ["faster_rcnn_resnet50_fpn", "mask_rcnn_resnet50_fpn", "fast_rcnn"]
+)
+def test_an_image_without_objects_does_not_widen_a_half_loss(
+    name: str, empty_at: int, half: lucid.dtype
+) -> None:
+    """``zeros(0, 4)`` is float32 by default, in whatever place of the batch it stands."""
+    device = _DEVICES[-1]
+    _release()
+    lucid.manual_seed(0)
+    config = _DETECTORS.get(name, {})
+    model = create_model(name, num_classes=3, **config).to(device).to(half).train()
+    side = 256
+    boxes = lucid.tensor([[8.0, 8.0, 40.0, 40.0]], device=device)
+    objects = {"boxes": boxes.to(half), "labels": lucid.tensor([1], device=device).long()}
+    nothing = {
+        "boxes": lucid.zeros(0, 4, device=device),
+        "labels": lucid.zeros(0, device=device).long(),
+    }
+    if name.startswith("mask"):
+        objects["masks"] = lucid.ones(1, side, side, device=device, dtype=half)
+        nothing["masks"] = lucid.zeros(0, side, side, device=device)
+    targets = [nothing, objects] if empty_at == 0 else [objects, nothing]
+    x = lucid.randn(2, 3, side, side, device=device).to(half)
+    given = {"proposals": [boxes, boxes]} if name == "fast_rcnn" else {}
+    loss: Tensor = model(x, targets=targets, **given).loss
+    assert loss.dtype == half
+    assert math.isfinite(loss.item())
+
+
+@pytest.mark.parametrize("masks", [lucid.float32, lucid.int64, lucid.bool_], ids=str)
+def test_a_half_mask_head_gets_half_targets(masks: lucid.dtype, half: lucid.dtype) -> None:
+    """The masks' own dtype does not decide the loss's."""
+    truth = lucid.ones(1, 32, 32).to(masks)
+    box = lucid.tensor([[2.0, 2.0, 20.0, 20.0]])
+    target = project_masks_on_boxes(truth, box, lucid.tensor([0]), 14, half)
+    assert target.dtype == half
+    logits = lucid.zeros(1, 3, 14, 14, dtype=half)
+    assert maskrcnn_loss(logits, lucid.tensor([1]).long(), target).dtype == half
+
+
+@pytest.mark.parametrize("given", [lucid.int32, lucid.int64], ids=str)
+@pytest.mark.parametrize("name", ["faster_rcnn_resnet50_fpn", "fast_rcnn"])
+def test_integer_proposals_decode_like_float_ones(
+    name: str, given: lucid.dtype, half: lucid.dtype
+) -> None:
+    device = _DEVICES[-1]
+    _release()
+    lucid.manual_seed(0)
+    model = create_model(name, num_classes=3, **_DETECTORS.get(name, {})).to(device).to(half).eval()
+    side = 256
+    x = lucid.randn(1, 3, side, side, device=device).to(half)
+    box = lucid.tensor([[8.0, 8.0, 41.0, 41.0]], device=device)
+    with lucid.no_grad():
+        want = model(x, proposals=[box]).pred_boxes
+        got = model(x, proposals=[box.to(given)]).pred_boxes
+    assert got.dtype == want.dtype == lucid.float32
+    assert lucid.equal(got, want)

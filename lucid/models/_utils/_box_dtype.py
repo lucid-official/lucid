@@ -29,7 +29,30 @@ def _box_coords(boxes: Tensor) -> Tensor:
     return boxes
 
 
+def _given_boxes(proposals: list[Tensor]) -> list[Tensor]:
+    """The caller's ``proposals`` as float coordinates: an integer box decodes like a float one."""
+    wide = [_box_coords(p) for p in proposals]
+    return [p if p.is_floating_point() else p.to(lucid.float32) for p in wide]
+
+
+def _as_dtype(result: Tensor, out: lucid.dtype) -> Tensor:
+    """``result``, computed wide, narrowed when ``out`` is a half dtype."""
+    return result.to(out) if out in _HALF_DTYPES else result
+
+
 def _as_coded(result: Tensor, first: Tensor, second: Tensor) -> Tensor:
     """A coding or loss term computed wide, in its operands' promoted dtype."""
-    out = lucid.promote_types(first.dtype, second.dtype)
-    return result.to(out) if out in _HALF_DTYPES else result
+    return _as_dtype(result, lucid.promote_types(first.dtype, second.dtype))
+
+
+def _as_target(result: Tensor, predicted: lucid.dtype, *truth: Tensor) -> Tensor:
+    """A regression target in the dtype the loss is taken in.
+
+    The head's dtype promoted with the ground-truth boxes'.  A tensor of no
+    boxes says nothing: ``zeros(0, 4)`` is float32 by default, and must not
+    widen the loss of a half batch.
+    """
+    for boxes in truth:
+        if int(boxes.shape[0]) > 0:
+            predicted = lucid.promote_types(predicted, boxes.dtype)
+    return _as_dtype(result, predicted)

@@ -477,7 +477,7 @@ class TestFasterRCNNTraining:
 
         props = m._rpn_proposals(logits, deltas, anchors, (128, 128))  # type: ignore[attr-defined]
         sampled, labels, _, _ = m._select_training_samples(  # type: ignore[attr-defined]
-            props, targets
+            props, targets, lucid.float32
         )
         # Ground truths are appended to the proposals, so an untrained RPN
         # still yields positives to learn from.
@@ -1033,7 +1033,7 @@ class TestMaskRCNNTraining:
         gt_masks = lucid.tensor([quadrant])
         proposals = lucid.tensor([[0.0, 0.0, 10.0, 10.0], [10.0, 10.0, 20.0, 20.0]])
         matched = lucid.tensor([0, 0]).long()
-        target = project_masks_on_boxes(gt_masks, proposals, matched, 4)
+        target = project_masks_on_boxes(gt_masks, proposals, matched, 4, lucid.float32)
 
         assert tuple(target.shape) == (2, 4, 4)
         # The proposal sitting on the square is entirely inside it; the one on

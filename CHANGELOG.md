@@ -862,6 +862,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - transfer CvT's last norm between its two classes
 
+- keep a half detection loss in half whatever its targets hold (LCD-1264)
+
 ### Added
 
 - `lucid-audit --rules` runs the audit of the rule registry (LCD-841).

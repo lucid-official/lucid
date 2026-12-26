@@ -17,7 +17,7 @@ import lucid.nn as nn
 import lucid.nn.functional as F
 from lucid._dtype import _float32_or_wider
 from lucid._tensor.tensor import Tensor
-from lucid.models._utils._box_dtype import _as_coded, _box_coords
+from lucid.models._utils._box_dtype import _as_coded, _as_dtype, _as_target, _box_coords
 from lucid.models._utils._common import host_floats, host_ints, host_rows
 from lucid.models._utils._roi_align import _inverse
 from lucid.models._utils._roi_align import roi_align as roi_align
@@ -1613,6 +1613,7 @@ def select_training_samples(
     matcher: Matcher,
     sampler: BalancedPositiveNegativeSampler,
     bbox_reg_weights: tuple[float, float, float, float],
+    dtype: lucid.dtype,
 ) -> tuple[list[Tensor], list[Tensor], list[Tensor], list[Tensor]]:
     """Sample the box head's minibatch and build its targets.
 
@@ -1628,8 +1629,8 @@ def select_training_samples(
             with 0 reserved for background.
         matcher:   Proposal-labelling rule.
         sampler:   Minibatch sampler.
-        bbox_reg_weights: Per-component scale applied when encoding the
-            regression targets.
+        bbox_reg_weights: Per-component scale for encoding the regression targets.
+        dtype:     Dtype of the box head; a half head gets half targets.
 
     Returns:
         ``(proposals, labels, regression_targets, matched_gt_indices)``,
@@ -1640,11 +1641,8 @@ def select_training_samples(
     Examples
     --------
     >>> import lucid
-    >>> from lucid.models._utils._detection import (
-    ...     BalancedPositiveNegativeSampler,
-    ...     Matcher,
-    ...     select_training_samples,
-    ... )
+    >>> from lucid.models._utils._detection import BalancedPositiveNegativeSampler, Matcher
+    >>> from lucid.models._utils._detection import select_training_samples
     >>> proposals = [lucid.tensor(
     ...     [[0.0, 0.0, 10.0, 10.0], [50.0, 50.0, 60.0, 60.0]]
     ... )]
@@ -1653,11 +1651,11 @@ def select_training_samples(
     ...     "labels": lucid.tensor([1]),
     ... }]
     >>> sampled, labels, regression, _ = select_training_samples(
-    ...     proposals,
-    ...     targets,
+    ...     proposals, targets,
     ...     Matcher(0.5, 0.5),
     ...     BalancedPositiveNegativeSampler(64, 0.25),
     ...     (10.0, 10.0, 5.0, 5.0),
+    ...     lucid.float32,
     ... )
     >>> sampled[0].shape, labels[0].shape
     ((3, 4), (3,))
@@ -1674,7 +1672,6 @@ def select_training_samples(
 
     for props, tgt in zip(proposals, targets, strict=True):
         gt_boxes, gt_labels = tgt["boxes"], tgt["labels"]
-        dev = props.device.type
 
         if int(gt_boxes.shape[0]) > 0:
             props = lucid.cat([props, gt_boxes], dim=0)
@@ -1684,7 +1681,8 @@ def select_training_samples(
 
         pos, neg = sampler(binary)
         keep = lucid.tensor(
-            sorted([*cast(list[int], pos.tolist()), *cast(list[int], neg.tolist())]), device=dev
+            sorted([*cast(list[int], pos.tolist()), *cast(list[int], neg.tolist())]),
+            device=props.device,
         ).long()
 
         props_k = props[keep]
@@ -1695,7 +1693,7 @@ def select_training_samples(
             if int(gt_boxes.shape[0]) > 0
             else props_k.new_zeros(int(keep.shape[0]), 4)
         )
-        out_reg.append(_as_coded(regression, gt_boxes, gt_boxes))
+        out_reg.append(_as_target(regression, dtype, gt_boxes))
         out_matched.append(clamped[keep])
 
     return out_props, out_labels, out_reg, out_matched
@@ -1776,7 +1774,7 @@ def fastrcnn_loss(
 
 
 def project_masks_on_boxes(
-    gt_masks: Tensor, proposals: Tensor, matched_idxs: Tensor, mask_size: int
+    gt_masks: Tensor, proposals: Tensor, matched_idxs: Tensor, mask_size: int, dtype: lucid.dtype
 ) -> Tensor:
     """Crop each proposal's ground-truth mask to the head's output grid.
 
@@ -1791,6 +1789,7 @@ def project_masks_on_boxes(
         proposals:    ``(P, 4)`` xyxy proposal boxes.
         matched_idxs: ``(P,)`` ground-truth index per proposal.
         mask_size:    Output side length ``m``.
+        dtype:        Dtype of the mask head; the targets of a half head are half.
 
     Returns:
         ``(P, mask_size, mask_size)`` float targets in ``[0, 1]``.
@@ -1802,7 +1801,7 @@ def project_masks_on_boxes(
     >>> gt_masks = lucid.zeros(1, 32, 32)
     >>> proposals = lucid.tensor([[0.0, 0.0, 16.0, 16.0]])
     >>> matched = lucid.tensor([0])
-    >>> project_masks_on_boxes(gt_masks, proposals, matched, 14).shape
+    >>> project_masks_on_boxes(gt_masks, proposals, matched, 14, lucid.float32).shape
     (1, 14, 14)
 
     The ground-truth mask cropped to each proposal and resampled to the
@@ -1814,13 +1813,12 @@ def project_masks_on_boxes(
 
     # Each proposal crops its *own* ground-truth mask, so the batch axis is
     # the proposal axis: (P, 1, H, W) with exactly one RoI per entry.
-    p_count = int(proposals.shape[0])
     picked = gt_masks[matched_idxs.long()].unsqueeze(1).to(proposals.dtype)
-    rois = [proposals[i : i + 1] for i in range(p_count)]
+    rois = [proposals[i : i + 1] for i in range(int(proposals.shape[0]))]
     cropped = roi_align(
         picked, rois, output_size=mask_size, spatial_scale=1.0, sampling_ratio=1, aligned=True
     )
-    return _as_coded(cropped[:, 0], gt_masks, gt_masks)
+    return _as_dtype(cropped[:, 0], dtype)
 
 
 def maskrcnn_loss(mask_logits: Tensor, labels: Tensor, mask_targets: Tensor) -> Tensor:

@@ -71,7 +71,7 @@ from lucid.models._utils._detection_results import detection_result, empty_detec
 from lucid.models.vision.faster_rcnn._config import FasterRCNNConfig
 from lucid.models._utils._common import host_floats, host_rows
 from lucid.models._utils._targets import check_box_targets
-from lucid.models._utils._box_dtype import _box_coords
+from lucid.models._utils._box_dtype import _given_boxes
 
 
 def _level_strides(image_height: int, features: list[Tensor]) -> list[int]:
@@ -487,7 +487,7 @@ class FasterRCNNForObjectDetection(ObjectDetectionModel):
         )
 
     def _select_training_samples(
-        self, proposals: list[Tensor], targets: list[dict[str, Tensor]]
+        self, proposals: list[Tensor], targets: list[dict[str, Tensor]], dtype: lucid.dtype
     ) -> tuple[list[Tensor], list[Tensor], list[Tensor], list[Tensor]]:
         cfg = self._cfg
         _, roi_matcher = self._matchers()
@@ -499,6 +499,7 @@ class FasterRCNNForObjectDetection(ObjectDetectionModel):
                 cfg.roi_batch_size_per_image, cfg.roi_positive_fraction
             ),
             cfg.bbox_reg_weights,
+            dtype,
         )
 
     def _roi_loss(
@@ -547,7 +548,7 @@ class FasterRCNNForObjectDetection(ObjectDetectionModel):
         B, _, iH, iW = (int(d) for d in x.shape)
         dev = x.device.type
         check_box_targets(self, B, targets, range(1, self._cfg.num_classes), proposals)
-        proposals = proposals and [_box_coords(p) for p in proposals]
+        proposals = None if proposals is None else _given_boxes(proposals)
 
         # 1. Backbone + FPN → [P2, P3, P4, P5, pool]
         features = self.backbone(x)
@@ -581,7 +582,7 @@ class FasterRCNNForObjectDetection(ObjectDetectionModel):
         roi_reg_targets: list[Tensor] | None = None
         if targets is not None:
             proposals, roi_labels, roi_reg_targets, _ = self._select_training_samples(
-                proposals, targets
+                proposals, targets, features[0].dtype
             )
 
         # 4. MultiScale RoI Align over the four FPN detection levels (P2-P5).

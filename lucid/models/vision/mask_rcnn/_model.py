@@ -84,7 +84,7 @@ from lucid.models.vision.faster_rcnn._model import (
 from lucid.models.vision.mask_rcnn._config import MaskRCNNConfig
 from lucid.models._utils._common import host_ints, host_rows
 from lucid.models._utils._targets import check_box_targets
-from lucid.models._utils._box_dtype import _box_coords
+from lucid.models._utils._box_dtype import _given_boxes
 
 # ---------------------------------------------------------------------------
 # Mask branch building blocks
@@ -365,7 +365,7 @@ class MaskRCNNForObjectDetection(ObjectDetectionModel):
         )
 
     def _select_training_samples(
-        self, proposals: list[Tensor], targets: list[dict[str, Tensor]]
+        self, proposals: list[Tensor], targets: list[dict[str, Tensor]], dtype: lucid.dtype
     ) -> tuple[list[Tensor], list[Tensor], list[Tensor], list[Tensor]]:
         cfg = self._cfg
         return select_training_samples(
@@ -376,6 +376,7 @@ class MaskRCNNForObjectDetection(ObjectDetectionModel):
                 cfg.roi_batch_size_per_image, cfg.roi_positive_fraction
             ),
             cfg.bbox_reg_weights,
+            dtype,
         )
 
     def _roi_loss(
@@ -415,7 +416,10 @@ class MaskRCNNForObjectDetection(ObjectDetectionModel):
             # No mask to crop from in an image without objects.
             if "masks" in tgt and pos and int(tgt["masks"].shape[0]) > 0:
                 sel = lucid.tensor(pos, device=dev).long()
-                target_parts.append(project_masks_on_boxes(tgt["masks"], props[sel], mt[sel], m))
+                like = mask_logits.dtype
+                target_parts.append(
+                    project_masks_on_boxes(tgt["masks"], props[sel], mt[sel], m, like)
+                )
                 index_parts.extend(offset + i for i in pos)
             offset += n
 
@@ -509,7 +513,7 @@ class MaskRCNNForObjectDetection(ObjectDetectionModel):
         B, _, iH, iW = (int(d) for d in x.shape)
         dev = x.device.type
         check_box_targets(self, B, targets, range(1, self._cfg.num_classes), proposals=proposals)
-        proposals = proposals and [_box_coords(p) for p in proposals]
+        proposals = None if proposals is None else _given_boxes(proposals)
 
         # 1. Backbone + FPN → [P2, P3, P4, P5, pool]
         features = self.backbone(x)
@@ -542,7 +546,7 @@ class MaskRCNNForObjectDetection(ObjectDetectionModel):
         roi_matched: list[Tensor] | None = None
         if targets is not None:
             proposals, roi_labels, roi_reg_targets, roi_matched = self._select_training_samples(
-                proposals, targets
+                proposals, targets, features[0].dtype
             )
 
         # 3. MultiScale RoI Align over the four FPN detection levels (P2-P5).

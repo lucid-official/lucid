@@ -441,15 +441,18 @@ class _Alignment:
         """Offer each weight under the model's name for a layer it calls differently.
 
         ``aliases`` maps a checkpoint prefix onto the model's, as the model
-        declares in ``_checkpoint_aliases``.  A name the model has as it is stays.
+        declares in ``_checkpoint_aliases``.  A name the model has as it is stays, and so
+        does one whose new name the checkpoint already holds: that weight is unused, and
+        never overwrites the other.
         """
         state: dict[str, Tensor] = {}
         saved_as: dict[str, str] = {}
         for key, value in self.state.items():
             name = key
             for old, new in aliases.items():
-                if key.startswith(old) and key not in own:
-                    name = new + key.removeprefix(old)
+                renamed = new + key.removeprefix(old)
+                if key.startswith(old) and key not in own and renamed not in self.state:
+                    name = renamed
             state[name] = value
             saved_as[name] = self.saved_as.get(key, key)
         self.state, self.saved_as = state, saved_as

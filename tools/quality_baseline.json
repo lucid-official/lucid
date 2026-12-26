@@ -1091,7 +1091,7 @@
     "lucid/coreml/_emit.py": 1011,
     "lucid/fft/__init__.py": 339,
     "lucid/linalg/__init__.py": 1171,
-    "lucid/models/_utils/_detection.py": 931,
+    "lucid/models/_utils/_detection.py": 929,
     "lucid/models/generative/diamond/_model.py": 601,
     "lucid/models/generative/rectified_flow/_model.py": 112,
     "lucid/nn/functional/loss.py": 764,

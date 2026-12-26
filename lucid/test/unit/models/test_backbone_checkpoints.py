@@ -27,7 +27,7 @@ from lucid.models import (
     ResNetForImageClassification,
     create_model,
 )
-from lucid.models._checkpoint import Family
+from lucid.models._checkpoint import Family, load_state_dict_checked
 from lucid.models._registry import _REGISTRY
 from lucid.test.unit.compile import _zoo_matrix as zoo
 
@@ -382,3 +382,16 @@ def test_cvt_transfers_its_last_norm_both_ways(safe: bool, tmp_path: Path) -> No
     state = loaded.state_dict()
     saved = trunk.state_dict()
     assert all(_equal(state[f"head_norm.{n}"], saved[f"norm.{n}"]) for n in ("weight", "bias"))
+
+
+def test_a_cvt_checkpoint_with_both_norms_keeps_the_models_own() -> None:
+    """A renamed weight never overwrites one the checkpoint has under the model's name."""
+    classifier = _task_model("cvt_13_cls")
+    own = classifier.state_dict()["head_norm.weight"].clone()
+    both = dict(classifier.state_dict())
+    both["norm.weight"], both["norm.bias"] = lucid.zeros_like(own), lucid.zeros_like(own)
+    with pytest.raises(RuntimeError, match="norm.weight"):
+        load_state_dict_checked(
+            classifier, both, strict=True, ignore_mismatched_sizes=False, source="test"
+        )
+    assert _equal(classifier.state_dict()["head_norm.weight"], own)

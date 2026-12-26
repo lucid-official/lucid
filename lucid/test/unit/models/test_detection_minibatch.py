@@ -57,6 +57,7 @@ class TestBoxHeadSampling:
             Matcher(0.5, 0.5),
             BalancedPositiveNegativeSampler(512, 0.25),
             (10.0, 10.0, 5.0, 5.0),
+            lucid.float32,
         )
         assert [int(b.shape[0]) for b in boxes] == [512, 512]
         assert labels[1].tolist() == [0] * 512
@@ -72,6 +73,7 @@ class TestBoxHeadSampling:
             Matcher(0.5, 0.5),
             BalancedPositiveNegativeSampler(512, 0.25),
             (10.0, 10.0, 5.0, 5.0),
+            lucid.float32,
         )
         n = int(target["boxes"].shape[0])  # ground truth joins the proposals
         assert int(boxes[0].shape[0]) == n

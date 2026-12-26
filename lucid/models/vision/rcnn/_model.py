@@ -50,7 +50,7 @@ from lucid.models._utils._detection_results import merge_class_detections
 from lucid.models.vision.rcnn._config import RCNNConfig
 from lucid.models._utils._common import host_rows
 from lucid.models._utils._targets import check_box_targets
-from lucid.models._utils._box_dtype import _as_coded, _box_coords
+from lucid.models._utils._box_dtype import _as_coded, _given_boxes
 
 # ---------------------------------------------------------------------------
 # CNN backbone (AlexNet-style, applied per RoI crop)
@@ -504,7 +504,7 @@ class RCNNForObjectDetection(ObjectDetectionModel):
                 )
             proposals = [lucid.zeros((0, 4), device=dev) for _ in range(B)]
         check_box_targets(self, B, targets, range(1, self._num_classes + 1), proposals)
-        proposals = [_box_coords(p) for p in proposals]
+        proposals = _given_boxes(proposals)
 
         all_logits: list[Tensor] = []
         all_boxes: list[Tensor] = []
