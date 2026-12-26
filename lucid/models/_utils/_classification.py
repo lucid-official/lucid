@@ -15,7 +15,12 @@ from lucid._tensor.tensor import Tensor
 
 
 def classification_loss(
-    logits: Tensor, labels: Tensor, *, label_smoothing: float = 0.0, cast_indices: bool = False
+    logits: Tensor,
+    labels: Tensor,
+    *,
+    label_smoothing: float = 0.0,
+    cast_indices: bool = False,
+    ignore_index: int | None = None,
 ) -> Tensor:
     r"""Loss of a classification head, chosen by its number of output units.
 
@@ -32,11 +37,15 @@ def classification_loss(
     cast_indices : bool, optional, keyword-only, default=False
         Cast ``labels`` to ``int64`` before cross-entropy, for the text
         classifiers, which have always accepted class indices of any dtype.
+    ignore_index : int or None, optional, keyword-only, default=None
+        Label value left out of the mean, with no gradient.  ``None`` keeps
+        every sample of a one-unit head and leaves cross-entropy's own
+        default (``-100``) in force otherwise.
 
     Returns
     -------
     Tensor
-        Scalar mean loss.
+        Scalar mean loss; ``nan`` if every label is ignored.
 
     Raises
     ------
@@ -63,12 +72,21 @@ def classification_loss(
                 f"a head with one output unit takes one label per sample: "
                 f"{logits.numel()} samples, {labels.numel()} labels"
             )
-        return F.mse_loss(logits.reshape(-1), labels.to(logits.dtype).reshape(-1))
+        pred = logits.reshape(-1)
+        target = labels.to(logits.dtype).reshape(-1)
+        if ignore_index is None:
+            return F.mse_loss(pred, target)
+        keep = target != ignore_index
+        errors = F.mse_loss(
+            lucid.where(keep, pred, 0.0), lucid.where(keep, target, 0.0), reduction="sum"
+        )
+        return errors / keep.sum()
     if cast_indices:
         labels = labels.long()
+    skip = -100 if ignore_index is None else ignore_index
     if label_smoothing != 0.0:
-        return F.cross_entropy(logits, labels, label_smoothing=label_smoothing)
-    return F.cross_entropy(logits, labels)
+        return F.cross_entropy(logits, labels, ignore_index=skip, label_smoothing=label_smoothing)
+    return F.cross_entropy(logits, labels, ignore_index=skip)
 
 
 class LayerScale(nn.Module):

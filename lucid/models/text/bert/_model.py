@@ -899,6 +899,9 @@ class BERTForTokenClassification(TokenClassificationModel, MaskedLMMixin):
 
     where :math:`V` is the set of positions with ``label != -100``.
 
+    With ``num_labels=1`` the head is a per-token regression instead: mean
+    squared error over the same positions, labels of any numeric dtype.
+
     Examples
     --------
     >>> import lucid
@@ -940,7 +943,7 @@ class BERTForTokenClassification(TokenClassificationModel, MaskedLMMixin):
 
         loss: Tensor | None = None
         if labels is not None:
-            loss = self.compute_lm_loss(logits, labels)
+            loss = self._compute_token_classification_loss(logits, labels)
 
         return TokenClassificationOutput(logits=logits, loss=loss)
 

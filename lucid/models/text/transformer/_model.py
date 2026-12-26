@@ -825,6 +825,9 @@ class TransformerForTokenClassification(TokenClassificationModel, MaskedLMMixin)
         \mathcal{L} = -\frac{1}{|V|} \sum_{(b, t) \in V}
             \log p_\theta(y_{b, t} \mid x_b).
 
+    ``num_labels=1`` turns the objective into per-token regression (squared
+    error, any numeric label dtype), still skipping ``-100``.
+
     Examples
     --------
     >>> import lucid
@@ -865,6 +868,6 @@ class TransformerForTokenClassification(TokenClassificationModel, MaskedLMMixin)
 
         loss: Tensor | None = None
         if labels is not None:
-            loss = self.compute_lm_loss(logits, labels)
+            loss = self._compute_token_classification_loss(logits, labels)
 
         return TokenClassificationOutput(logits=logits, loss=loss)

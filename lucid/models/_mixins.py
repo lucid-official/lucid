@@ -418,7 +418,7 @@ class ClassificationHeadMixin:
 
 
 class MaskedLMMixin:
-    r"""Per-token cross-entropy loss helper for masked-LM / token-class heads.
+    r"""Per-token loss helpers for masked-LM and token-classification heads.
 
     Encoder text families (BERT, RoFormer, …) all reduce a ``(B, T, V)``
     logit tensor against ``(B, T)`` labels with the same recipe: flatten
@@ -427,9 +427,14 @@ class MaskedLMMixin:
     Centralising the call here removes a 3-line stanza repeated across
     every ``ForMaskedLM`` / ``ForTokenClassification`` class.
 
+    A token classifier takes its objective from
+    :func:`~lucid.models._utils._classification.classification_loss`, so one
+    output unit is a per-token regression; a masked LM is always
+    cross-entropy over the vocabulary.
+
     Notes
     -----
-    The mixin is stateless and exposes a single ``@staticmethod`` —
+    The mixin is stateless, its methods are all static —
     inheriting from it is purely a documentation / discoverability
     convenience; the same effect is obtained by calling
     ``MaskedLMMixin.compute_lm_loss(...)`` directly.
@@ -450,6 +455,19 @@ class MaskedLMMixin:
     >>> out.loss is None
     True
     """
+
+    @staticmethod
+    def _compute_token_classification_loss(
+        logits: Tensor, labels: Tensor, *, ignore_index: int = -100
+    ) -> Tensor:
+        """``(B, T, C)`` logits against ``(B, T)`` labels, by the number of units ``C``."""
+        B, T, C = logits.shape
+        return classification_loss(
+            logits.reshape(B * T, C),
+            labels.reshape(B * T),
+            cast_indices=True,
+            ignore_index=ignore_index,
+        )
 
     @staticmethod
     def compute_lm_loss(logits: Tensor, labels: Tensor, *, ignore_index: int = -100) -> Tensor:

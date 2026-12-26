@@ -906,6 +906,9 @@ class RoFormerForTokenClassification(_RoFormerInitMixin, TokenClassificationMode
 
     where :math:`V` is the set of positions with ``label != -100``.
 
+    A one-label head (``num_labels=1``) is trained by mean squared error on
+    those same :math:`V` positions, not by the sum above.
+
     Examples
     --------
     >>> import lucid
@@ -953,7 +956,7 @@ class RoFormerForTokenClassification(_RoFormerInitMixin, TokenClassificationMode
 
         loss: Tensor | None = None
         if labels is not None:
-            loss = self.compute_lm_loss(logits, labels)
+            loss = self._compute_token_classification_loss(logits, labels)
 
         return TokenClassificationOutput(logits=logits, loss=loss)
 
