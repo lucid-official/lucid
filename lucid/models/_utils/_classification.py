@@ -11,6 +11,7 @@ from typing import override
 import lucid
 import lucid.nn as nn
 import lucid.nn.functional as F
+from lucid._dtype import _float32_or_wider
 from lucid._tensor.tensor import Tensor
 
 
@@ -77,10 +78,10 @@ def classification_loss(
         if ignore_index is None:
             return F.mse_loss(pred, target)
         keep = target != ignore_index
-        errors = F.mse_loss(
-            lucid.where(keep, pred, 0.0), lucid.where(keep, target, 0.0), reduction="sum"
-        )
-        return errors / keep.sum()
+        # Summed in float32 or wider: a batch of tokens passes float16's 65504.
+        work = _float32_or_wider(logits.dtype)
+        gap = lucid.where(keep, pred - target, 0.0).to(work)
+        return ((gap * gap).sum() / keep.sum().to(work)).to(logits.dtype)
     if cast_indices:
         labels = labels.long()
     skip = -100 if ignore_index is None else ignore_index

@@ -1349,7 +1349,7 @@
     "lucid/func/__init__.py": 2,
     "lucid/models/_base.py": 1,
     "lucid/models/_mixins.py": 1,
-    "lucid/models/_output.py": 3,
+    "lucid/models/_output.py": 2,
     "lucid/models/_utils/_common.py": 2,
     "lucid/models/_utils/_detection.py": 3,
     "lucid/models/generative/_common/_actor.py": 1,

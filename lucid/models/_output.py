@@ -872,7 +872,8 @@ class TokenClassificationOutput(ModelOutput):
     logits : Tensor
         Per-token class logits, shape ``(B, T, num_labels)``.
     loss : Tensor or None, optional
-        Scalar cross-entropy loss over the non-ignored positions.
+        Scalar loss over the non-ignored positions: cross-entropy, or MSE
+        when ``num_labels`` is 1.
     hidden_states : tuple[Tensor, ...] or None, optional
         Per-layer hidden states.
     attentions : tuple[Tensor, ...] or None, optional

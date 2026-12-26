@@ -598,9 +598,9 @@ class AutoModelForTokenClassification(_BaseAutoClass):
     Notes
     -----
     The forward returns ``logits`` of shape ``(B, T, num_labels)`` and is
-    typically trained against ``(B, T)`` label tensors via
-    :meth:`MaskedLMMixin.compute_lm_loss`, which folds the sequence axis
-    into the batch axis for cross-entropy.
+    trained against ``(B, T)`` label tensors: cross-entropy per token, or
+    mean squared error when ``num_labels`` is 1, over the positions whose
+    label is not ``-100``.
 
     Examples
     --------

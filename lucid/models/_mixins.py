@@ -413,7 +413,7 @@ class ClassificationHeadMixin:
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# MaskedLMMixin — per-token cross-entropy loss for masked / token-level heads
+# MaskedLMMixin — per-token loss for masked / token-level heads
 # ─────────────────────────────────────────────────────────────────────────────
 
 

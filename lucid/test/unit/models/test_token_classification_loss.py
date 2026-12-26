@@ -86,3 +86,18 @@ def test_several_units_stay_cross_entropy(family: str) -> None:
 def test_a_label_count_that_is_not_the_token_count_is_refused() -> None:
     with pytest.raises((ValueError, RuntimeError)):
         _build("bert", 1)(_ids(), labels=lucid.tensor([1.0, 2.0]))
+
+
+@pytest.mark.parametrize("dtype", [lucid.float16, lucid.float32])
+def test_one_unit_loss_of_a_large_half_batch_is_finite(dtype: lucid.dtype) -> None:
+    # The squared errors sum to 144000, past float16's 65504; their mean is 9.
+    logits = lucid.zeros(4, 4001, 1, dtype=dtype, requires_grad=True)
+    labels = lucid.full((4, 4001), 3.0)
+    labels[:, 0] = -100.0
+    loss = _build("bert", 1)._compute_token_classification_loss(logits, labels)
+    loss.backward()
+    assert loss.dtype is dtype
+    assert loss.item() == 9.0
+    assert logits.grad is not None and logits.grad.dtype is dtype
+    assert logits.grad[0, 0, 0].item() == 0.0
+    assert logits.grad[0, 1, 0].item() == pytest.approx(-6.0 / 16000, rel=2e-2)
