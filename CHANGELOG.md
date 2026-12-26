@@ -17,6 +17,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `generate(cache_implementation="static")` no longer raises, and `"compiled"` no longer returns other tokens, under prompt tuning, P-tuning, prefix tuning and multitask prompt tuning, for causal and T5 models. The caches and the position limit count the rows the adapter adds; `max_cache_len` still counts the sequence only (LCD-1253).
+
+- prompt tuning and P-tuning read the model's current token table after `set_input_embeddings` or `resize_token_embeddings`, and so does the gradient-checkpointing hook (LCD-1256).
+
+- `resize_token_embeddings` and `set_input_embeddings` resize an output head that has LoRA adapters or is held in `modules_to_save`, with every saved copy, and keep a tie (LCD-1255).
+
+- a float16 or bfloat16 flow model is integrated in float32. With 512 bfloat16 Euler steps the state of Flow Matching, Rectified Flow and Neural ODE did not move (LCD-1262).
+
+- `ScoreSDEForImageGeneration.log_likelihood` no longer adds gradients to the model's parameters, and works under `no_grad` (LCD-1262).
+
 - detection in float16 and bfloat16 (`.half()` and autocast): box areas, IoU, encoding, anchors and FPN levels are computed in float32, so a large box no longer gives NaN IoU, a surviving NMS duplicate, or a wrong anchor, proposal or level. YOLOv2 and MaskFormer losses are no longer infinite or NaN (LCD-1258).
 
 - areas of int8 and int16 boxes no longer overflow (LCD-1258).
@@ -834,23 +844,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Per-class suppression of detections keeps classes apart when a box has negative coordinates; before, such a box could remove one of another class. (LCD-1219)
 
-- render the arXiv link of a model page's citation
-
-- carry every zoo ODE solve in float32 and its time on the host (LCD-1262)
-
-- refuse host_time in odeint_adjoint (LCD-1262)
-
-- count an adapter's rows in generate's caches (LCD-1253)
-
-- read the model's token table on every prompted call (LCD-1256)
-
-- resize an adapted output head with the table (LCD-1255)
-
-- type the zoo declarations for mypy
-
-- keep plain output heads resizable and resize saved copies (LCD-1255)
-
 ### Added
+
+- `lucid.diffeq.RightHandSide` and `lucid.diffeq.State`, the types of a solver's `f` and `y` (LCD-1262).
+
+- `odeint(options={"host_time": True})` hands `func` the time as a `float`, so that a right-hand side can branch on it without reading the device (LCD-1262).
 
 - `F.conv_transpose1d`, `F.conv_transpose2d` and `F.conv_transpose3d` take int64 operands on CPU and Metal, wrapping at 64 bits. int8, int16 and int32 still raise `NotImplementedError` (LCD-1059).
 
@@ -1019,8 +1017,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `nextafter` works on float16 and bfloat16, on CPU and Metal, bit for bit with the reference (LCD-1104).
 
-- solve every zoo ODE through lucid.diffeq (LCD-1262)
-
 ### Performance
 
 - half-precision attention training now takes float32's time and transient memory for the backward (sequence length 4096, head width 64: 843 to 1686 MB) (LCD-1257).
@@ -1119,6 +1115,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The zoo's accept-side config guard (`test_the_zoo_matrix_shrunken_config_is_not_refused`) replays the compile-matrix shrink over every registered default in every domain, not only vision (LCD-1113).
 
 ### Changed
+
+- **Behaviour change:** resizing the vocabulary raises `NotImplementedError`, before anything changes, when the output head is quantized or held by an adapter that cannot follow (DoRA, a merged adapter, other tuners). It used to leave the head at its old width (LCD-1255).
+
+- **Behaviour change:** JiT, DIAMOND, Rectified Flow and Score-SDE solve their ODEs with `lucid.diffeq`, as Flow Matching and Neural ODE do. JiT's `sampling_method` and `method` take any fixed-step method. Score-SDE's `generate(method="ode", steps=n)` takes `n` steps; it took `n - 1` and raised for `steps=1` (LCD-1262).
 
 - **Behaviour change:** `box_area`, `box_iou` and `generalized_box_iou` return float32 for half-precision boxes, and an int32 area for int8 and int16 boxes; the anchor generators return float32 or wider anchors for half-precision feature maps (LCD-1258).
 
@@ -1437,7 +1437,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The backward of `linalg.eig` and `eigvals` forms its complex products with one `matmul` each instead of four real products. The whole backward is 6–22% faster on the CPU (n = 2: 332 → 258 µs, n = 64: 1833 → 1725 µs) and 5–12% on Metal (LCD-1079).
 - The gamma-family `kl_divergence` rules live in a module of their own, `lucid/distributions/_stirling_kl.py`. (LCD-1194)
 - The engine no longer binds `transpose`, nor `compile_fused_training_step`, `OptimizerSpec`, `OptimizerKind`, `use_manual_vjp`, `use_manual_vjp_require` and `use_manual_vjp_debug` under `compile`. Nothing in Lucid called them, and the Python API is unchanged. (LCD-1189)
-
 ---
 
 ## [3.16.4] — 2026-11-07
