@@ -17,9 +17,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `binary_cross_entropy_with_logits` on CPU no longer reads past the end of a broadcast `weight` or `pos_weight` in its backward, and the engine loss and bilinear kernels refuse a vector of the wrong shape (LCD-1249).
+
+- `from_pretrained`, the `AutoModelFor*` classes, `AutoConfig` and `ModelConfig.load` read a folder downloaded from the `lucid-dl` hub. Its nested `config.json` used to be ignored, and a model of default size was built. A folder whose config disagrees with its checkpoint warns once, and is refused if a weight would have another size (LCD-1243).
+
+- `save_pretrained` into a folder that holds the other weight format removes that file, so the earlier weights no longer load in place of the new ones. A failed save keeps the old model whole or installs the new weights, and symbolic links and file permissions are kept (LCD-1245).
+
 - `lucid.coreml.export` refuses `linear`, `matmul`, `conv`, `bilinear`, `tensordot` and `prod` over integers with `UnsupportedOp`. Core ML computes them in float32, so results past 2**24 were rounded and results past int32 saturated. Cast to a float first to export (LCD-1244).
 
-- `sum` and `trace` over integers are exact in a Core ML export (LCD-1244).
+- `CoreMLModel.predict` warns when an integer input passes 2**24. Core ML integers are promised exact only within ±2**24, because some chips compute them in float32 (LCD-1244).
 
 - `CoreMLModel.predict` raises `ValueError` for an int64 input outside int32. It used to wrap (LCD-1244).
 
@@ -808,21 +814,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Per-class suppression of detections keeps classes apart when a box has negative coordinates; before, such a box could remove one of another class. (LCD-1219)
 
-- scale the first factor first in addcmul, addcdiv and addr (LCD-1102)
-
-- a save leaves only the weights it wrote (LCD-1245)
-
-- a directory beats a model name everywhere (LCD-1245)
-
-- load a folder downloaded from the hub (LCD-1243)
-
-- harden hub loading and saving (LCD-1243, LCD-1245)
-
-- keep the weights when one format links to the other (LCD-1245)
-
-- refuse wrong-shape vectors before the kernels read them
-
 ### Added
+
+- `F.conv_transpose1d`, `F.conv_transpose2d` and `F.conv_transpose3d` take int64 operands on CPU and Metal, wrapping at 64 bits. int8, int16 and int32 still raise `NotImplementedError` (LCD-1059).
 
 - `F.conv1d`, `F.conv2d` and `F.conv3d` take int8, int16, int32 and int64 operands on CPU and Metal, wrapping at the operand width. int8, int16 and int32 raise `NotImplementedError` for a dilation above 1. Compiled graphs run integer convolutions eagerly (LCD-1059).
 
@@ -989,8 +983,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `nextafter` works on float16 and bfloat16, on CPU and Metal, bit for bit with the reference (LCD-1104).
 
-- compute int64 conv_transpose on both streams (LCD-1059)
-
 ### Performance
 
 - `kl_divergence` of Beta, Dirichlet (up to 64 components) and Gamma on Metal, in float32, runs one native kernel per call that evaluates only each element's own form; forward + backward of 1e5 elements is 0.4-0.8x the time of the closed form used before the accuracy fixes (it was 2.2-3.9x). `lucid.compile`, `create_graph` backwards and more than 64 components keep the plain-op form (LCD-1050).
@@ -1087,6 +1079,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The zoo's accept-side config guard (`test_the_zoo_matrix_shrunken_config_is_not_refused`) replays the compile-matrix shrink over every registered default in every domain, not only vision (LCD-1113).
 
 ### Changed
+
+- **Behaviour change:** `addcmul`, `addcdiv` and `addr` multiply the scalar into the first factor first, as the reference does. The last bit of many results changes, and results near the end of the range overflow where the reference overflows (LCD-1102).
+
+- **Behaviour change:** `PretrainedModel.from_pretrained` prefers an existing directory over a registered model name, as the `AutoModelFor*` classes do. A missing directory is reported as such (LCD-1245).
+
+- **Behaviour change:** loading a `config.json` that holds none of the config's fields raises. It used to build the default config (LCD-1243).
 
 - **Behaviour change:** the YOLOv2 training loss follows `yolov2.cfg`: every term is summed and divided by the batch size only, object confidence weighs 5, classes use softmax cross-entropy, and the last of several objects on one predictor is its target. `YOLOV2Config.lambda_coord` and `lambda_noobj` default to 1.0. Loss values are far larger than before, so retune the learning rate (LCD-1240).
 
