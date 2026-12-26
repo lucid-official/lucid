@@ -185,7 +185,7 @@ def test_a_subnormal_slice_has_no_nan_second_derivative(
 
 @pytest.mark.xfail(
     strict=True,
-    reason="LCD-1027 FOUND: the CPU's p = 2 is not this kernel but sqrt(sum(x*x)) over x / max|x| "
+    reason="LCD-1270: the CPU's p = 2 is not this kernel but sqrt(sum(x*x)) over x / max|x| "
     "(lucid.linalg), whose two overflowing terms of a subnormal slice meet as inf - inf",
 )
 def test_the_cpu_euclidean_norm_of_a_subnormal_slice_is_still_open() -> None:
