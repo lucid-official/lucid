@@ -329,7 +329,7 @@ def test_half_training_losses_match_float32(
 
 
 @pytest.mark.parametrize(
-    "name", ["faster_rcnn_resnet50_fpn", "mask_rcnn_resnet50_fpn", "detr_resnet50"]
+    "name", ["rcnn", "faster_rcnn_resnet50_fpn", "mask_rcnn_resnet50_fpn", "detr_resnet50"]
 )
 def test_half_targets_leave_the_loss_in_half(name: str, half: lucid.dtype) -> None:
     device = _DEVICES[-1]

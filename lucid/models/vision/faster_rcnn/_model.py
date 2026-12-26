@@ -71,6 +71,7 @@ from lucid.models._utils._detection_results import detection_result, empty_detec
 from lucid.models.vision.faster_rcnn._config import FasterRCNNConfig
 from lucid.models._utils._common import host_floats, host_rows
 from lucid.models._utils._targets import check_box_targets
+from lucid.models._utils._box_dtype import _box_coords
 
 
 def _level_strides(image_height: int, features: list[Tensor]) -> list[int]:
@@ -402,7 +403,6 @@ class FasterRCNNForObjectDetection(ObjectDetectionModel):
                 # alone.  Without this the box head's gradient reaches
                 # rpn.bbox_pred through the coordinates it was handed.
                 props = decode_boxes(dl_t.detach(), anc_t, (1.0, 1.0, 1.0, 1.0))
-                props = props.to(dl_t.dtype)  # proposals are predictions
                 props = clip_boxes_to_image(props, image_size)
                 boxes_parts.append(props)
                 scores_parts.append(F.sigmoid(sc_t))
@@ -547,15 +547,15 @@ class FasterRCNNForObjectDetection(ObjectDetectionModel):
         B, _, iH, iW = (int(d) for d in x.shape)
         dev = x.device.type
         check_box_targets(self, B, targets, range(1, self._cfg.num_classes), proposals)
+        proposals = proposals and [_box_coords(p) for p in proposals]
 
         # 1. Backbone + FPN → [P2, P3, P4, P5, pool]
         features = self.backbone(x)
 
-        # Derive the level strides from what the backbone actually produced.
-        # The class constant (4, 8, 16, 32, 64) only holds for input sizes
-        # divisible all the way down; anywhere else the real ratio differs and
-        # both the anchor grid and the RoI-Align scales silently drift off the
-        # feature map they are addressing.
+        # Derive the level strides from what the backbone produced: the class
+        # constant (4, 8, 16, 32, 64) only holds for input sizes divisible all
+        # the way down, and elsewhere the anchor grid and RoI-Align scales
+        # silently drift off the feature map they are addressing.
         strides = _level_strides(iH, features)
 
         # 2. RPN → per-image proposals (when not supplied)

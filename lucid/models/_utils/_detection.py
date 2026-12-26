@@ -1072,7 +1072,7 @@ class RPN(nn.Module):
                 topk_dl = dl[topk_idx]
                 topk_anc = level_anchors[topk_idx]
 
-                props = decode_boxes(topk_dl, topk_anc).to(topk_dl.dtype)
+                props = _box_coords(decode_boxes(topk_dl, topk_anc))
                 props = clip_boxes_to_image(props, image_size)
 
                 keep_small = remove_small_boxes(props, self.min_size)
@@ -1100,7 +1100,7 @@ class RPN(nn.Module):
 
         for b in range(B):
             if not all_proposals[b]:
-                final_proposals.append(features[0].new_zeros(0, 4))
+                final_proposals.append(_box_coords(features[0].new_zeros(0, 4)))
                 final_scores.append(features[0].new_zeros(0))
                 continue
 
@@ -1673,8 +1673,7 @@ def select_training_samples(
     out_matched: list[Tensor] = []
 
     for props, tgt in zip(proposals, targets, strict=True):
-        gt_boxes = tgt["boxes"]
-        gt_labels = tgt["labels"]
+        gt_boxes, gt_labels = tgt["boxes"], tgt["labels"]
         dev = props.device.type
 
         if int(gt_boxes.shape[0]) > 0:
@@ -1691,11 +1690,12 @@ def select_training_samples(
         props_k = props[keep]
         out_props.append(props_k)
         out_labels.append(labels[keep])
-        out_reg.append(
+        regression = (
             encode_boxes(gt_boxes[clamped[keep]], props_k, bbox_reg_weights)
             if int(gt_boxes.shape[0]) > 0
             else props_k.new_zeros(int(keep.shape[0]), 4)
         )
+        out_reg.append(_as_coded(regression, gt_boxes, gt_boxes))
         out_matched.append(clamped[keep])
 
     return out_props, out_labels, out_reg, out_matched
@@ -1820,7 +1820,7 @@ def project_masks_on_boxes(
     cropped = roi_align(
         picked, rois, output_size=mask_size, spatial_scale=1.0, sampling_ratio=1, aligned=True
     )
-    return cropped[:, 0]
+    return _as_coded(cropped[:, 0], gt_masks, gt_masks)
 
 
 def maskrcnn_loss(mask_logits: Tensor, labels: Tensor, mask_targets: Tensor) -> Tensor:

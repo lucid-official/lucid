@@ -84,6 +84,7 @@ from lucid.models.vision.faster_rcnn._model import (
 from lucid.models.vision.mask_rcnn._config import MaskRCNNConfig
 from lucid.models._utils._common import host_ints, host_rows
 from lucid.models._utils._targets import check_box_targets
+from lucid.models._utils._box_dtype import _box_coords
 
 # ---------------------------------------------------------------------------
 # Mask branch building blocks
@@ -508,13 +509,13 @@ class MaskRCNNForObjectDetection(ObjectDetectionModel):
         B, _, iH, iW = (int(d) for d in x.shape)
         dev = x.device.type
         check_box_targets(self, B, targets, range(1, self._cfg.num_classes), proposals=proposals)
+        proposals = proposals and [_box_coords(p) for p in proposals]
 
         # 1. Backbone + FPN → [P2, P3, P4, P5, pool]
         features = self.backbone(x)
 
-        # Level strides come from the maps the backbone produced, as in Faster
-        # R-CNN.  The nominal ``_strides`` hold only for sizes divisible all
-        # the way down: at 96 the pool level is 2 wide, a stride of 48.
+        # Level strides come from the backbone's maps, as in Faster R-CNN: the
+        # nominal ``_strides`` fail at 96 (pool level 2 wide, stride 48).
         strides = _level_strides(iH, features)
 
         # 2. RPN → per-image proposals (when not supplied)

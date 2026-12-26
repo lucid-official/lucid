@@ -109,8 +109,19 @@ def _cast(value: Any, device: str, dtype: lucid.dtype) -> Any:
     return value
 
 
+#: Box coordinates, not activations: float32 from a half model (LCD-1264).
+_BOXES = ("output.pred_boxes", "output.proposals")
+
+
+def _expected(name: str, dtype: lucid.dtype) -> lucid.dtype:
+    half = dtype in (_F16, _BF16)
+    return lucid.float32 if half and name.startswith(_BOXES) else dtype
+
+
 def _wrong(answer: Any, dtype: lucid.dtype) -> list[str]:
-    return [f"{n}: {_name(t.dtype)}" for n, t in _floating(answer) if t.dtype != dtype]
+    return [
+        f"{n}: {_name(t.dtype)}" for n, t in _floating(answer) if t.dtype != _expected(n, dtype)
+    ]
 
 
 def _holding(dtype: lucid.dtype) -> str:

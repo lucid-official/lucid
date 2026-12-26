@@ -50,6 +50,7 @@ from lucid.models._utils._detection_results import merge_class_detections
 from lucid.models.vision.rcnn._config import RCNNConfig
 from lucid.models._utils._common import host_rows
 from lucid.models._utils._targets import check_box_targets
+from lucid.models._utils._box_dtype import _as_coded, _box_coords
 
 # ---------------------------------------------------------------------------
 # CNN backbone (AlexNet-style, applied per RoI crop)
@@ -444,7 +445,7 @@ class RCNNForObjectDetection(ObjectDetectionModel):
         idx = lucid.tensor(keep, device=dev).long()
         props_k = proposals[idx]
         matched = gt_boxes[best_gt[idx].long()]
-        reg_targets = encode_boxes(matched, props_k)
+        reg_targets = _as_coded(encode_boxes(matched, props_k), matched, matched)
 
         k_classes = self._num_classes
         per_class = deltas[idx].reshape(len(keep), k_classes, 4)
@@ -503,6 +504,7 @@ class RCNNForObjectDetection(ObjectDetectionModel):
                 )
             proposals = [lucid.zeros((0, 4), device=dev) for _ in range(B)]
         check_box_targets(self, B, targets, range(1, self._num_classes + 1), proposals)
+        proposals = [_box_coords(p) for p in proposals]
 
         all_logits: list[Tensor] = []
         all_boxes: list[Tensor] = []
@@ -527,8 +529,7 @@ class RCNNForObjectDetection(ObjectDetectionModel):
 
             # 3. FC head → class logits + bbox deltas
             logits_i, deltas_i = self.fc_head(feats)
-            # logits_i — (N_i, num_classes + 1)
-            # deltas_i — (N_i, num_classes * 4)
+            # logits_i — (N_i, num_classes + 1);  deltas_i — (N_i, num_classes * 4)
 
             # 4. Decode one box per class (class-specific regression)
             boxes_i = self._decode_all_class_boxes(props, deltas_i, (H, W))

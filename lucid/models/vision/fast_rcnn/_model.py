@@ -50,6 +50,7 @@ from lucid.models._utils._detection_results import merge_class_detections
 from lucid.models.vision.fast_rcnn._config import FastRCNNConfig
 from lucid.models._utils._common import host_floats, host_ints, host_rows, check_input_sides
 from lucid.models._utils._targets import check_box_targets
+from lucid.models._utils._box_dtype import _as_coded, _box_coords
 
 # ---------------------------------------------------------------------------
 # VGG16 convolutional backbone  (pool5 removed — replaced by RoI Pool)
@@ -426,7 +427,7 @@ class FastRCNNForObjectDetection(ObjectDetectionModel):
         all_deltas = lucid.cat(sampled_deltas, dim=0)
 
         cls_labels = lucid.cat(all_cls_labels, dim=0)  # (Σ N_i,)
-        bbox_targets = lucid.cat(all_bbox_targets, dim=0)  # (Σ N_i, 4)
+        bbox_targets = _as_coded(lucid.cat(all_bbox_targets), targets[0]["boxes"], all_deltas)
         bbox_weights = lucid.cat(all_bbox_weights, dim=0)  # (Σ N_i,)
 
         # --- Classification loss (cross-entropy, skip ignored=-1) ---
@@ -506,6 +507,7 @@ class FastRCNNForObjectDetection(ObjectDetectionModel):
         if proposals is None:
             proposals = [x.new_zeros(0, 4) for _ in range(B)]
         check_box_targets(self, B, targets, range(1, self._num_classes + 1), proposals)
+        proposals = [_box_coords(p) for p in proposals]
 
         # 1. Shared feature extraction (one forward pass for the whole batch)
         feat_map = self.backbone(x)  # (B, 512, H/16, W/16)
@@ -517,8 +519,7 @@ class FastRCNNForObjectDetection(ObjectDetectionModel):
 
         # 3. FC head
         all_logits, all_deltas = self.roi_head(roi_crops)
-        # all_logits : (Σ N_i, K+1)
-        # all_deltas : (Σ N_i, K*4)
+        # all_logits : (Σ N_i, K+1);  all_deltas : (Σ N_i, K*4)
 
         # 4. Decode top-class boxes
         all_boxes = self._decode_all_boxes(proposals, all_deltas, (iH, iW))
@@ -547,7 +548,7 @@ class FastRCNNForObjectDetection(ObjectDetectionModel):
         if any(int(p.shape[0]) > 0 for p in proposals):
             flat_props = lucid.cat([p for p in proposals if int(p.shape[0]) > 0], dim=0)
         else:
-            return all_deltas.new_zeros(0, K, 4)
+            return _box_coords(all_deltas.new_zeros(0, K, 4))
 
         # all_deltas: (N_total, K*4) → (N_total, K, 4)
         deltas_3d = all_deltas.reshape(N_total, K, 4)
