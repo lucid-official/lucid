@@ -941,7 +941,7 @@ Examples
 >>> lucid.view(x, (3, 4)).shape
 (3, 4)
 >>> lucid.view(lucid.tensor([1.0, -2.0]), lucid.int32)
-tensor([ 1065353216, -1073741824], dtype=lucid.int32)""",
+tensor([1065353216, -1073741824], dtype=lucid.int32)""",
     "squeeze": r"""Remove dimensions of size 1.
 
 When ``dim`` is ``None`` *every* size-1 axis is removed.  When ``dim``
