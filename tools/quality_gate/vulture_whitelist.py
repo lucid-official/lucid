@@ -75,7 +75,6 @@ _.UPNDOWN  # DIAMOND_Weights member in lucid/models/generative/diamond/_weights.
 _.share_memory_  # Tensor.share_memory_ in lucid/_tensor/tensor.py
 
 # ── Public Module / RNN / pruning / autograd / compile / metal / profiler API ─
-_.register_module  # Module.register_module in lucid/nn/module.py
 _.share_memory  # Module.share_memory in lucid/nn/module.py
 _.flatten_parameters  # RNNBase.flatten_parameters in lucid/nn/modules/rnn.py
 _.elapsed_time  # MetalEvent.elapsed_time in lucid/metal/__init__.py
