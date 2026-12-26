@@ -28,11 +28,7 @@ from lucid.linalg._operand_guard import (
     _require_square,
     _require_triangular_system,
 )
-from lucid.linalg._pivots import (
-    _check_pivots,
-    _replay_bunch_kaufman,
-    _solve_bunch_kaufman_d,
-)
+from lucid.linalg._pivots import _check_pivots, _replay_bunch_kaufman, _solve_bunch_kaufman_d
 
 _la = _C_engine.linalg
 

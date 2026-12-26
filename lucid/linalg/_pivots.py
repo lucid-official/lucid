@@ -153,12 +153,7 @@ def _replay_bunch_kaufman(
 
 
 def _solve_bunch_kaufman_d(
-    LD: Tensor,
-    offdiag: Tensor,
-    partner_col: Tensor,
-    paired: Tensor,
-    Y: Tensor,
-    conjugated: bool,
+    LD: Tensor, offdiag: Tensor, partner_col: Tensor, paired: Tensor, Y: Tensor, conjugated: bool
 ) -> Tensor:
     """``D⁻¹ Y`` for ``sytrf``'s block-diagonal ``D``, in closed form.
 

@@ -617,7 +617,9 @@ def test_hermitian_ldl_matches_the_reference(
     a = _hermitian(seed=93 + kw["n"], name=name, **kw)
     b = _rand((kw["n"], 2), 94, name)
     ld, piv, info = LA.ldl_factor_ex(_t(lucid, a, name, device), hermitian=True)
-    want_ld, want_piv, want_info = ref.linalg.ldl_factor_ex(_t(ref, a, name, device), hermitian=True)
+    want_ld, want_piv, want_info = ref.linalg.ldl_factor_ex(
+        _t(ref, a, name, device), hermitian=True
+    )
     _close(ld, np.tril(_numpy(want_ld)), name, scale=10)
     assert piv.tolist() == want_piv.tolist()
     assert info.tolist() == want_info.tolist()
