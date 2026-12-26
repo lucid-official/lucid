@@ -300,6 +300,10 @@
     },
     {
       "kind": "module",
+      "module": "lucid.compile._core.ambient_state"
+    },
+    {
+      "kind": "module",
       "module": "lucid.compile._core.attention_cost"
     },
     {
