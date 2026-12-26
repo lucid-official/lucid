@@ -80,3 +80,11 @@ def test_volumetric_one_channel_model_trains() -> None:
     out = model(lucid.randn(1, 1, 8, 8, 8), targets=lucid.ones((1, 8, 8, 8)).long())
     assert out.loss is not None
     assert out.loss.item() > 0.0
+
+
+@pytest.mark.parametrize("shape", [(1, 1, 4, 4), (1, 3, 3), (4, 4), (2, 4, 4)])
+def test_a_wrong_target_shape_is_reported_for_the_one_channel_logits(
+    shape: tuple[int, ...],
+) -> None:
+    with pytest.raises(ValueError, match=r"\(1, 4, 4\) for logits of shape \(1, 1, 4, 4\)"):
+        pixel_cross_entropy(lucid.zeros(1, 1, 4, 4), lucid.zeros(shape, dtype=lucid.int64))

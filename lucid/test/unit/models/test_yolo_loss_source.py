@@ -9,12 +9,14 @@ loss must be minus its deltas over the batch size.
 """
 
 import math
+import warnings
 
 import pytest
 
 import lucid
 from lucid._tensor.tensor import Tensor
-from lucid.models.vision.yolo._v3 import YOLOV3Config, _yolov3_loss
+from lucid.models.vision.yolo._v2 import YOLOV2Config
+from lucid.models.vision.yolo._v3 import YOLOV3Config, _centre_term, _yolov3_loss
 from lucid.models.vision.yolo._v4 import YOLOV4Config, _ciou_delta, _ciou_loss, _yolov4_loss
 
 _C = 3
@@ -398,3 +400,56 @@ def test_v3_lambdas_weigh_the_box_and_background_terms() -> None:
             want = lucid.where(obj > 0, obj * 2.0, obj)
             assert lucid.allclose(two[0, base + 4], want, atol=1e-6)
             assert lucid.allclose(two[0, base + 5 :][:_C], one[0, base + 5 :][:_C])
+
+
+@pytest.mark.parametrize("config", [YOLOV2Config, YOLOV3Config])
+def test_a_saved_config_with_the_old_loss_weights_warns_and_keeps_them(config: type) -> None:
+    saved = config(num_classes=_C, lambda_coord=5.0, lambda_noobj=0.5).to_dict()
+    with pytest.warns(UserWarning, match=r"lambda_coord=1\.0, lambda_noobj=1\.0"):
+        loaded = config.from_dict(saved)
+    assert (loaded.lambda_coord, loaded.lambda_noobj) == (5.0, 0.5)
+
+
+@pytest.mark.parametrize("config", [YOLOV2Config, YOLOV3Config])
+@pytest.mark.parametrize("weights", [(1.0, 1.0), (5.0, 1.0), (1.0, 0.5), None])
+def test_other_saved_loss_weights_load_silently(
+    config: type, weights: tuple[float, float] | None
+) -> None:
+    saved = config(num_classes=_C).to_dict()
+    if weights is None:
+        del saved["lambda_coord"], saved["lambda_noobj"]
+    else:
+        saved["lambda_coord"], saved["lambda_noobj"] = weights
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        config.from_dict(saved)
+
+
+@pytest.mark.parametrize("dtype", [lucid.float16, lucid.float32])
+def test_centre_term_is_exact_in_half_and_zero_off_the_positives(dtype: lucid.dtype) -> None:
+    inf = float("inf")
+    logit = lucid.tensor([0.4, inf, -inf, inf], dtype=dtype).requires_grad_(True)
+    target = lucid.tensor([0.25, 0.0, 0.0, 0.25], dtype=dtype)
+    weight = lucid.tensor([2.0, 0.0, 0.0, 1.0], dtype=dtype)
+    value = _centre_term(logit, target, weight)
+    assert value.dtype is lucid.float32
+    assert value.tolist()[1:3] == [0.0, 0.0]
+    stored = float(lucid.tensor([0.4], dtype=dtype).item())
+    assert float(value[0].item()) == pytest.approx((_sig(stored) - 0.25) ** 2, rel=1e-6)
+    assert value[3].item() == pytest.approx(0.5 * 0.75**2)
+    value.sum().backward()
+    assert bool(logit.grad.isfinite().all().item())
+    assert logit.grad.tolist()[1:3] == [0.0, 0.0]
+    assert float(logit.grad[0].item()) == pytest.approx(2.0 * (_sig(stored) - 0.25), rel=1e-3)
+
+
+@pytest.mark.parametrize("dtype", [lucid.float16, lucid.float32])
+def test_v3_loss_ignores_infinite_box_logits_off_the_positives(dtype: lucid.dtype) -> None:
+    cfg = YOLOV3Config(num_classes=_C)
+    raws = [r.to(dtype) for r in _raws(1, 13)]
+    targets = _targets([(_OBJECT, 0)])
+    want = float(_yolov3_loss(raws, targets, cfg).item())
+    for channel in (0, 1, 2, 3):
+        # No positive lives in the last cell of the coarsest head.
+        raws[0][0, channel, 1, 1] = float("inf") if channel < 2 else float("-inf")
+    assert float(_yolov3_loss(raws, targets, cfg).item()) == pytest.approx(want, rel=2e-2)

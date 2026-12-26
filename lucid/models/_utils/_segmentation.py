@@ -50,7 +50,9 @@ def pixel_cross_entropy(logits: Tensor, targets: Tensor, ignore_index: int = -10
         Scalar loss in the dtype of ``logits``.
 
     Raises:
-        IndexError: A target is neither a class id nor ``ignore_index``.
+        IndexError: On CPU, a target that is neither a class id nor
+            ``ignore_index``.  On Metal it is not raised: the loss is NaN.
+        ValueError: ``targets`` is not shaped ``(B, *spatial)``.
 
     Examples
     --------
@@ -62,6 +64,12 @@ def pixel_cross_entropy(logits: Tensor, targets: Tensor, ignore_index: int = -10
     """
     if int(logits.shape[1]) != 1:
         return F.cross_entropy(logits, targets, ignore_index=ignore_index)
+    expected = (int(logits.shape[0]), *(int(n) for n in logits.shape[2:]))
+    if tuple(int(n) for n in targets.shape) != expected:
+        raise ValueError(
+            f"pixel_cross_entropy: expected a target of shape {expected} for logits of "
+            f"shape {tuple(logits.shape)}, got {tuple(targets.shape)}"
+        )
     # A softmax over the pair (0, z) is sigmoid(z), so the two-class path gives
     # the binary loss with its own target checks and ignore rule.
     z = logits.to(_float32_or_wider(logits.dtype))

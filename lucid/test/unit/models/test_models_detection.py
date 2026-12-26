@@ -17,6 +17,8 @@ import os
 import unittest
 from typing import Any
 
+import math
+
 import pytest
 
 import lucid
@@ -1769,43 +1771,34 @@ class TestYOLOV2MultiScale:
             out = model(x)
             assert int(out.pred_boxes.shape[1]) == (side // 32) ** 2 * 5
 
-    def test_loss_is_not_proportional_to_the_grid(self) -> None:
-        """Multi-scale training is unusable if the loss tracks the grid.
-
-        The objectness term is evaluated at every cell, so summing it raw
-        made the total scale with resolution — 69.9 at 320, 239.3 at 608 —
-        and no single learning rate serves both ends of the schedule.
-        Dividing the objectness pair by the cell count and the localisation
-        terms by the positive count removes that, without touching the
-        obj/noobj ratio that ``lambda_noobj`` exists to set.
-
-        Stated as ``loss / cells``: it used to be near-constant across
-        resolutions, which is exactly what proportional means.
-        """
-        import lucid.nn.functional as F
+    @pytest.mark.parametrize("side", [64, 128])
+    def test_background_objectness_is_summed_over_cells(self, side: int) -> None:
+        """darknet's region layer sums over every predictor and divides by the batch."""
         from lucid.models.vision.yolo import YOLOV2ForObjectDetection
         from lucid.models.vision.yolo._v2 import YOLOV2Config
 
-        lucid.manual_seed(0)
-        model = YOLOV2ForObjectDetection(YOLOV2Config(num_classes=4))
-        base = lucid.randn(2, 3, 416, 416)
-        targets = [
-            {"boxes": lucid.tensor([[0.2, 0.2, 0.6, 0.7]]), "labels": lucid.tensor([1]).long()},
-            {"boxes": lucid.tensor([[0.1, 0.3, 0.4, 0.9]]), "labels": lucid.tensor([2]).long()},
-        ]
-
-        per_cell = []
-        for side in (320, 416, 608):
-            x = F.interpolate(base, size=(side, side), mode="bilinear", align_corners=False)
-            out = model(x, targets=targets)
-            assert out.loss is not None
-            per_cell.append(float(out.loss.item()) / ((side // 32) ** 2 * 5))
-
-        # Proportional puts this near 1 (the defect measured 1.05).  A loss
-        # that ignores the grid puts it near the cell ratio 3.61, less what
-        # a random network's loss varies between resolutions — seen as low
-        # as 2.6 across seeds, so 3.0 only held for some of them.
-        assert max(per_cell) / min(per_cell) > 2.0, per_cell
+        cfg = YOLOV2Config(num_classes=4)
+        cells = side // 32
+        raw = lucid.full((2, cfg.num_anchors * 9, cells, cells), 0.3, requires_grad=True)
+        stub = type(
+            "Stub",
+            (),
+            {
+                n: getattr(YOLOV2ForObjectDetection, n)
+                for n in ("_compute_loss", "_image_loss", "_decode_boxes")
+            }
+            | {"config": cfg},
+        )()
+        empty = {"boxes": lucid.zeros((0, 4)), "labels": lucid.zeros((0,), dtype=lucid.int64)}
+        loss = stub._compute_loss(raw, [empty, empty], (side, side))
+        conf = 1.0 / (1.0 + math.exp(-0.3))
+        predictors = cells * cells * cfg.num_anchors
+        # noobject_scale 1: 0.5 * sum(conf^2) over both images, over B = 2.
+        assert float(loss.item()) == pytest.approx(0.5 * conf**2 * predictors, rel=1e-6)
+        loss.backward()
+        # The same at either grid size: no cell count divides it.
+        want = conf**2 * (1.0 - conf) / 2.0
+        assert float(raw.grad[0, 4, 0, 0].item()) == pytest.approx(want, rel=1e-6)
 
     def test_training_path_is_live_off_the_default_resolution(self) -> None:
         import lucid.nn.functional as F

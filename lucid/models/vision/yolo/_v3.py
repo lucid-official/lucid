@@ -40,10 +40,15 @@ Loss (training)
   of them is made a positive at the matching grid cell.  Non-assigned
   anchors are negatives, except those whose box overlaps a GT by more than
   0.5, which are ignored.
-  L = (2 - w_gt*h_gt/(W*H)) * squared error(box)   [positive anchors only]
-    + BCE(obj)                                      [positives and negatives]
-    + BCE(cls)                                      [positive anchors only]
-  each summed, and the total divided by the batch size only.
+  L = 1/2 * lambda_coord * (2 - w_gt*h_gt/(W*H)) * squared error(box)
+                                                   [positive anchors only]
+    + BCE(obj)                                     [positive anchors]
+    + lambda_noobj * BCE(obj)                      [negative anchors]
+    + BCE(cls)                                     [positive anchors only]
+  each summed, and the total divided by the batch size only.  The box term
+  is on sigmoid(tx), sigmoid(ty), tw, th.  The gradient on tx, ty is not the
+  derivative of that value: it is prediction minus target without the sigmoid
+  derivative, as in darknet.
 """
 
 import math
@@ -56,7 +61,6 @@ import lucid.nn as nn
 import lucid.nn.functional as F
 from lucid._dtype import _float32_or_wider
 from lucid._tensor.tensor import Tensor
-from lucid.models._base import ModelConfig
 from lucid.models._meta import model_family_meta
 from lucid.models._output import ObjectDetectionOutput
 from lucid.models._registry import register_model
@@ -74,7 +78,11 @@ from lucid.models._utils._common import (
     check_positive,
     check_input_sides,
 )
-from lucid.models.vision._common._yolo import _YOLOHeadConfig, check_yolo_head
+from lucid.models.vision._common._yolo import (
+    LossWeightedYOLOConfig,
+    _YOLOHeadConfig,
+    check_yolo_head,
+)
 import lucid.weights as weights_mod
 from lucid.models._utils._targets import check_box_targets
 
@@ -128,7 +136,7 @@ from lucid.models._utils._targets import check_box_targets
     """,
 )
 @dataclass(frozen=True, slots=True)
-class YOLOV3Config(ModelConfig):
+class YOLOV3Config(LossWeightedYOLOConfig):
     """Configuration for YOLOv3.
 
     YOLOv3 (Redmon & Farhadi, 2018) uses a Darknet-53 backbone with three
@@ -650,6 +658,10 @@ def _wide_sum(terms: Tensor) -> Tensor:
     return terms.to(_float32_or_wider(terms.dtype)).sum()
 
 
+# Past it a sigmoid is 0 or 1 in float32.
+_LOGIT_BOUND = 1e4
+
+
 def _centre_term(logit: Tensor, target: Tensor, weight: Tensor) -> Tensor:
     """Half the squared error of ``sigmoid(logit)``, with darknet's gradient.
 
@@ -657,9 +669,21 @@ def _centre_term(logit: Tensor, target: Tensor, weight: Tensor) -> Tensor:
     of the logit itself, with no sigmoid derivative.  The value is the squared
     error; the carrier, zero in value, puts minus that delta on the logit.
     """
-    error = F.sigmoid(logit.detach()) - target
-    carrier = weight * error * logit
-    return 0.5 * weight * error**2 + carrier - carrier.detach()
+    work = _float32_or_wider(logit.dtype)
+    scale = weight.to(work)
+    # Selected, not multiplied: a cell of weight zero is exactly zero whatever
+    # its logit.  The bound keeps the carrier's difference off inf - inf.
+    z = logit.to(work).clamp(min=-_LOGIT_BOUND, max=_LOGIT_BOUND)
+    z = lucid.where(scale != 0, z, lucid.zeros_like(z))
+    error = F.sigmoid(z.detach()) - target.to(work)
+    carrier = scale * error * z
+    return 0.5 * scale * error**2 + carrier - carrier.detach()
+
+
+def _size_term(raw: Tensor, target: Tensor, weight: Tensor) -> Tensor:
+    """Half the squared error of ``t_w`` or ``t_h``; exactly 0 at weight 0."""
+    off = lucid.where(weight != 0, raw - target, lucid.zeros_like(raw))
+    return 0.5 * weight.to(_float32_or_wider(raw.dtype)) * off**2
 
 
 def _yolov3_loss(
@@ -819,7 +843,7 @@ def _yolov3_loss(
             # Box squared error (positive anchors only)
             _cw = obj_mask * coord_scale * config.lambda_coord
             box_loss_xy = _centre_term(pred_tx, tgt_tx, _cw) + _centre_term(pred_ty, tgt_ty, _cw)
-            box_loss_wh = 0.5 * _cw * ((pred_tw - tgt_tw) ** 2 + (pred_th - tgt_th) ** 2)
+            box_loss_wh = _size_term(pred_tw, tgt_tw, _cw) + _size_term(pred_th, tgt_th, _cw)
             box_loss = _wide_sum(box_loss_xy + box_loss_wh)
 
             # Objectness BCE

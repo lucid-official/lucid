@@ -798,6 +798,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - train one-channel segmentation heads as binary masks
 
+- review fixes for the YOLO and one-channel losses
+
 ### Added
 
 - `F.linear` and `F.bilinear` take int8, int16, int32 and int64 operands on CPU and Metal, wrapping at the operand width. Compiled code runs them eagerly (LCD-1059).

@@ -15,7 +15,6 @@ from lucid.models import create_model
 from lucid.models._utils import _sampler
 from lucid.models.vision.mask2former import _model as m2f
 from lucid.models.vision.efficientdet._model import EfficientDetForObjectDetection
-from lucid.models.vision.yolo._v2 import YOLOV2Config, YOLOV2ForObjectDetection
 from lucid.models.vision.yolo._v3 import YOLOV3Config, _yolov3_loss
 
 _CELLS = [[0.0, 0.0, 16.0, 16.0], [32.0, 0.0, 48.0, 16.0], [0.0, 32.0, 16.0, 48.0]]
@@ -59,40 +58,6 @@ def test_efficientdet_batch_without_objects_is_scalar() -> None:
 
 def _boxes(rows: list[list[float]]) -> dict[str, Tensor]:
     return {"boxes": lucid.tensor(rows), "labels": lucid.tensor([0] * len(rows))}
-
-
-def test_yolov2_localisation_divides_by_the_objects_of_the_batch() -> None:
-    cfg = YOLOV2Config(num_classes=3)
-    stub = type(
-        "Stub",
-        (),
-        {
-            name: getattr(YOLOV2ForObjectDetection, name)
-            for name in ("_compute_loss", "_image_loss", "_decode_boxes")
-        }
-        | {"config": cfg},
-    )()
-    lucid.manual_seed(1)
-    raw = lucid.randn(2, cfg.num_anchors * 8, 4, 4) * 0.3
-    targets = [
-        _boxes([[0.1, 0.1, 0.3, 0.3]]),
-        _boxes([[0.5, 0.5, 0.9, 0.9], [0.1, 0.6, 0.2, 0.9], [0.6, 0.1, 0.8, 0.2]]),
-    ]
-
-    def grad(rows: slice) -> Tensor:
-        x = raw[rows].detach()
-        x.requires_grad_(True)
-        stub._compute_loss(x, targets[rows], (128, 128)).backward()
-        assert x.grad is not None
-        return x.grad
-
-    alone, batched = grad(slice(0, 1)), grad(slice(0, 2))
-    # Channels 0-3 of every anchor are the box terms: one object among the
-    # batch's four, against one of one.
-    for anchor in range(cfg.num_anchors):
-        box = slice(anchor * 8, anchor * 8 + 4)
-        assert float((batched[0, box] - alone[0, box] / 4).abs().max().item()) < 1e-6
-    assert float(alone[0].abs().max().item()) > 0.0
 
 
 def test_yolov3_loss_of_a_repeated_image_is_the_images_loss() -> None:

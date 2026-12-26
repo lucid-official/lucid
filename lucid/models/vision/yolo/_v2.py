@@ -73,7 +73,6 @@ import lucid
 import lucid.nn as nn
 import lucid.nn.functional as F
 from lucid._tensor.tensor import Tensor
-from lucid.models._base import ModelConfig
 from lucid.models._meta import model_family_meta
 from lucid.models._output import ObjectDetectionOutput
 from lucid.models._registry import register_model
@@ -81,7 +80,7 @@ from lucid.models._utils._detection import box_iou
 from lucid.models.vision.yolo._v3 import _YOLODetector, _wide_sum
 from lucid.models.vision.yolo._weights import YOLOV2Weights
 from lucid.models._utils._common import apply_overrides, check_non_negative, check_positive
-from lucid.models.vision._common._yolo import check_yolo_head
+from lucid.models.vision._common._yolo import LossWeightedYOLOConfig, check_yolo_head
 from lucid.models._utils._targets import check_box_targets
 import lucid.weights as weights_mod
 
@@ -164,7 +163,7 @@ _VOC_ANCHORS: tuple[tuple[float, float], ...] = (
     """,
 )
 @dataclass(frozen=True)
-class YOLOV2Config(ModelConfig):
+class YOLOV2Config(LossWeightedYOLOConfig):
     """Configuration for YOLOv2 / YOLO9000 (Redmon & Farhadi, CVPR 2017).
 
     Args:
@@ -445,11 +444,11 @@ class YOLOV2ForObjectDetection(_YOLODetector):
     The training loss follows ``yolov2.cfg``'s ``[region]`` layer: half the
     squared error of the box and confidence terms (scales 1 for boxes, 5 for
     object confidence, 1 for background) and softmax cross-entropy for the
-    classes, summed over the batch and divided by its image count.  The
-    confidence target of a responsible predictor is its IoU with the object
-    it was assigned.  darknet additionally pulls every predictor towards its
-    prior during the first 12800 images; a loss without a training counter
-    does not.
+    classes, summed over the batch and divided by its image count.  Of several
+    objects on one predictor the last one is its target, and the confidence
+    target of a responsible predictor is its IoU with that object.  darknet
+    additionally pulls every predictor towards its prior during the first
+    12800 images; a loss without a training counter does not.
 
     Examples
     --------
@@ -695,32 +694,34 @@ class YOLOV2ForObjectDetection(_YOLODetector):
         best_a = (inter / union.clamp(min=1e-6)).argmax(dim=1)  # (M,)
         idx = ((row * float(fW) + col) * float(A)).long() + best_a  # (M,)
 
-        # Every object that claims a predictor contributes its own terms.
-        # darknet's region layer assigns its deltas, so there the last
-        # claimant alone is left.
+        # darknet's region layer assigns (not adds) its deltas, so of several
+        # objects on one predictor the last one alone is its target.
+        later = lucid.triu(idx[:, None] == idx[None, :], diagonal=1).any(dim=1)
+        keep = 1.0 - later.to(dt)  # (M,)
         sel = pred[idx]  # (M, 5+C)
 
         # tx, ty targets: fractional cell offset (sigmoid space)
         tgt_tx = (gt_cx / stride_w - col).clamp(1e-6, 1.0 - 1e-6)
         tgt_ty = (gt_cy / stride_h - row).clamp(1e-6, 1.0 - 1e-6)
         loss_xy = _wide_sum(
-            (F.sigmoid(sel[:, 0]) - tgt_tx) ** 2 + (F.sigmoid(sel[:, 1]) - tgt_ty) ** 2
+            ((F.sigmoid(sel[:, 0]) - tgt_tx) ** 2 + (F.sigmoid(sel[:, 1]) - tgt_ty) ** 2) * keep
         )
 
         # tw, th targets: log(gt / anchor)
         tgt_tw = lucid.log(gt_w.clamp(min=1e-6) / aw[best_a].clamp(min=1e-6))
         tgt_th = lucid.log(gt_h.clamp(min=1e-6) / ah[best_a].clamp(min=1e-6))
-        loss_wh = _wide_sum((sel[:, 2] - tgt_tw) ** 2 + (sel[:, 3] - tgt_th) ** 2)
+        loss_wh = _wide_sum(((sel[:, 2] - tgt_tw) ** 2 + (sel[:, 3] - tgt_th) ** 2) * keep)
 
         # ``rescore=1``: the target of a responsible predictor's confidence is
         # its IoU with the object it was assigned, not with the best of all.
         own = F.one_hot(lucid.arange(M, device=dev).long(), M).to(dt)
         own_iou = (iou[idx] * own).sum(dim=1)  # (M,)
-        loss_conf_o = _wide_sum((sig_conf[idx] - own_iou) ** 2)
+        loss_conf_o = _wide_sum((sig_conf[idx] - own_iou) ** 2 * keep)
 
         # ``softmax=1``: darknet's class delta is one-hot minus softmax on the
         # logits, which is the descent of the cross-entropy.
-        loss_cls = F.cross_entropy(sel[:, 5:], target["labels"].to(dev).long(), reduction="sum")
+        labels = target["labels"].to(dev).long()
+        loss_cls = _wide_sum(F.cross_entropy(sel[:, 5:], labels, reduction="none") * keep)
 
         # cfg [region] thresh = .6 — an unmatched predictor that already
         # overlaps a GT well is left alone.

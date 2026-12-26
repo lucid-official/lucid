@@ -158,7 +158,8 @@ def _ref_v2(raw: Tensor, targets: list[dict], cfg: YOLOV2Config, hw) -> float:
                 v = inter / max(w * h + aw * ah - inter, 1e-6)
                 if v > best:
                     best, best_a = v, a
-            assigned.setdefault((row, col, best_a), []).append((x1, y1, x2, y2, c))
+            # Assigned, not added: the last object of a predictor wins.
+            assigned[(row, col, best_a)] = (x1, y1, x2, y2, c)
         for row in range(fH):
             for col in range(fW):
                 for a in range(A):
@@ -172,18 +173,18 @@ def _ref_v2(raw: Tensor, targets: list[dict], cfg: YOLOV2Config, hw) -> float:
                         if best <= 0.6:
                             total += 0.5 * cfg.lambda_noobj * _sig(p[4]) ** 2
                         continue
-                    for x1, y1, x2, y2, c in assigned[(row, col, a)]:
-                        cx, cy, w, h = (x1 + x2) / 2, (y1 + y2) / 2, x2 - x1, y2 - y1
-                        tx = max(1e-6, min(1 - 1e-6, cx / sw - col))
-                        ty = max(1e-6, min(1 - 1e-6, cy / sh - row))
-                        aw, ah = cfg.anchors[a][0] * sw, cfg.anchors[a][1] * sh
-                        box_sq = (_sig(p[0]) - tx) ** 2 + (_sig(p[1]) - ty) ** 2
-                        box_sq += (p[2] - math.log(max(w, 1e-6) / aw)) ** 2
-                        box_sq += (p[3] - math.log(max(h, 1e-6) / ah)) ** 2
-                        conf_sq = (_sig(p[4]) - _iou(box, (x1, y1, x2, y2))) ** 2
-                        # yolov2.cfg: coord_scale 1, object_scale 5, class_scale 1.
-                        total += 0.5 * (cfg.lambda_coord * box_sq + 5.0 * conf_sq)
-                        total += math.log(sum(math.exp(v) for v in p[5:])) - p[5 + c]
+                    x1, y1, x2, y2, c = assigned[(row, col, a)]
+                    cx, cy, w, h = (x1 + x2) / 2, (y1 + y2) / 2, x2 - x1, y2 - y1
+                    tx = max(1e-6, min(1 - 1e-6, cx / sw - col))
+                    ty = max(1e-6, min(1 - 1e-6, cy / sh - row))
+                    aw, ah = cfg.anchors[a][0] * sw, cfg.anchors[a][1] * sh
+                    box_sq = (_sig(p[0]) - tx) ** 2 + (_sig(p[1]) - ty) ** 2
+                    box_sq += (p[2] - math.log(max(w, 1e-6) / aw)) ** 2
+                    box_sq += (p[3] - math.log(max(h, 1e-6) / ah)) ** 2
+                    conf_sq = (_sig(p[4]) - _iou(box, (x1, y1, x2, y2))) ** 2
+                    # yolov2.cfg: coord_scale 1, object_scale 5, class_scale 1.
+                    total += 0.5 * (cfg.lambda_coord * box_sq + 5.0 * conf_sq)
+                    total += math.log(sum(math.exp(v) for v in p[5:])) - p[5 + c]
     return total / len(targets)
 
 
