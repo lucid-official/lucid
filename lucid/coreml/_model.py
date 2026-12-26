@@ -99,6 +99,21 @@ def _palettized_units(units: ComputeUnits, palettized: bool) -> ComputeUnits:
     return ComputeUnits.CPU_AND_NE if units is ComputeUnits.ALL else units
 
 
+def _narrowed_input(name: str, tensor: Tensor) -> Tensor:
+    """An int64 input as int32, the widest integer a multi-array holds.
+
+    Narrowing keeps the low 32 bits, so ``2**40`` would arrive as ``0``.
+    """
+    if tensor.numel():
+        low, high = int(tensor.amin().item()), int(tensor.amax().item())
+        if low < _spec.INT32_MIN or high > _spec.INT32_MAX:
+            raise ValueError(
+                f"lucid.coreml: input {name!r} holds values from {low} to {high}; "
+                "Core ML integers are int32, and a wider value would wrap"
+            )
+    return tensor.to(lucid.int32)
+
+
 class PlacementSummary:
     """Where a model's operations are scheduled.
 
@@ -520,9 +535,9 @@ class CoreMLModel:
             if tensor.dtype in (lucid.int64, lucid.int32):
                 # Core ML's multi-array has int32 and no int64, so an
                 # integer input is narrowed here rather than at every call
-                # site. Token ids and masks are nowhere near the range
-                # where that loses anything.
-                tensor = tensor if tensor.dtype == lucid.int32 else tensor.to(lucid.int32)
+                # site. A wider value would wrap, so it is refused.
+                if tensor.dtype == lucid.int64:
+                    tensor = _narrowed_input(name, tensor)
             elif (
                 tensor.dtype == lucid.float32
                 and self.io_precision == "FLOAT16"
@@ -665,6 +680,11 @@ class CoreMLModel:
         Tensor or dict[str, Tensor]
             The output for a single-output package; otherwise every
             output, keyed by the field the model declared it as.
+
+        Raises
+        ------
+        ValueError
+            An int64 input holds a value outside int32.
         """
         if self.classifier is not None:
             raise TypeError(

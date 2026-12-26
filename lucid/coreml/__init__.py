@@ -26,6 +26,14 @@ models were measured to emit; anything else raises
 :class:`UnsupportedOp` naming the gap, because a package quietly missing a
 layer still loads and still returns plausible numbers.
 
+*Integers are int32, and nothing is computed with them in float.*  Core ML
+multiplies and sums int32 in float32, so ``linear``, ``matmul``, ``conv``,
+``bilinear``, ``sum`` and ``prod`` over integer operands raise
+:class:`UnsupportedOp`; cast to a float first if that precision is enough.
+An int64 input outside int32 is refused by ``predict``.  Inside the program
+int64 values are held as int32, and int8 / int16 are not wrapped at their
+own width: keep intermediate integers within both.
+
 **Smaller packages.**  ``weights=`` stores the weights compressed —
 :class:`WeightPrecision` for eight bits with a scale per output channel,
 :class:`Palettize` for one to eight bits through a lookup table,

@@ -28,7 +28,7 @@ import lucid.nn as _nn
 import lucid.nn.functional as _F
 from lucid._C import engine as _C_engine
 from lucid._dispatch import _unwrap, _wrap
-from lucid.coreml import _flex, _fold, _shared, _spec, _staging
+from lucid.coreml import _exact, _flex, _fold, _shared, _spec, _staging
 from lucid.coreml._convert import MIL_CAST_NAMES, emit_cast
 from lucid.coreml._flex import ShapeNotFlexible
 from lucid.coreml._emit import EMITTERS, Bindings, Bound, Constant, MultiOutput, TracedOp, _as_int
@@ -1385,7 +1385,7 @@ class Builder:
             Name of the value this operation produces.
         """
         name = self._next(mil_type)
-        normalised = _operands(bindings)
+        normalised = _exact.checked(self.current, mil_type, _operands(bindings), self.dtype_of)
         declared = self._result_dtype(normalised) if dtype is None else int(dtype)
         dims = shape.declared() if isinstance(shape, _flex.Dims) else list(shape)
         self._program.add_op(mil_type, normalised, name, (declared, dims))
@@ -2299,7 +2299,7 @@ def _emit_single_op(ctx: _BuildCtx, op: _C_engine.compile.OpNode) -> None:
     mil_type, raw_bindings = (
         (result.mil_type, result.bindings) if isinstance(result, MultiOutput) else result
     )
-    bindings = _operands(raw_bindings)
+    bindings = _exact.checked(op.name, mil_type, _operands(raw_bindings), builder.dtype_of)
     produced = [
         (
             ctx.wanted_name.get(o.id, f"_v{o.id}_{op.name}"),
