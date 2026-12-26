@@ -41,6 +41,7 @@ from lucid.models._tasks import SemanticSegmentationModel
 from lucid.models._output import MaskClassificationOutput
 from lucid.models._utils._mask_postprocess import MaskClassificationPostprocessMixin
 from lucid.models._utils._detection import multi_scale_deformable_attention, solve_assignment
+from lucid.models._utils._attention_mask import attention_bias
 from lucid.models._utils._common import host_ints
 from lucid.models._utils._segmentation import (
     dice_loss,
@@ -292,9 +293,7 @@ def _build_swin_attn_mask(
     mask_windows = _window_partition(mask_t, window_size).reshape(-1, window_size * window_size)
     # (nW, 1, seq) - (nW, seq, 1) -> (nW, seq, seq)
     diff = mask_windows.unsqueeze(1) - mask_windows.unsqueeze(2)
-    nonzero = (diff != 0.0).to(like.dtype)
-    attn_mask: Tensor = nonzero * (-100.0)
-    return attn_mask
+    return attention_bias(diff == 0.0, dtype=like.dtype)
 
 
 @final

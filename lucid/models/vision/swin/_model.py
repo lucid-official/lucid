@@ -30,6 +30,7 @@ import lucid.nn as nn
 import lucid.nn.functional as F
 from lucid._engine_scope import untraced
 from lucid._tensor.tensor import Tensor
+from lucid.models._utils._attention_mask import attention_bias
 from lucid.models._utils._common import init_transformer_trunc_normal
 from lucid.models._base import PretrainedModel
 from lucid.models._tasks import ImageClassificationModel
@@ -201,7 +202,7 @@ class _WindowAttention(nn.Module):
         attn = attn + bias
 
         if mask is not None:
-            # mask: (num_windows, N, N) with -100 for masked positions
+            # mask: (num_windows, N, N) with -inf at masked positions
             nW = mask.shape[0]
             attn = attn.reshape(B_ // nW, nW, self.num_heads, N, N)
             attn = attn + mask.unsqueeze(1).unsqueeze(0)
@@ -263,8 +264,8 @@ class _SwinBlock(nn.Module):
     ) -> Tensor | None:
         """The shifted-window mask, on ``like``'s device and in its dtype.
 
-        Additive to the attention scores, so it takes their dtype; its
-        values (region ids, ``-100``) are exact in half precision.
+        Additive to the attention scores, so it takes their dtype; the
+        region ids are exact in half precision.
 
         Built outside any active trace, so a recording always holds the mask
         as a constant feed and never the ops that make it.  Built inside, a
@@ -288,14 +289,10 @@ class _SwinBlock(nn.Module):
                     cnt += 1
             mask_windows, nH, nW = _window_partition(img_mask, ws)  # (nW, ws, ws, 1)
             mask_windows = mask_windows.reshape(-1, ws * ws)  # (nW, ws^2)
-            # (nW, ws^2, ws^2): non-zero where two tokens come from different
-            # regions, which is where the mask blocks attention with -100.
-            mask = mask_windows.unsqueeze(1) - mask_windows.unsqueeze(2)
-            return lucid.where(
-                mask != 0,
-                lucid.full(mask.shape, -100.0, dtype=dtype, device=device),
-                lucid.zeros(mask.shape, dtype=dtype, device=device),
-            )
+            # (nW, ws^2, ws^2): a token attends only to tokens of its own
+            # region.
+            same = mask_windows.unsqueeze(1) - mask_windows.unsqueeze(2) == 0
+            return attention_bias(same, dtype=dtype)
 
     @override
     def forward(self, x: Tensor) -> Tensor:

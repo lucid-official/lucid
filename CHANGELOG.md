@@ -850,6 +850,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - count the prompt encoder in num_parameters (LCD-1263)
 
+- hide attention positions with -inf, not -1e4 (LCD-1251)
+
 ### Added
 
 - `lucid.diffeq.RightHandSide` and `lucid.diffeq.State`, the types of a solver's `f` and `y` (LCD-1262).

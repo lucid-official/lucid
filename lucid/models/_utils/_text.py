@@ -9,7 +9,7 @@ boilerplate:
       :mod:`lucid.nn.functional` call.
     * Attention-mask normalisation — turn a ``(B, T)`` 0/1 padding mask
       into the additive ``(B, 1, 1, T)`` form that scaled-dot-product
-      attention expects, with masked positions zeroed via ``-1e4`` bias.
+      attention expects, ``-inf`` at masked positions.
 
 Keeping them here avoids byte-identical duplication across every family
 file and gives future text models a single canonical implementation.
@@ -19,6 +19,7 @@ import lucid
 import lucid.nn as nn
 import lucid.nn.functional as F
 from lucid._tensor.tensor import Tensor
+from lucid.models._utils._attention_mask import attention_bias
 from lucid.utils.cache import Cache, DynamicCache, StaticCache
 
 __all__ = [
@@ -91,12 +92,14 @@ def extended_attention_mask(
     """Normalise a padding mask to the additive ``(B, 1, 1, T)`` form.
 
     Scaled-dot-product attention adds the resulting mask to the
-    ``(B, H, T, T)`` score tensor; masked positions get ``-1e4`` added so
-    that softmax drives their probabilities to ~0 without producing NaNs.
+    ``(B, H, T, T)`` score tensor; masked positions get ``-inf`` added, so
+    their probabilities are exactly 0.  A row whose mask keeps nothing
+    attends to every position, as if it had no padding.
 
     Args:
         attention_mask: ``(B, T)`` integer / float mask with 1 for "attend"
-            and 0 for "ignore", or already pre-broadcast at higher rank.
+            and 0 for "ignore" (a value above 0.5 attends), or already
+            pre-broadcast at higher rank.
             ``None`` skips masking entirely.
         input_shape: ``(B, T, …)`` — the leading dims of the model input;
             only ``(B, T)`` are used.
@@ -123,9 +126,9 @@ def extended_attention_mask(
     (2, 1, 1, 5)
 
     Two axes are inserted so the mask broadcasts across heads and query
-    positions. The values become 0 and a large negative rather than 1 and
-    0, because this is added to the scores before the softmax, not
-    multiplied after.
+    positions. The values become 0 and ``-inf`` rather than 1 and 0,
+    because this is added to the scores before the softmax, not multiplied
+    after.
     """
     if attention_mask is None:
         return None
@@ -150,7 +153,7 @@ def extended_attention_mask(
         mask = attention_mask.unsqueeze(1)
     else:
         mask = attention_mask
-    return (1.0 - mask.float()) * -1e4
+    return attention_bias(mask.float() > 0.5)
 
 
 def token_at(hidden: Tensor, positions: Tensor) -> Tensor:
@@ -318,7 +321,26 @@ def update_causal_kv_and_bias(
     attention_mask: Tensor | None,
     cache_ctx: tuple[Cache | None, int, Tensor | None, int],
 ) -> tuple[Tensor, Tensor, Tensor]:
-    """Update ``past_key_value`` (if any) and build the combined causal and padding attention bias."""
+    """Update ``past_key_value`` (if any) and build the combined causal and padding attention bias.
+
+    Parameters
+    ----------
+    k, v : Tensor
+        This call's keys and values, ``(B, H, T, D)``.
+    causal_mask : Tensor
+        ``(1, 1, N, N)`` buffer, 1 on and below the diagonal.
+    attention_mask : Tensor or None
+        The additive padding mask :func:`extended_attention_mask` returns.
+        A query whose causal keys are all padding (a left pad slot) attends
+        to those.
+    cache_ctx : tuple
+        ``(past_key_value, layer_idx, cache_position, T)``.
+
+    Returns
+    -------
+    tuple of (Tensor, Tensor, Tensor)
+        Keys and values with the cache's history, and the additive mask.
+    """
     past_key_value, layer_idx, cache_position, T = cache_ctx
     past_len = 0
     if past_key_value is not None:
@@ -335,14 +357,13 @@ def update_causal_kv_and_bias(
         causal = causal_mask.index_select(2, cache_position)[:, :, :, :t_total]
     else:
         causal = causal_mask[:, :, past_len : past_len + T, :t_total]
-    bias: Tensor = (1.0 - causal) * -1e4
-    if attention_mask is not None:
-        mask_len = int(attention_mask.shape[-1])
-        pad_mask = (
-            F.pad(attention_mask, (0, t_total - mask_len)) if mask_len < t_total else attention_mask
-        )
-        bias = bias + pad_mask
-    return k, v, bias
+    visible = causal > 0.5
+    if attention_mask is None:
+        return k, v, attention_bias(visible)
+    mask_len = int(attention_mask.shape[-1])
+    if mask_len < t_total:
+        attention_mask = F.pad(attention_mask, (0, t_total - mask_len))
+    return k, v, attention_bias(attention_mask == 0.0, within=visible)
 
 
 def embed_tokens(

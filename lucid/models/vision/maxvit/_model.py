@@ -50,6 +50,7 @@ import lucid
 import lucid.nn as nn
 import lucid.nn.functional as F
 from lucid._tensor.tensor import Tensor
+from lucid.models._utils._attention_mask import attention_bias
 from lucid.models._utils._common import init_transformer_trunc_normal
 from lucid.models._utils._classification import DropPath, classification_loss
 from lucid.models._base import PretrainedModel
@@ -297,8 +298,7 @@ class _AttnCl(nn.Module):
             # here as an extension, the pad columns must at least be driven
             # out of the softmax, which is what the official Attention's
             # ``attn_mask`` exists for.
-            pad_bias = (1.0 - key_valid.reshape(-1, 1, 1, N)) * -1e4
-            bias = bias + pad_bias
+            bias = bias + attention_bias(key_valid.reshape(-1, 1, 1, N) > 0.5)
         out = F.scaled_dot_product_attention(q, k, v, attn_mask=bias, scale=self.scale)
         out = out.permute(0, 2, 1, 3).reshape(B, N, C)
         return self.proj(out)
