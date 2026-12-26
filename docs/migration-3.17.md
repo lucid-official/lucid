@@ -116,6 +116,7 @@ create_model("gpt2_small_lm", vocab_size=32, bos_token_id=None, eos_token_id=Non
 - **`equalize`** (LCD-897) no longer carries a gradient.
 - **`get_default_device()`** (LCD-857) returns a `lucid.device`, not a `str`. Comparing it with `"metal"` still works; use `.type` where you need a string.
 - **Complex arithmetic** (LCD-1090, LCD-1091, LCD-1137, LCD-1136, LCD-1149, LCD-1082). Results at zeros, infinities, NaN and branch cuts follow the reference: complex powers with exponents 0, 1, 2, 3, -1, -2, 0.5, -0.5; multiply and divide on the CPU; `number / tensor`; Metal divide, `sqrt`, `rsqrt` and zero-base `pow`; `asinh`, `acosh`, `atanh` (now the principal value; 3.16.4 was wrong on much of the left half plane). Same code.
+- **Complex `asin`, `acos`, `atan`** (LCD-1152) are accurate over the whole plane; `acos(-1e4)` in complex64 returned `-inf j`. Where the reference is inaccurate, Lucid's finite results now differ from it: `asin(100j)` is `5.298342j`, not `5.298867j`. `log2`, `sin`, `cos`, `tan`, `sinh`, `cosh`, `tanh` and `pow` on Metal answer infinities, NaN and signed zeros as the CPU does.
 
 ## nn and losses
 
@@ -164,6 +165,7 @@ No entry is filed under autograd alone. These affect it:
 
 - **`nn.LSTM` is no longer compiled** (LCD-1195). The whole forward pass that uses one runs eagerly, and the fallback report says so. The old compiled LSTM lost small states. Expect the LSTM to take 1.0 to 2.0x as long, and the rest of that forward to lose its speed-up. Same code.
 - Compiled programs now fall back to eager instead of freezing state your forward changes. You may see new fallback warnings.
+- **Complex tensors** (LCD-1152): a compiled function that uses complex `sin`, `cos`, `sinh`, `cosh`, `mean`, `matmul` or `outer` runs eagerly, because the compiled results differed at infinities and NaN.
 
 ## Core ML
 
