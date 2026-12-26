@@ -147,6 +147,13 @@ def _trace_loss(
     return tracer, loss_t
 
 
+def _refused(why: str) -> RuntimeError:
+    """The error for a call ``compiled_step`` cannot run, naming the entry that can."""
+    return RuntimeError(
+        f"compiled_step: {why}; compiled_step has no eager fallback. Use lucid.compile.make_step."
+    )
+
+
 def _refuse_cumulative_norm(model: Module) -> None:
     """Raise for a cumulative-average norm in training, before anything is traced.
 
@@ -180,10 +187,11 @@ def _carried_writes(tracer: _C_engine.compile.Tracer, model: Module, x: Tensor) 
     carried = carried_writes(tracer, model, [_unwrap(x)], HeldWrites())
     if not isinstance(carried, str):
         return carried
-    raise RuntimeError(
-        "compiled_step: running statistics and in-place writes to tensors "
-        f"from outside the call can't all be carried here ({carried}); "
-        "compiled_step has no eager fallback. Use lucid.compile.make_step."
+    if tracer.graph.unsupported:
+        raise _refused(carried)
+    raise _refused(
+        "running statistics and in-place writes to tensors from outside the call "
+        f"can't all be carried here ({carried})"
     )
 
 
@@ -230,8 +238,9 @@ def compiled_step(model: Module, x: Tensor, loss_fn: Callable[[Tensor], Tensor])
     run, as in :func:`make_step`.  So is any in-place write to a tensor from
     outside the call.
 
-    A trace it cannot lower raises, there being no eager path, as does one reading
-    a value computed on another thread (the tracer is per thread).
+    A trace it cannot lower raises and names :func:`make_step`, there being no eager
+    path here: a ``view(dtype)``, a value read on the host or computed on another
+    thread (the tracer is per thread).
 
     The trace is captured in the caller's grad mode and fresh on every call;
     cache integration (compile-or-cached) lives in Phase 1.4's
@@ -277,6 +286,8 @@ def compiled_step(model: Module, x: Tensor, loss_fn: Callable[[Tensor], Tensor])
         carried = _carried_writes(tracer, model, x)
         if not g.ops:
             raise RuntimeError("compiled_step: empty trace (model produced no ops)")
+        if g.unsupported:
+            raise _refused(g.unsupported)
         maybe_probe_for_graph(g)
         found = tracer.read_id(_unwrap(loss_t))
         if found is None:
@@ -291,10 +302,7 @@ def compiled_step(model: Module, x: Tensor, loss_fn: Callable[[Tensor], Tensor])
             g, ext, loss_id, grad_ids, extra_output_ids=carried.out_ids
         )
         if exe is None:
-            raise RuntimeError(
-                "compiled_step: compile_trace_with_backward returned None — "
-                "the trace contains an op without an emitter (eager fallback)"
-            )
+            raise _refused("the call runs an op the compiler has no form for")
 
     feed_impls = [ext[tid] for tid in exe.input_ids]
     outs = _C_engine.compile.run_executable(exe, feed_impls)

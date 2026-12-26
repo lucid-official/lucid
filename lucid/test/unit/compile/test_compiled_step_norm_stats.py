@@ -17,6 +17,7 @@ import lucid
 import lucid.nn as nn
 import lucid.nn.functional as F
 from lucid.compile import compiled_step
+from lucid.compile._core.fallback import CompileFallbackWarning
 from lucid.test.unit.compile._helpers import COMPILE_DEVICE
 
 STEPS = 4
@@ -195,3 +196,28 @@ def test_statistics_with_no_tensor_to_go_to_are_refused_not_dropped() -> None:
     x = lucid.randn(4, FEATURES, device=COMPILE_DEVICE)
     with pytest.raises(RuntimeError, match=r"compiled_step: .*no eager fallback"):
         compiled_step(model, x, _loss)
+
+
+class _ReadsItsBits(nn.Module):
+    """``view(dtype)`` has no traced form."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.lin = nn.Linear(FEATURES, FEATURES)
+
+    def forward(self, x: lucid.Tensor) -> lucid.Tensor:
+        return self.lin(x) + (x.view(lucid.int32) >= 0).to(x.dtype)
+
+
+def test_a_call_with_no_traced_form_names_the_entry_that_runs_it() -> None:
+    model = _ReadsItsBits().to(COMPILE_DEVICE)
+    x = lucid.randn(4, FEATURES, device=COMPILE_DEVICE)
+    with pytest.raises(
+        RuntimeError,
+        match=r"compiled_step: view\(dtype\) has no traced form.*lucid\.compile\.make_step",
+    ):
+        compiled_step(model, x, _loss)
+    step = lucid.compile.make_step(model, _loss)
+    with pytest.warns(CompileFallbackWarning):
+        got = step(x)
+    assert _close(got, _loss(model(x)))

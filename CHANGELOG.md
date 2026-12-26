@@ -912,6 +912,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - scale attention before the product in FLOAT16 (LCD-1276)
 
+- replace infinities of a half nan_to_num (LCD-1275)
+
 ### Performance
 
 - `asinh`, `acosh` and `atanh` compute their values in one native kernel each instead of a chain of ops (LCD-1057).
