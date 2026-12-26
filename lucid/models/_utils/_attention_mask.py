@@ -21,7 +21,7 @@ from lucid.nn.functional.attention import _keep_mask_to_additive
 if TYPE_CHECKING:
     from lucid._types import DTypeLike
 
-__all__ = ["attention_bias"]
+__all__ = ["attention_bias", "causal_keep"]
 
 
 def attention_bias(
@@ -62,3 +62,26 @@ def attention_bias(
         empty = allowed.to(lucid.float32).amax(dim=-1, keepdim=True) == 0.0
         allowed = allowed | (empty if within is None else empty & within)
     return _keep_mask_to_additive(allowed, dtype)
+
+
+def causal_keep(length: int, device: str) -> Tensor:
+    """The boolean keep-mask of causal attention: query ``i`` may see key ``j <= i``.
+
+    Parameters
+    ----------
+    length : int
+        Number of queries, and of keys.
+    device : str
+        Device of the mask.
+
+    Returns
+    -------
+    Tensor
+        ``(length, length)``, ``True`` on and below the diagonal.
+
+    Notes
+    -----
+    The triangle is cut from floats and compared, since a boolean ``tril``
+    has no Core ML form.
+    """
+    return lucid.tril(lucid.ones((length, length), device=device)) > 0.5

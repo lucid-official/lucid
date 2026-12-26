@@ -856,6 +856,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - -inf masks in T5, BERT causal and Transformer (LCD-1251)
 
+- cut the causal keep-mask in a form Core ML can export (LCD-1251)
+
 ### Added
 
 - `lucid.diffeq.RightHandSide` and `lucid.diffeq.State`, the types of a solver's `f` and `y` (LCD-1262).

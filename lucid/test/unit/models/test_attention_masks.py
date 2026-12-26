@@ -204,11 +204,14 @@ def test_left_padded_row_generates_as_it_does_alone(
     batch = lucid.tensor([[0, 0, 5, 7], [3, 4, 11, 2]], device=device).long()
     mask = lucid.tensor([[0, 0, 1, 1], [1, 1, 1, 1]], device=device)
     prompt = batch[:1, 2:]
-    for how in (
+    routes: list[dict[str, object]] = [
         {"use_cache": False},
         {"cache_implementation": "dynamic"},
         {"cache_implementation": "static"},
-    ):
+    ]
+    if _is_seq2seq(model) and device == "metal":  # decoder-only compiled decoding takes no mask
+        routes.append({"cache_implementation": "compiled"})
+    for how in routes:
         row = _generate(model, batch, attention_mask=mask, **how)[:1]
         # A decoder-only row carries its pad slots in front of the prompt.
         _assert_greedy(model, prompt, row if _is_seq2seq(model) else row[:, 2:], dtype)

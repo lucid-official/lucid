@@ -107,18 +107,18 @@ def _gpt(cls: type, cfg: type) -> lucid.nn.Module:
     [lambda: _gpt(_GPTSelfAttention, GPTConfig), lambda: _gpt(_GPT2SelfAttention, GPT2Config)],
     ids=["gpt", "gpt2"],
 )
-def test_causal_lm_dropout_path_keeps_a_dead_row_finite(build) -> None:
+def test_causal_lm_dropout_path_keeps_a_fully_padded_row_finite(build) -> None:
     lucid.manual_seed(2)
     attn = build()
     x = lucid.randn(B, T, HIDDEN)
-    # Padding that bans every key for batch 0 leaves its rows no key at all.
+    # Padding that bans every key for batch 0 gives its rows their causal keys back (LCD-1251).
     pad = lucid.zeros((B, 1, 1, T))
     pad[0] = float("-inf")
     eval_out = attn.eval()(x, attention_mask=pad)
     train_out = attn.train()(x, attention_mask=pad)
     assert _finite(train_out) and _finite(eval_out)
-    # Both attend to nothing, so both rows are the projection bias.
-    assert float((train_out[0] - eval_out[0]).abs().max().item()) < 1e-5
+    unmasked = attn.eval()(x)
+    assert float((eval_out[0] - unmasked[0]).abs().max().item()) < 1e-5
 
 
 def test_roformer_dropout_path_keeps_a_dead_row_finite() -> None:
