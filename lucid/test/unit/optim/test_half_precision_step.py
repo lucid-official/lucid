@@ -187,3 +187,57 @@ def test_centered_rmsprop_small_alternating_gradients(fmt: str, device: str) -> 
     assert bool(lucid.isfinite(p.detach()).all()), p.tolist()
 
 
+
+
+def _quadratic(p: nn.Parameter, opt: optim.Optimizer, weights: lucid.Tensor) -> lucid.Tensor:
+    def closure() -> lucid.Tensor:
+        opt.zero_grad()
+        loss = ((p - 0.1) ** 2 * weights).sum()
+        loss.backward()
+        return loss
+
+    opt.step(closure)
+    return ((p.detach() - 0.1) ** 2 * weights).sum()
+
+
+@pytest.mark.parametrize("line_search", [None, "strong_wolfe"])
+@pytest.mark.parametrize("device", _DEVICES)
+@pytest.mark.parametrize("fmt", list(_HALF))
+def test_half_lbfgs_converges(fmt: str, device: str, line_search: str | None) -> None:
+    """``1 / ys`` overflows float16; the step is computed in float32 (LCD-1313)."""
+    half, _ = _HALF[fmt]
+    weights = lucid.tensor([1.0, 1e-3, 3.0], dtype=half, device=device)
+    p = nn.Parameter(lucid.tensor([1.0, -0.5, 0.25], dtype=half, device=device))
+    opt = optim.LBFGS([p], lr=0.5, line_search_fn=line_search)
+    for _ in range(6):
+        _quadratic(p, opt, weights)
+    assert p.dtype == half
+    assert all(abs(x - 0.1) < 2e-3 for x in p.tolist()), p.tolist()
+    st = opt._lbfgs_state
+    kept = [st.d, st.prev_flat_grad, *st.old_dirs, *st.old_stps]
+    assert all(t.dtype == half for t in kept), [t.dtype for t in kept]
+
+
+@pytest.mark.parametrize("device", _DEVICES)
+@pytest.mark.parametrize("fmt", list(_HALF))
+def test_half_lbfgs_resumes_exactly(fmt: str, device: str) -> None:
+    half, _ = _HALF[fmt]
+    weights = lucid.tensor([1.0, 0.1, 3.0], dtype=half, device=device)
+
+    def make(start: list[float]) -> tuple[nn.Parameter, optim.Optimizer]:
+        p = nn.Parameter(lucid.tensor(start, dtype=half, device=device))
+        return p, optim.LBFGS([p], lr=0.3, max_iter=2)
+
+    p, opt = make([1.0, -0.5, 0.25])
+    _quadratic(p, opt, weights)
+    held = io.BytesIO()
+    lucid.save(opt.state_dict(), held)
+    held.seek(0)
+    q, again = make(p.tolist())
+    again.load_state_dict(lucid.load(held, weights_only=False))
+    for _ in range(3):
+        _quadratic(p, opt, weights)
+        _quadratic(q, again, weights)
+        assert q.tolist() == p.tolist()
+
+

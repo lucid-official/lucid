@@ -14,6 +14,7 @@ from lucid._tensor.tensor import Tensor
 from lucid._types import _OptimizerClosure
 from lucid.nn.parameter import Parameter
 from lucid._dispatch import _wrap
+from lucid._dtype import _float32_or_wider
 from lucid.optim._state_load import _follow, _group_params
 from lucid.optim._state_view import ReadOnlyMap, StateMap
 from lucid.optim.optimizer import Optimizer
@@ -42,6 +43,23 @@ def _empty_entry() -> ReadOnlyMap[str, object]:
 # reference's does — a float64 Armijo test rejects, at the loss plateau, the
 # float32 point the reference accepts, and the two runs part there.
 type _Scalar = float | Tensor
+
+
+# ── precision ────────────────────────────────────────────────────────────────
+#
+# A half parameter's iteration is computed in float32, like every optimizer's
+# update (in float16 ``1 / yᵀs`` overflows).  The state keeps the gradient's
+# dtype: it is rounded when stored and widened when read.
+
+
+def _wide(v: Tensor) -> Tensor:
+    """``v`` in the dtype the iteration computes in; ``v`` itself for float32 and up."""
+    return v.to(dtype=_float32_or_wider(v.dtype))
+
+
+def _stored(v: _Scalar, own: lucid.dtype) -> _Scalar:
+    """``v`` as the state holds it: a tensor in ``own``, a Python number as it is."""
+    return v.to(dtype=own) if isinstance(v, Tensor) else v
 
 
 # ── flat views of the parameters ─────────────────────────────────────────────
@@ -83,7 +101,7 @@ def _restore(params: list[Tensor], saved: list[Tensor]) -> None:
 def _evaluate(closure: Callable[[], Tensor], params: list[Tensor]) -> tuple[float, Tensor]:
     with lucid.enable_grad():
         loss = closure()
-    return float(loss), _flat_grad(params)
+    return float(loss), _wide(_flat_grad(params))
 
 
 # ── scalar arithmetic of the line search ─────────────────────────────────────
@@ -383,7 +401,7 @@ def _should_stop(
     if (
         st.d is not None
         and st.t is not None
-        and ((st.d * st.t).abs().max() <= cfg.tolerance_change)
+        and ((_wide(st.d) * st.t).abs().max() <= cfg.tolerance_change)
     ):
         return True
     return st.prev_loss is not None and abs(loss - st.prev_loss) < cfg.tolerance_change
@@ -633,19 +651,33 @@ class LBFGS(Optimizer):
                 f"LBFGS state is incomplete: n_iter is {st.n_iter - 1} but the "
                 "previous direction, step or gradient is missing"
             )
-        y = flat_grad - st.prev_flat_grad
-        s = st.d * st.t
+        own = st.prev_flat_grad.dtype
+        # The pair as it will be read back, so a resumed run computes the same.
+        y = _wide(_stored(flat_grad - _wide(st.prev_flat_grad), own))
+        s = _wide(_stored(_wide(st.d) * st.t, own))
         ys = lucid.linalg.dot(y, s)
         if ys > _CURVATURE_EPS:
             while len(st.old_dirs) >= history_size:
                 st.old_dirs.pop(0)
                 st.old_stps.pop(0)
                 st.ro.pop(0)
-            st.old_dirs.append(y)
-            st.old_stps.append(s)
-            st.ro.append(1.0 / ys)
-            st.H_diag = ys / lucid.linalg.dot(y, y)
-        return _two_loop(flat_grad, st.old_dirs, st.old_stps, st.ro, st.H_diag)
+            st.old_dirs.append(_stored(y, own))
+            st.old_stps.append(_stored(s, own))
+            st.ro.append(_stored(1.0 / ys, own))
+            st.H_diag = _stored(ys / lucid.linalg.dot(y, y), own)
+        if own == flat_grad.dtype:
+            return _two_loop(flat_grad, st.old_dirs, st.old_stps, st.ro, st.H_diag)
+        # ``ro`` and ``H_diag`` of a half history can overflow in its dtype;
+        # they follow from the pairs, so they are taken from those.
+        dirs = [_wide(v) for v in st.old_dirs]
+        stps = [_wide(v) for v in st.old_stps]
+        ro = [1.0 / lucid.linalg.dot(a, b) for a, b in zip(dirs, stps, strict=True)]
+        h_diag: _Scalar = (
+            lucid.linalg.dot(dirs[-1], stps[-1]) / lucid.linalg.dot(dirs[-1], dirs[-1])
+            if dirs
+            else 1.0
+        )
+        return _two_loop(flat_grad, dirs, stps, ro, h_diag)
 
     def _probe(
         self,
@@ -653,13 +685,14 @@ class LBFGS(Optimizer):
         params: list[Tensor],
         x: list[Tensor],
         d: Tensor,
+        own: lucid.dtype,
         t: _Scalar,
     ) -> _LinePoint:
         """Evaluate at ``x + t d`` and put the parameters back to ``x``."""
         _add_step(params, t, d)
         f, g = _evaluate(closure, params)
         _restore(params, x)
-        return _LinePoint(t, f, g, lucid.linalg.dot(g, d))
+        return _LinePoint(t, f, g, lucid.linalg.dot(g, d).to(dtype=own))
 
     @override
     def step(self, closure: _OptimizerClosure = None) -> Tensor | None:
@@ -733,10 +766,11 @@ class LBFGS(Optimizer):
                 orig_loss = closure()
             self._refuse_phantom_step()
             self._lbfgs_state.func_evals += 1
-            flat_grad = _flat_grad(params)
-            self._lbfgs_state.follow(flat_grad)
+            grad = _flat_grad(params)
+            self._lbfgs_state.follow(grad)
+            flat_grad = _wide(grad)
             if not flat_grad.abs().max() <= cfg.tolerance_grad:
-                self._iterate(closure, params, cfg, float(orig_loss), flat_grad)
+                self._iterate(closure, params, cfg, float(orig_loss), flat_grad, grad.dtype)
         return orig_loss
 
     def _iterate(
@@ -746,6 +780,7 @@ class LBFGS(Optimizer):
         cfg: _Settings,
         loss: float,
         flat_grad: Tensor,
+        own: lucid.dtype,
     ) -> None:
         """The iteration loop of :meth:`step`, after its first evaluation."""
         st = self._lbfgs_state
@@ -754,20 +789,21 @@ class LBFGS(Optimizer):
         while n_iter < cfg.max_iter:
             n_iter += 1
             st.n_iter += 1
-            d = st.d = self._direction(flat_grad, cfg.history_size)
-            st.prev_flat_grad, st.prev_loss = flat_grad, loss
+            d = self._direction(flat_grad, cfg.history_size)
+            st.d = d.to(dtype=own)
+            st.prev_flat_grad, st.prev_loss = flat_grad.to(dtype=own), loss
             # The first step of all is scaled down by the gradient's 1-norm.
             t = _min2(1.0, 1.0 / flat_grad.abs().sum()) * cfg.lr if st.n_iter == 1 else cfg.lr
-            st.t = t
+            st.t = _stored(t, own)
             gtd = lucid.linalg.dot(flat_grad, d)
             if gtd > -cfg.tolerance_change:
                 break
             evals = 0
             if cfg.line_search_fn is not None:
-                obj = partial(self._probe, closure, params, _snapshot(params), d)
-                start = _LinePoint(0.0, loss, flat_grad, gtd)
+                obj = partial(self._probe, closure, params, _snapshot(params), d, own)
+                start = _LinePoint(0.0, loss, flat_grad, gtd.to(dtype=own))
                 point, evals = _strong_wolfe(obj, d, start, t, cfg.max_eval - current_evals)
-                loss, flat_grad, st.t = point.f, point.g, point.t
+                loss, flat_grad, st.t = point.f, point.g, _stored(point.t, own)
                 _add_step(params, point.t, d)
             else:
                 _add_step(params, t, d)

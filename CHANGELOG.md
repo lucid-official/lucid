@@ -108,6 +108,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - floor the centered RMSprop variance (LCD-1313)
 
+- step a half LBFGS in float32 (LCD-1313)
+
 ### Performance
 
 - pick the complex matmul form by shape on Metal (LCD-1287)
