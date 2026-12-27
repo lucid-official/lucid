@@ -9,7 +9,7 @@ Three things broke together in one refactor and are pinned here:
   captures.  Compared flag by flag, and gradient by gradient, against the
   reference.
 * **Fallback.**  The double-backward route differentiates a backward, which
-  an op with no graph-mode backward (``LSTM``, a padded ``avg_pool``)
+  an op with no graph-mode backward (a padded ``avg_pool``)
   refuses; the per-element route that answered instead had been deleted.
 * **Cost.**  Learning whether captured parameters attach the primal output
   takes one evaluation of ``func`` at the primals themselves — so ``func``
@@ -185,10 +185,8 @@ def test_jacfwd_and_linearize_through_a_padded_avg_pool(ref: ModuleType) -> None
 
 @pytest.mark.parity
 def test_jvp_through_an_lstm_matches_the_reference(ref: ModuleType) -> None:
-    """The LSTM's own parameters require grad, so the reference attaches the
-    tangent to them.  Its backward has no graph mode here: the tangent is
-    exact but comes back detached, with a warning, and the primal output
-    still trains the parameters."""
+    """The LSTM's own parameters require grad, so both attach the tangent to
+    them, and a loss on the tangent trains them alike."""
     lucid.manual_seed(0)
     lstm_l = nn.LSTM(3, 4, batch_first=True).double()
     lstm_r = ref.nn.LSTM(3, 4, batch_first=True).double()
@@ -206,14 +204,21 @@ def test_jvp_through_an_lstm_matches_the_reference(ref: ModuleType) -> None:
     _assert_values(y_l, y_r, tol=1e-9)
     _assert_values(dy_l, dy_r, tol=1e-9)
     assert y_l.requires_grad and y_r.requires_grad
-    assert dy_r.requires_grad and not dy_l.requires_grad
+    assert dy_l.requires_grad and dy_r.requires_grad
+    (dy_l * dy_l).sum().backward()
+    (dy_r * dy_r).sum().backward()
+    for (name, p_l), (_, p_r) in zip(
+        lstm_l.named_parameters(), lstm_r.named_parameters(), strict=True
+    ):
+        assert p_l.grad is not None and p_r.grad is not None, name
+        _assert_values(p_l.grad, p_r.grad, tol=1e-9)
 
 
-def test_lstm_jvp_warns_that_its_tangent_is_detached() -> None:
-    lstm = nn.LSTM(3, 4, batch_first=True)
-    x, t = lucid.randn(1, 5, 3), lucid.randn(1, 5, 3)
+def test_jvp_warns_that_a_padded_pool_tangent_is_detached() -> None:
+    w = lucid.ones(1, 1, 4, 4).requires_grad_(True)
+    x, t = lucid.randn(1, 1, 4, 4), lucid.randn(1, 1, 4, 4)
     with pytest.warns(UserWarning, match="no graph-mode backward"):
-        func.jvp(lambda a: lstm(a)[0], (x,), (t,))
+        func.jvp(lambda a: _padded_pool(w * a), (x,), (t,))
 
 
 def test_autograd_jvp_falls_back_one_element_at_a_time(device: str) -> None:
@@ -312,17 +317,16 @@ def test_the_degraded_tangent_costs_one_more_run() -> None:
     """Through an op with no graph-mode backward, behind captured parameters:
     the primal run, the refused attached attempt, the first-order rerun."""
     calls = 0
-    lstm = nn.LSTM(3, 4, batch_first=True)
+    w = lucid.ones(1, 1, 4, 4).requires_grad_(True)
 
     def f(a: Tensor) -> Tensor:
         nonlocal calls
         calls += 1
-        out: Tensor = lstm(a)[0]
-        return out
+        return _padded_pool(w * a)
 
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", UserWarning)
-        func.jvp(f, (lucid.randn(1, 5, 3),), (lucid.randn(1, 5, 3),))
+        func.jvp(f, (lucid.randn(1, 1, 4, 4),), (lucid.randn(1, 1, 4, 4),))
     assert calls == 3
 
 

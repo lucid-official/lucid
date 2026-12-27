@@ -608,7 +608,7 @@ def jvp(
     trick): :math:`g(u) = J^\top u` is linear in a dummy cotangent
     :math:`u`, so its vector-Jacobian product with :math:`v` is
     :math:`(J^\top)^\top v = J v` — or, through an op whose backward has
-    no graph mode (``LSTM``, a padded ``avg_pool``), one reverse pass per
+    no graph mode (a padded ``avg_pool``), one reverse pass per
     output element.  No finite differences are involved.
 
     Parameters
@@ -712,7 +712,7 @@ def _forward_by_double_back(
 
     The second pass differentiates the first, so every op on the path needs
     a graph-mode backward — and under ``create_graph`` so does every
-    backward op.  One without (``LSTM``, a padded ``avg_pool``) refuses with
+    backward op.  One without (a padded ``avg_pool``) refuses with
     ``NotImplementedError``, and the product is then taken by
     :func:`_forward_by_rows` instead, which needs no more than ``grad``
     itself does.

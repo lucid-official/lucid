@@ -513,8 +513,7 @@ def jvp(
     :math:`J v` is exact, not a finite difference: it is computed by
     :func:`lucid.autograd.jvp` in two reverse passes (the double-VJP
     trick), or — through an op whose backward has no graph mode, such as
-    ``LSTM`` or a padded ``avg_pool`` — in one reverse pass per output
-    element.
+    a padded ``avg_pool`` — in one reverse pass per output element.
 
     The results join the caller's autograd graph as the reference's do.
     Under ``no_grad`` neither does.  Otherwise the primal output is attached
