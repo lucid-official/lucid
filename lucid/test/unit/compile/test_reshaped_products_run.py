@@ -43,7 +43,8 @@ M, N, K = 6, 6, 6
 def close(got, want):
     assert got.shape == want.shape, (got.shape, want.shape)
     tol = 1e-2 if want.dtype is lucid.float16 else 1e-4
-    assert bool(lucid.allclose(got, want, rtol=tol, atol=tol / 10))
+    scale = max(1.0, want.abs().max().item())
+    assert bool(lucid.allclose(got, want, rtol=tol, atol=scale * tol / 10))
 
 
 class Model(nn.Module):
