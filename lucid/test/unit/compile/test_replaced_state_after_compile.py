@@ -520,10 +520,13 @@ def _traces(monkeypatch: pytest.MonkeyPatch) -> list[object]:
     real = CompiledModule._compile_for
 
     def counted(
-        self: CompiledModule[..., object], args: tuple[object, ...], kwargs: dict[str, object]
+        self: CompiledModule[..., object],
+        args: tuple[object, ...],
+        kwargs: dict[str, object],
+        **options: object,
     ) -> object:
         seen.append(self)
-        return real(self, args, kwargs)
+        return real(self, args, kwargs, **options)
 
     monkeypatch.setattr(CompiledModule, "_compile_for", counted)
     return seen

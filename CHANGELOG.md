@@ -30,6 +30,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - name what a batch-1 save does (LCD-1286)
 
+- prove a batch axis with a second size (LCD-1286, LCD-1288)
+
 ### Performance
 
 - pick the complex matmul form by shape on Metal (LCD-1287)

@@ -301,6 +301,7 @@ NAMES: dict[str, tuple[tuple[str, str, str | None], ...]] = {
         ("make_step", "lucid.compile._entry.step", "make_step"),
     ),
     "lucid.compile._core.batch_axis": (("Tensor", "lucid._tensor.tensor", "Tensor"),),
+    "lucid.compile._core.batch_proof": (("CacheKey", "lucid.compile._core.signature", "CacheKey"),),
     "lucid.compile._core.bn_runstats": (
         ("Module", "lucid.nn.module", "Module"),
         ("_C_TensorImpl", "lucid._C.engine", "TensorImpl"),
@@ -354,11 +355,6 @@ NAMES: dict[str, tuple[tuple[str, str, str | None], ...]] = {
         ("CompileAttempt", "lucid.compile._core.trace_context", "CompileAttempt"),
         ("Module", "lucid.nn.module", "Module"),
         ("Tensor", "lucid._tensor.tensor", "Tensor"),
-    ),
-    "lucid.compile._entry.save_batch": (
-        ("CacheKey", "lucid.compile._core.signature", "CacheKey"),
-        ("CompiledModule", "lucid.compile._entry.module", "CompiledModule"),
-        ("_CacheEntry", "lucid.compile._entry.module", "_CacheEntry"),
     ),
     "lucid.compile._entry.segmented_step": (
         ("Module", "lucid.nn.module", "Module"),

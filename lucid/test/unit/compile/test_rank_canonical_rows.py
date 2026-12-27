@@ -145,10 +145,7 @@ def test_a_roll_of_separated_axes_is_one_roll_per_axis() -> None:
 
 @pytest.mark.parametrize(
     "fn",
-    [
-        lambda t: lucid.flip(t, [1, 3]),
-        lambda t: lucid.roll(t, [1, 1], [1, 3]),
-    ],
+    [lambda t: lucid.flip(t, [1, 3]), lambda t: lucid.roll(t, [1, 1], [1, 3])],
     ids=["flip", "roll"],
 )
 def test_the_stages_need_the_costly_lead(fn: Op) -> None:
@@ -332,9 +329,7 @@ def _agree(
 @pytest.mark.parametrize("bias", [True, False])
 @pytest.mark.parametrize("dtype", _DTYPES, ids=str)
 @pytest.mark.parametrize("shape_name", sorted(_SHAPES))
-def test_a_rank_5_linear_trains_like_eager(
-    shape_name: str, dtype: lucid.dtype, bias: bool
-) -> None:
+def test_a_rank_5_linear_trains_like_eager(shape_name: str, dtype: lucid.dtype, bias: bool) -> None:
     _agree(lambda: _Head(_SHAPES[shape_name], dtype, bias), dtype)
 
 
@@ -384,9 +379,7 @@ def _awkward(dtype: lucid.dtype) -> lucid.Tensor:
 @pytest.mark.parametrize("dtype", _DTYPES, ids=str)
 @pytest.mark.parametrize("axis", [0, 2, -1])
 @pytest.mark.parametrize("name", ["argmax", "argmin"])
-def test_ties_zeros_and_nan_pick_eagers_index(
-    name: str, axis: int, dtype: lucid.dtype
-) -> None:
+def test_ties_zeros_and_nan_pick_eagers_index(name: str, axis: int, dtype: lucid.dtype) -> None:
     x = _awkward(dtype)
     fn: Op = lambda t: getattr(lucid, name)(t * 1.0, axis)
     want = fn(x)
@@ -507,7 +500,8 @@ def test_a_zero_batch_after_the_first_call_runs_eagerly() -> None:
 @pytest.mark.usefixtures("inference")
 def test_a_zero_batch_is_refused_by_a_loaded_dynamic_executable(tmp_path: object) -> None:
     compiled = lc.compile(lambda t: t * 2.0, dynamic=True)
-    compiled(_on_metal(lucid.ones(5, 3, 2, 4, 2), lucid.float32))
+    for batch in (5, 3):
+        compiled(_on_metal(lucid.ones(batch, 3, 2, 4, 2), lucid.float32))
     path = os.path.join(str(tmp_path), "zero")
     assert lc.save_compiled(compiled, path) is True
     restored = lc.load_compiled(path)
@@ -576,7 +570,8 @@ def test_a_symbolic_batch_aot_round_trip_of_a_rank_5_output(tmp_path: object) ->
 
     with mock.patch.dict(os.environ, {ENV: "0"}):
         compiled = lc.compile(fn, dynamic=True)
-        compiled(_on_metal(_filled((5, 3, 2, 4, 2)), lucid.float32))
+        for batch in (5, 3):
+            compiled(_on_metal(_filled((batch, 3, 2, 4, 2)), lucid.float32))
         path = os.path.join(str(tmp_path), "dyn")
         if not lc.save_compiled(compiled, path):
             pytest.skip("a dynamic-batch entry is not exported")

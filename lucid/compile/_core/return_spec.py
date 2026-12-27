@@ -2,7 +2,8 @@
 
 Every tensor becomes a slot of the executable's outputs, an argument of the
 call, or is kept as it is: a constant the trace made, or a tensor from outside
-that no traced op read.  The tree is made of tagged nodes:
+that no traced op read.  :func:`same_result` says whether two traces returned
+alike.  The tree is made of tagged nodes:
 
 * ``return out``                     →  ``("tensor", 0)``
 * ``return out, labels``             →  ``("tuple", [("tensor", 0), ("argument", 1)])``
@@ -18,7 +19,7 @@ from lucid._C import engine as _C_engine
 if TYPE_CHECKING:
     from lucid._tensor.tensor import Tensor
 
-__all__ = ["extract_return_impls", "repack_outputs"]
+__all__ = ["extract_return_impls", "repack_outputs", "same_result", "same_value"]
 
 
 def extract_return_impls(
@@ -148,3 +149,69 @@ def repack_outputs(
     else:
         raise RuntimeError(f"repack_outputs: unknown spec tag {tag!r}")
     return out
+
+
+def same_value(first: object, second: object) -> bool:
+    """Whether a value the call did not take as an argument is the same in both.
+
+    Parameters
+    ----------
+    first, second : object
+        A constant of the trace, a tensor it was fed or a returned value, as each
+        of two traces saw it.
+
+    Returns
+    -------
+    bool
+        ``False`` too for objects that cannot be told apart by value.
+    """
+    from lucid._dispatch import _wrap
+    from lucid._tensor.tensor import Tensor
+
+    if first is second:
+        return True
+    if isinstance(first, _C_engine.TensorImpl) and isinstance(second, _C_engine.TensorImpl):
+        first, second = _wrap(first), _wrap(second)
+    if isinstance(first, Tensor) and isinstance(second, Tensor):
+        return (
+            first.shape == second.shape
+            and first.dtype == second.dtype
+            and first.device == second.device
+            and bool((first.detach() == second.detach()).all().item())
+        )
+    plain = (bool, int, float, str, bytes, type(None))
+    return type(first) is type(second) and type(first) in plain and repr(first) == repr(second)
+
+
+def same_result(first: object, second: object) -> bool:
+    """Whether two ``return_spec`` trees (:func:`extract_return_impls`) agree.
+
+    Parameters
+    ----------
+    first, second : object
+        The trees of two traces.
+
+    Returns
+    -------
+    bool
+        The same containers and slots, and the same kept values.
+    """
+    if not isinstance(first, tuple) or not isinstance(second, tuple) or first[0] != second[0]:
+        return False
+    tag = first[0]
+    if tag in ("tensor", "argument"):
+        same = first[1] == second[1]
+    elif tag in ("tuple", "list"):
+        same = len(first[1]) == len(second[1]) and all(
+            map(same_result, first[1], second[1], strict=True)
+        )
+    elif tag in ("dict", "dataclass"):
+        a, b = first[-1], second[-1]
+        same = (
+            first[1:-1] == second[1:-1]
+            and [k for k, _ in a] == [k for k, _ in b]
+            and all(same_result(x, y) for (_, x), (_, y) in zip(a, b, strict=True))
+        )
+    else:
+        same = same_value(first[1], second[1])
+    return bool(same)

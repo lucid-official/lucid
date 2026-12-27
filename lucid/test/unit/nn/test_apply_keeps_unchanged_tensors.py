@@ -75,10 +75,10 @@ def _compiles(change: Change, monkeypatch: pytest.MonkeyPatch) -> int:
     count = 0
     trace = compiled._compile_for
 
-    def spy(args: tuple[object, ...], kwargs: dict[str, object]) -> object:
+    def spy(args: tuple[object, ...], kwargs: dict[str, object], **options: object) -> object:
         nonlocal count
         count += 1
-        return trace(args, kwargs)
+        return trace(args, kwargs, **options)
 
     monkeypatch.setattr(compiled, "_compile_for", spy)
     x = lucid.randn(2, 4, device="metal")

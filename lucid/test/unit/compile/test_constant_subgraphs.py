@@ -374,7 +374,6 @@ def test_a_constant_sized_from_the_batch_follows_every_batch() -> None:
     assert not caught, [str(w.message) for w in caught]
     # The gate saw the batch-sized constant: per-shape executables.
     assert compiled.cache_info()["entries"] == 3
-    assert compiled.cache_info()["entries"] == 3
 
 
 def test_a_fixed_constant_keeps_the_symbolic_batch() -> None:

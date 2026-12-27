@@ -30,8 +30,10 @@ from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Callable, Iterator, Self, Sequence, cast, final, override
 
 from lucid._C import engine as _C_engine
+from lucid._factories._generator import _stream_states
 
-from lucid.compile._core.batch_axis import batch_carriers, kept_call, shared_batch
+from lucid.compile._core.batch_axis import batch_carriers, shared_batch
+from lucid.compile._core.batch_proof import BatchAxes, Recording, proves, record
 from lucid.compile._core.buffer_writes import CarriedWrites, HeldWrites, TraceAnswer
 from lucid.compile._core.fallback import (
     EagerFallbackSet,
@@ -60,6 +62,28 @@ if TYPE_CHECKING:
     from lucid._tensor.tensor import Tensor
     from lucid.compile._core.trace_context import CompileAttempt
     from lucid.nn.module import Module
+
+
+def _reads_a_batch_count(model: Module) -> bool:
+    """Whether ``model`` must run eagerly for a cumulative BatchNorm, said once.
+
+    A cumulative average (``momentum=None``) in training is the one running-statistics
+    update the trace cannot carry: its factor is read from the count on the host, so
+    the layer traces without its buffers, a plain batch norm to the trace.  Every
+    other norm hands its new statistics out and the executable writes them back
+    (``carried_writes``).
+    """
+    from lucid.compile._core.bn_runstats import model_has_cumulative_bn
+
+    if not model_has_cumulative_bn(model, training_only=True):
+        return False
+    _fallback_notice(
+        "batch-norm-cumulative",
+        "a BatchNorm with momentum=None (cumulative average) in training "
+        "mode runs eagerly under lucid.compile: its update reads the batch "
+        "count on the host (use momentum=0.1-style averaging to compile)",
+    )
+    return True
 
 
 def _feed_sources(
@@ -170,10 +194,10 @@ class _CacheEntry:
     # other than 1.  Filed under the wildcarded key, and ``save_compiled``'s first
     # choice.
     any_batch: bool = False
-    # The call of a symbolic executable traced at batch 1 (``kept_call``): its
-    # graph proves nothing about other sizes, so ``save_compiled`` traces it
-    # again at another one (``_entry/save_batch``).
-    batch_one_call: tuple[tuple[object, ...], dict[str, object]] | None = None
+    # The trace of a symbolic executable that has answered one batch size: what
+    # a second size's trace is compared with (``_core/batch_proof``), and what
+    # keeps ``save_compiled`` from writing it as taking any size.
+    unproven: Recording | None = None
 
     def reads_grad(self) -> bool:
         """Whether, besides its arguments, the call reads or makes a tensor
@@ -199,6 +223,7 @@ class CompiledModule[**P, R](_ModuleWrapper):
     _symbolic: bool
     _cache: SignatureCache[CacheKey, _CacheEntry]
     _eager_only: EagerFallbackSet
+    _axes: BatchAxes
     _call_counter: dict[CacheKey, int]
     _param_fp: ParamFingerprint
     _step_callables: dict[int, Callable[..., Tensor]]
@@ -380,20 +405,16 @@ class CompiledModule[**P, R](_ModuleWrapper):
             attribute access falls through to it.
         dynamic : bool, optional
             Declare that this module will be called with **varying batch
-            sizes**.  Default ``False``.  Variable batch is always handled by
-            **per-shape static caching** — each distinct input shape compiles its
-            own executable, cached and reused — which works for every model and
-            never recompiles for a shape already seen.  A *single* executable
-            shared across batch sizes (a symbolic batch axis) is **not** offered
-            automatically: Apple's MPSGraph aborts (uncatchably) the moment a
-            graph materialises a constant carrying the symbolic axis — scalar
-            arithmetic (``x * 0.5``), ``reshape`` / ``flatten``, reductions,
-            convolutions and attention all trip it, i.e. essentially every real
-            model.  The narrow class that *is* safe (pure ``linear`` /
-            activation / ``softmax`` / ``layer_norm`` / ``embedding`` graphs) can
-            opt in to the experimental symbolic path with the
-            ``LUCID_COMPILE_DYNAMIC=1`` environment variable; without it
-            ``dynamic=True`` is exactly the safe per-shape static behaviour.
+            sizes**.  Default ``False``: each distinct input shape compiles its
+            own executable, cached and reused.  ``True`` lowers a graph the
+            symbolic gate accepts with a symbolic batch axis and, once a second
+            batch size has recorded the same computation
+            (:mod:`~lucid.compile._core.batch_proof`), runs that one executable
+            at every size; a graph the gate refuses, or one whose recordings
+            differ, keeps one per size.  A batch of one is always its own.  Two
+            sizes cannot rule out every function: one that does something else
+            above a threshold (``if x.shape[0] > 100``) records the same graph
+            below it.  ``LUCID_COMPILE_DYNAMIC=0`` turns the symbolic path off.
         """
         # CRITICAL: bypass nn.Module's __setattr__ tracking so the
         # inner model is NOT registered as a submodule (otherwise
@@ -414,6 +435,7 @@ class CompiledModule[**P, R](_ModuleWrapper):
         object.__setattr__(self, "_symbolic", _symbolic)  # attempt symbolic?
         object.__setattr__(self, "_cache", SignatureCache())
         object.__setattr__(self, "_eager_only", EagerFallbackSet())
+        object.__setattr__(self, "_axes", BatchAxes())
         object.__setattr__(self, "_call_counter", {})
         # The key's parameter fingerprint, walked again only when a parameter
         # can have changed (and on clear_cache).  Without it signature_of
@@ -446,6 +468,7 @@ class CompiledModule[**P, R](_ModuleWrapper):
         every call.
         """
         self._cache.clear()
+        self._axes.clear()
         self._step_callables.clear()
 
     # ── Delegation surface ────────────────────────────────────────
@@ -661,6 +684,7 @@ class CompiledModule[**P, R](_ModuleWrapper):
 
         self._cache.clear()
         self._eager_only.clear()
+        self._axes.clear()
         self._call_counter.clear()
         # Invalidate the param fingerprint cache so the next call
         # recomputes it (param dtype/device may have changed).
@@ -928,30 +952,54 @@ class CompiledModule[**P, R](_ModuleWrapper):
         """Trace and compile a signature not cached yet; ``None`` if it cannot be.
 
         Returns the key the entry is cached under: the call's own shapes unless
-        the executable serves every batch size, so that a decline or a failure
-        at one size costs the other sizes nothing.  A signature that does not compile is
-        remembered as eager-only.  The attempt comes back too: what its
-        trace-time call left in Python can be put back, should the entry it
-        made not run (:meth:`CompileAttempt.undo`).
+        the executable takes every batch size, so that a decline or a failure
+        at one size costs the other sizes nothing.  A signature that does not
+        compile is remembered as eager-only, at every size once it has not at
+        two.  The attempt comes back too: what its trace-time call left in
+        Python can be put back, should the entry it made not run
+        (:meth:`CompileAttempt.undo`).
+
+        Under ``dynamic=True`` a symbolic executable is unproven until a second
+        batch size records the same computation (:mod:`~lucid.compile._core.batch_proof`):
+        that call's trace is compared with the first one's, and either the first
+        executable takes every size or the function keeps one per size.
         """
         from lucid.compile._core.trace_context import compile_attempt
 
+        batched = self._symbolic and shared_batch(args) is not None
         # Before the trace, which may move what the key reads.
         shaped = self._param_fp.key_of(args, kwargs, dynamic=False) if self._symbolic else key
+        waiting = self._axes.waiting.get(key) if batched else None
+        candidate = None if waiting is None else self._cache.lookup(waiting)
         with compile_attempt() as attempt:
             before = self._param_fp.outside_slots(leaf_tensors(args, kwargs))
-            entry = self._compile_for(args, kwargs)
+            entry = self._compile_for(
+                args,
+                kwargs,
+                shared=not (batched and key in self._axes.by_size),
+                candidate=candidate,
+            )
             attempt.concluded(entry)
             self._param_fp.settle(entry.reads.fed if isinstance(entry, _CacheEntry) else (), before)
-        if not (isinstance(entry, _CacheEntry) and entry.any_batch):
-            key = shaped
         # An argument that is a tensor attribute the trace read shares its feed.
-        key = self._param_fp.rekey(key, args, kwargs)
-        if isinstance(entry, _CacheEntry):
-            self._cache[key] = entry
-        else:
-            self._eager_only.add(key)
-        return key, entry, attempt
+        any_size = self._param_fp.rekey(key, args, kwargs)
+        shaped = self._param_fp.rekey(shaped, args, kwargs)
+        if candidate is not None and entry is candidate:
+            self._cache.pop(self._axes.waiting.pop(key, shaped), None)
+            candidate.any_batch, candidate.unproven = True, None
+            self._cache[any_size] = candidate
+            return any_size, candidate, attempt
+        if not isinstance(entry, _CacheEntry):
+            self._eager_only.add(shaped)
+            if batched and self._axes.fails_again(any_size):
+                self._eager_only.add(any_size)
+            return shaped, entry, attempt
+        self._cache[shaped] = entry
+        if candidate is not None:
+            self._axes.differed(key)
+        elif batched and entry.unproven is not None:
+            self._axes.waiting[any_size] = shaped
+        return shaped, entry, attempt
 
     def _count(self, key: CacheKey) -> None:
         """Count one call that ran as ``key``."""
@@ -1182,7 +1230,12 @@ class CompiledModule[**P, R](_ModuleWrapper):
         return tracer, return_spec, explicit_outputs, unread, held
 
     def _compile_for(
-        self, args: tuple[object, ...], kwargs: dict[str, object], *, shared: bool = True
+        self,
+        args: tuple[object, ...],
+        kwargs: dict[str, object],
+        *,
+        shared: bool = True,
+        candidate: _CacheEntry | None = None,
     ) -> _CacheEntry | TraceAnswer[object] | None:
         """Trace + compile + wrap one signature into a :class:`_CacheEntry`.
 
@@ -1192,6 +1245,8 @@ class CompiledModule[**P, R](_ModuleWrapper):
             The user's call arguments to feed through the trace.
         shared : bool, optional
             ``False`` lowers for the call's own shapes even under ``dynamic=True``.
+        candidate : _CacheEntry, optional
+            An unproven entry, returned as it is if this trace proves it.
 
         Returns
         -------
@@ -1203,25 +1258,16 @@ class CompiledModule[**P, R](_ModuleWrapper):
         """
         # Local imports keep ``lucid.compile`` import-cheap.
         from lucid._dispatch import _unwrap
-        from lucid.compile._core.bn_runstats import model_has_cumulative_bn
         from lucid.compile._core.buffer_writes import carried_writes
 
-        # A cumulative average (``momentum=None``) in training is the one
-        # running-statistics update the trace cannot carry: its factor is read
-        # from the count on the host, so the layer traces without its buffers,
-        # a plain batch norm to the trace.  Every other norm hands its new
-        # statistics out and the executable writes them back (``carried_writes``).
-        if model_has_cumulative_bn(self._model, training_only=True):
-            _fallback_notice(
-                "batch-norm-cumulative",
-                "a BatchNorm with momentum=None (cumulative average) in training "
-                "mode runs eagerly under lucid.compile: its update reads the batch "
-                "count on the host (use momentum=0.1-style averaging to compile)",
-            )
+        if _reads_a_batch_count(self._model):
             return None
 
         t_compile_start = time.perf_counter()
+        # Only a symbolic batch asks whether the trace drew random numbers.
+        stream = _stream_states()[0] if self._symbolic else None
         traced = self._trace_forward(args, kwargs)
+        drew = stream is not None and _stream_states()[0] != stream
         if not isinstance(traced, tuple):
             return traced  # nothing compiled, or the trace-time call standing as the call
         tracer, return_spec, explicit_outputs, unread, held = traced
@@ -1253,31 +1299,51 @@ class CompiledModule[**P, R](_ModuleWrapper):
 
         explicit_outputs = explicit_outputs + carried.out_ids
 
-        lowered = self._lower(tracer, ext, args, kwargs, explicit_outputs, shared=shared)
+        graph_json, seen = self._record(args, kwargs, graph, ext, explicit_outputs, return_spec)
+        if candidate is not None and proves(candidate.unproven, seen, drew):
+            return candidate
+
+        # A candidate that got here differs, and a draw's recipe is not in the
+        # graph: an executable per size either way.
+        fresh = shared and not drew and candidate is None
+        lowered = self._lower(tracer, ext, args, kwargs, explicit_outputs, shared=fresh)
         if lowered is None:
             return None
         exe, symbolic = lowered
-        any_batch = symbolic and shared_batch(args) is not None
 
         input_source = _feed_sources(exe, ext, args, kwargs)
         if input_source is None:
             return None
 
-        from lucid.compile._debug.trace_dump import trace_to_json
-
         return _CacheEntry(
             exe=exe,
-            any_batch=any_batch,
-            batch_one_call=kept_call(args, kwargs) if symbolic and not any_batch else None,
+            unproven=seen if symbolic else None,
             external_feeds=dict(ext),
             input_source=tuple(input_source),
             return_spec=return_spec,
-            graph_json=trace_to_json(graph),
+            graph_json=graph_json,
             compile_ms=(time.perf_counter() - t_compile_start) * 1000.0,
             carried=carried,
             reads=TraceReads.of(tracer, exe.input_ids, input_source, unread),
             retained=_C_engine.compile.retained_bytes_estimate(graph),
         )
+
+    def _record(
+        self,
+        args: tuple[object, ...],
+        kwargs: dict[str, object],
+        graph: _C_engine.compile.TraceGraph,
+        ext: dict[int, _C_engine.TensorImpl],
+        outputs: list[int],
+        return_spec: object,
+    ) -> tuple[str, Recording | None]:
+        """The graph as JSON, and under ``dynamic=True`` the trace to compare sizes by."""
+        from lucid.compile._debug.trace_dump import trace_to_json
+
+        graph_json = trace_to_json(graph)
+        if not self._symbolic:
+            return graph_json, None
+        return graph_json, record(args, kwargs, graph_json, ext, outputs, return_spec)
 
     def _lower(
         self,
@@ -1305,26 +1371,6 @@ class CompiledModule[**P, R](_ModuleWrapper):
             exe = self._emit(graph, ext, False, explicit_outputs)
         return None if exe is None else (exe, symbolic)
 
-    def _bound_feeds(
-        self, entry: _CacheEntry, args: tuple[object, ...], kwargs: dict[str, object]
-    ) -> list[_C_engine.TensorImpl] | None:
-        """``entry``'s feeds in ``exe.input_ids`` order, ``None`` if the call
-        no longer has a tensor where the trace found one."""
-        from lucid._dispatch import _unwrap
-
-        # ``src`` is an index into the call's tensors (``leaf_tensors`` order) or
-        # None (a pinned parameter / constant).
-        feed_impls: list[_C_engine.TensorImpl] = []
-        leaves = leaf_tensors(args, kwargs)
-        for tid, src in zip(entry.exe.input_ids, entry.input_source, strict=True):
-            if src is None:
-                feed_impls.append(entry.external_feeds[tid])
-            elif src >= len(leaves):
-                return None
-            else:
-                feed_impls.append(_unwrap(leaves[src]))
-        return feed_impls
-
     def _run(
         self, entry: _CacheEntry, args: tuple[object, ...], kwargs: dict[str, object]
     ) -> object:
@@ -1348,11 +1394,25 @@ class CompiledModule[**P, R](_ModuleWrapper):
             Falls back to :func:`run_eager` if any positional slot
             isn't a Tensor at this call site.
         """
-        from lucid._dispatch import _wrap
+        from lucid._dispatch import _unwrap, _wrap
 
-        feed_impls = self._bound_feeds(entry, args, kwargs)
-        if feed_impls is None:
-            return run_eager(self._model, args, kwargs)
+        # Build the feed list in exe.input_ids order.  ``src`` is an index
+        # into the call's tensors (``leaf_tensors`` order) or None (a pinned
+        # parameter / constant).
+        feed_impls: list[_C_engine.TensorImpl] = []
+        exe = entry.exe
+        leaves = leaf_tensors(args, kwargs)
+        for tid, src in zip(exe.input_ids, entry.input_source, strict=True):
+            if src is None:
+                # Pinned parameter / constant — use the trace-time impl.
+                feed_impls.append(entry.external_feeds[tid])
+                continue
+            # Fresh input tensor at this call site, found where the trace
+            # found it.  The key pins the structure, so a missing one means
+            # the call no longer matches — run it eager.
+            if src >= len(leaves):
+                return run_eager(self._model, args, kwargs)
+            feed_impls.append(_unwrap(leaves[src]))
 
         t0 = time.perf_counter()
         outs = _C_engine.compile.run_executable(entry.exe, feed_impls)

@@ -13,7 +13,6 @@ import pytest
 import lucid
 import lucid.compile as lc
 from lucid.compile._entry.module import CompiledModule
-from lucid.compile._entry.save_batch import executable_to_save
 from lucid._C import engine as _C_engine
 import lucid.nn as nn
 import lucid.nn.functional as F
@@ -231,7 +230,6 @@ def test_a_batch_of_one_first_does_not_settle_the_other_sizes() -> None:
     for n in (1, 3, 5):
         compiled(_batch(n, (3, 4)))
     assert compiled.cache_info()["entries"] == 2  # batch 1, and every other size
-    assert compiled.cache_info()["entries"] == 2
 
 
 def test_a_lowering_declined_after_the_first_moves_to_per_shape_keys() -> None:
@@ -332,9 +330,7 @@ def test_reloaded_state_and_a_compiled_module_inside_another() -> None:
             _same(outer(x), model(x), f"nested, batch {n}")
 
 
-def test_a_saved_executable_keeps_which_results_follow_the_batch(
-    tmp_path: Path,
-) -> None:
+def test_a_saved_executable_keeps_which_results_follow_the_batch(tmp_path: Path) -> None:
     model = _Buffered(_ramp(4, 4), lambda m, x: (x * m.b.sum(0), m.b * 2)).to("metal").eval()
     compiled = lc.compile(model, dynamic=True)
     # A package keeps its feed order only when the feeds share a shape.
@@ -359,10 +355,7 @@ _PAIRS: dict[str, tuple[Callable[..., object], _Calls]] = {
     "fixed-as-long": (lambda a, b: (a * 2, b + 1), ((4, 4), (6, 4), (4, 4), (2, 4))),
     "fixed-first": (lambda b, a: (a * 2, b + 1), ((4, 4), (4, 6), (4, 2))),
     "together": (lambda a, b: a + b, ((3, 3), (5, 5), (1, 1), (2, 2))),
-    "parting-join": (
-        lambda a, b: lucid.cat([a, b], 0),
-        ((3, 3), (5, 3), (3, 5), (2, 2)),
-    ),
+    "parting-join": (lambda a, b: lucid.cat([a, b], 0), ((3, 3), (5, 3), (3, 5), (2, 2))),
     "parting-product": (lambda a, b: a @ b.mT, ((3, 3), (5, 3), (3, 5), (2, 2))),
 }
 
@@ -394,9 +387,7 @@ def test_a_keyword_argument_keeps_its_own_batch() -> None:
 
 
 @pytest.mark.parametrize("order", ((2, 4, 5, 2, 4, 6, 7), (5, 2, 4, 5, 6)), ids=str)
-def test_a_coincidence_at_one_batch_size_leaves_the_others_shared(
-    order: tuple[int, ...],
-) -> None:
+def test_a_coincidence_at_one_batch_size_leaves_the_others_shared(order: tuple[int, ...]) -> None:
     weights = lucid.ones(5).to("metal")
 
     def fn(x: lucid.Tensor) -> lucid.Tensor:
@@ -491,7 +482,7 @@ def _times_two(x: lucid.Tensor) -> lucid.Tensor:
     return x * 2 + 1
 
 
-@pytest.mark.parametrize("calls", ((1, 1), (6, 6, 1, 1), (1, 1, 6, 6)), ids=str)
+@pytest.mark.parametrize("calls", ((2, 5), (6, 4, 1, 1), (1, 1, 6, 4)), ids=str)
 def test_a_saved_dynamic_function_takes_every_batch(calls: tuple[int, ...], tmp_path: Path) -> None:
     compiled = lc.compile(_times_two, dynamic=True)
     for n in calls:
@@ -506,8 +497,8 @@ def test_a_saved_dynamic_function_takes_every_batch(calls: tuple[int, ...], tmp_
 
 def test_loaded_feeds_whose_batches_disagree_are_refused(tmp_path: Path) -> None:
     compiled = lc.compile(lambda a, b: a - b, dynamic=True)
-    for _ in range(2):
-        compiled(_batch(4, (4,)), _batch(4, (4,)))
+    for n in (4, 6):
+        compiled(_batch(n, (4,)), _batch(n, (4,)))
     path = str(tmp_path / "two")
     assert lc.save_compiled(compiled, path)
     loaded = lc.load_compiled(path)
@@ -515,12 +506,10 @@ def test_loaded_feeds_whose_batches_disagree_are_refused(tmp_path: Path) -> None
         loaded(_batch(2, (4,)), _batch(4, (4,)))
 
 
-def test_a_dynamic_file_of_an_earlier_version_says_to_save_again(
-    tmp_path: Path,
-) -> None:
+def test_a_dynamic_file_of_an_earlier_version_says_to_save_again(tmp_path: Path) -> None:
     compiled = lc.compile(_times_two, dynamic=True)
-    for _ in range(2):
-        compiled(_batch(4, (4,)))
+    for n in (4, 6):
+        compiled(_batch(n, (4,)))
     path = str(tmp_path / "old")
     assert lc.save_compiled(compiled, path)
     meta = Path(path + ".meta")
@@ -531,52 +520,85 @@ def test_a_dynamic_file_of_an_earlier_version_says_to_save_again(
         lc.load_compiled(path)
 
 
-# A file saved after a batch of one only: that trace cannot say which axis is
-# the batch, so the save traces the call again at another size (LCD-1286).
+# A dynamic executable takes a size it was not traced at only once a second
+# size has recorded the same computation (LCD-1286, LCD-1288).
 
 
-def _relu_norm(x: lucid.Tensor) -> lucid.Tensor:
-    return F.relu(F.layer_norm(x, [4])) * 2.0
+class _ReturnsItsSize(nn.Module):
+    def forward(self, x: lucid.Tensor) -> tuple[lucid.Tensor, int]:
+        return x * 2, x.shape[0]
 
 
-@pytest.mark.parametrize(
-    "fn",
-    (_times_two, _relu_norm, lambda x: x.unsqueeze(1), lambda x: x[:, :2].sum(1)),
-    ids=("scalar", "norm", "unsqueeze1", "slice-sum"),
-)
-def test_a_file_saved_after_batch_one_takes_every_batch(fn: Op, tmp_path: Path) -> None:
-    compiled = lc.compile(fn, dynamic=True)
-    compiled(_batch(1, (4,)))
-    path = str(tmp_path / "saved")
-    assert lc.save_compiled(compiled, path)
-    loaded = lc.load_compiled(path)
-    for n in (1, 2, 5):
-        x = _batch(n, (4,))
-        _same(loaded(x), fn(x), f"batch {n}")
+def _full_of_the_batch(x: lucid.Tensor) -> lucid.Tensor:
+    return x * lucid.full((), float(x.shape[0]), device="metal")
 
 
-#: Functions that move the batch: the graph at batch 1 reads like one that keeps it.
-_MOVES_THE_BATCH: dict[str, Op] = {
-    "unsqueeze0": lambda x: x.unsqueeze(0),
-    "reshape": lambda x: x.reshape(1, -1, 4),
-    "add-axis": lambda x: x[None] * 2.0,
+#: name → (function, whether one executable serves every size).
+_PROOF: dict[str, tuple[Callable[[lucid.Tensor], object], bool]] = {
+    "divide-by-size": (lambda x: x / x.shape[0], False),
+    "times-len": (lambda x: x * len(x), False),
+    "slice-literal": (lambda x: x[:2] * 2, False),
+    "slice-shape": (lambda x: x[:, : x.shape[0]] * 2, False),
+    "slice-shape-less-one": (lambda x: x[: x.shape[0] - 1] * 2, False),
+    "reshape-literal": (lambda x: x.reshape(2, -1) + 1, False),
+    "reshape-shape": (lambda x: x.reshape(x.shape[0], 2, 2) + 1, True),
+    "view": (lambda x: x.view(x.shape[0], 2, 2) * 2, True),
+    "unflatten": (lambda x: x.unflatten(1, (2, 2)) * 2, True),
+    "expand": (lambda x: x.unsqueeze(1).expand(x.shape[0], 3, 4) * 2, False),
+    "split": (lambda x: lucid.split(x, 2, dim=0)[0] * 2, False),
+    "chunk": (lambda x: lucid.chunk(x, 2, dim=0)[0] * 2, False),
+    "zeros-of-batch": (lambda x: x + lucid.zeros(x.shape[0], 1, device="metal"), False),
+    "full-of-batch": (_full_of_the_batch, False),
+    "tensor-of-batch": (lambda x: x * lucid.tensor([float(x.shape[0])], device="metal"), False),
+    "arange-of-batch": (
+        lambda x: x + lucid.arange(x.shape[0], device="metal").float().unsqueeze(1),
+        False,
+    ),
+    "branch": (lambda x: x * 2 if x.shape[0] > 3 else x * 3, False),
+    "size-returned": (_ReturnsItsSize(), False),
+    "plain": (lambda x: (x * 0.5).relu() + 1, True),
+    "draw-of-literal": (lambda x: x + lucid.randn(4, device="metal"), False),
+    "draw-below-batch": (
+        lambda x: x * lucid.randint(0, x.shape[0], (1,), device="metal").float(),
+        False,
+    ),
+    "dropout": (lambda x: F.dropout(x, 0.5, True), False),
 }
 
+#: Both sizes take the same side of what these read off the batch, so two sizes
+#: cannot tell them from a function that does not read it (the documented limit).
+_ALIKE_AT_FOUR_AND_EIGHT = {"slice-shape", "branch"}
 
-@pytest.mark.parametrize("name", sorted(_MOVES_THE_BATCH))
-def test_a_file_saved_after_batch_one_never_misplaces_the_batch(
-    name: str, tmp_path: Path
+
+def _answer(value: object) -> object:
+    if isinstance(value, tuple):
+        return [_answer(v) for v in value]
+    if isinstance(value, lucid.Tensor):
+        return tuple(value.shape), value.to("cpu").flatten().tolist()
+    return value
+
+
+@pytest.mark.parametrize("sizes", ((2, 5), (5, 2), (4, 8), (1, 3)), ids=str)
+@pytest.mark.parametrize("name", sorted(_PROOF))
+def test_a_second_size_proves_the_executable_or_keys_by_size(
+    name: str, sizes: tuple[int, int]
 ) -> None:
-    fn = _MOVES_THE_BATCH[name]
+    fn, shared = _PROOF[name]
+    if sizes == (4, 8) and name in _ALIKE_AT_FOUR_AND_EIGHT:
+        pytest.skip("4 and 8 take the same side: the documented two-size limit")
     compiled = lc.compile(fn, dynamic=True)
-    compiled(_batch(1, (4,)))
-    path = str(tmp_path / "saved")
-    assert lc.save_compiled(compiled, path)
-    loaded = lc.load_compiled(path)
-    _same(loaded(_batch(1, (4,))), fn(_batch(1, (4,))), "batch 1")
-    # A file for the batch of one alone: another size is refused, not misread.
-    with pytest.raises((ValueError, RuntimeError), match="shape"):
-        loaded(_batch(3, (4,)))
+    a, b = sizes
+    for call, n in enumerate((a, b, 3, 6, a, b)):
+        x = _batch(n, (4,))
+        lucid.manual_seed(100 + call)
+        want = _answer(fn(x))
+        lucid.manual_seed(100 + call)
+        assert _answer(compiled(x)) == want, f"{name}: call {call}, batch {n}"
+    if shared:
+        # A batch of one keeps its own beside the one for every other size.
+        assert compiled.cache_info()["entries"] == 1 + (1 in sizes)
+    else:
+        assert not any(entry.any_batch for entry in compiled._cache.values())
 
 
 @pytest.mark.parametrize(
@@ -587,36 +609,60 @@ def test_a_file_saved_after_batch_one_never_misplaces_the_batch(
     ),
     ids=("mlp", "encoder"),
 )
-def test_a_model_saved_after_batch_one_is_saved_for_every_batch(
-    model: Callable[[], nn.Module], shape: Shape, tmp_path: Path
+def test_a_model_keeps_one_executable_for_eight_sizes(
+    model: Callable[[], nn.Module], shape: Shape
 ) -> None:
-    compiled = lc.compile(model().to("metal").eval(), dynamic=True)
-    compiled(_batch(1, shape))
-    ((key, entry),) = compiled._cache.items()
-    exe = executable_to_save(compiled, key, entry)
-    # The graph of the second trace, whose carrier is not one row long.
-    assert exe is not entry.exe
-    assert [s[0] for s in exe.input_shapes if list(s[1:]) == list(shape)] != [1]
-    assert lc.save_compiled(compiled, str(tmp_path / "model"))
-
-
-def test_saving_leaves_no_trace_of_itself(tmp_path: Path) -> None:
-    compiled = lc.compile(lambda x: x + lucid.randn(1, 4, device="metal"), dynamic=True)
-    compiled(_batch(1, (4,)))
-    lucid.manual_seed(7)
-    want = lucid.randn(1, 4, device="metal")
-    lucid.manual_seed(7)
-    assert lc.save_compiled(compiled, str(tmp_path / "noisy"))
-    _same(lucid.randn(1, 4, device="metal"), want, "the next draw")
+    net = model().to("metal").eval()
+    compiled = lc.compile(net, dynamic=True)
+    for n in (2, 3, 4, 5, 6, 7, 8, 16):
+        x = _batch(n, shape)
+        _same(compiled(x), net(x), f"batch {n}")
     assert compiled.cache_info()["entries"] == 1
 
 
-def test_a_save_under_other_settings_is_refused(tmp_path: Path) -> None:
+def test_the_second_size_runs_the_forward_once_and_the_third_not_at_all() -> None:
+    seen: list[int] = []
+
+    def fn(x: lucid.Tensor) -> lucid.Tensor:
+        seen.append(x.shape[0])
+        return x * 2
+
+    compiled = lc.compile(fn, dynamic=True)
+    for n in (2, 5, 3, 7):
+        compiled(_batch(n, (4,)))
+    assert seen == [2, 5]
+
+
+def test_a_forward_that_raises_at_one_size_proves_nothing_there() -> None:
+    def fn(x: lucid.Tensor) -> lucid.Tensor:
+        if x.shape[0] == 3:
+            raise ValueError("three")
+        return x * 2
+
+    compiled = lc.compile(fn, dynamic=True)
+    compiled(_batch(2, (4,)))
+    with pytest.raises(ValueError, match="three"):
+        compiled(_batch(3, (4,)))
+    for n in (5, 2, 4):
+        x = _batch(n, (4,))
+        _same(compiled(x), x * 2, f"batch {n}")
+    assert compiled.cache_info()["entries"] == 1
+
+
+def test_a_failure_at_two_sizes_is_the_verdict_for_all(monkeypatch: pytest.MonkeyPatch) -> None:
+    traced: list[int] = []
+
+    def never(
+        self: object, args: tuple[lucid.Tensor, ...], kwargs: dict[str, object], **options: object
+    ) -> None:
+        traced.append(args[0].shape[0])
+
+    monkeypatch.setattr(CompiledModule, "_compile_for", never)
     compiled = lc.compile(_times_two, dynamic=True)
-    compiled(_batch(1, (4,)))
-    with lucid.amp.autocast("metal"):
-        with pytest.raises(RuntimeError, match="batch above 1"):
-            lc.save_compiled(compiled, str(tmp_path / "other"))
+    for n in (2, 3, 4, 5, 2):
+        x = _batch(n, (4,))
+        _same(compiled(x), _times_two(x), f"batch {n}")
+    assert traced == [2, 3]
 
 
 @pytest.mark.parametrize(
@@ -628,10 +674,7 @@ def test_a_failure_at_one_batch_leaves_the_other_sizes_compiled(
     compile_for = CompiledModule._compile_for
 
     def fails_at_three(
-        self: object,
-        args: tuple[lucid.Tensor, ...],
-        kwargs: dict[str, object],
-        **options: bool,
+        self: object, args: tuple[lucid.Tensor, ...], kwargs: dict[str, object], **options: object
     ) -> object:
         return None if args[0].shape[0] == 3 else compile_for(self, args, kwargs, **options)
 
@@ -640,17 +683,56 @@ def test_a_failure_at_one_batch_leaves_the_other_sizes_compiled(
     for n in (2, 3, 4, 2, 3, 4):
         x = _batch(n, (4,))
         _same(compiled(x), fn(x), f"batch {n}")
-    # Batch 3 ran eagerly, but for the executable that serves every size once
-    # batch 2 has made it; batches 2 and 4 always ran compiled.
+    # Batches 2 and 4 always ran compiled; batch 3 ran eagerly, but for the
+    # call after batch 4 had proven the executable that serves every size.
     ran = sum(timing["n_hits"] for timing in compiled.timing())
-    assert ran == (6 if compiled.cache_info()["entries"] == 1 else 4), compiled.timing()
+    assert ran == (5 if compiled.cache_info()["entries"] == 1 else 4), compiled.timing()
+
+
+@pytest.mark.parametrize("calls", ((2,), (1,), (1, 1), (2, 2), (1, 2)), ids=str)
+def test_saving_an_unproven_dynamic_executable_is_refused(
+    calls: tuple[int, ...], tmp_path: Path
+) -> None:
+    compiled = lc.compile(_times_two, dynamic=True)
+    for n in calls:
+        compiled(_batch(n, (4,)))
+    with pytest.raises(ValueError, match="two different batch sizes"):
+        lc.save_compiled(compiled, str(tmp_path / "saved"))
+
+
+def test_a_function_keyed_by_size_saves_a_file_for_one_size(tmp_path: Path) -> None:
+    def fn(x: lucid.Tensor) -> lucid.Tensor:
+        return x / x.shape[0]
+
+    compiled = lc.compile(fn, dynamic=True)
+    for n in (2, 5):
+        compiled(_batch(n, (4,)))
+    path = str(tmp_path / "saved")
+    assert lc.save_compiled(compiled, path)
+    loaded = lc.load_compiled(path)
+    _same(loaded(_batch(5, (4,))), fn(_batch(5, (4,))), "batch 5")
+    with pytest.raises((ValueError, RuntimeError), match="shape"):
+        loaded(_batch(3, (4,)))
+
+
+def test_a_compiled_step_keeps_one_executable_per_size() -> None:
+    lucid.manual_seed(0)
+    model = nn.Linear(4, 3).to("metal")
+    step = lc.make_step(model, lambda out: out.sum(), dynamic=True)
+    for n in (2, 5, 3):
+        x = _batch(n, (4,))
+        with lucid.enable_grad():
+            model.zero_grad()
+            (step(x) / n).backward()
+            got = model.weight.grad.to("cpu")
+            model.zero_grad()
+            (model(x).sum() / n).backward()
+        _same(got, model.weight.grad.to("cpu"), f"batch {n}")
 
 
 @pytest.mark.parametrize("order", ((2, 5, 1, 4), (1, 4, 2), (3, 2)), ids=str)
 @pytest.mark.parametrize("size", (8, 6), ids=("8px", "6px"))
-def test_a_convolutional_net_keeps_one_executable(
-    order: tuple[int, ...], size: int
-) -> None:
+def test_a_convolutional_net_keeps_one_executable(order: tuple[int, ...], size: int) -> None:
     def net() -> nn.Module:
         lucid.manual_seed(0)
         return (

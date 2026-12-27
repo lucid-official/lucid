@@ -144,12 +144,9 @@ def save_compiled(cm: object, path: str) -> bool:
     ``dynamic=True`` made one — sufficient for AOT deployment where the
     production input shape is fixed.
 
-    A ``dynamic=True`` module called only with a batch of one is traced once
-    more at another batch size before it is written, because a batch of one
-    does not show which axis is the batch.  A function that keeps the batch on
-    axis 0 gives a file for every batch size; one that moves it
-    (``x.unsqueeze(0)``) gives a file for the batch of one.  The second trace
-    leaves no buffer write or random draw behind.
+    A ``dynamic=True`` executable is written only once two batch sizes above 1
+    have shown that it takes every size; one kept per size saves as a file for
+    one size.
 
     The on-disk artifact is identical to the per-process cache used
     when ``LUCID_COMPILE_DISK_CACHE=1`` is set — so calls
@@ -184,8 +181,14 @@ def save_compiled(cm: object, path: str) -> bool:
     Returns
     -------
     bool
-        ``True`` on success.  Raises :class:`RuntimeError` if no
-        executable of ``cm`` has run yet.
+        ``True`` on success.
+
+    Raises
+    ------
+    RuntimeError
+        No executable of ``cm`` has run yet.
+    ValueError
+        The ``dynamic=True`` executable to write has answered one batch size.
 
     Examples
     --------
@@ -204,12 +207,12 @@ def save_compiled(cm: object, path: str) -> bool:
     :class:`CompiledModule` — the wrapper holding the cache being saved.
     """
     from lucid._C import engine as _C_engine
-    from lucid.compile._entry.save_batch import executable_to_save
+    from lucid.compile._core.batch_proof import refuse_unproven
 
     # An entry is cached before its first run, which MPSGraph may still
     # refuse; one that has run is known to work.  Newest first.
     cache = getattr(cm, "_cache", None) or {}
-    ran = [(key, entry) for key, entry in reversed(list(cache.items())) if entry.n_hits]
+    ran = [entry for entry in reversed(list(cache.values())) if entry.n_hits]
     if not ran:
         raise RuntimeError(
             "save_compiled: no executable of this CompiledModule has run yet. "
@@ -220,9 +223,9 @@ def save_compiled(cm: object, path: str) -> bool:
             "nothing."
         )
     # One that takes any batch size before a per-shape one (``dynamic=True``).
-    key, chosen = next((pair for pair in ran if pair[1].any_batch), ran[0])
-    exe = executable_to_save(cm, key, chosen)
-    return bool(_C_engine.compile.save_executable(exe, path))
+    chosen = next((entry for entry in ran if entry.any_batch), ran[0])
+    refuse_unproven(chosen.unproven)
+    return bool(_C_engine.compile.save_executable(chosen.exe, path))
 
 
 def load_compiled(path: str) -> object:
@@ -638,9 +641,9 @@ def compile[**P, R](
     fullgraph : bool, optional
         Compatibility flag with the reference signature.  Default ``False``.
     dynamic : bool or None, optional
-        Treat the leading (batch) axis as symbolic so calls differing only
-        in batch size, other than a batch of one, share **one** executable
-        (no recompile per batch).  Default ``None`` (treated as ``False``).
+        Treat the batch axis as symbolic: sizes above 1 share **one** executable,
+        once a second size records the same computation (two small ones cannot
+        rule out ``if x.shape[0] > 100``).  Default ``None`` (``False``).
     backend : str or callable or None, optional
         Compatibility flag with the reference signature.  Default ``None``.
     mode : str or None, optional
