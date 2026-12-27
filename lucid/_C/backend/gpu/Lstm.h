@@ -107,8 +107,11 @@ inline mx::fast::CustomKernelFunction make_kernel(const char* name,
 
 inline std::vector<mx::array> launch(const mx::fast::CustomKernelFunction& kernel,
                                      const std::vector<mx::array>& inputs,
-                                     const std::vector<mx::Shape>& shapes) {
-    const std::size_t n = static_cast<std::size_t>(shapes[0][1]) * shapes[0][2];
+                                     const std::vector<mx::Shape>& shapes,
+                                     int B,
+                                     int H) {
+    // One thread per (row, unit), whatever the widths of the outputs.
+    const std::size_t n = static_cast<std::size_t>(B) * static_cast<std::size_t>(H);
     std::vector<mx::Dtype> dtypes(shapes.size(), mx::float32);
     if (n == 0) {
         std::vector<mx::array> empty;
@@ -151,7 +154,7 @@ inline std::vector<mx::array> cell_step(const mx::array& c_prev,
     std::vector<mx::Shape> shapes{{1, B, H}, {1, B, H}};
     if (keep)
         shapes.push_back({1, B, 4 * H});
-    return launch(keep ? saving : plain, {c_prev, p, r, mx::array(t, mx::uint32)}, shapes);
+    return launch(keep ? saving : plain, {c_prev, p, r, mx::array(t, mx::uint32)}, shapes, B, H);
 }
 
 // One backward step: chain dL/dh_t (size-H basis) and the cell gradient ``a``
@@ -193,7 +196,7 @@ inline std::vector<mx::array> gate_step(const mx::array& dc,
     if (go)
         inputs.push_back(*go);
     inputs.push_back(mx::array(t, mx::uint32));
-    return launch(go ? summed : carried, inputs, {{1, B, 4 * H}, {1, B, H}});
+    return launch(go ? summed : carried, inputs, {{1, B, 4 * H}, {1, B, H}}, B, H);
 }
 
 // ``forward`` on float32 operands.
