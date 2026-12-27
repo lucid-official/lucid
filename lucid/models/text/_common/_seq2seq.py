@@ -9,6 +9,7 @@ a callable.
 """
 
 from collections.abc import Callable, Collection
+from typing import final
 
 import lucid
 from lucid._tensor.tensor import Tensor
@@ -19,14 +20,14 @@ from lucid.models._sampling import (
     _check_prompt_ids,
     _check_token_range,
     _generation_vocab_size,
-    _select_next_ondevice,
 )
+from lucid.models._search import _SearchParams
 from lucid.models._utils._text import resolve_generation_length
 from lucid.models._utils._token_ids import one_token_id
 from lucid.models.text._common._config import LanguageModelConfig
 from lucid.utils.cache import DynamicCache, EncoderDecoderCache, StaticCache
 
-__all__ = ["NextTokenLogits", "seq2seq_generate", "seq2seq_entry"]
+__all__ = ["NextTokenLogits", "seq2seq_generate", "seq2seq_entry", "seq2seq_expand"]
 
 #: ``(tokens, cache, [cache_position]) -> (B, vocab)`` logits for the last target position.
 #: With a cache ``tokens`` is the newest ``(B, 1)`` column and the cache
@@ -51,7 +52,7 @@ def seq2seq_entry(
     pads_with_start: bool,
     eos_token_id: int | Collection[int] | Tensor | None,
     pad_token_id: int | None,
-    do_sample: bool,
+    search: _SearchParams,
     temperature: float,
     top_k: int | None,
     top_p: float | None,
@@ -78,7 +79,9 @@ def seq2seq_entry(
         Whether that token, not 0, is the pad of last resort.
     eos_token_id, pad_token_id : ids or None, int or None
         The end and pad ids of the call.
-    do_sample, temperature, top_k, top_p, repetition_penalty : sampling knobs
+    search : _SearchParams
+        The call's beams, sequences to return and minimum length, already checked.
+    temperature, top_k, top_p, repetition_penalty : sampling knobs
         As for ``generate``.
     use_cache, max_cache_len, fixed_positions : bool, int or None, bool
         The KV cache, its capacity, and whether positions are bounded.
@@ -105,10 +108,12 @@ def seq2seq_entry(
     _check_token_range(start_name, (start,), vocab_size)
     eos, pad = _generation_token_ids(config, eos_token_id, pad_token_id)
     sampling = _SamplingParams(
-        do_sample=do_sample, temperature=temperature, top_k=top_k, top_p=top_p,
+        do_sample=search.do_sample, temperature=temperature, top_k=top_k, top_p=top_p,
         repetition_penalty=repetition_penalty, eos_token_id=eos, pad_token_id=pad,
         pad_fallback=start if pads_with_start else 0, dev=input_ids.device.type,
         cache_implementation=cache_implementation, vocab_size=vocab_size,
+        # The target's one token is the prompt a minimum length counts from.
+        min_length=search.min_length_floor(1), beams=search.num_beams > 1,
         # Up through the dataclass, this function, ``generate`` and ``no_grad``.
         pad_warning_depth=7 if int(input_ids.shape[0]) > 1 and attention_mask is None else None,
     )  # fmt: skip
@@ -120,6 +125,81 @@ def seq2seq_entry(
     return start, cap, sampling
 
 
+@final
+class _Seq2SeqDecoder:
+    """The decoder of an encoder-decoder as a search sees it: logits, and the cache rows."""
+
+    __slots__ = ("_next_logits", "_cache", "_compiled", "_added_rows")
+
+    def __init__(
+        self,
+        next_token_logits: NextTokenLogits,
+        *,
+        use_cache: bool,
+        sampling: _SamplingParams,
+        added_rows: int,
+        capacity: int,
+    ) -> None:
+        cache_implementation = sampling.cache_implementation
+        self._next_logits = next_token_logits
+        self._added_rows = added_rows
+        self._cache: EncoderDecoderCache | None = None
+        self._compiled: Callable[[Tensor, Tensor], Tensor] | None = None
+        if not use_cache:
+            return
+        self_cache = (
+            StaticCache(max_cache_len=added_rows + capacity)
+            if cache_implementation in ("static", "compiled")
+            else DynamicCache()
+        )
+        cache = self._cache = EncoderDecoderCache(self_cache, DynamicCache())
+        if cache_implementation == "compiled":
+            from lucid.compile._entry.decode_step import compiled_decode_step
+
+            self._compiled = compiled_decode_step(
+                lambda tok, cp: next_token_logits(tok, cache, cp), cache
+            )
+
+    def next_logits(self, step: int, model_input: Tensor, prefix: Callable[[], Tensor]) -> Tensor:
+        """``(B, vocab)`` logits for the token after the ``prefix()`` targets."""
+        # The cache already holds every column but the newest.
+        tokens = model_input if self._cache is not None else prefix()
+        if self._compiled is None:
+            return self._next_logits(tokens, self._cache)
+        position = lucid.tensor([self._added_rows + step], device=tokens.device.type).long()
+        return self._compiled(tokens, position)
+
+    def reorder(self, parents: Tensor) -> None:
+        """Make row ``i`` of both caches the row ``parents[i]`` was (beam search)."""
+        if self._cache is not None:
+            self._cache.reorder_cache(parents)
+
+
+def seq2seq_expand(
+    search: _SearchParams, memory: Tensor, attention_mask: Tensor | None
+) -> tuple[Tensor, Tensor | None]:
+    """The encoder output and source mask repeated for the rows each source is decoded as.
+
+    Parameters
+    ----------
+    search : _SearchParams
+        How many rows each source is run as.
+    memory : Tensor
+        ``(B, S, d)`` encoder output.
+    attention_mask : Tensor or None
+        Source padding mask.  One whose batch size is 1 already broadcasts over the
+        rows and is left alone.
+
+    Returns
+    -------
+    tuple of (Tensor, Tensor or None)
+        The output and the mask over ``B * rows_per_prompt`` rows.
+    """
+    if attention_mask is not None and int(attention_mask.shape[0]) == int(memory.shape[0]):
+        attention_mask = search.repeat_rows(attention_mask)
+    return search.repeat_rows(memory), attention_mask
+
+
 def seq2seq_generate(
     next_token_logits: NextTokenLogits,
     *,
@@ -129,6 +209,7 @@ def seq2seq_generate(
     max_length: int,
     use_cache: bool,
     sampling: _SamplingParams,
+    search: _SearchParams,
     added_rows: int,
     max_cache_len: int | None = None,
 ) -> Tensor:
@@ -137,9 +218,10 @@ def seq2seq_generate(
     Parameters
     ----------
     next_token_logits : NextTokenLogits
-        The family's decoder and head over the already-encoded source.
+        The family's decoder and head over the already-encoded source, its rows
+        expanded by :func:`seq2seq_expand`.
     batch : int
-        Number of rows being decoded.
+        Number of sources.
     device : str
         Device the token rows live on.
     start_token_id : int
@@ -159,6 +241,8 @@ def seq2seq_generate(
         self-attention :class:`~lucid.utils.cache.StaticCache` with
         :func:`~lucid.compile._entry.decode_step.compiled_decode_step` so
         each decode step runs through a single cached executable.
+    search : _SearchParams
+        Beams and sequences to return; picks the loop that runs.
     added_rows : int
         Rows an adapter puts in front of the target in the self-attention cache;
         the cache gets slots for them and each position counts past them.
@@ -169,44 +253,17 @@ def seq2seq_generate(
     Returns
     -------
     Tensor
-        ``(batch, T_out)`` int64 target tokens, ``T_out <= max_length``.
-        A row that emitted end-of-sequence is padded with
-        ``sampling.pad_token_id`` while the others finish.
+        ``(batch * num_return_sequences, T_out)`` int64 target tokens,
+        ``T_out <= max_length``.  A row that emitted end-of-sequence is padded
+        with ``sampling.pad_token_id`` while the others finish.
     """
-    cache_implementation = sampling.cache_implementation
-    finished = lucid.zeros((batch,), device=device).bool()
-    out_tokens = [lucid.tensor([start_token_id] * batch, device=device).long()]
-    cache: EncoderDecoderCache | None = None
-    compiled_step = None
-    if use_cache:
-        self_cache = (
-            StaticCache(
-                max_cache_len=added_rows
-                + (max_cache_len if max_cache_len is not None else max_length)
-            )
-            if cache_implementation in ("static", "compiled")
-            else DynamicCache()
-        )
-        cache = EncoderDecoderCache(self_cache, DynamicCache())
-        if cache_implementation == "compiled":
-            from lucid.compile._entry.decode_step import compiled_decode_step
-
-            compiled_step = compiled_decode_step(
-                lambda tok, cp: next_token_logits(tok, cache, cp), cache
-            )
-    for pos in range(max_length - 1):
-        # The cache already holds every column but the newest.
-        tokens = (
-            out_tokens[-1].reshape(batch, 1)
-            if cache is not None
-            else lucid.stack(out_tokens, dim=1)
-        )
-        if compiled_step is not None:
-            cp = lucid.tensor([added_rows + pos], device=device).long()
-            logits = compiled_step(tokens, cp)
-        else:
-            logits = next_token_logits(tokens, cache)
-        finished = _select_next_ondevice(logits, out_tokens, finished, sampling)
-        if sampling.stops_early(finished):
-            break
-    return lucid.stack(out_tokens, dim=1).long()
+    decoder = _Seq2SeqDecoder(
+        next_token_logits,
+        use_cache=use_cache,
+        sampling=sampling,
+        added_rows=added_rows,
+        capacity=max_length if max_cache_len is None else max_cache_len,
+    )
+    rows = batch * search.rows_per_prompt
+    starts = lucid.full((rows, 1), start_token_id, dtype=lucid.int64, device=device)
+    return search.strategy(sampling).run(decoder, starts, max_length)

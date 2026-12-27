@@ -951,8 +951,8 @@ class CausalLMMixin:
         num_beams : int, optional, keyword-only, default=1
             Beam width; ``1`` is no beam search.
         num_return_sequences : int, optional, keyword-only, default=1
-            Sequences per prompt, best first under beams (at most ``num_beams``); more
-            than one without beams needs ``do_sample``.
+            Sequences per prompt, best first under beams (at most ``num_beams``), needing
+            ``do_sample`` without beams; rows beyond the candidates hold ``pad_token_id``.
         length_penalty : float, optional, keyword-only, default=1.0
             Beams only: a finished sequence scores its summed log-probability over
             ``new_tokens ** length_penalty``; above 0 favours longer, below shorter.

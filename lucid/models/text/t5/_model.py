@@ -33,11 +33,12 @@ import lucid.nn.functional as F
 from lucid._tensor.tensor import Tensor
 from lucid.models._base import PretrainedModel
 from lucid.models._mixins import _added_cache_rows
+from lucid.models._search import _SearchParams
 from lucid.models._output import ModelOutput, Seq2SeqLMOutput
 from lucid.models._tasks import LanguageModelingModel
 from lucid.models._utils._attention_mask import attention_bias
 from lucid.models._utils._text import extended_attention_mask, text_activation
-from lucid.models.text._common._seq2seq import seq2seq_entry, seq2seq_generate
+from lucid.models.text._common._seq2seq import seq2seq_entry, seq2seq_expand, seq2seq_generate
 from lucid.models.text.t5._config import T5Config
 from lucid.utils.cache import EncoderDecoderCache, StaticCache
 
@@ -793,6 +794,12 @@ class T5ForSeq2SeqLM(LanguageModelingModel):
         *,
         max_length: int = 20,
         max_new_tokens: int | None = None,
+        num_beams: int = 1,
+        num_return_sequences: int = 1,
+        length_penalty: float = 1.0,
+        early_stopping: bool | str = False,
+        min_length: int = 0,
+        min_new_tokens: int | None = None,
         attention_mask: Tensor | None = None,
         decoder_start_token_id: int | None = None,
         eos_token_id: int | Collection[int] | Tensor | None = None,
@@ -806,67 +813,60 @@ class T5ForSeq2SeqLM(LanguageModelingModel):
         cache_implementation: str = "dynamic",
         max_cache_len: int | None = None,
     ) -> Tensor:
-        """Decode an answer for each source — greedy unless ``do_sample``.
+        """Decode an answer for each source — greedy, sampled or by beam search.
 
         Parameters
         ----------
         input_ids : Tensor
             ``(B, S)`` source ids, task prefix included (``"translate English to German: …"``).
-        max_length : int, default=20, keyword-only
-            Cap on the returned length, start token included.
-        max_new_tokens : int or None, optional, keyword-only
-            Cap on the tokens after the start token (``>= 0``); wins over ``max_length``.
-        attention_mask : Tensor or None, optional, keyword-only
-            ``(B, S)`` source padding mask.
-        use_cache : bool, default=True, keyword-only
-            Decode one token per step against an encoder-decoder cache.
-        cache_implementation : str, default="dynamic", keyword-only
-            ``"dynamic"`` → :class:`DynamicCache`; ``"static"`` → fixed-size :class:`StaticCache`;
-            ``"compiled"`` → :class:`StaticCache` + :func:`compiled_decode_step` (one executable).
-        max_cache_len : int or None, optional, keyword-only
-            Self-attention buffer size for ``"static"``/``"compiled"``; default: the length cap.
-        do_sample : bool, default=False, keyword-only
-            Sample instead of taking the ``argmax``.
-        temperature : float, default=1.0, keyword-only
-            Logit temperature, strictly positive; only read under ``do_sample``.
-        top_k : int or None, optional, keyword-only
-            Sample among the ``top_k`` most likely tokens only; ``None`` or ``0`` disables.
-        top_p : float or None, optional, keyword-only
-            Sample from the smallest set reaching ``top_p``, in ``[0, 1]``; ``None``/``1.0`` is off.
-        repetition_penalty : float, default=1.0, keyword-only
-            Down-weights tokens already produced; strictly positive, ``1.0`` is off.
-        decoder_start_token_id : int or None, optional, keyword-only
-            First target token; ``config.decoder_start_token_id`` (the pad id) by default.
-        eos_token_id : int, collection of int, Tensor or None, optional, keyword-only
-            Token or tokens that finish a row; ``config.eos_token_id`` by default.
+        max_length, max_new_tokens, attention_mask : optional, keyword-only
+            Cap on the length, start token included, or on the tokens after it; source mask.
+        use_cache, cache_implementation, max_cache_len : optional, keyword-only
+            Decode one token per step against an encoder-decoder cache: ``"dynamic"``,
+            ``"static"`` or ``"compiled"``; the buffer is as long as the cap by default.
+        do_sample, temperature, top_k, top_p, repetition_penalty : optional, keyword-only
+            The sampling knobs of :meth:`~lucid.models._mixins.CausalLMMixin.generate`.
+        num_beams, num_return_sequences, length_penalty, early_stopping : optional
+            Beam search and the sequences per source, as for that method.  More sequences
+            than candidates exist leave the extra rows filled with the pad id.
+        min_length, min_new_tokens : optional, keyword-only
+            No target ends while shorter; ``min_length`` counts the start token.
+        decoder_start_token_id, eos_token_id : optional, keyword-only
+            First target token and the id or ids that finish a row; from the config.
         pad_token_id : int or None, optional, keyword-only
             Fills a finished row; ``config.pad_token_id``, the first end token, the start.
 
         Returns
         -------
         Tensor
-            ``(B, T_out)`` int64 target ids beginning with the start token.
+            ``(B * num_return_sequences, T_out)`` int64 ids beginning with the start token.
 
         Raises
         ------
         ValueError, TypeError
-            A bad source, mask, id, length or knob (:func:`seq2seq_entry`), before encoding.
+            A bad source, mask, id, length, search or sampling argument, before encoding.
         """
         config = self.config
         start = decoder_start_token_id
         if start is None:
             start = config.decoder_start_token_id
         added_rows = _added_cache_rows(self)
+        search = _SearchParams(
+            do_sample=do_sample, num_beams=num_beams, num_return_sequences=num_return_sequences,
+            length_penalty=length_penalty, early_stopping=early_stopping,
+            min_length=min_length, min_new_tokens=min_new_tokens,
+        )  # fmt: skip
         start, length_cap, sampling = seq2seq_entry(
             config, input_ids, attention_mask, max_length=max_length,
             max_new_tokens=max_new_tokens, use_cache=use_cache, max_cache_len=max_cache_len,
             cache_implementation=cache_implementation, fixed_positions=False, added_rows=added_rows,
             eos_token_id=eos_token_id, pad_token_id=pad_token_id, pads_with_start=True,
             start_name="decoder_start_token_id", start_token_id=start,
-            do_sample=do_sample, temperature=temperature, top_k=top_k, top_p=top_p,
+            search=search, temperature=temperature, top_k=top_k, top_p=top_p,
             repetition_penalty=repetition_penalty,
         )  # fmt: skip
         memory = self.t5.encode(input_ids, attention_mask)
+        memory, memory_mask = seq2seq_expand(search, memory, attention_mask)
 
         def next_logits(
             tokens: Tensor, cache: EncoderDecoderCache | None, cache_position: Tensor | None = None
@@ -875,7 +875,7 @@ class T5ForSeq2SeqLM(LanguageModelingModel):
                 self.t5.decode(
                     tokens,
                     memory,
-                    memory_attention_mask=attention_mask,
+                    memory_attention_mask=memory_mask,
                     past_key_value=cache,
                     use_cache=cache is not None,
                     cache_position=cache_position,
@@ -884,6 +884,6 @@ class T5ForSeq2SeqLM(LanguageModelingModel):
 
         return seq2seq_generate(
             next_logits, batch=int(input_ids.shape[0]), device=input_ids.device.type, start_token_id=start,
-            max_length=length_cap, use_cache=use_cache, sampling=sampling,
+            max_length=length_cap, use_cache=use_cache, sampling=sampling, search=search,
             added_rows=added_rows, max_cache_len=max_cache_len,
         )  # fmt: skip
