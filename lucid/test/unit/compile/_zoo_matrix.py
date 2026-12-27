@@ -296,6 +296,22 @@ SPECS: dict[str, Spec] = {
     # NaN wherever that leaves (0, 1) — for 62% of a standard-normal draw.
     "realnvp": Spec(domain=(0.0, 1.0)),
     # Proposals and their targets: the CNN/RoI head sees nothing else.
+    # The published widths and proposal counts need over 4 GB; the pair's
+    # verdict is the RoI Align refusal, which the small heads keep.
+    "mask_rcnn": Spec(
+        {
+            "backbone_layers": (1, 1, 1, 1),
+            "fpn_out_channels": 32,
+            "roi_representation": 64,
+            "mask_hidden_channels": 32,
+            "mask_predictor_hidden": 32,
+            "mask_num_convs": 1,
+            "rpn_pre_nms_top_n": 100,
+            "rpn_post_nms_top_n": 100,
+            "rpn_pre_nms_top_n_train": 100,
+            "rpn_post_nms_top_n_train": 100,
+        }
+    ),
     "rcnn": Spec(inputs=_regions),
     "fast_rcnn": Spec(inputs=_regions),
     "dreamer": Spec(inputs=_episodes),
