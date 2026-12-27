@@ -114,6 +114,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - recompile when a parameter is converted (LCD-1317)
 
+- keep buffers intact if a half step raises (LCD-1311)
+
 ### Performance
 
 - pick the complex matmul form by shape on Metal (LCD-1287)

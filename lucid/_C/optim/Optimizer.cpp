@@ -469,26 +469,33 @@ void step_in_float32(const Slots& slots,
                                Dtype::F32, Device::GPU);
     try {
         update(wide, Storage{to_dtype(grad, Dtype::F32)});
+
+        // Round everything before writing anything back.
+        std::vector<std::pair<Storage*, GpuStorage>> rounded;
+        for_each_held([&](Storage& buf) {
+            Dtype own = half;
+            for (const auto& [was, before] : held) {
+                if (was == &buf)
+                    own = before.dtype;
+            }
+            rounded.emplace_back(&buf, to_dtype(buf, own));
+        });
+        auto new_param = to_dtype(wide->storage(), half).arr;
+
+        for (auto& [buf, value] : rounded) {
+            to_flush.push_back(*value.arr);
+            *buf = std::move(value);
+        }
+        auto& pg = std::get<GpuStorage>(param->mutable_storage());
+        pg.arr = std::move(new_param);
+        pg.bump_version();
     } catch (...) {
+        // The slot's buffers go back as they were; one ``update`` made goes.
+        for_each_held([](Storage& buf) { buf = Storage{}; });
         for (auto& [buf, before] : held)
             *buf = before;
         throw;
     }
-
-    for_each_held([&](Storage& buf) {
-        Dtype own = half;
-        for (const auto& [was, before] : held) {
-            if (was == &buf)
-                own = before.dtype;
-        }
-        auto rounded = to_dtype(buf, own);
-        to_flush.push_back(*rounded.arr);
-        buf = std::move(rounded);
-    });
-
-    auto& pg = std::get<GpuStorage>(param->mutable_storage());
-    pg.arr = to_dtype(wide->storage(), half).arr;
-    pg.bump_version();
 }
 
 }  // namespace
