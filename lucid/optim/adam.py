@@ -175,6 +175,9 @@ class Adam(Optimizer):
 class AdamW(Optimizer):
     r"""Adam optimizer with decoupled weight decay regularisation.
 
+    AdamW keeps its state in the parameter's dtype, so on ``float16`` the
+    gradients below about ``5e-3`` step too far (see :class:`~lucid.optim.Adam`).
+
     ``AdamW`` fixes the weight-decay coupling present in standard Adam by
     applying the decay directly to the parameters rather than adding it to
     the gradient.  The update rule is:

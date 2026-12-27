@@ -23,6 +23,9 @@ from lucid.optim.optimizer import Optimizer, _from_host, _group_float, _group_pa
 class RMSprop(Optimizer):
     r"""Root Mean Square Propagation optimizer.
 
+    RMSprop keeps its state in the parameter's dtype, so on ``float16`` the
+    gradients below about ``2e-3`` step too far (see :class:`~lucid.optim.Adam`).
+
     RMSprop maintains a running average of the squared gradient for each
     parameter and divides the gradient by the square root of that average,
     which normalises the effective learning rate per parameter:
@@ -141,6 +144,9 @@ class RMSprop(Optimizer):
 
 class Adagrad(Optimizer):
     r"""Adaptive Gradient optimizer.
+
+    Adagrad keeps its state in the parameter's dtype, so on ``float16`` the
+    gradients below about ``2e-4`` step too far (see :class:`~lucid.optim.Adam`).
 
     Adagrad adapts the learning rate for each parameter based on the sum
     of all past squared gradients.  Parameters that receive large or
@@ -302,6 +308,9 @@ class Adagrad(Optimizer):
 
 class Adadelta(Optimizer):
     r"""Adadelta optimizer — an adaptive learning rate method with no global LR.
+
+    Adadelta keeps its state in the parameter's dtype, so on ``float16`` the
+    gradients below about ``6e-4`` step too far (see :class:`~lucid.optim.Adam`).
 
     Adadelta addresses Adagrad's aggressive, monotonically decreasing learning
     rate by limiting the accumulated past gradients to a fixed-size window via
@@ -500,6 +509,9 @@ class Adamax(Optimizer):
 class RAdam(Optimizer):
     r"""Rectified Adam optimizer with variance-adapted step size.
 
+    RAdam keeps its state in the parameter's dtype, so on ``float16`` the
+    gradients below about ``5e-3`` step too far (see :class:`~lucid.optim.Adam`).
+
     RAdam addresses the large variance in Adam's effective learning rate
     during the early training steps (when the moving averages are poorly
     initialised) by computing a rectification term that smoothly transitions
@@ -614,6 +626,9 @@ class RAdam(Optimizer):
 
 class NAdam(Optimizer):
     r"""Nesterov-accelerated Adaptive Moment Estimation optimizer.
+
+    NAdam keeps its state in the parameter's dtype, so on ``float16`` the
+    gradients below about ``5e-3`` step too far (see :class:`~lucid.optim.Adam`).
 
     NAdam incorporates Nesterov momentum into Adam by replacing the
     standard first-moment estimate :math:`\hat{m}_t` in the denominator
@@ -1050,6 +1065,9 @@ def _sparse_adam_rows(
 
 class SparseAdam(Optimizer):
     r"""Lazy Adam for gradients that touch a few rows of a parameter.
+
+    SparseAdam keeps its state in the parameter's dtype, so on ``float16`` the
+    gradients below about ``5e-3`` step too far (see :class:`~lucid.optim.Adam`).
 
     The variant of Adam meant for embedding tables: each step updates the
     moments and the values of only the rows the gradient touches — a row
