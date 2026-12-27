@@ -111,6 +111,7 @@ What to change in your code: `docs/migration-next.md`.
 - form complex products as eager does (LCD-1310)
 - load DIAMOND's weights without its agent (LCD-1337)
 - keep a gradient path through empty RoI pooling (LCD-1337)
+- name the published weights when refusing pretrained (LCD-1337)
 
 ---
 

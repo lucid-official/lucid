@@ -15,6 +15,7 @@ import lucid
 import lucid.nn as nn
 import lucid.optim as optim
 import lucid.nn.functional as F
+from lucid.models._utils._published import _published_beside
 
 if TYPE_CHECKING:
     from _typeshed import DataclassInstance
@@ -1080,6 +1081,8 @@ def reject_unavailable_pretrained(factory_name: str, *, alternative: str = "") -
         ...
     NotImplementedError: No pretrained weights are published for ``foo_backbone``; ``foo_backbone(pretrained=True)`` cannot be honoured.  Use ``foo_cls`` for the checkpointed variant.
 
+    A registered factory's message also lists what its family does publish.
+
     Refusing beats handing back a randomly initialised model that claims
     to be pretrained, and naming the alternative saves the caller from
     guessing which entry does have weights.
@@ -1088,6 +1091,7 @@ def reject_unavailable_pretrained(factory_name: str, *, alternative: str = "") -
     raise NotImplementedError(
         f"No pretrained weights are published for ``{factory_name}``; "
         f"``{factory_name}(pretrained=True)`` cannot be honoured.{hint}"
+        f"{_published_beside(factory_name)}"
     )
 
 
