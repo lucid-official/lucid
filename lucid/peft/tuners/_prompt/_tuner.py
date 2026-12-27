@@ -92,6 +92,7 @@ class _PromptLearningTuner(_FileFormat, _AdapterHost):
         # ``lucid.compile`` keys an executable on a module's public scalar attributes.
         self.disable_adapters = False
         self._task_ids: Tensor | None = None
+        self._per_prompt = 1  # rows a ``generate`` runs each prompt as
         self._requires_grad_before = {
             name: param.requires_grad
             for name, param in model.named_parameters(remove_duplicate=False)
@@ -117,11 +118,11 @@ class _PromptLearningTuner(_FileFormat, _AdapterHost):
             return None
         config = self.peft_config[names[0]]
         assert isinstance(config, PromptLearningConfig)  # add_adapter admits no other
-        return _Applied(config, self.prompt_encoder[names[0]], self._task_ids)
+        return _Applied(config, self.prompt_encoder[names[0]], self._task_ids, self._per_prompt)
 
     @override
     @contextmanager
-    def _task_scope(self, task_ids: Tensor | None) -> Iterator[None]:
+    def _task_scope(self, task_ids: Tensor | None, per_prompt: int = 1) -> Iterator[None]:
         """Within the block, the prompt is the one of the task each batch row belongs to.
 
         Raises
@@ -137,11 +138,11 @@ class _PromptLearningTuner(_FileFormat, _AdapterHost):
             raise ValueError(
                 f"task_ids choose a prompt per task, which {type(self).__name__} does not have"
             )
-        self._task_ids = task_ids
+        self._task_ids, self._per_prompt = task_ids, per_prompt
         try:
             yield
         finally:
-            self._task_ids = None
+            self._task_ids, self._per_prompt = None, 1
 
     def _model_dtype(self) -> lucid.dtype:
         return next(iter(self.model.parameters())).dtype

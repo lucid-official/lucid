@@ -5,6 +5,7 @@ import pytest
 import lucid
 from lucid import peft
 from lucid.models import create_model
+from lucid.test._fixtures.devices import _device_params
 
 _SEARCHES = [
     {"num_beams": 3, "num_return_sequences": 2},
@@ -83,3 +84,80 @@ def test_beams_reorder_the_rows_of_a_virtual_prompt_too(cache: dict[str, object]
     assert model.generate(**kwargs, **cache).tolist() == (
         model.generate(**kwargs, use_cache=False).tolist()
     )
+
+
+_SEQ2SEQ = {
+    "lora": lambda: peft.LoraConfig(r=2, target_modules=["q", "v"], init_lora_weights=False),
+    "lora_shared_table": lambda: peft.LoraConfig(
+        r=2, target_modules=["shared"], init_lora_weights=False
+    ),
+    "prompt": lambda: peft.PromptTuningConfig(num_virtual_tokens=3, task_type="SEQ_2_SEQ_LM"),
+    "prefix": lambda: peft.PrefixTuningConfig(num_virtual_tokens=3, task_type="SEQ_2_SEQ_LM"),
+    "p_tuning": lambda: peft.PromptEncoderConfig(
+        num_virtual_tokens=3, task_type="SEQ_2_SEQ_LM", encoder_hidden_size=8
+    ),
+    "multitask": lambda: peft.MultitaskPromptTuningConfig(
+        num_virtual_tokens=3, num_tasks=2, task_type="SEQ_2_SEQ_LM"
+    ),
+    "poly": lambda: peft.PolyConfig(r=2, n_tasks=2, n_skills=2, target_modules=["q", "v"]),
+}
+_MASK = [[1, 1, 1, 0], [1, 1, 1, 1]]
+
+
+def _t5(device: str) -> object:
+    lucid.manual_seed(0)
+    model = create_model(
+        "t5_small_seq2seq",
+        vocab_size=32,
+        hidden_size=16,
+        head_dim=8,
+        num_hidden_layers=2,
+        num_decoder_layers=2,
+        num_attention_heads=2,
+        intermediate_size=32,
+        eos_token_id=1,
+        pad_token_id=0,
+        decoder_start_token_id=0,
+    )
+    return model.eval().to(device=device)
+
+
+@pytest.mark.parametrize("device", _device_params())
+@pytest.mark.parametrize("method", [*_SEQ2SEQ, "poly_direct"])
+@pytest.mark.parametrize("cache", [{}, {"cache_implementation": "static"}, {"use_cache": False}])
+def test_an_encoder_decoder_searches_each_row_as_it_would_alone(
+    device: str, method: str, cache: dict[str, object]
+) -> None:
+    """Adapters by name or by task, and virtual prompts, under beams."""
+    config = _SEQ2SEQ[method.removesuffix("_direct")]()
+    if method == "poly_direct":
+        model = peft.PolyModel(_t5(device), config, "default").eval()
+    else:
+        model = peft.get_peft_model(_t5(device), config, "a").eval()
+    names = None
+    if method.startswith("lora"):
+        model.add_adapter("b", config)
+        model.eval()
+        names = ["a", "b"]
+    tasked = method in ("multitask", "poly", "poly_direct")
+    sources = lucid.tensor(_PROMPTS, device=device).long()
+    mask = lucid.tensor(_MASK, device=device).long()
+    kwargs = dict(max_new_tokens=6, num_beams=3, num_return_sequences=2, **cache)
+    extra: dict[str, object] = {}
+    if names is not None:
+        extra["adapter_names"] = names
+    if tasked:
+        extra["task_ids"] = lucid.tensor([0, 1], device=device).long()
+    together = model.generate(input_ids=sources, attention_mask=mask, **extra, **kwargs)
+    alone = []
+    for i in range(2):
+        one: dict[str, object] = {}
+        if names is not None:
+            model.set_adapter(names[i])
+        if tasked:
+            one["task_ids"] = lucid.tensor([i], device=device).long()
+        out = model.generate(
+            input_ids=sources[i : i + 1], attention_mask=mask[i : i + 1], **one, **kwargs
+        )
+        alone += out.tolist()
+    assert [row[: len(want)] for row, want in zip(together.tolist(), alone)] == alone

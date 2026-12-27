@@ -168,7 +168,9 @@ class _AdapterHost(_ForwardsAttributes, ABC):
             )
         return dict(config)
 
-    def _task_scope(self, task_ids: Tensor | None) -> AbstractContextManager[None]:
+    def _task_scope(
+        self, task_ids: Tensor | None, per_prompt: int = 1
+    ) -> AbstractContextManager[None]:
         """The context a call runs in when it names a task per batch row.
 
         An adapter whose prompt is not per task has nothing to pick, so it takes none.
@@ -178,6 +180,7 @@ class _AdapterHost(_ForwardsAttributes, ABC):
         ValueError
             ``task_ids`` is given.
         """
+        del per_prompt  # there is no task to repeat
         if task_ids is not None:
             raise ValueError("task_ids given to an adapter whose prompt is not per-task")
         return nullcontext()

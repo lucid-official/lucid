@@ -8,7 +8,12 @@ from lucid._tensor.tensor import Tensor
 from lucid.nn.hooks import RemovableHandle
 from lucid.peft._config import PeftType, _TargetedConfig
 from lucid.peft.tuners._layer import _tuner_layers
-from lucid.peft.tuners._support import _ConfigTuner, _own_generate
+from lucid.peft.tuners._support import (
+    _ConfigTuner,
+    _own_generate,
+    _rows_per_prompt,
+    _tasks_for_rows,
+)
 from lucid.peft.tuners.poly._config import PolyConfig
 from lucid.peft.tuners.poly._layer import PolyLayer
 
@@ -64,8 +69,11 @@ class PolyModel(_ConfigTuner, peft_type=PeftType.POLY):
 
     @override
     @contextmanager
-    def _task_scope(self, task_ids: Tensor | None) -> Iterator[None]:
-        """Within the block, every Poly layer is called with ``task_ids`` (nothing changes without them)."""
+    def _task_scope(self, task_ids: Tensor | None, per_prompt: int = 1) -> Iterator[None]:
+        """Within the block, every Poly layer is called with ``task_ids`` (nothing changes without them).
+
+        ``per_prompt`` is how many rows a ``generate`` runs each prompt as.
+        """
         if task_ids is None:
             yield
             return
@@ -73,7 +81,8 @@ class PolyModel(_ConfigTuner, peft_type=PeftType.POLY):
         def give(
             _: object, args: tuple[object, ...], kwargs: dict[str, object]
         ) -> tuple[tuple[object, ...], dict[str, object]]:
-            return args, {**kwargs, "task_ids": task_ids}
+            rows = next((int(v.shape[0]) for v in args if isinstance(v, Tensor)), 0)
+            return args, {**kwargs, "task_ids": _tasks_for_rows(task_ids, rows, per_prompt)}
 
         handles: list[RemovableHandle] = [
             layer.register_forward_pre_hook(give, with_kwargs=True)
@@ -136,5 +145,5 @@ class PolyModel(_ConfigTuner, peft_type=PeftType.POLY):
         if task_ids is not None and not isinstance(task_ids, Tensor):
             raise TypeError(f"task_ids must be a Tensor, got {type(task_ids).__name__}")
         generate = _own_generate(self.model)
-        with self._task_scope(task_ids):
+        with self._task_scope(task_ids, _rows_per_prompt(kwargs)):
             return generate(*args, **kwargs)

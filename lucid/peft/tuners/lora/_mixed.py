@@ -231,7 +231,8 @@ class _MixedBatch(AbstractContextManager[None]):
     slot's ``disable_adapters`` — also on an exception.  Slots inside the
     model's encoder, if it has one, keep the names as given where the rest
     take them repeated ``num_beams`` times: beam search repeats the decoder's
-    rows but not the encoder's.
+    rows but not the encoder's.  A slot in neither stack (a shared embedding
+    table) takes whichever matches the batch it is called with.
 
     Parameters
     ----------
@@ -242,7 +243,8 @@ class _MixedBatch(AbstractContextManager[None]):
     known : Sequence of str
         The adapters the model holds.
     num_beams : int, default=1
-        Beam width of a ``generate`` call; each name is repeated this often.
+        Rows a ``generate`` call runs each prompt as (beams or sampled sequences); each
+        name is repeated this often.
     """
 
     def __init__(
@@ -265,20 +267,21 @@ class _MixedBatch(AbstractContextManager[None]):
         self._handles: list[RemovableHandle] = []
         self._restore: list[tuple[_BaseTunerLayer | ModulesToSaveWrapper, bool]] = []
 
-    def _encoder_slots(self) -> set[int]:
-        """The ids of the slots under the model's encoder (none if it has no ``get_encoder``)."""
-        get_encoder = getattr(self._model, "get_encoder", None)
-        if get_encoder is None:
+    def _stack_slots(self, accessor: str) -> set[int]:
+        """The ids of the slots under the stack ``accessor`` hands out (none without it)."""
+        get_stack = getattr(self._model, accessor, None)
+        if get_stack is None:
             return set()
-        encoder = get_encoder()
-        return {id(m) for m in encoder.modules()} if isinstance(encoder, nn.Module) else set()
+        stack = get_stack()
+        return {id(m) for m in stack.modules()} if isinstance(stack, nn.Module) else set()
 
-    def _hook(self, route: _Route, names: Sequence[str], was_off: bool) -> None:
-        """Add the forward hook of ``route`` that routes a batch named ``names``.
+    def _hook(self, route: _Route, layouts: Sequence[Sequence[str]], was_off: bool) -> None:
+        """Add the forward hook of ``route`` that routes a batch named as one of ``layouts``.
 
-        ``was_off``: the slot's adapters were already off (``disable_adapter()``); it stays base-only.
+        With two layouts the one with as many names as the batch has rows is used.  ``was_off``: the slot's adapters were already off
+        (``disable_adapter()``); it stays base-only.
         """
-        rows = _rows_by_adapter(names)
+        by_length = {len(names): _rows_by_adapter(names) for names in layouts}
         slot = route.slot
 
         def routed(
@@ -292,10 +295,11 @@ class _MixedBatch(AbstractContextManager[None]):
                 # Adapters off before the batch, or not a tensor of rows: nothing to route.
                 return output
             x = args[0]
-            if len(x) != len(names):
+            rows = by_length.get(len(x))
+            if rows is None:
                 raise ValueError(
                     "Length of `adapter_names` should be the same as the number of inputs, but "
-                    f"got {len(names)} and {len(x)} respectively."
+                    f"got {len(layouts[0])} and {len(x)} respectively."
                 )
             return route.apply(args, kwargs, output, rows)
 
@@ -303,7 +307,8 @@ class _MixedBatch(AbstractContextManager[None]):
 
     @override
     def __enter__(self) -> None:
-        in_encoder = self._encoder_slots()
+        in_encoder = self._stack_slots("get_encoder")
+        in_decoder = self._stack_slots("get_decoder")
         named = frozenset(self._plain) - {BASE_ADAPTER}
         routes: list[_Route] = []
         for _, slot in _adapter_slots(self._model):
@@ -314,10 +319,15 @@ class _MixedBatch(AbstractContextManager[None]):
             routes.append(route)
         for route in routes:
             slot = route.slot
-            names = self._plain if id(slot) in in_encoder else self._beamed
+            if id(slot) in in_encoder:
+                layouts = [self._plain]
+            elif not in_encoder or id(slot) in in_decoder:
+                layouts = [self._beamed]
+            else:  # outside both stacks, as a shared table is: either may call it
+                layouts = [self._beamed, self._plain]
             was_off = slot.disable_adapters
             self._restore.append((slot, was_off))
-            self._hook(route, names, was_off)
+            self._hook(route, layouts, was_off)
             slot.disable_adapters = True
 
     @override

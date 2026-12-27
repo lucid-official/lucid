@@ -28,6 +28,7 @@ from lucid._tensor.tensor import Tensor
 from lucid.peft._config import PromptLearningConfig
 from lucid.peft._modules_to_save import ModulesToSaveWrapper
 from lucid.peft.tuners._prompt._encoder import _PromptEncoder
+from lucid.peft.tuners._support import _tasks_for_rows
 from lucid.utils.cache import Cache, DynamicCache, EncoderDecoderCache
 
 type _Call = dict[str, object]
@@ -44,6 +45,8 @@ class _Applied:
     encoder: _PromptEncoder
     #: The task of each batch row, for a prompt that is made per task.
     tasks: Tensor | None = None
+    #: Rows a ``generate`` runs each prompt as, its task with it.
+    per_prompt: int = 1
 
     @property
     def virtual(self) -> int:
@@ -51,9 +54,15 @@ class _Applied:
         assert self.config.num_virtual_tokens is not None  # the tuner resolved it
         return self.config.num_virtual_tokens
 
+    def _tasks(self, batch: int) -> Tensor | None:
+        """The task of each of ``batch`` rows."""
+        if self.tasks is None:
+            return None
+        return _tasks_for_rows(self.tasks, batch, self.per_prompt)
+
     def embeddings(self, batch: int, dtype: lucid.dtype) -> Tensor:
         """The prompt as ``(batch, rows, token_dim)`` rows to put before input embeddings."""
-        return self.encoder.prompts(batch, self.tasks).to(dtype)
+        return self.encoder.prompts(batch, self._tasks(batch)).to(dtype)
 
     def key_values(
         self, batch: int, dtype: lucid.dtype | None = None
@@ -66,7 +75,7 @@ class _Applied:
         assert config.num_attention_heads is not None and config.token_dim is not None
         assert config.num_layers is not None
         heads, virtual = config.num_attention_heads, self.virtual
-        rows = self.encoder.prompts(batch, self.tasks)
+        rows = self.encoder.prompts(batch, self._tasks(batch))
         rows = rows.reshape(batch, virtual, config.num_layers * 2, heads, config.token_dim // heads)
         planes = rows.permute(2, 0, 3, 1, 4)
         if dtype is not None:

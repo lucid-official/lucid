@@ -48,7 +48,7 @@ from lucid.peft._state_dict import get_peft_model_state_dict
 from lucid.peft._targeting import _config_for_model, _with_heads
 from lucid.peft.tuners._host import _AdapterHost, _tuner_for
 from lucid.peft.tuners._prompt._tuner import _PromptLearningTuner
-from lucid.peft.tuners._support import _own_generate
+from lucid.peft.tuners._support import _own_generate, _rows_per_prompt
 from lucid.peft.tuners._tuner import _BaseTuner
 from lucid.utils.cache import Cache
 from lucid.serialization import save_safetensors
@@ -537,9 +537,9 @@ class PeftModel(_AdaptedModel):
             return nullcontext()
         return self.base_model._mixed_batch(adapter_names, num_beams)
 
-    def _tasked(self, task_ids: Tensor | None) -> AbstractContextManager[None]:
+    def _tasked(self, task_ids: Tensor | None, per_prompt: int = 1) -> AbstractContextManager[None]:
         """The context a call runs in: each batch row with the prompt of its task, or no change."""
-        return self.base_model._task_scope(task_ids)
+        return self.base_model._task_scope(task_ids, per_prompt)
 
     @override
     def forward(self, *args: object, **kwargs: object) -> object:
@@ -642,12 +642,8 @@ class PeftModel(_AdaptedModel):
         # A method whose generation differs from the model's (Poly, X-LoRA) has its own.
         tuner, base = self.base_model, self.get_base_model()
         generate = _own_generate(tuner if hasattr(type(tuner), "generate") else base)
-        # The model runs each prompt as this many rows, next to each other.
-        asked = (kwargs.get("num_beams"), kwargs.get("num_return_sequences"))
-        rows = max([n for n in asked if isinstance(n, int)], default=1)
-        if task_ids is not None and rows > 1:
-            task_ids = lucid.repeat_interleave(task_ids, rows, dim=0)
-        with self._routed(adapter_names, max(rows, 1)), self._tasked(task_ids):
+        per_prompt = _rows_per_prompt(kwargs)
+        with self._routed(adapter_names, per_prompt), self._tasked(task_ids, per_prompt):
             return generate(*args, **kwargs)
 
     def get_layer_status(self) -> list[TunerLayerStatus]:

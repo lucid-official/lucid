@@ -7,6 +7,7 @@ from collections.abc import Callable, Mapping, MutableMapping
 from types import MappingProxyType
 from typing import ClassVar, Final, Protocol, Self, overload, override
 
+import lucid
 import lucid.nn as nn
 from lucid._tensor.tensor import Tensor
 from lucid.nn.parameter import Parameter
@@ -26,6 +27,26 @@ def _own_generate(model: nn.Module) -> Callable[..., object]:
         raise AttributeError(f"{type(model).__name__} has no generate() to call")
     found: Callable[..., object] = generate
     return found
+
+
+def _rows_per_prompt(kwargs: Mapping[str, object]) -> int:
+    """How many batch rows a ``generate`` call with ``kwargs`` runs each prompt as.
+
+    The model's ``generate`` checks the two arguments; one it would refuse counts as 1.
+    """
+    asked = (kwargs.get("num_beams"), kwargs.get("num_return_sequences"))
+    return max([n for n in asked if isinstance(n, int) and n > 1], default=1)
+
+
+def _tasks_for_rows(task_ids: Tensor, rows: int, per_prompt: int) -> Tensor:
+    """``task_ids`` (one per prompt) for a call over ``rows`` rows of a ``generate``.
+
+    Each id is repeated when the rows are the ``per_prompt`` copies of every prompt; a
+    call over the prompts themselves (an encoder's) takes them as they are.
+    """
+    if per_prompt > 1 and task_ids.ndim == 1 and rows == per_prompt * int(task_ids.shape[0]):
+        return lucid.repeat_interleave(task_ids, per_prompt, dim=0)
+    return task_ids
 
 
 def _with_loss(outputs: object, loss: Tensor) -> object:
