@@ -182,8 +182,9 @@ class _FlatRecurrent(RNNBase):
         seq, batch_sizes = layout.seq, layout.batch_sizes
         h_n: list[Tensor] = []
         inp = seq
+        dir_outs: list[list[Tensor] | Tensor] = []  # of the last layer, after the loop
         for layer in range(self.num_layers):
-            dir_outs: list[list[Tensor] | Tensor] = []
+            dir_outs = []
             for direction in range(dirs):
                 idx = layer * dirs + direction
                 out_dir, h = self._run_direction(

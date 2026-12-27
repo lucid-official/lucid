@@ -38,6 +38,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - keep h_n out of the output's gradient on Metal (LCD-1305)
 
+- bind the last layer's outputs before the loop (LCD-1305)
+
 ### Performance
 
 - pick the complex matmul form by shape on Metal (LCD-1287)
