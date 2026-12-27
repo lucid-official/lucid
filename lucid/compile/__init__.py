@@ -144,6 +144,13 @@ def save_compiled(cm: object, path: str) -> bool:
     ``dynamic=True`` made one — sufficient for AOT deployment where the
     production input shape is fixed.
 
+    A ``dynamic=True`` module called only with a batch of one is traced once
+    more at another batch size before it is written, because a batch of one
+    does not show which axis is the batch.  A function that keeps the batch on
+    axis 0 gives a file for every batch size; one that moves it
+    (``x.unsqueeze(0)``) gives a file for the batch of one.  The second trace
+    leaves no buffer write or random draw behind.
+
     The on-disk artifact is identical to the per-process cache used
     when ``LUCID_COMPILE_DISK_CACHE=1`` is set — so calls
     ``save_compiled`` produces by hand are loadable by either

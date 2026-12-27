@@ -68,14 +68,15 @@ def _traced_and_run(
 
 
 def executable_to_save(
-    compiled: CompiledModule[..., object], key: CacheKey, entry: _CacheEntry
+    compiled: object, key: CacheKey, entry: _CacheEntry
 ) -> _C_engine.compile.CompiledExecutable:
     """The executable of ``entry`` as a file may hold it.
 
     Parameters
     ----------
     compiled : CompiledModule
-        The wrapper that owns ``entry``.
+        The wrapper that owns ``entry``; anything else raises ``TypeError``
+        where the call has to be traced again.
     key : CacheKey
         The key ``entry`` is cached under.
     entry : _CacheEntry
@@ -91,12 +92,20 @@ def executable_to_save(
 
     Raises
     ------
+    TypeError
+        ``compiled`` is not a :class:`CompiledModule`.
     RuntimeError
         The settings a trace reads differ from the call's, or neither trace
         compiles.
     """
     if entry.batch_one_call is None:
         return entry.exe
+    from lucid.compile._entry.module import CompiledModule
+
+    if not isinstance(compiled, CompiledModule):
+        raise TypeError(
+            f"save_compiled: expected a CompiledModule, got {type(compiled).__name__}"
+        )
     args, kwargs = entry.batch_one_call
     now = compiled._param_fp.key_of(args, kwargs, dynamic=False)
     changed = [n for n in _TRACE_SETTINGS if getattr(now, n) != getattr(key, n)]
