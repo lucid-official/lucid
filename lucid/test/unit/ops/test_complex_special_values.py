@@ -1115,25 +1115,146 @@ def test_cos_of_a_subnormal_has_a_negative_zero_imaginary_part(device: str) -> N
     assert got.real == 1.0 and got.imag == 0.0 and np.signbit(got.imag)
 
 
-@pytest.mark.parametrize("fn", ["exp", "expm1"])
+# The documented limit (``lucid.exp``, ``lucid.expm1``): Metal flushes the subnormal imaginary
+# part before the exponential's overflow meets it.  MLX's kernel answers ``exp``; a Lucid one
+# doubled the cost of a small call (LCD-1287).
 @pytest.mark.parametrize(
-    "device",
+    ("device", "fn", "want"),
     [
-        "cpu",
-        pytest.param(
-            "metal",
-            marks=pytest.mark.xfail(
-                strict=True,
-                reason="LCD-1287: Metal flushes the subnormal operand of sin to zero before exp's "
-                "overflow meets it (sibling, same flush: log(1e-45j) is -inf)",
-            ),
-        ),
+        ("cpu", "exp", complex(_INF, _INF)),
+        ("cpu", "expm1", complex(_INF, _INF)),
+        ("metal", "exp", complex(_INF, 0.0)),
+        ("metal", "expm1", complex(_INF, _NAN)),
     ],
 )
-def test_exponential_of_a_subnormal_beside_an_overflow(device: str, fn: str) -> None:
+def test_exponential_of_a_subnormal_beside_an_overflow(device: str, fn: str, want: complex) -> None:
     x = lucid.tensor([complex(100, 1e-40)], dtype=lucid.complex64, device=device)
     got = _numpy(getattr(lucid, fn)(x))[0]
-    assert got.real == _INF and got.imag == _INF
+    # Part by part: a complex comparison takes any value with a NaN part for any other.
+    np.testing.assert_array_equal(got.real, want.real)
+    np.testing.assert_array_equal(got.imag, want.imag)
+    doc = str(getattr(lucid, fn).__doc__)
+    assert "subnormal" in doc
+
+
+def _assert_parts(got: np.ndarray, want: list[complex]) -> None:
+    """Each part of ``got`` is that of ``want`` in complex64; a subnormal part may read 0."""
+    expected = np.array(want, dtype=np.complex64)
+    for part, ideal in ((got.real, expected.real), (got.imag, expected.imag)):
+        flushed = (np.abs(ideal) < np.finfo(np.float32).tiny) & (part == 0)
+        np.testing.assert_allclose(np.where(flushed, ideal, part), ideal, rtol=1e-5, atol=0)
+
+
+_TINY = 1e-45  # the smallest subnormal float32
+_SUB = 1e-40
+#: Operands whose subnormal part decides the value, by function, on both devices.
+_SUBNORMAL_OPERANDS: dict[str, list[complex]] = {
+    **{
+        name: [
+            complex(_TINY, 0),
+            complex(-_TINY, 0),
+            complex(_SUB, -_SUB),
+            complex(-_SUB, 0),
+            complex(1e-30, _SUB),
+            complex(_SUB, 1e-30),
+            complex(1e-10, -_SUB),
+        ]
+        for name in ("log", "log2", "log10", "sqrt", "rsqrt")
+    },
+    "asin": [complex(1, _SUB), complex(-1, _SUB), complex(1, -_SUB)],
+    "acos": [complex(1, _SUB), complex(-1, _SUB), complex(1, -_SUB)],
+    # ``sinh`` / ``cosh`` of 80 are finite; times the subnormal sine they are normal.
+    "sinh": [complex(80, _SUB), complex(-80, -_SUB)],
+    "cosh": [complex(80, _SUB), complex(-80, -_SUB)],
+}
+#: Ones where the CPU's float32 rounds the modulus of the operand, or overflows, so that only
+#: Metal's scaled operand gives the exact value.
+_METAL_ONLY_OPERANDS: dict[str, list[complex]] = {
+    **{
+        name: [complex(0, _TINY), complex(_TINY, _TINY)]
+        for name in ("log", "log2", "log10", "sqrt", "rsqrt")
+    },
+    "atan": [complex(_SUB, 1), complex(_SUB, -1)],
+}
+_EXACT: dict[str, Callable[[complex], complex]] = {
+    "log": cmath.log,
+    "log2": lambda z: cmath.log(z) / float(np.log(2.0)),
+    "log10": cmath.log10,
+    "sqrt": cmath.sqrt,
+    "rsqrt": lambda z: 1 / cmath.sqrt(z),
+    **{name: getattr(cmath, name) for name in ("asin", "acos", "atan", "sinh", "cosh")},
+    **{name: getattr(cmath, name) for name in ("asinh", "acosh", "atanh")},
+}
+
+
+def _check_exact(device: str, fn: str, operands: list[complex]) -> None:
+    exact = [_EXACT[fn](complex(z)) for z in np.array(operands, dtype=np.complex64)]
+    x = lucid.tensor(operands, dtype=lucid.complex64, device=device)
+    _assert_parts(_numpy(getattr(lucid, fn)(x)), exact)
+
+
+@pytest.mark.parametrize("fn", sorted(_SUBNORMAL_OPERANDS))
+@pytest.mark.parametrize("device", _DEVICES)
+def test_complex_function_reads_a_subnormal_part(device: str, fn: str) -> None:
+    _check_exact(device, fn, _SUBNORMAL_OPERANDS[fn])
+
+
+@pytest.mark.parametrize("fn", sorted(_METAL_ONLY_OPERANDS))
+def test_metal_complex_function_of_the_smallest_parts(fn: str) -> None:
+    _check_exact("metal", fn, _METAL_ONLY_OPERANDS[fn])
+
+
+# The inverse hyperbolic functions are composites of real ops, which flush (their docstrings).
+@pytest.mark.parametrize(
+    ("fn", "z", "want"),
+    [
+        ("acosh", complex(1, _SUB), complex(0.0, 0.0)),
+        ("asinh", complex(_SUB, 1), complex(0.0, np.pi / 2)),
+        ("atanh", complex(1, _SUB), complex(_INF, 0.0)),
+    ],
+)
+def test_metal_inverse_hyperbolic_of_a_subnormal_part_is_the_documented_limit(
+    fn: str, z: complex, want: complex
+) -> None:
+    x = lucid.tensor([z], dtype=lucid.complex64, device="metal")
+    got = _numpy(getattr(lucid, fn)(x))[0]
+    np.testing.assert_array_equal(got.real, np.float32(want.real))
+    np.testing.assert_array_equal(got.imag, np.float32(want.imag))
+    assert "subnormal" in str(getattr(lucid, "arc" + fn[1:]).__doc__)
+
+
+@pytest.mark.parametrize("device", _DEVICES)
+def test_complex_quotient_by_a_subnormal_is_the_cpus(device: str) -> None:
+    parts = [
+        complex(_TINY, 0),
+        complex(0, _TINY),
+        complex(_SUB, _SUB),
+        complex(_SUB, 0),
+        complex(1, 0),
+        complex(1e-30, 1e-30),
+        complex(1e-30, _SUB),
+        complex(1e10, _SUB),
+        complex(1e30, 0),
+    ]
+    left = [z for z in parts for _ in parts]
+    right = [w for _ in parts for w in parts]
+
+    def quotient(where: str) -> np.ndarray:
+        a = lucid.tensor(left, dtype=lucid.complex64, device=where)
+        return _numpy(a / lucid.tensor(right, dtype=lucid.complex64, device=where))
+
+    want, got = quotient("cpu"), quotient(device)
+    finite = np.isfinite(want)
+    for part, ideal in ((got.real, want.real), (got.imag, want.imag)):
+        np.testing.assert_array_equal(part[~finite], ideal[~finite])
+    # Against the modulus: a part far below the other carries only the rounding of the other,
+    # and the CPU loses some that Metal's scaled operands keep (``1e-40 / (1e-30 + 1e-40j)``).
+    # A subnormal result is flushed.
+    error = np.abs(got[finite] - want[finite])
+    assert (error <= 3e-6 * np.abs(want[finite]) + np.finfo(np.float32).tiny).all()
+    reciprocal = lucid.reciprocal(lucid.tensor(parts, dtype=lucid.complex64, device=device))
+    # ``1 / z`` is the block of the quotients whose dividend is 1 (``parts[4]``).
+    np.testing.assert_allclose(_numpy(reciprocal), want[4 * len(parts) : 5 * len(parts)], rtol=3e-6, atol=0)
 
 
 @pytest.mark.parametrize("device", _DEVICES)

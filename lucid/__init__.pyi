@@ -3386,6 +3386,10 @@ def exp(input: Tensor) -> Tensor:
 
     Gradient: :math:`\partial \text{out}/\partial \text{input} = e^{x}`. May overflow to ``+inf`` for large inputs.
 
+    On Metal, a subnormal imaginary part of a ``complex64`` input (below about
+    ``1.2e-38``) is read as zero, which shows where the exponential is large:
+    ``exp(100 + 1e-40j)`` is ``inf + 0j``, where the CPU gives ``inf + inf j``.
+
     Examples
     --------
     >>> import lucid
@@ -3418,6 +3422,11 @@ def log(input: Tensor) -> Tensor:
         \text{out}_i = \ln(\text{input}_i), \quad \text{input}_i > 0
 
     Gradient: :math:`\partial \text{out}/\partial \text{input} = 1/x`.
+
+    Metal reads a subnormal float32 (a magnitude below about ``1.2e-38``) as zero,
+    so the real logarithm of one is ``-inf`` there.  The ``complex64`` logarithms
+    read subnormal parts as the CPU does: ``log(1e-45 + 0j)`` is ``-103.28 + 0j``
+    on both devices, though ``log(1e-45)`` is ``-inf`` on Metal.
 
     Examples
     --------
@@ -10377,7 +10386,9 @@ def angle(input: Tensor) -> Tensor:
 
     Uses quadrant-correct :func:`lucid.atan2` internally — unlike a naive
     ``arctan(imag / real)``, this returns the proper four-quadrant angle.
-    Zero complex inputs yield 0.0 (not NaN).
+    Zero complex inputs yield 0.0 (not NaN).  Metal reads a subnormal part (a
+    magnitude below about ``1.2e-38``) as zero here, so ``angle(1e-45j)`` is 0
+    there while ``log(1e-45j).imag`` is :math:`\pi / 2`.
 
     Examples
     --------
@@ -10426,6 +10437,10 @@ def arccosh(input: Tensor) -> Tensor:
     non-negative, the imaginary part is in :math:`[-\pi, \pi]`, and the sign of a zero
     imaginary part picks the side of the cut :math:`(-\infty, 1)`.
 
+    On Metal the composite's real arithmetic reads a subnormal part (below about
+    ``1.2e-38``) as zero: ``acosh(1 + 1e-40j)`` is ``0j``, where the CPU gives
+    ``1e-20 + 1e-20j``.
+
     Examples
     --------
     >>> import lucid
@@ -10468,6 +10483,10 @@ def arcsinh(input: Tensor) -> Tensor:
 
     A complex ``input`` gives the principal value on either stream and width: the cuts are the
     imaginary rays beyond :math:`\pm i`, and the sign of a zero real part picks the side.
+
+    On Metal the composite's real arithmetic reads a subnormal part (below about
+    ``1.2e-38``) as zero: ``asinh(1e-40 + 1j)`` is ``1.5708j``, where the CPU
+    gives ``1e-20 + 1.5708j``.
 
     Examples
     --------
@@ -10515,6 +10534,10 @@ def arctanh(input: Tensor) -> Tensor:
     A complex ``input`` gives the principal value on either stream and width: the cuts are the
     real rays :math:`|x| > 1`, the sign of a zero imaginary part picks the side, and
     :math:`\pm 1` give :math:`\pm\infty`.
+
+    On Metal the composite's real arithmetic reads a subnormal part (below about
+    ``1.2e-38``) as zero: ``atanh(1 + 1e-40j)`` is ``inf + 0j``, where the CPU
+    gives ``46.4 + 0.785j``.
 
     Examples
     --------
@@ -11696,6 +11719,11 @@ def expm1(input: Tensor) -> Tensor:
     The function is useful in probability and finance where :math:`x` is
     a small log-difference, since ``log(1 + y) = expm1⁻¹(y)`` and the pair
     avoids subtractive cancellation when chained.
+
+    On Metal, a subnormal imaginary part of a ``complex64`` input (below about
+    ``1.2e-38``) is read as zero, which shows where the exponential is large:
+    ``expm1(100 + 1e-40j)`` is ``inf + nan j``, where the CPU gives
+    ``inf + inf j``.
 
     Examples
     --------

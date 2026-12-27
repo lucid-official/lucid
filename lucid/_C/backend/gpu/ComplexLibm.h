@@ -7,6 +7,9 @@
 // from a NaN pair, so ``std::pow(x, y) = exp(y * log(x))``.  NaN and infinity are read
 // from the float bits, which do not depend on how the library was compiled.
 //
+// Metal flushes subnormal operands, so these formulas scale them first (``ComplexDiv.h``,
+// LCD-1287).  A subnormal result is still written as zero.
+//
 // ``gpu_libm`` is ``log``, ``log2`` and the trigonometric, hyperbolic and arc functions: for
 // complex64 one kernel over the operand in place of MLX's, as a second pass over MLX's
 // result would double their cost.
@@ -110,10 +113,13 @@ inline float lucid_catan2(float y, float x) {
     return metal::precise::atan2(y, x);
 }
 
-// ``std::log``.
+// ``std::log``.  The logarithm and angle of a subnormal pair are read off the scaled pair.
 inline complex64_t lucid_clog(complex64_t z) {
-    return complex64_t(metal::precise::log(lucid_cdiv_hypot(z.real, z.imag)),
-                       lucid_catan2(z.imag, z.real));
+    const bool up = lucid_needs_up(z.real, z.imag);
+    const float x = up ? lucid_up(z.real) : z.real;
+    const float y = up ? lucid_up(z.imag) : z.imag;
+    const float log_abs = metal::precise::log(lucid_cdiv_hypot(x, y));
+    return complex64_t(up ? log_abs - 44.3614196f : log_abs, lucid_catan2(y, x));
 }
 
 // ``std::exp``.
@@ -149,12 +155,11 @@ inline bool lucid_is_zero(float x) {
     return (as_type<uint>(x) & 0x7fffffffu) == 0u;
 }
 
-// ``h * sin(y)`` or ``h * cos(y)`` (``t``) for a hyperbolic ``h``.  A subnormal ``y`` makes
-// ``sin`` flush to zero, and an overflowed ``h`` times that is NaN where the product is an
-// infinity of the sign of ``h`` times that of ``y``.
+// ``h * sin(y)``, given ``t = sin(y)``, for a hyperbolic ``h``.  ``sin`` of a subnormal ``y``
+// flushes to zero, while ``h y`` is normal for a large ``h`` and infinite for an overflowed one.
 inline float lucid_csin_scaled(float h, float y, float t) {
-    if (lucid_is_inf(h) && t == 0.0f && !lucid_is_zero(y))
-        return as_type<float>(as_type<uint>(h) ^ (as_type<uint>(y) & 0x80000000u));
+    if (lucid_is_sub(y))
+        return h * lucid_up(y) * 0x1p-64f;
     return h * t;
 }
 
@@ -328,6 +333,12 @@ inline complex64_t lucid_catanh_finite(complex64_t z) {
         return complex64_t(rx / (rx * rx + ry * ry) / big, metal::copysign(1.57079637f, y));
     }
     const float gap = 1.0f - ax;
+    // At a pole a subnormal y is the whole distance from it, and the angle of 2 y - y^2 j is
+    // a right one.
+    if (gap == 0.0f && lucid_is_sub(y)) {
+        const float log_y = metal::precise::log(2.0f / metal::fabs(lucid_up(y))) + 44.3614196f;
+        return complex64_t(metal::copysign(0.5f * log_y, x), metal::copysign(0.785398185f, y));
+    }
     // At the poles y^2 underflows
     const float re = gap == 0.0f && metal::fabs(y) < 1e-18f
                          ? 0.5f * metal::precise::log(2.0f / metal::fabs(y))
@@ -345,9 +356,8 @@ inline complex64_t lucid_clog_near_one(complex64_t z) {
     // ``max`` and ``min`` drop a NaN part, so both parts are asked for one.
     const bool near_one =
         metal::fabs(s) < 0.5f && !lucid_is_nan(z.real) && !lucid_is_nan(z.imag);
-    const float re = near_one ? 0.5f * lucid_log1p(s)
-                         : metal::precise::log(lucid_cdiv_hypot(z.real, z.imag));
-    return complex64_t(re, lucid_catan2(z.imag, z.real));
+    const complex64_t w = lucid_clog(z);
+    return complex64_t(near_one ? 0.5f * lucid_log1p(s) : w.real, w.imag);
 }
 
 // ``op`` (ComplexLibmOp) of ``z``.

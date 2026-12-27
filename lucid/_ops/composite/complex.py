@@ -60,7 +60,9 @@ def angle(input: Tensor) -> Tensor:
 
     Uses quadrant-correct :func:`lucid.atan2` internally — unlike a naive
     ``arctan(imag / real)``, this returns the proper four-quadrant angle.
-    Zero complex inputs yield 0.0 (not NaN).
+    Zero complex inputs yield 0.0 (not NaN).  Metal reads a subnormal part (a
+    magnitude below about ``1.2e-38``) as zero here, so ``angle(1e-45j)`` is 0
+    there while ``log(1e-45j).imag`` is :math:`\pi / 2`.
 
     Examples
     --------

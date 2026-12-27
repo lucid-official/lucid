@@ -73,13 +73,78 @@ namespace mx = ::mlx::core;
 // The operation a unary kernel runs (its ``Op`` template argument).
 enum class UnaryOp : int { Reciprocal = 0, Sqrt = 1, Rsqrt = 2 };
 
-inline const char* header_src() {
-    return R"(
+inline constexpr const char* kQuotientSrc = R"(
+// Metal flushes a subnormal operand of float arithmetic to zero (``x == 0.0f`` holds for one),
+// while ``as_type`` still reads its bits.  A value whose subnormal part matters is therefore
+// scaled by 2^64 from those bits before any arithmetic, and the result scaled back.
+inline bool lucid_is_sub(float x) {
+    return (as_type<uint>(x) & 0x7fffffffu) - 1u < 0x007fffffu;
+}
+
+// ``x * 2^64``, exact for a subnormal ``x``.
+inline float lucid_up(float x) {
+    if (lucid_is_sub(x))
+        return metal::copysign(float(as_type<uint>(x) & 0x007fffffu) * 0x1p-85f, x);
+    return x * 0x1p64f;
+}
+
+// A subnormal part, and both parts below 2^60, so that ``lucid_up`` of either stays finite.
+inline bool lucid_needs_up(float x, float y) {
+    const uint ux = as_type<uint>(x) & 0x7fffffffu;
+    const uint uy = as_type<uint>(y) & 0x7fffffffu;
+    return metal::min(ux - 1u, uy - 1u) < 0x007fffffu && metal::max(ux, uy) < 0x5d800000u;
+}
+
+// ``lucid_complex_div`` when a part is subnormal: the same steps on the scaled operands.
+inline complex64_t lucid_complex_div_scaled(float a, float b, float c, float d, bool z_up,
+                                            bool w_up) {
+    if (z_up) {
+        a = lucid_up(a);
+        b = lucid_up(b);
+    }
+    if (w_up) {
+        c = lucid_up(c);
+        d = lucid_up(d);
+    }
+    const float abs_c = c < 0.0f ? -c : c;
+    const float abs_d = d < 0.0f ? -d : d;
+    float re, im, den;
+    if (abs_c >= abs_d) {
+        if (abs_c == 0.0f && abs_d == 0.0f) {
+            const float unit = z_up ? 0x1p-64f : 1.0f;
+            return complex64_t(a / abs_c * unit, b / abs_d * unit);
+        }
+        const float rat = d / c;
+        den = c + d * rat;
+        re = a + b * rat;
+        im = b - a * rat;
+    } else {
+        const float rat = c / d;
+        den = d + c * rat;
+        re = a * rat + b;
+        im = b * rat - a;
+    }
+    // Infinite exactly when the reciprocal of the unscaled denominator overflows.
+    float scl = (w_up ? 0x1p64f : 1.0f) / den;
+    if (z_up && !isinf(scl)) {
+        // Whichever order neither overflows nor leaves the factor subnormal.
+        if (metal::fabs(scl) >= 0x1p-62f)
+            scl *= 0x1p-64f;
+        else
+            return complex64_t(re * scl * 0x1p-64f, im * scl * 0x1p-64f);
+    }
+    return complex64_t(re * scl, im * scl);
+}
+
 inline complex64_t lucid_complex_div(complex64_t z, complex64_t w) {
     const float a = z.real;
     const float b = z.imag;
     const float c = w.real;
     const float d = w.imag;
+    const bool z_up = lucid_needs_up(a, b);
+    const bool w_up = lucid_needs_up(c, d);
+    if (z_up || w_up)
+        return lucid_complex_div_scaled(a, b, c, d, z_up, w_up);
     const float abs_c = c < 0.0f ? -c : c;
     const float abs_d = d < 0.0f ? -d : d;
     if (abs_c >= abs_d) {
@@ -132,6 +197,13 @@ inline complex64_t lucid_csqrt_finite(float re, float im, float r) {
 inline complex64_t lucid_complex_sqrt(complex64_t z) {
     const float re = z.real;
     const float im = z.imag;
+    if (lucid_needs_up(re, im)) {
+        // sqrt(z 2^64) = sqrt(z) 2^32.
+        const float x = lucid_up(re);
+        const float y = lucid_up(im);
+        const complex64_t s = lucid_csqrt_finite(x, y, lucid_cdiv_hypot(x, y));
+        return complex64_t(s.real * 0x1p-32f, s.imag * 0x1p-32f);
+    }
     if (lucid_cdiv_in_range(metal::fabs(re), metal::fabs(im)))
         return lucid_csqrt_finite(re, im, lucid_cdiv_hypot(re, im));
     if (isinf(im))
@@ -169,6 +241,9 @@ inline complex64_t lucid_complex_unary(complex64_t z, int op) {
     return lucid_complex_rsqrt(z);
 }
 )";
+
+inline const char* header_src() {
+    return kQuotientSrc;
 }
 
 inline mx::fast::CustomKernelFunction make_divide_kernel(const char* name, bool strided) {

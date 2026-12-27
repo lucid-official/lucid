@@ -86,6 +86,10 @@ Mathematical definition:
 
 Gradient: :math:`\partial \text{out}/\partial \text{input} = e^{x}`. May overflow to ``+inf`` for large inputs.
 
+On Metal, a subnormal imaginary part of a ``complex64`` input (below about
+``1.2e-38``) is read as zero, which shows where the exponential is large:
+``exp(100 + 1e-40j)`` is ``inf + 0j``, where the CPU gives ``inf + inf j``.
+
 Examples
 --------
 >>> import lucid
@@ -115,6 +119,11 @@ Mathematical definition:
     \text{out}_i = \ln(\text{input}_i), \quad \text{input}_i > 0
 
 Gradient: :math:`\partial \text{out}/\partial \text{input} = 1/x`.
+
+Metal reads a subnormal float32 (a magnitude below about ``1.2e-38``) as zero,
+so the real logarithm of one is ``-inf`` there.  The ``complex64`` logarithms
+read subnormal parts as the CPU does: ``log(1e-45 + 0j)`` is ``-103.28 + 0j``
+on both devices, though ``log(1e-45)`` is ``-inf`` on Metal.
 
 Examples
 --------
