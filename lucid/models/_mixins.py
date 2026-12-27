@@ -712,7 +712,10 @@ def _added_cache_rows(model: nn.Module) -> int:
     Asked on every generation: the answer follows the adapter in use (0 for a plain
     model, or with adapters off).
     """
-    hooks: list[object] = [h for m in model.modules() for h in m._forward_pre_hooks.values()]
+    # One hook can sit on several modules (the copies of a module trained in full): count it once.
+    hooks: list[object] = list(
+        {id(h): h for m in model.modules() for h in m._forward_pre_hooks.values()}.values()
+    )
     return sum(h._lucid_added_cache_rows() for h in hooks if isinstance(h, _CacheRowAdder))
 
 

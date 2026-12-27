@@ -55,6 +55,16 @@ def _trunk(model: nn.Module) -> nn.Module:
     return trunk if isinstance(trunk, nn.Module) else model
 
 
+def _input_table(model: nn.Module) -> nn.Module | None:
+    """The token table the model embeds with now, or ``None`` if it has none."""
+    table = getattr(model, "get_input_embeddings", lambda: None)()
+    if not isinstance(table, nn.Module):
+        # A trunk trained in full sits behind a wrapper, which a task model's own lookup does
+        # not see through; asked itself, the wrapper answers with the running copy's table.
+        table = getattr(_trunk(model), "get_input_embeddings", lambda: None)()
+    return table if isinstance(table, nn.Module) else None
+
+
 class _Layout(ABC):
     """The modules of a model that a prompt-learning adapter hooks, and the hook for each."""
 
@@ -90,8 +100,7 @@ class _SingleStackLayout(_Layout, task_types=(None, TaskType.SEQ_CLS, TaskType.F
     def sites(cls, tuner: _Prompting, model: nn.Module, injection: _Injection) -> _Placement:
         trunk = _trunk(model)
         if injection == _Injection.EMBEDDINGS:
-            table = getattr(model, "get_input_embeddings", lambda: None)()
-            if not isinstance(table, nn.Module) or not _takes(trunk, "inputs_embeds"):
+            if _input_table(model) is None or not _takes(trunk, "inputs_embeds"):
                 raise NotImplementedError(
                     f"{type(trunk).__name__} cannot take inputs_embeds, which a prompt in front "
                     "of the input embeddings needs"

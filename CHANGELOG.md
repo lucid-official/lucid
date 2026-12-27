@@ -50,6 +50,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - take integer tensors in config fields again
 
+- keep a prompt on the stack that runs after a save (LCD-1306)
+
 ### Performance
 
 - pick the complex matmul form by shape on Metal (LCD-1287)

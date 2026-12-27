@@ -33,12 +33,22 @@ from lucid.peft.tuners._plan import _Placement, _plan_modules_to_save, _set_subm
 from lucid.peft.tuners._files import _FileContext, _FileFormat
 from lucid.peft.tuners._prompt._encoder import _Injection, _PromptEncoder
 from lucid.peft.tuners._prompt._geometry import _fill_sizes
-from lucid.peft.tuners._prompt._layout import _Layout
+from lucid.peft.tuners._prompt._layout import _input_table, _Layout
 from lucid.peft.tuners._prompt._sites import _Applied
 from lucid.utils.cache import Cache
 
 #: The key an adapter file stores the prompt under, whatever the method.
 _PROMPT_KEY: Final = "prompt_embeddings"
+
+
+def _variants(module: nn.Module, saved: Sequence[ModulesToSaveWrapper]) -> list[nn.Module]:
+    """``module``, or its counterpart in the original and each copy of a saved module holding it."""
+    for wrapper in saved:
+        for path, below in wrapper._active_module().named_modules():
+            if below is module:
+                held = (wrapper.original_module, *wrapper.modules_to_save.values())
+                return [whole.get_submodule(path) for whole in held]
+    return [module]
 
 
 class _PromptLearningTuner(_FileFormat, _AdapterHost):
@@ -86,11 +96,11 @@ class _PromptLearningTuner(_FileFormat, _AdapterHost):
             for name, param in model.named_parameters(remove_duplicate=False)
         }
         self._handles: list[RemovableHandle] = []
+        self._layout: type[_Layout] | None = None
         try:
             self._add(adapter_name, peft_config)
-            layout = _Layout.for_task(peft_config.task_type)
-            for module, site in layout.sites(self, model, type(self)._encoder_class.injection):
-                self._handles.append(module.register_forward_pre_hook(site, with_kwargs=True))
+            self._layout = _Layout.for_task(peft_config.task_type)
+            self._place_sites()
             model.peft_config = self.peft_config
             self._mark_only_adapters_as_trainable()
         except BaseException:
@@ -191,8 +201,26 @@ class _PromptLearningTuner(_FileFormat, _AdapterHost):
         return stored
 
     def _word_embeddings(self) -> nn.Module | None:
-        table = getattr(self.model, "get_input_embeddings", lambda: None)()
-        return table if isinstance(table, nn.Module) else None
+        return _input_table(self.model)
+
+    def _lift_sites(self) -> None:
+        """Take the hooks off the model; a module copied while they are off carries none."""
+        for handle in self._handles:
+            handle.remove()
+        self._handles.clear()
+
+    def _place_sites(self) -> None:
+        """Hook the modules that run now, and every copy a module below a saved one can run as."""
+        self._lift_sites()
+        if self._layout is None:
+            return
+        saved = [
+            slot for _, slot in _adapter_slots(self.model) if isinstance(slot, ModulesToSaveWrapper)
+        ]
+        sites = self._layout.sites(self, self.model, type(self)._encoder_class.injection)
+        for module, site in sites:
+            for held in _variants(module, saved):
+                self._handles.append(held.register_forward_pre_hook(site, with_kwargs=True))
 
     def _add(self, adapter_name: str, config: PromptLearningConfig) -> list[_Placement]:
         """Build the adapter's encoder and ``modules_to_save`` copies; the model is as it was if that fails.
@@ -205,33 +233,41 @@ class _PromptLearningTuner(_FileFormat, _AdapterHost):
         encoder.to(device)
         saved = _plan_modules_to_save(self.model, stored)
         held = {key: self.model.get_submodule(key) for key in saved}
-        # Everything new to the tree is built before the first change to it.
-        placements = [
-            _Placement(key, ModulesToSaveWrapper(module, adapter_name), module)
-            for key, module in held.items()
-            if not isinstance(module, ModulesToSaveWrapper)
-        ]
-        self.peft_config[adapter_name] = stored
-        self.prompt_encoder[adapter_name] = encoder
+        # A module copied below must not take the hooks with it: the copy of a hook holds a
+        # copy of this tuner, whose prompt never trains.
+        self._lift_sites()
         try:
-            for module in held.values():
-                if isinstance(module, ModulesToSaveWrapper):
-                    module.update(adapter_name)
-            for placement in placements:
-                _set_submodule(self.model, placement.key, placement.slot)
-        except BaseException:
-            self._withdraw(adapter_name, placements)
-            raise
+            # Everything new to the tree is built before the first change to it.
+            placements = [
+                _Placement(key, ModulesToSaveWrapper(module, adapter_name), module)
+                for key, module in held.items()
+                if not isinstance(module, ModulesToSaveWrapper)
+            ]
+            self.peft_config[adapter_name] = stored
+            self.prompt_encoder[adapter_name] = encoder
+            try:
+                for module in held.values():
+                    if isinstance(module, ModulesToSaveWrapper):
+                        module.update(adapter_name)
+                for placement in placements:
+                    _set_submodule(self.model, placement.key, placement.slot)
+            except BaseException:
+                self._withdraw(adapter_name, placements)
+                raise
+        finally:
+            self._place_sites()
         return placements
 
     def _withdraw(self, adapter_name: str, placements: list[_Placement]) -> None:
         """Take an added adapter out: its encoder and config, its copies, the wrappers it put in the tree."""
+        self._lift_sites()  # some may be on a wrapper that is about to leave the tree
         self.peft_config.pop(adapter_name, None)
         if adapter_name in self.prompt_encoder:
             del self.prompt_encoder[adapter_name]
         for _, slot in _adapter_slots(self.model):
             slot.delete_adapter(adapter_name)
         _unplace(self.model, placements)
+        self._place_sites()
 
     def _mark_only_adapters_as_trainable(self) -> None:
         trainable: set[int] = set()
@@ -315,9 +351,8 @@ class _PromptLearningTuner(_FileFormat, _AdapterHost):
     @override
     def unload(self) -> nn.Module:
         """Take the hooks and the ``modules_to_save`` copies out and give every parameter its old ``requires_grad``."""
-        for handle in self._handles:
-            handle.remove()
-        self._handles.clear()
+        self._layout = None
+        self._lift_sites()
         model = self.model
         for key, slot in _outermost_slots(model):
             _set_submodule(model, key, slot._unwrap(False))
