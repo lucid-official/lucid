@@ -1,0 +1,13 @@
+# The reference framework ci.yml's gating nightly compares against, pinned.
+#
+# The one place this version is written for the nightly: the parity tier and
+# the model zoo install with `-c` this file.  Unpinned, the nightly took each
+# release the day it shipped, and 2.16.0 turned 59 parity cases red with no
+# change in Lucid (LCD-1332): the job then said nothing about the change that
+# had been pushed.  The parity job's drift step runs the same tier against the
+# newest release without failing the run, and that report is what says when
+# to move these two lines.  torchvision is tied to torch's release.
+#
+# pretrained-parity.yml pins its own stack (pretrained-parity-constraints.txt).
+torch==2.13.0
+torchvision==0.28.0

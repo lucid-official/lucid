@@ -35,6 +35,15 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
+# How many macOS runners one run asks for at once.  Hosted macOS runners are
+# few, and GitHub cancels a job no runner has taken within about an hour
+# ("The job was not acquired by Runner of type hosted"): the nightly queued
+# thirteen together, and in each run from 12-22 to 12-27 it lost five or more
+# of them before their first step (LCD-1332).  A job is queued only when it may
+# start, so the nightly runs as four lanes: two parts of the phase gate at a
+# time, the model zoo then coverage, and MLX compatibility then perf then
+# parity.  `needs` here is order only — each such job runs whatever the one
+# before it did, and at once where that one is skipped.
 jobs:
   # scripts/ci_full.sh in parts, one job each, side by side.  As a single
   # job it was 21 minutes on a push and 137 with the slow stages, every
@@ -51,6 +60,8 @@ jobs:
     timeout-minutes: 80
     strategy:
       fail-fast: false
+      # A push's four parts together; the seven of a longer run two at a time.
+      max-parallel: ${{ github.event_name == 'push' && 4 || 2 }}
       matrix:
         part: ${{ fromJSON(github.event_name == 'push' && '["core:compile", "core:rest", "coreml", "checks"]' || '["core:compile", "core:rest", "coreml", "checks", "native", "zoo:1/2", "zoo:2/2"]') }}
 
@@ -311,10 +322,11 @@ jobs:
     # three pytest processes alone was at 85% after 43 minutes.  120 leaves
     # the whole job room; sharding it is the follow-up if it keeps growing.
     timeout-minutes: 120
+    needs: nightly-models        # order only, see above `jobs:`
     # Coverage metrics aren't needed on every main code-push — the phase
     # gate already catches drift there.  Run on PRs, release tags, the
     # nightly schedule, and manual dispatch only (keeps macOS cost down).
-    if: github.event_name != 'push' || startsWith(github.ref, 'refs/tags/')
+    if: ${{ !cancelled() && (github.event_name != 'push' || startsWith(github.ref, 'refs/tags/')) }}
 
     steps:
       - uses: actions/checkout@v4
@@ -433,11 +445,14 @@ jobs:
   # runner is a real machine.
   nightly-parity:
     name: Nightly parity (${{ matrix.part }})
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    needs: nightly-perf          # order only, see above `jobs:`
+    if: ${{ !cancelled() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
     runs-on: ${{ matrix.part == 'long training' && vars.STUDIO_RUNNER == 'on' && fromJSON('["self-hosted", "studio"]') || 'macos-26' }}
     timeout-minutes: 210
     strategy:
       fail-fast: false
+      # One hosted runner for both parts; the Studio's costs none of them.
+      max-parallel: ${{ vars.STUDIO_RUNNER == 'on' && 2 || 1 }}
       matrix:
         include:
           - part: every oracle
@@ -489,7 +504,10 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install setuptools wheel cmake ninja "pybind11>=3.0,<3.1"
           python -m pip install --no-build-isolation -e ".[test]"
-          python -m pip install torch torchvision timm transformers diffusers \
+          # The reference framework at its pinned version; the drift step
+          # below takes the newest.
+          python -m pip install -c .github/reference-constraints.txt \
+              torch torchvision timm transformers diffusers \
               torchdiffeq opencv-python-headless albumentations scipy
 
       - name: Confirm the oracles are present
@@ -506,6 +524,28 @@ jobs:
 
       - name: Parity tier, ${{ matrix.part }}
         run: python scripts/ci_nightly_suite.py ${{ matrix.files }}
+
+      # The same tier against the newest reference release, to say what a
+      # move of .github/reference-constraints.txt would break.  It reports
+      # and never fails the run; a release equal to the pin has nothing to
+      # report.  A step rather than a job: the nightly already asks for more
+      # macOS runners than it gets.  Last, so the install it upgrades serves
+      # nothing after it, and only in the hosted part.
+      - name: Reference drift (newest release, not gating)
+        if: ${{ !cancelled() && matrix.part == 'every oracle' }}
+        continue-on-error: true
+        run: |
+          pinned=$(python -c 'import importlib.metadata as m; print(m.version("torch"))')
+          python -m pip install --upgrade torch torchvision
+          newest=$(python -c 'import importlib.metadata as m; print(m.version("torch"))')
+          if [ "$newest" = "$pinned" ]; then
+            echo "Reference drift: $pinned is the newest release." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          echo "## Reference drift: $pinned (pinned) against $newest" >> "$GITHUB_STEP_SUMMARY"
+          if ! python scripts/ci_nightly_suite.py ${{ matrix.files }}; then
+            echo "::warning title=Reference drift::the parity tier differs on $newest; see the job summary"
+          fi
 
   nightly-models:
     name: Nightly model zoo (every file)
@@ -540,7 +580,8 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install setuptools wheel cmake ninja "pybind11>=3.0,<3.1"
           python -m pip install --no-build-isolation -e ".[test]"
-          python -m pip install torch torchvision timm transformers diffusers scipy
+          python -m pip install -c .github/reference-constraints.txt \
+              torch torchvision timm transformers diffusers scipy
 
       - name: Model zoo, every file
         run: python scripts/ci_nightly_suite.py lucid/test/unit/models
@@ -552,7 +593,8 @@ jobs:
   # the timings that budget cannot see, one artifact per night.
   nightly-perf:
     name: Nightly perf (recorded)
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    needs: mlx-compat            # order only, see above `jobs:`
+    if: ${{ !cancelled() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
     runs-on: macos-26
     timeout-minutes: 20          # measured 4 min
 
