@@ -15,6 +15,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+---
+
+## [3.17.0] — 2026-12-27
+
+Mainly a correctness release. Silent wrong answers are gone from `lucid.compile`, half and complex precision, distributions, `linalg`, text generation, detection losses and Core ML export. CPU and Metal kernels are faster, `lucid.peft` grows from 26 to 47 method types, and the zoo gains JiT (Just image Transformer). Many inputs that used to be accepted now raise, and some results change: read `docs/migration-3.17.md` before you upgrade. Engine ABI 66 (was 46): rebuild every C++ extension.
+
 ### Added
 
 - A warning for `rank_pattern` and `alpha_pattern` keys that match no layer (LCD-1279).
@@ -528,13 +534,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Core ML export of `~x` on integers gives `-1 - x`; it failed with a raw compile error (LCD-1254).
 
-- an exported causal attention no longer attends to later positions when the visible scores are below -1e4 (LCD-1268).
+- An exported causal attention no longer attends to later positions when the visible scores are below -1e4 (LCD-1268).
 
-- causal attention with a cache offset or an `attn_mask` now exports to Core ML, and a float16 `amax` / `amin` over a slice that is all infinite returns that infinity instead of 65504 (LCD-1268).
+- Causal attention with a cache offset or an `attn_mask` now exports to Core ML, and a float16 `amax` / `amin` over a slice that is all infinite returns that infinity instead of 65504 (LCD-1268).
 
-- turning on `lucid.use_deterministic_algorithms` no longer serves a program that was compiled with it off.
+- Turning on `lucid.use_deterministic_algorithms` no longer serves a program that was compiled with it off.
 
-- a compiled `(a + b) - a` keeps the rounding of the sum also through a reshape or transpose, on complex64, when a term is computed twice, and in float16 and bfloat16 (LCD-1038).
+- A compiled `(a + b) - a` keeps the rounding of the sum also through a reshape or transpose, on complex64, when a term is computed twice, and in float16 and bfloat16 (LCD-1038).
 
 - `lucid.cdist` and `pdist` with `p=0` are on the graph and `backward` leaves zero gradients; `pdist` of fewer than two rows no longer drops the graph (LCD-1229).
 
@@ -984,7 +990,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `asinh`, `acosh` and `atanh` compute their values in one native kernel each instead of a chain of ops (LCD-1057).
 
-- compiled `sort`, `argsort`, `topk`, `unbind`, `unfold`, `detach`, `contiguous`, `nan_to_num` and `normalize` on tensors of rank 5 or more run at the speed of their rank-4 forms, 25 to 2700 ms down to 0.3 to 2 ms on an M4 Max (LCD-920).
+- Compiled `sort`, `argsort`, `topk`, `unbind`, `unfold`, `detach`, `contiguous`, `nan_to_num` and `normalize` on tensors of rank 5 or more run at the speed of their rank-4 forms, 25 to 2700 ms down to 0.3 to 2 ms on an M4 Max (LCD-920).
 
 - Moving or copying tensors uses far less memory and fewer host copies: a CPU to Metal move no longer snapshots the source (8 new 8.4 MB tensors grew the process 4.45x their size before), Metal tensors no longer hold a CPU buffer for life, `copy_` from a non-contiguous view packs directly into the destination (a 64 MiB copy peaks 0.11 MB higher instead of 64.16 MB), and pickling a Metal tensor makes one host copy instead of two (LCD-1012, LCD-1016).
 
@@ -7907,7 +7913,8 @@ across every public surface.
 
 ---
 
-[Unreleased]: https://github.com/lucid-official/lucid/compare/v3.16.4...HEAD
+[Unreleased]: https://github.com/lucid-official/lucid/compare/v3.17.0...HEAD
+[3.17.0]: https://github.com/lucid-official/lucid/releases/tag/v3.17.0
 [3.16.4]: https://github.com/lucid-official/lucid/releases/tag/v3.16.4
 [3.16.3]: https://github.com/lucid-official/lucid/releases/tag/v3.16.3
 [3.16.2]: https://github.com/lucid-official/lucid/releases/tag/v3.16.2
