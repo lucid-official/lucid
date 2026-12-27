@@ -140,6 +140,7 @@ Storage run_slot_hooks(Node& producer, std::uint32_t output_nr, Storage grad) {
         grad = run_hooks(*slot, std::move(grad), slot->shape);
     if (const TensorImplPtr t = retaining_tensor(*slot, producer, output_nr);
         t && !t->absorbs_phantom_gradient(grad)) {
+        schedule_held_gradient(*t);
         if (t->grad_as_impl()) {
             auto g_impl = std::make_shared<TensorImpl>(own_grad_copy(grad), t->shape(), t->dtype(),
                                                        t->device(), false);
@@ -168,8 +169,10 @@ run_slot_hooks_for_graph(Node& producer, std::uint32_t output_nr, TensorImplPtr 
         grad = run_hooks_for_graph(*slot, std::move(grad));
     // Summed by add_op, so the retained gradient carries its graph as a
     // leaf's does.
-    if (const TensorImplPtr t = retaining_tensor(*slot, producer, output_nr))
+    if (const TensorImplPtr t = retaining_tensor(*slot, producer, output_nr)) {
+        schedule_held_gradient(*t);
         t->accumulate_grad_impl(grad);
+    }
     return grad;
 }
 

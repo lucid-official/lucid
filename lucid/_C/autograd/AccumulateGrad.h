@@ -137,6 +137,13 @@ LUCID_API bool prepare_leaf_grad(TensorImpl& leaf, Storage& grad);
 LUCID_API TensorImplPtr prepare_leaf_grad_for_graph(const TensorImplPtr& leaf,
                                                     const TensorImplPtr& grad);
 
+// Called before a gradient is added onto the one ``tensor`` holds.  On Metal a
+// sum is recorded lazily and keeps both operands, and the graph that made
+// them, until something reads it, so the one already there is scheduled
+// (``async_eval``, no wait).  A pending accumulated gradient then depends on at
+// most one unevaluated addition.  A gradient that requires grad stays lazy.
+LUCID_API void schedule_held_gradient(const TensorImpl& tensor);
+
 // Commit a prepared gradient into ``leaf``'s ``.grad`` slot and run any
 // registered post-accumulate-grad hooks.
 LUCID_API void commit_leaf_grad(TensorImpl& leaf, Storage grad);

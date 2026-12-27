@@ -6,6 +6,9 @@
 #include "AccumulateGrad.h"
 
 #include <utility>
+#include <variant>
+
+#include <mlx/transforms.h>
 
 #include "../backend/Dispatcher.h"
 #include "../core/Storage.h"
@@ -33,6 +36,20 @@ std::vector<TensorImplPtr> AccumulateGrad::apply_for_graph(const TensorImplPtr& 
     if (auto t = leaf_.lock())
         commit_leaf_grad_for_graph(t, grad_out);
     return {};
+}
+
+void schedule_held_gradient(const TensorImpl& tensor) {
+    const Storage* held = nullptr;
+    const TensorImplPtr graph = tensor.grad_as_impl();
+    if (graph) {
+        if (!graph->requires_grad() && !graph->grad_fn())
+            held = &graph->raw_storage();
+    } else if (tensor.grad_storage()) {
+        held = &*tensor.grad_storage();
+    }
+    const auto* gpu = held != nullptr ? std::get_if<GpuStorage>(held) : nullptr;
+    if (gpu != nullptr && gpu->arr && !gpu->arr->is_available())
+        ::mlx::core::async_eval({*gpu->arr});
 }
 
 bool prepare_leaf_grad(TensorImpl& leaf, Storage& grad_out) {
@@ -75,6 +92,7 @@ void commit_leaf_grad(TensorImpl& leaf, Storage grad_out) {
     if (leaf.absorbs_phantom_gradient(grad_out))
         return;
 
+    schedule_held_gradient(leaf);
     if (leaf.grad_as_impl()) {
         auto g_impl = std::make_shared<TensorImpl>(own_grad_copy(grad_out), leaf.shape(),
                                                    leaf.dtype(), leaf.device(), false);
@@ -116,6 +134,7 @@ void commit_leaf_grad_for_graph(const TensorImplPtr& leaf, const TensorImplPtr& 
         return;
     if (leaf->absorbs_phantom_gradient(grad->raw_storage()))
         return;
+    schedule_held_gradient(*leaf);
     leaf->accumulate_grad_impl(grad);
     run_leaf_post_hooks(*leaf, /*graph=*/true);
 }

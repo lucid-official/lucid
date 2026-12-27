@@ -333,6 +333,8 @@ def _backward_into(
         else:
             # In place, as the engine accumulates: a ``.grad`` the caller
             # holds sees the new total.
+            # The total already there is scheduled first, as AccumulateGrad does.
+            _C_engine.eval_tensors_async([_unwrap(current)])
             with no_grad():
                 current.add_(g)
         _C_engine._run_post_accumulate_grad_hooks(_unwrap(t), create_graph)
