@@ -17,7 +17,7 @@ from typing import Final, Literal
 
 from lucid._tensor.tensor import Tensor
 from lucid.peft._config import PeftConfig
-from lucid.peft.tuners._prompt._encoder import _LayerOrder
+from lucid.peft.tuners._prompt._encoder import _LayerOrder, _shares_decoder_layers
 
 #: The ``lora_B`` of an ``nn.MultiheadAttention``'s output projection, as a file keys it.
 _MHA_OUTPUT_B: Final = ".base_layer.out_proj.lora_B.weight"
@@ -57,13 +57,20 @@ def _config_fields(directory: str) -> dict[str, object]:
     return PeftConfig.from_json_file(path) if os.path.isfile(path) else {}
 
 
-def _file_layer_order(directory: str, weights_name: str, adapter_name: str) -> _LayerOrder:
-    """How the prefix in ``directory``'s file is to be shared out over an encoder-decoder's decoder.
+def _file_layer_order(
+    directory: str, weights_name: str, config: PeftConfig, adapter_name: str
+) -> _LayerOrder | None:
+    """How the prefix in ``directory``'s file is to be shared out, or ``None`` where ``config`` has no order.
+
+    It only reads, so it is asked before the model changes.
 
     The file's metadata says it; without that, a file this library wrote is one of its releases
     up to 3.17.0, and any other follows the reference.  Where the files do not say who wrote
     them, the reference's reading is taken with a warning that names the other.
     """
+    layers = getattr(config, "num_layers", None)
+    if not _shares_decoder_layers(config) or layers == 1:
+        return None
     path = os.path.join(directory, weights_name)
     metadata = _header_of(path).get("__metadata__")
     stated = metadata.get(_LAYER_ORDER_KEY) if isinstance(metadata, dict) else None
@@ -80,7 +87,7 @@ def _file_layer_order(directory: str, weights_name: str, adapter_name: str) -> _
             "its prefix is read as the reference's. If this library wrote it in 3.17.0 or older, "
             "it needs the legacy layout: call "
             f"set_prefix_layer_order('per_layer', adapter_name='{adapter_name}') on the model.",
-            stacklevel=4,
+            skip_file_prefixes=(os.path.dirname(__file__),),
         )
     return "reference"
 

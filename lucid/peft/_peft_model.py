@@ -24,6 +24,7 @@ from lucid.peft._config import (
 from lucid.peft._convert import ConvertMode
 from lucid.peft._heads import _offered
 from lucid.peft._healthcheck import _format_healthcheck, _run_healthcheck, _Statuses
+from lucid.peft._conventions import _file_layer_order
 from lucid.peft._loading import (
     StrictAdapterCheck,
     _WEIGHTS_NAME,
@@ -1244,11 +1245,11 @@ class PeftModel(_AdaptedModel):
         # Without a config, the file's ``peft_type`` picks the method.
         stored = _stored_config(directory, config, is_trainable)
         converted = _read_converted(model, directory, stored, adapter_name, is_trainable, options)
-        config = converted.config
-        peft_model = cls._model_class(config.task_type)._filled(
-            model, config, converted.tensors, adapter_name, strict_adapter_check
+        order = _file_layer_order(directory, _WEIGHTS_NAME, converted.config, adapter_name)
+        peft_model = cls._model_class(converted.config.task_type)._filled(
+            model, converted.config, converted.tensors, adapter_name, strict_adapter_check
         )
-        _take_layer_order(peft_model, adapter_name, directory)
+        _take_layer_order(peft_model, adapter_name, order)
         if not is_trainable:
             peft_model.eval()
         return peft_model

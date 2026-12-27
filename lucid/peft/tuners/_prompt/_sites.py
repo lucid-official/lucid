@@ -25,7 +25,7 @@ from typing import ClassVar, Final, Protocol, override
 import lucid
 import lucid.nn as nn
 from lucid._tensor.tensor import Tensor
-from lucid.peft._config import PeftType, PromptLearningConfig
+from lucid.peft._config import PromptLearningConfig
 from lucid.peft._modules_to_save import ModulesToSaveWrapper
 from lucid.peft.tuners._prompt._encoder import _PromptEncoder
 from lucid.peft.tuners._support import _tasks_for_rows
@@ -82,11 +82,7 @@ class _Applied:
             planes = planes.to(dtype)
         stacked = planes.unbind(0)
         pairs = [(stacked[i], stacked[i + 1]) for i in range(0, len(stacked), 2)]
-        if (
-            config.peft_type == PeftType.PREFIX_TUNING
-            and config.num_transformer_submodules == 2
-            and self.encoder.layer_order == "reference"
-        ):
+        if self.encoder.layer_order == "reference":
             return [pairs[2 * layer % len(pairs)] for layer in range(len(pairs))]
         return pairs
 

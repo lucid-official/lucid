@@ -25,6 +25,7 @@ from lucid.peft._refusals import (
 )
 from lucid.peft._state_dict import _planned_load
 from lucid.peft.tuners._host import _tuner_for
+from lucid.peft.tuners._prompt._encoder import _LayerOrder
 from lucid.peft.tuners._prompt._tuner import _PromptLearningTuner
 from lucid.serialization import load_safetensors
 
@@ -221,11 +222,12 @@ def _build_filled[W: _AdaptedModel](
     return wrapper
 
 
-def _take_layer_order(wrapper: _AdaptedModel, adapter_name: str, directory: str) -> None:
-    """Give a prefix loaded from ``directory`` the layer order its file was written in."""
+def _take_layer_order(wrapper: _AdaptedModel, adapter_name: str, order: _LayerOrder | None) -> None:
+    """Give a loaded prefix the layer order ``_file_layer_order`` read from its file."""
     host = wrapper.base_model
-    if isinstance(host, _PromptLearningTuner) and host._layer_order_matters(adapter_name):
-        order = _file_layer_order(directory, _WEIGHTS_NAME, adapter_name)
+    if order is None or not isinstance(host, _PromptLearningTuner):
+        return
+    if host._layer_order_matters(adapter_name):
         host._set_layer_order(adapter_name, order)
 
 
@@ -262,6 +264,8 @@ def _load_adapter(
         weights = dict(converted.tensors)
         if config is not None:
             config = dataclasses.replace(converted.config, inference_mode=not is_trainable)
+    held = config if config is not None else wrapper.peft_config[adapter_name]
+    order = _file_layer_order(directory, _WEIGHTS_NAME, held, adapter_name)
     adding: AbstractContextManager[None] = nullcontext()
     if config is not None:
         with _reading_heads(weights):
@@ -273,7 +277,7 @@ def _load_adapter(
         loaded = _load_checked(wrapper, weights, adapter_name, options.strict_adapter_check)
     if config is not None:
         config._unstaged(wrapper.peft_config[adapter_name])
-    _take_layer_order(wrapper, adapter_name, directory)
+    _take_layer_order(wrapper, adapter_name, order)
     if not is_trainable:
         wrapper.eval()
     return loaded

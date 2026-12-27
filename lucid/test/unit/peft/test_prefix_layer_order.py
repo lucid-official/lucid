@@ -8,6 +8,7 @@ The comparison with the reference model itself is in
 """
 
 import json
+import pickle
 import struct
 import warnings
 from pathlib import Path
@@ -171,9 +172,80 @@ def test_file_of_an_unknown_writer_warns_and_can_be_set(tmp_path: Path) -> None:
     _as_reference(tmp_path, metadata_first=None)
     with pytest.warns(UserWarning, match="set_prefix_layer_order") as caught:
         loaded = PeftModel.from_pretrained(_t5(3, 3), tmp_path)
-    assert len([w for w in caught if "legacy layout" in str(w.message)]) == 1
+    (warned,) = [w for w in caught if "legacy layout" in str(w.message)]
+    assert warned.filename == __file__
     assert lucid.equal(_logits(loaded), expected)
     loaded.set_prefix_layer_order("per_layer", adapter_name="default")
+    assert lucid.equal(_logits(loaded), old)
+    with pytest.warns(UserWarning, match="set_prefix_layer_order") as caught:
+        loaded.load_adapter(tmp_path, "again")
+    (warned,) = [w for w in caught if "legacy layout" in str(w.message)]
+    assert warned.filename == __file__
+
+
+@pytest.mark.parametrize("fault", ["unknown order", "unnamed writer as an error"])
+def test_a_refused_file_leaves_the_model_as_it_was(tmp_path: Path, fault: str) -> None:
+    _prefixed(3, 3).save_pretrained(tmp_path)
+    path = str(tmp_path / "adapter_model.safetensors")
+    expected: type[Exception] = ValueError
+    if fault == "unknown order":
+        save_safetensors(load_safetensors(path), path, metadata={_KEY: "zigzag"})
+    else:
+        _as_reference(tmp_path, metadata_first=None)
+        expected = UserWarning
+
+    base = _t5(3, 3)
+    plain = _logits(base)
+    held = _prefixed(3, 3)
+    with lucid.no_grad():  # a value the file does not hold, to see it kept
+        held.prompt_encoder["default"].embedding.weight.mul_(2.0)
+    before = _logits(held)
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", UserWarning)
+        with pytest.raises(expected):
+            PeftModel.from_pretrained(base, tmp_path)
+        for name in ("new", "default"):
+            with pytest.raises(expected):
+                held.load_adapter(tmp_path, name)
+
+    assert "peft_config" not in vars(base)
+    assert lucid.equal(_logits(base), plain)
+    assert list(held.peft_config) == ["default"]
+    assert lucid.equal(_logits(held), before)
+
+
+def test_a_single_stack_of_two_submodules_keeps_block_j(tmp_path: Path) -> None:
+    lm = create_model(
+        "gpt2_small_lm",
+        vocab_size=32,
+        hidden_size=16,
+        num_hidden_layers=3,
+        num_attention_heads=2,
+        bos_token_id=None,
+        eos_token_id=None,
+    )
+    config = PrefixTuningConfig(
+        num_virtual_tokens=_VIRTUAL, task_type="CAUSAL_LM", num_transformer_submodules=2
+    )
+    peft = get_peft_model(lm.eval(), config).eval()
+    weight = peft.prompt_encoder["default"].embedding.weight
+    blocks = weight.reshape(_VIRTUAL, 6, 2, 8).permute(1, 0, 2, 3)
+    cache = peft.get_prompt(batch_size=1).self_attention_cache
+    for layer in range(3):
+        assert lucid.equal(cache.key_cache[layer][0].permute(1, 0, 2), blocks[2 * layer])
+    peft.save_pretrained(tmp_path)
+    assert _metadata(tmp_path) == {"format": "pt"}
+
+
+def test_a_model_pickled_by_an_older_release_keeps_its_answers() -> None:
+    trained = _prefixed(3, 3)
+    trained.set_prefix_layer_order("per_layer")
+    old = _logits(trained)
+    # What 3.17.0 kept on the two objects: neither attribute.
+    del vars(trained.prompt_encoder["default"])["layer_order"]
+    del vars(trained.base_model)["_per_prompt"]
+    loaded = pickle.loads(pickle.dumps(trained))
     assert lucid.equal(_logits(loaded), old)
 
 

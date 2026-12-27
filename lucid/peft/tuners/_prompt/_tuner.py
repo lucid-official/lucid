@@ -24,7 +24,7 @@ import lucid
 import lucid.nn as nn
 from lucid._tensor.tensor import Tensor
 from lucid.nn.hooks import RemovableHandle
-from lucid.peft._config import PeftConfig, PeftType, PromptLearningConfig, TaskType
+from lucid.peft._config import PeftConfig, PromptLearningConfig, TaskType
 from lucid.peft._conventions import _LAYER_ORDER_KEY
 from lucid.peft._modules_to_save import ModulesToSaveWrapper
 from lucid.peft._slots import _adapter_slots, _as_names, _outermost_slots
@@ -32,7 +32,7 @@ from lucid.peft.tuners._host import _AdapterHost, _TakeBack
 from lucid.peft.tuners._layer import _check_adapter_name
 from lucid.peft.tuners._plan import _Placement, _plan_modules_to_save, _set_submodule, _unplace
 from lucid.peft.tuners._files import _FileContext, _FileFormat
-from lucid.peft.tuners._prompt._encoder import _Injection, _PromptEncoder
+from lucid.peft.tuners._prompt._encoder import _Injection, _PromptEncoder, _shares_decoder_layers
 from lucid.peft.tuners._prompt._geometry import _fill_sizes
 from lucid.peft.tuners._prompt._layout import _input_table, _Layout
 from lucid.peft.tuners._prompt._sites import _Applied, _Hook
@@ -59,6 +59,8 @@ class _PromptLearningTuner(_FileFormat, _AdapterHost):
     #: The config class this tuner takes, and the module that makes its prompt.
     _config_class: ClassVar[type[PromptLearningConfig]]
     _encoder_class: ClassVar[type[_PromptEncoder]]
+    #: Rows a ``generate`` runs each prompt as; a model pickled before it was kept reads one.
+    _per_prompt: int = 1
 
     def __init__(
         self,
@@ -186,12 +188,7 @@ class _PromptLearningTuner(_FileFormat, _AdapterHost):
     def _layer_order_matters(self, adapter_name: str) -> bool:
         """Whether the two ``_LayerOrder`` readings of the adapter's prefix differ."""
         config = self.peft_config[adapter_name]
-        return (
-            isinstance(config, PromptLearningConfig)
-            and config.peft_type == PeftType.PREFIX_TUNING
-            and config.num_transformer_submodules == 2
-            and (config.num_layers or 0) > 1
-        )
+        return _shares_decoder_layers(config) and getattr(config, "num_layers", None) != 1
 
     def _set_layer_order(self, adapter_name: str, layer_order: str) -> None:
         """Set how the adapter's prefix is shared out over an encoder-decoder's decoder layers."""
@@ -298,6 +295,8 @@ class _PromptLearningTuner(_FileFormat, _AdapterHost):
         encoder = type(self)._encoder_class.from_config(stored, self._word_embeddings())
         device = next(iter(self.model.parameters())).device
         encoder.to(device)
+        if _shares_decoder_layers(stored):
+            encoder.layer_order = "reference"
         saved = _plan_modules_to_save(self.model, stored)
         held = {key: self.model.get_submodule(key) for key in saved}
         # Nothing is copied without a module to save, and then the hooks stay as they are.

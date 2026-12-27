@@ -9,7 +9,7 @@ from typing import ClassVar, Literal, Self
 import lucid
 import lucid.nn as nn
 from lucid._tensor.tensor import Tensor
-from lucid.peft._config import PromptLearningConfig
+from lucid.peft._config import PeftConfig, PeftType, PromptLearningConfig, TaskType
 
 
 class _Injection(enum.StrEnum):
@@ -28,6 +28,20 @@ class _Injection(enum.StrEnum):
 type _LayerOrder = Literal["reference", "per_layer"]
 
 
+def _shares_decoder_layers(config: PeftConfig) -> bool:
+    """Whether ``config``'s prompt is a prefix that the reference shares out over a decoder's layers.
+
+    An encoder-decoder's prefix of two submodules.  The task says which layout the model is hooked
+    in; the count alone does not, as a single stack may carry it too.
+    """
+    return (
+        isinstance(config, PromptLearningConfig)
+        and config.peft_type == PeftType.PREFIX_TUNING
+        and config.task_type == TaskType.SEQ_2_SEQ_LM
+        and config.num_transformer_submodules != 1
+    )
+
+
 class _PromptEncoder(nn.Module, ABC):
     """The learned part of one prompt-learning adapter.
 
@@ -44,8 +58,9 @@ class _PromptEncoder(nn.Module, ABC):
     injection: ClassVar[_Injection]
     #: Whether the prompt depends on the task each batch row belongs to (``task_ids``).
     per_task: ClassVar[bool] = False
-    #: How an encoder-decoder's prefix is shared out over the decoder's layers (prefix tuning).
-    layer_order: _LayerOrder = "reference"
+    #: How the prefix is shared out over the layers.  The tuner sets ``"reference"`` where
+    #: :func:`_shares_decoder_layers` holds; an encoder pickled without it predates that order.
+    layer_order: _LayerOrder = "per_layer"
     #: The tensors an adapter file holds, by the encoder's own key and the file's: the prompt
     #: always, and whatever else the method keeps beside it.
     stored: ClassVar[Mapping[str, str]] = MappingProxyType(
