@@ -330,9 +330,7 @@ def test_reloaded_state_and_a_compiled_module_inside_another() -> None:
             _same(outer(x), model(x), f"nested, batch {n}")
 
 
-def test_a_saved_executable_keeps_which_results_follow_the_batch(
-    tmp_path: Path,
-) -> None:
+def test_a_saved_executable_keeps_which_results_follow_the_batch(tmp_path: Path) -> None:
     model = _Buffered(_ramp(4, 4), lambda m, x: (x * m.b.sum(0), m.b * 2)).to("metal").eval()
     compiled = lc.compile(model, dynamic=True)
     # A package keeps its feed order only when the feeds share a shape.
@@ -357,10 +355,7 @@ _PAIRS: dict[str, tuple[Callable[..., object], _Calls]] = {
     "fixed-as-long": (lambda a, b: (a * 2, b + 1), ((4, 4), (6, 4), (4, 4), (2, 4))),
     "fixed-first": (lambda b, a: (a * 2, b + 1), ((4, 4), (4, 6), (4, 2))),
     "together": (lambda a, b: a + b, ((3, 3), (5, 5), (1, 1), (2, 2))),
-    "parting-join": (
-        lambda a, b: lucid.cat([a, b], 0),
-        ((3, 3), (5, 3), (3, 5), (2, 2)),
-    ),
+    "parting-join": (lambda a, b: lucid.cat([a, b], 0), ((3, 3), (5, 3), (3, 5), (2, 2))),
     "parting-product": (lambda a, b: a @ b.mT, ((3, 3), (5, 3), (3, 5), (2, 2))),
 }
 
@@ -392,9 +387,7 @@ def test_a_keyword_argument_keeps_its_own_batch() -> None:
 
 
 @pytest.mark.parametrize("order", ((2, 4, 5, 2, 4, 6, 7), (5, 2, 4, 5, 6)), ids=str)
-def test_a_coincidence_at_one_batch_size_leaves_the_others_shared(
-    order: tuple[int, ...],
-) -> None:
+def test_a_coincidence_at_one_batch_size_leaves_the_others_shared(order: tuple[int, ...]) -> None:
     weights = lucid.ones(5).to("metal")
 
     def fn(x: lucid.Tensor) -> lucid.Tensor:
@@ -814,6 +807,30 @@ def test_an_update_in_place_between_the_sizes_still_shares_one_executable(
         update(model)
         update(eager)
     assert compiled.cache_info()["entries"] == 1
+
+
+def test_an_argument_returned_unread_keeps_one_executable_and_is_the_calls_own() -> None:
+    def fn(x: lucid.Tensor, y: lucid.Tensor) -> tuple[lucid.Tensor, lucid.Tensor]:
+        return x * 2, y
+
+    compiled = lc.compile(fn, dynamic=True)
+    for n in (2, 5, 3):
+        x, y = _batch(n, (4,)), _batch(n, (3,))
+        got = compiled(x, y)
+        _same(got[0], x * 2, f"batch {n}")
+        assert got[1] is y, f"batch {n}"
+    assert compiled.cache_info()["entries"] == 1
+
+
+def test_a_second_size_returning_another_argument_proves_nothing() -> None:
+    def fn(x: lucid.Tensor, y: lucid.Tensor, z: lucid.Tensor) -> tuple[lucid.Tensor, lucid.Tensor]:
+        return x * 2, y if x.shape[0] == 2 else z
+
+    compiled = lc.compile(fn, dynamic=True)
+    for n in (2, 5, 3):
+        x, y, z = _batch(n, (4,)), _batch(n, (3,)), _batch(n, (5,))
+        assert compiled(x, y, z)[1] is (y if n == 2 else z), f"batch {n}"
+    assert not any(entry.any_batch for entry in compiled._cache.values())
 
 
 def test_saving_picks_a_file_it_may_write_over_a_newer_batch_of_one(tmp_path: Path) -> None:
