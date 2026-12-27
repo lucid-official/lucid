@@ -218,11 +218,10 @@ inline std::vector<Storage> forward_f32(const Storage& input,
     std::optional<mx::array> Whr_T;
     if (P > 0)
         Whr_T = mx::contiguous(transposed(arr(weights[4])));  // (H, P)
-    const auto from_input =
-        mx::contiguous(mx::reshape(mx::add(mx::matmul(mx::reshape(arr(input), mx::Shape{T * B, I}),
-                                                      transposed(arr(weights[0]))),
-                                           bias),
-                                   mx::Shape{T, B, 4 * H}));
+    // (T, B, 4H).  ``addmm`` adds the bias into the product's own buffer.
+    const auto from_input = mx::contiguous(mx::reshape(
+        mx::addmm(bias, mx::reshape(arr(input), mx::Shape{T * B, I}), transposed(arr(weights[0]))),
+        mx::Shape{T, B, 4 * H}));
 
     std::vector<mx::array> outputs, gates_steps, cells_steps{c};
     for (int t = 0; t < T; ++t) {
