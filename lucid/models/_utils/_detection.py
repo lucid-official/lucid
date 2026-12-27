@@ -779,7 +779,7 @@ def roi_pool(
             results.append(pooled.unsqueeze(0))
 
     if not results:
-        return input.new_zeros(0, C, out_h, out_w)
+        return input[:0].sum((2, 3), True).expand(0, C, out_h, out_w)  # empty, in graph
     return lucid.cat(results, dim=0)
 
 

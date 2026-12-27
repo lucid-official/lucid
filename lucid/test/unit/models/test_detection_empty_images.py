@@ -102,7 +102,11 @@ def test_two_stage_training(
     assert out.loss.dtype == full.loss.dtype == lucid.float16
     assert out.logits.requires_grad and out.pred_boxes.shape[0] == out.logits.shape[0]
     out.loss.backward()
-    heads = [p for name, p in two_stage.named_parameters() if name.startswith("roi_heads")]
+    heads = [  # these targets hold no masks, so the mask head is left alone
+        p
+        for name, p in two_stage.named_parameters()
+        if name.startswith("roi_heads") and ".mask_" not in name
+    ]
     assert heads and all(p.grad is not None for p in heads)
 
 
@@ -125,3 +129,27 @@ def test_rcnn(
         assert out.loss.dtype == full.loss.dtype == lucid.float16
         out.loss.backward()
         assert all(p.grad is not None for p in rcnn.fc_head.parameters())
+
+
+def test_box_only_targets_leave_the_mask_head_without_gradients(device: str) -> None:
+    for model in _build("mask_rcnn_resnet50_fpn", device, **_CONFIGS["mask_rcnn_resnet50_fpn"]):
+        model.train()
+        out = model(_images(64, device), targets=[_target(1, device), _target(0, device)])
+        assert out.loss.dtype == lucid.float16
+        out.loss.backward()
+        named = dict(model.named_parameters())
+        mask = [p for name, p in named.items() if ".mask_" in name]
+        box = [p for name, p in named.items() if ".box_" in name]
+        assert mask and all(p.grad is None for p in mask)
+        assert box and all(p.grad is not None for p in box)
+
+
+def test_an_all_empty_batch_reaches_the_fast_rcnn_backbone(device: str) -> None:
+    for model in _build("fast_rcnn", device, num_classes=2):
+        model.train()
+        none = [_boxes(0, device), _boxes(0, device)]
+        out = model(_images(64, device), proposals=none, targets=[_target(1, device)] * 2)
+        assert out.loss.dtype == lucid.float16 and out.loss.item() == 0.0
+        out.loss.backward()
+        grads = [p.grad for p in model.backbone.parameters()]
+        assert grads and all(g is not None and float(g.abs().sum().item()) == 0 for g in grads)

@@ -178,4 +178,6 @@ def test_mask_zero_loss(masks: bool) -> None:
         [lucid.tensor([0, 0])],
         [target],
     )
-    assert none.dtype == near.dtype and none.item() == 0.0 and none.requires_grad
+    assert none.dtype == near.dtype and none.item() == 0.0
+    # No RoI to match stays in the graph; no mask to match at all supervises nothing.
+    assert none.requires_grad is masks

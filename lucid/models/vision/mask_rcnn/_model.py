@@ -401,11 +401,13 @@ class MaskRCNNForObjectDetection(ObjectDetectionModel):
 
         Returns zero when no target carries ``"masks"`` — training the
         detector without mask supervision is a legitimate configuration, and
-        it should not be mistaken for a mask branch that has converged.
+        it should not be mistaken for a mask branch that has converged.  That
+        zero is outside the graph: the unsupervised head gets no gradient, so
+        an optimizer leaves it alone.
         """
         dev = mask_logits.device.type
         if not any("masks" in t for t in targets):
-            return _no_mask_loss(mask_logits)
+            return _no_mask_loss(mask_logits).detach()
 
         m = int(mask_logits.shape[-1])
         target_parts: list[Tensor] = []
