@@ -78,8 +78,8 @@ inline std::string complex_refusal(const BuilderContext& ctx, const OpNode& node
         "view_as_complex",
         // reductions and products
         "sum",
-        // ``mean``, ``matmul`` and ``outer`` form eager's values (_ComplexProduct.h), and
-        // decline the shapes that form does not answer.
+        // ``mean``, ``matmul``, ``inner`` and ``outer`` form eager's values
+        // (_ComplexProduct.h); shapes it does not answer are declined.
         "mean",
         "prod",
         "matmul",

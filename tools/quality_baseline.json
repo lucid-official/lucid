@@ -1741,7 +1741,7 @@
     "lucid/_C/compile/MpsBuilder.mm": 230,
     "lucid/_C/compile/OpEmitters/elementwise/Compare.mm": 4,
     "lucid/_C/compile/OpEmitters/index/Scatter.mm": 6,
-    "lucid/_C/compile/OpEmitters/linalg/MatrixOps.mm": 32,
+    "lucid/_C/compile/OpEmitters/linalg/MatrixOps.mm": 31,
     "lucid/_C/compile/OpEmitters/nn/Attention.mm": 30,
     "lucid/_C/compile/OpEmitters/nn/Conv.mm": 43,
     "lucid/_C/compile/OpEmitters/nn/Norm.mm": 11,

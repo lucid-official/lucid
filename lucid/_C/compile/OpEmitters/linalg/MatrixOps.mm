@@ -347,6 +347,14 @@ public:
     }
 };
 
+// The product of every extent of ``shape`` but the last.
+long long leading_extent(NSArray<NSNumber*>* shape) {
+    long long extent = 1;
+    for (NSUInteger d = 0; d + 1 < shape.count; ++d)
+        extent *= shape[d].longLongValue;
+    return extent;
+}
+
 // ── inner — contract the last axis of each operand:
 //    a[..., K] · b[..., K] → a.shape[:-1] + b.shape[:-1].
 //    Flattened, that is a[M, K] @ b[N, K]ᵀ.  An element-wise product
@@ -373,14 +381,14 @@ public:
         if (sa.count == 0 || sb.count == 0) return false;
         const long long K = sa.lastObject.longLongValue;
         if (K < 0 || sb.lastObject.longLongValue != K) return false;
-        long long M = 1, N = 1;
-        for (NSUInteger d = 0; d + 1 < sa.count; ++d) M *= sa[d].longLongValue;
-        for (NSUInteger d = 0; d + 1 < sb.count; ++d) N *= sb[d].longLongValue;
+        const long long M = leading_extent(sa);
+        const long long N = leading_extent(sb);
         if (M < 0 || N < 0) return false;  // symbolic batch — the flatten would pin it
         MPSGraphTensor* a2 = [g reshapeTensor:a withShape:@[@(M), @(K)] name:nil];
         MPSGraphTensor* b2 = [g reshapeTensor:b withShape:@[@(N), @(K)] name:nil];
         MPSGraphTensor* bt = [g transposeTensor:b2 dimension:0 withDimension:1 name:nil];
-        MPSGraphTensor* c = [g matrixMultiplicationWithPrimaryTensor:a2 secondaryTensor:bt name:nil];
+        MPSGraphTensor* c = inner_matmul_of(g, a2, bt);
+        if (c == nil) return false;
         NSMutableArray<NSNumber*>* out_sh = [NSMutableArray array];
         for (std::int64_t d : node.outputs[0].shape) [out_sh addObject:@(d)];
         ctx.bind(node.outputs[0].id, (__bridge void*)([g reshapeTensor:c withShape:out_sh name:@"inner"]));

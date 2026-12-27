@@ -73,6 +73,16 @@ inline MPSGraphTensor* matmul_of(MPSGraph* g, MPSGraphTensor* a, MPSGraphTensor*
     return [g matrixMultiplicationWithPrimaryTensor:a secondaryTensor:b name:@"matmul"];
 }
 
+// The matrix product under ``inner``, ``a @ bT`` with the leading axes flattened: ``matmul_of``,
+// except that a complex vector-shaped product (one row or one column) stays MPSGraph's own,
+// which eager ``inner`` equals there (measured on complex64, LCD-1295).
+inline MPSGraphTensor* inner_matmul_of(MPSGraph* g, MPSGraphTensor* a, MPSGraphTensor* b) {
+    const bool vector_shaped = a.shape[0].longLongValue == 1 || b.shape[1].longLongValue == 1;
+    if (vector_shaped && either_complex(a, b) && a.dataType == b.dataType)
+        return [g matrixMultiplicationWithPrimaryTensor:a secondaryTensor:b name:nil];
+    return matmul_of(g, a, b);
+}
+
 // ``total / (count + 0j)``.
 inline MPSGraphTensor* complex_sum_over_count(MPSGraph* g, MPSGraphTensor* total, double count) {
     MPSGraphTensor* a = [g realPartOfTensor:total name:nil];
