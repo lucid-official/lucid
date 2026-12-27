@@ -340,6 +340,10 @@
     },
     {
       "kind": "module",
+      "module": "lucid.compile._core.return_spec"
+    },
+    {
+      "kind": "module",
       "module": "lucid.compile._core.rng_replay"
     },
     {
