@@ -88,16 +88,21 @@ inline float lucid_up(float x) {
     return x * 0x1p64f;
 }
 
-// Whether the operand is to be scaled: a subnormal part with both parts below 2^60, so that
-// ``lucid_up`` of either stays finite; or both parts below 2^-100, where halves, squares and
-// quotients of the parts are subnormal though the parts are not.
+// A subnormal part with both parts below 2^60, so that ``lucid_up`` of either stays finite.
+inline bool lucid_has_sub(float x, float y) {
+    const uint ux = as_type<uint>(x) & 0x7fffffffu;
+    const uint uy = as_type<uint>(y) & 0x7fffffffu;
+    return metal::min(ux - 1u, uy - 1u) < 0x007fffffu && metal::max(ux, uy) < 0x5d800000u;
+}
+
+// Whether the operand of a quotient, root or logarithm is to be scaled: as ``lucid_has_sub``,
+// or both parts below 2^-100, where halves, squares and quotients of the parts are subnormal
+// though the parts are not.
 inline bool lucid_needs_up(float x, float y) {
     const uint ux = as_type<uint>(x) & 0x7fffffffu;
     const uint uy = as_type<uint>(y) & 0x7fffffffu;
-    const uint big = metal::max(ux, uy);
-    const bool sub = metal::min(ux - 1u, uy - 1u) < 0x007fffffu;
     // The bits of 2^-100; a zero pair wraps around and is not asked for.
-    return (sub && big < 0x5d800000u) || big - 1u < 0x0d800000u - 1u;
+    return lucid_has_sub(x, y) || metal::max(ux, uy) - 1u < 0x0d800000u - 1u;
 }
 
 // ``lucid_complex_div`` when an operand is to be scaled: the same steps on the scaled operands.

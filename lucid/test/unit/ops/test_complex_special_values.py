@@ -1498,3 +1498,11 @@ def test_complex_log_beside_a_subnormal_part(fn: str, device: str) -> None:
         # A subnormal angle is written as zero on Metal; its sign stays.
         assert got.imag == pytest.approx(want.imag, rel=5e-7, abs=_NORMAL), operand
         assert math.copysign(1.0, got.imag) == math.copysign(1.0, want.imag), operand
+
+
+def test_complex_power_one_keeps_tiny_parts(device: str) -> None:
+    z = complex(-2 * _NORMAL, -_NORMAL)
+    x = lucid.tensor([z], dtype=lucid.complex64, device=device)
+    got = (x ** lucid.full_like(x, 1.0)).item()
+    assert math.isclose(got.real, z.real, rel_tol=1e-5)
+    assert math.isclose(got.imag, z.imag, rel_tol=1e-5)

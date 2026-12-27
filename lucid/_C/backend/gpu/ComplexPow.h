@@ -112,7 +112,9 @@ inline complex64_t lucid_zero_base_pow(complex64_t x, complex64_t y) {
 // no copy, and ``b`` is read only for a replaced lane.
 //
 // A base is zero by its bits.  Metal flushes float32 subnormals, so ``mx::power`` reads a
-// subnormal base as zero; ``lucid_cpow`` scales it (ComplexDiv.h) and answers that lane too.
+// subnormal part of a base as zero; ``lucid_cpow`` scales it (ComplexDiv.h) and answers that
+// lane too.  For a base of tiny normal parts ``exp(y log x)`` is the more accurate, but writes
+// a part of the result that is near the smallest normal as zero (``x ** 1`` lost it).
 inline mx::fast::CustomKernelFunction make_kernel() {
     const std::string body = R"(
         T av = a[elem_to_loc(int64_t(elem), a_shape, a_strides, a_ndim)];
@@ -120,10 +122,14 @@ inline mx::fast::CustomKernelFunction make_kernel() {
         // A non-finite exponent leaves ``mx::power`` non-finite, so ``r`` tests it: ``b``
         // is read only for a lane that is replaced.
         const bool zero = lucid_cpow_is_zero(av.real) && lucid_cpow_is_zero(av.imag);
-        if (zero || lucid_needs_up(av.real, av.imag) || !lucid_cfinite(av) ||
-            !lucid_cfinite(rv)) {
+        const bool finite = lucid_cfinite(av) && lucid_cfinite(rv);
+        if (zero || lucid_needs_up(av.real, av.imag) || !finite) {
             T bv = b[elem_to_loc(int64_t(elem), b_shape, b_strides, b_ndim)];
-            rv = zero ? lucid_zero_base_pow(av, bv) : lucid_cpow(av, bv);
+            const auto cv = zero ? lucid_zero_base_pow(av, bv) : lucid_cpow(av, bv);
+            // Tiny normal parts: a part ``exp(y log x)`` flushed keeps what ``mx::power`` gave.
+            const bool merge = !zero && finite && !lucid_has_sub(av.real, av.imag);
+            rv.real = merge && cv.real == 0.0f ? rv.real : cv.real;
+            rv.imag = merge && cv.imag == 0.0f ? rv.imag : cv.imag;
         }
         out[elem] = rv;
     )";
