@@ -82,6 +82,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - differentiate nn.LSTM twice through a recorded recurrence (LCD-1307)
 - beam search and minimum length in CausalLMMixin.generate
 - beam search and minimum length for encoder-decoders
+- prompt, prefix and p-tuning for the plain Transformer
 
 ---
 

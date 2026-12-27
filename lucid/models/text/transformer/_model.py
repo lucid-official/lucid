@@ -24,7 +24,7 @@ local implementation.
 import math
 from dataclasses import dataclass, replace
 from collections.abc import Collection
-from typing import ClassVar, override
+from typing import ClassVar, Protocol, override
 
 import lucid
 import lucid.nn as nn
@@ -48,7 +48,8 @@ from lucid.models.text._common._seq2seq import seq2seq_entry, seq2seq_expand, se
 from lucid.models.text.transformer._config import _LAYER_ACTIVATIONS, TransformerConfig
 from lucid.models._utils._attention_mask import attention_bias, causal_keep
 from lucid.models._utils._classification import classification_loss
-from lucid.utils.cache import EncoderDecoderCache, StaticCache
+from lucid.nn.functional.attention import _causal_additive_mask
+from lucid.utils.cache import Cache, EncoderDecoderCache, StaticCache
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Helpers
@@ -80,6 +81,137 @@ def _activation(config: TransformerConfig) -> str:
     return _LAYER_ACTIVATIONS[config.hidden_act]
 
 
+def _check_length(length: int, max_positions: int) -> None:
+    if length > max_positions:
+        raise ValueError(
+            f"Sequence length {length} exceeds max_position_embeddings {max_positions}"
+        )
+
+
+type _Mask = Tensor | None
+
+
+class _Position(Protocol):
+    """How a trunk numbers the rows of a stack's input: ``position(embeddings, past, cache_position)``."""
+
+    def __call__(
+        self, embeddings: Tensor, past: int, cache_position: Tensor | None = None
+    ) -> Tensor: ...
+
+
+class _Encoder(nn.TransformerEncoder):
+    """``nn.TransformerEncoder`` that also takes rows the trunk has not numbered yet.
+
+    With ``position`` the call is the trunk's: ``embeddings`` are scaled token rows,
+    positions and dropout are added here (so rows put in front of them are numbered
+    with them), and ``attention_mask`` is ``(B, S)``, 1 for a token.  Without it the
+    call is ``nn.TransformerEncoder``'s own.
+    """
+
+    @override
+    def forward(
+        self,
+        embeddings: Tensor,
+        mask: Tensor | None = None,
+        src_key_padding_mask: Tensor | None = None,
+        is_causal: bool | None = None,
+        *,
+        attention_mask: Tensor | None = None,
+        position: _Position | None = None,
+    ) -> Tensor:
+        if position is not None:
+            embeddings = position(embeddings, 0)
+            src_key_padding_mask = _key_padding_to_kpm(attention_mask)
+        return super().forward(embeddings, mask, src_key_padding_mask, is_causal)
+
+
+class _Decoder(nn.TransformerDecoder):
+    """``nn.TransformerDecoder`` that also takes rows the trunk has not numbered yet.
+
+    With ``position`` the call is the trunk's: positions count on from the length of
+    ``cache`` (a prefix's rows among them), the causal mask follows, and
+    ``attention_mask`` and ``memory_mask`` are padding masks, 1 for a token.
+    Without it the call is ``nn.TransformerDecoder``'s own.
+    """
+
+    #: How many positions the trunk's table holds; set where the stack is built.
+    max_positions: int
+
+    @override
+    def forward(
+        self,
+        embeddings: Tensor,
+        memory: Tensor,
+        tgt_mask: _Mask = None,
+        memory_mask: _Mask = None,
+        tgt_key_padding_mask: _Mask = None,
+        memory_key_padding_mask: _Mask = None,
+        tgt_is_causal: bool | None = None,
+        memory_is_causal: bool = False,
+        *,
+        past_key_value: Cache | None = None,
+        use_cache: bool = False,
+        cache_position: Tensor | None = None,
+        attention_mask: _Mask = None,
+        cache: EncoderDecoderCache | None = None,
+        position: _Position | None = None,
+    ) -> Tensor:
+        if position is not None:
+            past_key_value, use_cache = cache, cache is not None
+            embeddings, tgt_mask, cache_position = _numbered(
+                embeddings, position, cache, cache_position, self.max_positions
+            )
+            tgt_key_padding_mask = _key_padding_to_kpm(attention_mask)
+            memory_key_padding_mask = _key_padding_to_kpm(memory_mask)
+            memory_mask = None
+        return super().forward(
+            embeddings,
+            memory,
+            tgt_mask,
+            memory_mask,
+            tgt_key_padding_mask,
+            memory_key_padding_mask,
+            tgt_is_causal,
+            memory_is_causal,
+            past_key_value=past_key_value,
+            use_cache=use_cache,
+            cache_position=cache_position,
+        )
+
+
+def _numbered(
+    embeddings: Tensor,
+    position: _Position,
+    cache: EncoderDecoderCache | None,
+    cache_position: Tensor | None,
+    max_positions: int,
+) -> tuple[Tensor, Tensor | None, Tensor | None]:
+    """The decoder's input with positions, its causal mask, and where a static cache writes."""
+    length = int(embeddings.shape[1])
+    device = embeddings.device.type
+    past = cache.get_seq_length() if cache is not None else 0
+    self_cache = cache.self_attention_cache if cache is not None else None
+    if isinstance(self_cache, StaticCache):
+        from lucid._engine_scope import untraced
+        from lucid.compile._entry.decode_step import is_compiled_decode_tracing
+
+        if cache_position is None:
+            _check_length(past + length, max_positions)
+            cache_position = lucid.arange(past, past + length, device=device).long()
+        rows = position(embeddings, past, cache_position)
+        keys = self_cache.max_cache_len if is_compiled_decode_tracing() else past + length
+        with untraced():
+            every = _causal_additive_mask(self_cache.max_cache_len, keys, 0, rows.dtype, device)
+        return rows, every.index_select(0, cache_position.reshape(-1)), cache_position
+    rows = position(embeddings, past)
+    mask: Tensor | None = None
+    if past == 0:
+        mask = _causal_mask(length, device=device)
+    elif length > 1:  # one new token sees the whole cached history
+        mask = _causal_additive_mask(length, past + length, past, rows.dtype, device)
+    return rows, mask, cache_position
+
+
 class _EncoderStack(nn.Module):
     """The encoder half of ``nn.Transformer``, for encoder-only heads.
 
@@ -89,18 +221,36 @@ class _EncoderStack(nn.Module):
 
     def __init__(self, config: TransformerConfig) -> None:
         super().__init__()
-        layer = nn.TransformerEncoderLayer(
-            d_model=config.hidden_size,
-            nhead=config.num_attention_heads,
-            dim_feedforward=config.intermediate_size,
-            dropout=config.hidden_dropout,
-            attention_dropout=config.attention_dropout,
-            activation=_activation(config),
-            batch_first=True,
-            layer_norm_eps=config.layer_norm_eps,
-        )
-        norm = nn.LayerNorm(config.hidden_size, eps=config.layer_norm_eps)
-        self.encoder = nn.TransformerEncoder(layer, config.num_hidden_layers, norm=norm)
+        self.encoder = _encoder(config)
+
+
+def _layer[L: (nn.TransformerEncoderLayer, nn.TransformerDecoderLayer)](
+    kind: type[L], config: TransformerConfig
+) -> L:
+    return kind(
+        d_model=config.hidden_size,
+        nhead=config.num_attention_heads,
+        dim_feedforward=config.intermediate_size,
+        dropout=config.hidden_dropout,
+        attention_dropout=config.attention_dropout,
+        activation=_activation(config),
+        batch_first=True,
+        layer_norm_eps=config.layer_norm_eps,
+    )
+
+
+def _encoder(config: TransformerConfig) -> _Encoder:
+    layer = _layer(nn.TransformerEncoderLayer, config)
+    norm = nn.LayerNorm(config.hidden_size, eps=config.layer_norm_eps)
+    return _Encoder(layer, config.num_hidden_layers, norm=norm)
+
+
+def _decoder_stack(config: TransformerConfig) -> _Decoder:
+    layer = _layer(nn.TransformerDecoderLayer, config)
+    norm = nn.LayerNorm(config.hidden_size, eps=config.layer_norm_eps)
+    decoder = _Decoder(layer, config.num_decoder_layers, norm=norm)
+    decoder.max_positions = config.max_position_embeddings
+    return decoder
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -268,16 +418,11 @@ class TransformerModel(PretrainedModel):
             self.transformer = nn.Transformer(
                 d_model=config.hidden_size,
                 nhead=config.num_attention_heads,
-                num_encoder_layers=config.num_hidden_layers,
-                num_decoder_layers=config.num_decoder_layers,
-                dim_feedforward=config.intermediate_size,
-                dropout=config.hidden_dropout,
+                batch_first=True,
                 # Declared and set to 0.3 by _CFG_LARGE, but nn.Transformer
                 # used to drive both dropouts off one knob, so it never applied.
-                attention_dropout=config.attention_dropout,
-                activation=_activation(config),
-                batch_first=True,
-                layer_norm_eps=config.layer_norm_eps,
+                custom_encoder=_encoder(config),
+                custom_decoder=_decoder_stack(config),
             )
 
     @override
@@ -303,38 +448,30 @@ class TransformerModel(PretrainedModel):
             fields["decoder_vocab_size"] = self.config.effective_decoder_vocab_size
         return fields
 
-    def _embed(
-        self,
-        ids: Tensor,
-        table: nn.Embedding,
-        pos_offset: int = 0,
-        *,
-        cache_position: Tensor | None = None,
-    ) -> Tensor:
-        """Token-embed + scale-by-√d + sin/cos PE + dropout.
+    def _scaled(self, ids: Tensor, table: nn.Embedding) -> Tensor:
+        """Token rows times √d, which a stack then numbers (:meth:`_positioned`)."""
+        return table(ids) * math.sqrt(self._d_model)
 
-        ``pos_offset`` shifts the positional-encoding slice so cached decode
-        steps embed the new tokens at their true absolute positions; when
-        ``cache_position`` is supplied (e.g. under a :class:`StaticCache`),
-        positions are gathered dynamically via ``index_select``.
+    def _positioned(
+        self, embeddings: Tensor, past: int, cache_position: Tensor | None = None
+    ) -> Tensor:
+        """``embeddings`` with sin/cos positions and dropout.
+
+        The rows are numbered from ``past``, so cached decode steps sit at their true
+        absolute positions; with ``cache_position`` (under a :class:`StaticCache`)
+        the positions are gathered dynamically via ``index_select``.
         """
-        T = int(ids.shape[1])
-        emb = table(ids) * math.sqrt(self._d_model)
+        T = int(embeddings.shape[1])
         full_pe = self.positional_encoding()
         if cache_position is not None:
             pe = full_pe.index_select(0, cache_position.reshape(-1)).reshape(1, T, -1)
         else:
-            if pos_offset + T > self._max_pos:
-                raise ValueError(
-                    f"Sequence length {pos_offset + T} exceeds "
-                    f"max_position_embeddings {self._max_pos}"
-                )
-            pe = full_pe[pos_offset : pos_offset + T].unsqueeze(0)
-        emb = emb + pe  # broadcast over batch
-        return self.dropout(emb)
+            _check_length(past + T, self._max_pos)
+            pe = full_pe[past : past + T].unsqueeze(0)
+        return self.dropout(embeddings + pe)  # broadcast over batch
 
     def get_encoder(self) -> nn.Module:
-        """The encoder stack: ``forward(src, src_key_padding_mask=...)`` to the encoder output."""
+        """The encoder stack, as ``nn.TransformerEncoder``; see :class:`_Encoder` for the trunk's call."""
         return self.transformer.encoder
 
     def get_decoder(self) -> nn.Module:
@@ -353,11 +490,15 @@ class TransformerModel(PretrainedModel):
 
     def encode(self, src_ids: Tensor, src_attention_mask: Tensor | None = None) -> Tensor:
         """Run only the encoder; returns memory ``(B, S, d_model)``."""
-        src_emb = self._embed(src_ids, self.src_tok_emb)
-        kpm = _key_padding_to_kpm(src_attention_mask)
-        return self.transformer.encoder(src_emb, src_key_padding_mask=kpm)
+        encoder: nn.Module = self.transformer.encoder
+        memory: Tensor = encoder(
+            self._scaled(src_ids, self.src_tok_emb),
+            attention_mask=src_attention_mask,
+            position=self._positioned,
+        )
+        return memory
 
-    def _decoder(self) -> nn.TransformerDecoder:
+    def _decoder(self) -> nn.Module:
         if isinstance(self.transformer, nn.Transformer):
             return self.transformer.decoder
         raise RuntimeError(
@@ -402,54 +543,16 @@ class TransformerModel(PretrainedModel):
             wrapper projects these through the LM head).
         """
         decoder = self._decoder()
-        T = int(tgt_ids.shape[1])
-        dev = tgt_ids.device.type
-        past_len = (
-            past_key_value.get_seq_length() if (use_cache and past_key_value is not None) else 0
-        )
-        self_cache = (
-            past_key_value.self_attention_cache
-            if (use_cache and past_key_value is not None)
-            else None
-        )
-        tgt_mask: Tensor | None
-        if isinstance(self_cache, StaticCache):
-            if cache_position is None:
-                if past_len + T > self._max_pos:
-                    raise ValueError(
-                        f"Sequence length {past_len + T} exceeds "
-                        f"max_position_embeddings {self._max_pos}"
-                    )
-                cache_position = lucid.arange(past_len, past_len + T, device=dev).long()
-            tgt_emb = self._embed(
-                tgt_ids, self.tgt_tok_emb, pos_offset=past_len, cache_position=cache_position
-            )
-            from lucid._engine_scope import untraced
-            from lucid.compile._entry.decode_step import is_compiled_decode_tracing
-            from lucid.nn.functional.attention import _causal_additive_mask
-
-            max_len = self_cache.max_cache_len
-            t_total = max_len if is_compiled_decode_tracing() else past_len + T
-            with untraced():
-                all_causal = _causal_additive_mask(max_len, t_total, 0, tgt_emb.dtype, dev)
-            tgt_mask = all_causal.index_select(0, cache_position.reshape(-1))
-        else:
-            tgt_emb = self._embed(tgt_ids, self.tgt_tok_emb, pos_offset=past_len)
-            # A single new token attends over the whole cached history (no causal
-            # mask needed); the first/full pass uses the (T, T) causal mask.
-            tgt_mask = None if past_len > 0 else _causal_mask(T, device=dev)
-        tgt_kpm = _key_padding_to_kpm(tgt_attention_mask)
-        mem_kpm = _key_padding_to_kpm(memory_attention_mask)
-        return decoder(
-            tgt_emb,
-            memory,
-            tgt_mask=tgt_mask,
-            tgt_key_padding_mask=tgt_kpm,
-            memory_key_padding_mask=mem_kpm,
-            past_key_value=past_key_value,
-            use_cache=use_cache,
+        hidden: Tensor = decoder(
+            self._scaled(tgt_ids, self.tgt_tok_emb),
+            memory=memory,
+            attention_mask=tgt_attention_mask,
+            memory_mask=memory_attention_mask,
+            cache=past_key_value if use_cache else None,
             cache_position=cache_position,
+            position=self._positioned,
         )
+        return hidden
 
     @override
     def forward(

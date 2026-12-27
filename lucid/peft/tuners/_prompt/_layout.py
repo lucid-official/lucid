@@ -138,7 +138,8 @@ class _Seq2SeqLayout(_Layout, task_types=(TaskType.SEQ_2_SEQ_LM,)):
         if not (hasattr(owner, "get_encoder") and hasattr(owner, "get_decoder")):
             raise NotImplementedError(
                 f"{type(model).__name__} does not hand out its encoder and decoder stacks "
-                "(get_encoder / get_decoder), which an encoder-decoder prompt is put on"
+                "(get_encoder / get_decoder), which take the inputs_embeds a prompt goes in "
+                "front of and the cache a prefix goes in; an encoder-decoder prompt needs them"
             )
         encoder, decoder = owner.get_encoder(), owner.get_decoder()
         # The stack whose input rows the method reads: the prompt's encoder, the prefix's decoder.

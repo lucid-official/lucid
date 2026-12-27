@@ -6,6 +6,7 @@ import lucid
 import lucid.nn as nn
 import lucid.peft as peft
 from lucid.models import create_model
+from lucid.utils.cache import DynamicCache, EncoderDecoderCache
 
 _TINY: dict[str, object] = dict(
     vocab_size=32,
@@ -45,12 +46,29 @@ def test_an_encoder_only_model_has_no_decoder() -> None:
         peft.get_peft_model(model, config)
 
 
+class _Plain(nn.Module):
+    """An encoder-decoder with no stacks of its own to hand out."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.embedding = nn.Embedding(32, 8)
+        self.transformer = nn.Transformer(8, 2, 1, 1, 16, batch_first=True)
+
+    def forward(self, input_ids: lucid.Tensor, decoder_input_ids: lucid.Tensor) -> lucid.Tensor:
+        return self.transformer(self.embedding(input_ids), self.embedding(decoder_input_ids))
+
+
 @pytest.mark.parametrize("config_class", [peft.PromptTuningConfig, peft.PrefixTuningConfig])
-def test_prompt_learning_is_refused_up_front(config_class: type[peft.PeftConfig]) -> None:
-    model = create_model("transformer_base_seq2seq", **_TINY)
-    config = config_class(task_type="SEQ_2_SEQ_LM", num_virtual_tokens=2)  # type: ignore[call-arg]
-    with pytest.raises(NotImplementedError, match="does not take embeddings"):
-        peft.get_peft_model(model, config)
+def test_a_plain_encoder_decoder_is_refused(config_class: type[peft.PeftConfig]) -> None:
+    config = config_class(  # type: ignore[call-arg]
+        task_type="SEQ_2_SEQ_LM",
+        num_virtual_tokens=2,
+        token_dim=8,
+        num_layers=1,
+        num_attention_heads=2,
+    )
+    with pytest.raises(NotImplementedError, match="inputs_embeds.*cache"):
+        peft.get_peft_model(_Plain(), config)
 
 
 @pytest.mark.parametrize("config_class", [peft.PromptTuningConfig, peft.PrefixTuningConfig])
@@ -109,3 +127,17 @@ def test_prompt_learning_with_a_saved_stack(
         without = model(input_ids=ids, decoder_input_ids=ids).logits
     assert with_prompt.shape == (1, 3, 32) and not lucid.allclose(with_prompt, without)
     assert model.generate(input_ids=ids, max_new_tokens=2).shape[0] == 1
+
+
+def test_several_tokens_after_a_cached_prefix_stay_causal() -> None:
+    lucid.manual_seed(0)
+    model = create_model("transformer_base_seq2seq", **_TINY).eval()
+    trunk = model.transformer
+    source = lucid.tensor([[2, 3, 4]]).long()
+    target = lucid.tensor([[5, 6, 7, 8]]).long()
+    memory = trunk.encode(source)
+    whole = trunk.decode(target, memory)
+    cache = EncoderDecoderCache(DynamicCache(), DynamicCache())
+    head = trunk.decode(target[:, :2], memory, past_key_value=cache, use_cache=True)
+    tail = trunk.decode(target[:, 2:], memory, past_key_value=cache, use_cache=True)
+    assert lucid.allclose(lucid.cat([head, tail], dim=1), whole, atol=1e-5)
