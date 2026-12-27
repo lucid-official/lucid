@@ -144,8 +144,8 @@ LUCID_API TensorImplPtr prepare_leaf_grad_for_graph(const TensorImplPtr& leaf,
 // if it is still pending: it then depends on at most one unevaluated addition.
 // A value that requires grad stays lazy.
 //
-// ``total += added`` outside a backward.  An ``added`` that is not pending
-// keeps no graph alive, so nothing is submitted for a constant.
+// ``total += added`` outside a backward.  An ``added`` that keeps no graph
+// alive (a constant, a value already read) gets nothing submitted.
 LUCID_API void schedule_total(const TensorImpl& total, const TensorImpl& added);
 // Before a gradient is added onto the one ``tensor`` holds.  Inside a
 // :class:`HeldGradientBatch` the value is only collected.

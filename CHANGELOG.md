@@ -95,6 +95,7 @@ What to change in your code: `docs/migration-next.md`.
 - schedule the held gradient before adding (LCD-1323)
 - schedule a pending scalar total before adding (LCD-1323)
 - schedule a pass's held gradients together (LCD-1323)
+- submit nothing for a constant added to a scalar (LCD-1323)
 
 ---
 

@@ -57,6 +57,24 @@ const ::mlx::core::array* pending_total(const TensorImpl& total) {
     return total.requires_grad() || total.grad_fn() ? nullptr : pending(total.raw_storage());
 }
 
+// Whether ``value`` is one number made of single numbers: a constant, which
+// pins nothing while pending.  A scalar computed from a larger tensor does.
+bool keeps_nothing(::mlx::core::array value, int depth) {
+    if (value.size() != 1)
+        return false;
+    if (value.is_available())
+        return true;
+    if (depth == 0)
+        return false;
+    for (const auto& input : value.inputs())
+        if (!keeps_nothing(input, depth - 1))
+            return false;
+    return true;
+}
+
+// Deep enough for a number filled, cast and combined into a complex one.
+constexpr int kConstantDepth = 4;
+
 }  // namespace
 
 HeldGradientBatch::HeldGradientBatch() noexcept : first_(collected.size()) {
@@ -78,7 +96,8 @@ HeldGradientBatch::~HeldGradientBatch() {
 }
 
 void schedule_total(const TensorImpl& total, const TensorImpl& added) {
-    if (pending(added.raw_storage()) == nullptr)
+    const auto* incoming = pending(added.raw_storage());
+    if (incoming == nullptr || keeps_nothing(*incoming, kConstantDepth))
         return;
     if (const auto* held = pending_total(total))
         ::mlx::core::async_eval({*held});
