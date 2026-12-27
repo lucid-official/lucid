@@ -98,6 +98,7 @@ What to change in your code: `docs/migration-next.md`.
 - Metal `complex64` `sqrt` and `rsqrt` are finite at the smallest normal parts, and `log`, `log2`, `log10` and `pow` keep their digits beside a subnormal part (LCD-1325).
 
 - `nn.RNN` with `relu` passes the gradient on through a NaN, as the time loop does (LCD-1329).
+- keep rank-2 products from aborting MPSGraph (LCD-1319)
 
 ---
 

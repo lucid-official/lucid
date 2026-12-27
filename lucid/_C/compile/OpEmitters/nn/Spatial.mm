@@ -31,6 +31,7 @@
 #include "../_DataMovement.h"
 #include "../_IndexBounds.h"
 #include "../_Resample.h"
+#include "../_Product.h"
 
 namespace lucid::compile {
 
@@ -75,9 +76,7 @@ public:
         MPSGraphTensor* coords_T =
             [g transposeTensor:coords_t dimension:0 withDimension:1 name:nil];
         MPSGraphTensor* grid_flat =
-            [g matrixMultiplicationWithPrimaryTensor:theta
-                                       secondaryTensor:coords_T
-                                                  name:@"affine_grid_mat"];
+            matrix_product(g, theta, coords_T, @"affine_grid_mat");
         NSNumber* N_n = theta.shape[0];
         NSArray<NSNumber*>* g4 = @[N_n, @2,
                                     [NSNumber numberWithLongLong:H],

@@ -29,6 +29,7 @@
 #include <vector>
 
 #include "../../OpEmitters/_AttrHelpers.h"
+#include "../../OpEmitters/_Product.h"
 #include "../../OpEmitters/linalg/Decompositions.h"
 #include "../VjpEmitter.h"
 #include "../_VjpHelpers.h"
@@ -38,7 +39,7 @@ namespace lucid::compile {
 namespace {
 
 MPSGraphTensor* mm(MPSGraph* g, MPSGraphTensor* a, MPSGraphTensor* b) {
-    return [g matrixMultiplicationWithPrimaryTensor:a secondaryTensor:b name:nil];
+    return matrix_product(g, a, b, nil);
 }
 
 MPSGraphTensor* tr(MPSGraph* g, MPSGraphTensor* t) {

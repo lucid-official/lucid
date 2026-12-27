@@ -37,6 +37,7 @@
 
 #include "../../MpsDtype.h"
 #include "../_AttrHelpers.h"
+#include "../_Product.h"
 
 namespace lucid::compile {
 
@@ -82,9 +83,7 @@ public:
                                        dimension:(NSInteger)(nd_k - 1)
                                    withDimension:(NSInteger)(nd_k - 2)
                                             name:nil];
-        MPSGraphTensor* scores = [g matrixMultiplicationWithPrimaryTensor:q
-                                                          secondaryTensor:k_t
-                                                                     name:@"sdpa_qk"];
+        MPSGraphTensor* scores = matrix_product(g, q, k_t, @"sdpa_qk");
         double scale_val = scale;
         if (scale_val == 0.0) {
             NSUInteger nd_q = q.shape.count;
@@ -185,9 +184,7 @@ public:
                                             dimension:(NSInteger)(nd_v2 - 1)
                                         withDimension:(NSInteger)(nd_v2 - 2)
                                                  name:nil];
-            MPSGraphTensor* av = [g matrixMultiplicationWithPrimaryTensor:v_tr
-                                                          secondaryTensor:attn_tr
-                                                                     name:@"sdpa_av"];
+            MPSGraphTensor* av = matrix_product(g, v_tr, attn_tr, @"sdpa_av");
             const NSUInteger nd_av = av.shape.count;
             MPSGraphTensor* out = [g transposeTensor:av
                                            dimension:(NSInteger)(nd_av - 1)
@@ -195,9 +192,7 @@ public:
                                                 name:@"sdpa_out"];
             return bind_narrowed(ctx, g, node, out, out_dt);
         }
-        MPSGraphTensor* out = [g matrixMultiplicationWithPrimaryTensor:attn
-                                                       secondaryTensor:v
-                                                                  name:@"sdpa_av"];
+        MPSGraphTensor* out = matrix_product(g, attn, v, @"sdpa_av");
         return bind_narrowed(ctx, g, node, out, out_dt);
     }
 

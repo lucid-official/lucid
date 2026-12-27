@@ -27,6 +27,7 @@
 #include <variant>
 #include <vector>
 
+#include "../../OpEmitters/_Product.h"
 #include "../VjpEmitter.h"
 #include "../_VjpHelpers.h"
 
@@ -98,13 +99,10 @@ public:
         MPSGraphTensor* scale_c = [g constantWithScalar:scale dataType:cdt];
 
         // Rebuild the forward's probabilities, mask for mask.
-        MPSGraphTensor* scores = [g
-            multiplicationWithPrimaryTensor:[g matrixMultiplicationWithPrimaryTensor:q
-                                                                     secondaryTensor:swap_last2(g,
-                                                                                                k)
-                                                                                name:nil]
-                            secondaryTensor:scale_c
-                                       name:nil];
+        MPSGraphTensor* scores =
+            [g multiplicationWithPrimaryTensor:matrix_product(g, q, swap_last2(g, k), nil)
+                               secondaryTensor:scale_c
+                                          name:nil];
         if (has_mask) {
             MPSGraphTensor* m = as_tensor(bctx.forward(node.inputs[3]));
             if (m == nil || (m.dataType & MPSDataTypeFloatBit) == 0)
@@ -137,12 +135,8 @@ public:
         const NSInteger last = (NSInteger)scores.shape.count - 1;
         MPSGraphTensor* p = [g softMaxWithTensor:scores axis:last name:nil];
 
-        MPSGraphTensor* dv = [g matrixMultiplicationWithPrimaryTensor:swap_last2(g, p)
-                                                      secondaryTensor:go
-                                                                 name:nil];
-        MPSGraphTensor* dp = [g matrixMultiplicationWithPrimaryTensor:go
-                                                      secondaryTensor:swap_last2(g, v)
-                                                                 name:nil];
+        MPSGraphTensor* dv = matrix_product(g, swap_last2(g, p), go, nil);
+        MPSGraphTensor* dp = matrix_product(g, go, swap_last2(g, v), nil);
         MPSGraphTensor* row = [g reductionSumWithTensor:[g multiplicationWithPrimaryTensor:dp
                                                                            secondaryTensor:p
                                                                                       name:nil]
@@ -160,12 +154,8 @@ public:
             !accumulate(bctx, node.inputs[3], ds, as_tensor(bctx.forward(node.inputs[3])), dt))
             return false;
         ds = [g multiplicationWithPrimaryTensor:ds secondaryTensor:scale_c name:nil];
-        MPSGraphTensor* dq = [g matrixMultiplicationWithPrimaryTensor:ds
-                                                      secondaryTensor:k
-                                                                 name:nil];
-        MPSGraphTensor* dk = [g matrixMultiplicationWithPrimaryTensor:swap_last2(g, ds)
-                                                      secondaryTensor:q
-                                                                 name:nil];
+        MPSGraphTensor* dq = matrix_product(g, ds, k, nil);
+        MPSGraphTensor* dk = matrix_product(g, swap_last2(g, ds), q, nil);
 
         NSArray<MPSGraphTensor*>* grads = @[ dq, dk, dv ];
         NSArray<MPSGraphTensor*>* fwd = @[ q, k, v ];

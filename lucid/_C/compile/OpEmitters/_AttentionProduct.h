@@ -22,6 +22,7 @@
 
 #include "../TraceIR.h"
 #include "OpEmitter.h"
+#include "_Product.h"
 
 namespace lucid::compile {
 
@@ -49,22 +50,13 @@ inline bool guards_contraction(const BuilderContext& ctx,
 // ``a @ b`` for operands of at least two axes, written ``(bᵀ @ aᵀ)ᵀ``: the product's direct
 // operands are then transposes, which MPSGraph does not match.  The same values, at the
 // cost of the transposes.
-//
-// Each operand passes through an identity node.  Without it MPSGraph's canonicalization
-// failed an assertion and ended the process where one operand had been reshaped from a
-// leading unit dimension and the result was reshaped back to one (macOS 27.3).
 inline MPSGraphTensor*
 transposed_product(MPSGraph* g, MPSGraphTensor* a, MPSGraphTensor* b, NSString* name) {
     const auto swapped = [&](MPSGraphTensor* t, NSString* label) {
         const auto rank = static_cast<NSInteger>(t.shape.count);
         return [g transposeTensor:t dimension:rank - 1 withDimension:rank - 2 name:label];
     };
-    const auto operand = [&](MPSGraphTensor* t) {
-        return [g identityWithTensor:swapped(t, nil) name:nil];
-    };
-    MPSGraphTensor* product = [g matrixMultiplicationWithPrimaryTensor:operand(b)
-                                                       secondaryTensor:operand(a)
-                                                                  name:@"matmul_attn"];
+    MPSGraphTensor* product = matrix_product(g, swapped(b, nil), swapped(a, nil), @"matmul_attn");
     return swapped(product, name);
 }
 

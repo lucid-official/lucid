@@ -25,6 +25,7 @@
 #include "../_AttrHelpers.h"
 #include "../_SortOrder.h"
 #include "Decompositions.h"
+#include "../_Product.h"
 
 namespace lucid::compile {
 
@@ -288,13 +289,9 @@ MPSGraphTensor* apply_reflector_left(MPSGraph* g,
                                      std::int64_t m) {
     const NSInteger r_dim = (NSInteger)mat.shape.count - 2;
     MPSGraphTensor* bot = [g sliceTensor:mat dimension:r_dim start:k length:m - k name:nil];
-    MPSGraphTensor* vt_bot = [g matrixMultiplicationWithPrimaryTensor:swap_last_two(g, v)
-                                                      secondaryTensor:bot
-                                                                 name:nil];
+    MPSGraphTensor* vt_bot = matrix_product(g, swap_last_two(g, v), bot, nil);
     MPSGraphTensor* tau_v = [g multiplicationWithPrimaryTensor:tau secondaryTensor:v name:nil];
-    MPSGraphTensor* upd = [g matrixMultiplicationWithPrimaryTensor:tau_v
-                                                   secondaryTensor:vt_bot
-                                                              name:nil];
+    MPSGraphTensor* upd = matrix_product(g, tau_v, vt_bot, nil);
     MPSGraphTensor* bot_new = [g subtractionWithPrimaryTensor:bot secondaryTensor:upd name:nil];
     if (k == 0)
         return bot_new;
@@ -551,9 +548,7 @@ emit_eigh_factors(MPSGraph* g, MPSGraphTensor* a, std::int64_t n, bool upper) {
     MPSGraphTensor* readable = [g divisionWithPrimaryTensor:symmetric
                                             secondaryTensor:read_scale
                                                        name:nil];
-    MPSGraphTensor* a_v = [g matrixMultiplicationWithPrimaryTensor:readable
-                                                   secondaryTensor:v_mat
-                                                              name:nil];
+    MPSGraphTensor* a_v = matrix_product(g, readable, v_mat, nil);
     MPSGraphTensor* numer = [g reductionSumWithTensor:[g multiplicationWithPrimaryTensor:v_mat
                                                                          secondaryTensor:a_v
                                                                                     name:nil]
@@ -812,9 +807,7 @@ back_substitute_upper(MPSGraph* g, MPSGraphTensor* u, MPSGraphTensor* y, std::in
             MPSGraphTensor* tail =
                 [g sliceTensor:row dimension:c_dim start:i + 1 length:n - i - 1 name:nil];
             rhs = [g subtractionWithPrimaryTensor:rhs
-                                  secondaryTensor:[g matrixMultiplicationWithPrimaryTensor:tail
-                                                                           secondaryTensor:solved
-                                                                                      name:nil]
+                                  secondaryTensor:matrix_product(g, tail, solved, nil)
                                              name:nil];
         }
         MPSGraphTensor* diag = [g sliceTensor:row dimension:c_dim start:i length:1 name:nil];
@@ -880,9 +873,7 @@ MPSGraphTensor* adjugate_of_upper(MPSGraph* g, MPSGraphTensor* u, std::int64_t n
                                                    secondaryTensor:between
                                                               name:nil];
             g_row = [g subtractionWithPrimaryTensor:g_row
-                                    secondaryTensor:[g matrixMultiplicationWithPrimaryTensor:w
-                                                                             secondaryTensor:g_rows
-                                                                                        name:nil]
+                                    secondaryTensor:matrix_product(g, w, g_rows, nil)
                                                name:nil];
         }
         g_rows = g_rows == nil ? g_row : concat_along(g, {g_row, g_rows}, r_dim);
@@ -912,12 +903,8 @@ MPSGraphTensor* column_lengths(MPSGraph* g, MPSGraphTensor* cols) {
 MPSGraphTensor* remove_span(MPSGraph* g, MPSGraphTensor* basis, MPSGraphTensor* x) {
     if (basis == nil)
         return x;
-    MPSGraphTensor* coords = [g matrixMultiplicationWithPrimaryTensor:swap_last_two(g, basis)
-                                                      secondaryTensor:x
-                                                                 name:nil];
-    MPSGraphTensor* inside = [g matrixMultiplicationWithPrimaryTensor:basis
-                                                      secondaryTensor:coords
-                                                                 name:nil];
+    MPSGraphTensor* coords = matrix_product(g, swap_last_two(g, basis), x, nil);
+    MPSGraphTensor* inside = matrix_product(g, basis, coords, nil);
     return [g subtractionWithPrimaryTensor:x secondaryTensor:inside name:nil];
 }
 
@@ -1099,10 +1086,9 @@ MPSGraphTensor* emit_cofactor_mps(MPSGraph* g, MPSGraphTensor* a) {
     EliminatedWithIdentity e = eliminate_with_identity(g, a);
     MPSGraphTensor* sign = [g reshapeTensor:e.lu.sign withShape:make_batch_shape(a, 1, 1) name:nil];
     MPSGraphTensor* adj = [g multiplicationWithPrimaryTensor:sign
-                                             secondaryTensor:[g matrixMultiplicationWithPrimaryTensor:
-                                                                    adjugate_of_upper(g, e.u, n)
-                                                                                     secondaryTensor:e.y
-                                                                                                name:nil]
+                                             secondaryTensor:matrix_product(
+                                                                 g, adjugate_of_upper(g, e.u, n),
+                                                                 e.y, nil)
                                                         name:nil];
     return swap_last_two(g, adj);
 }
@@ -1290,9 +1276,7 @@ public:
         MPSGraphTensor* v_scaled = [g multiplicationWithPrimaryTensor:swap_last_two(g, vh_mat)
                                                       secondaryTensor:inv_s_row
                                                                  name:nil];
-        MPSGraphTensor* pinv = [g matrixMultiplicationWithPrimaryTensor:v_scaled
-                                                        secondaryTensor:swap_last_two(g, u_mat)
-                                                                   name:@"pinv"];
+        MPSGraphTensor* pinv = matrix_product(g, v_scaled, swap_last_two(g, u_mat), @"pinv");
         ctx.bind(node.outputs[0].id, (__bridge void*)from_f32(g, pinv, orig_dt));
         return true;
     }

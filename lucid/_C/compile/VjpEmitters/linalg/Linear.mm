@@ -28,6 +28,7 @@
 #include "../../OpEmitters/_SignedZero.h"
 #include "../VjpEmitter.h"
 #include "../_VjpHelpers.h"
+#include "../../OpEmitters/_Product.h"
 
 namespace lucid::compile {
 
@@ -74,9 +75,7 @@ public:
         // dx = grad @ W   (W is (out, in), no transpose needed since
         //                  grad @ W gives shape (..., in_features).)
         MPSGraphTensor* dx =
-            [g matrixMultiplicationWithPrimaryTensor:grad
-                                      secondaryTensor:W
-                                                 name:@"linear_vjp_dx"];
+            matrix_product(g, grad, W, @"linear_vjp_dx");
         bctx.accumulate_grad(x_id, from_tensor(dx));
 
         // dW: collapse leading axes of grad / x to a single batch dim,
@@ -92,9 +91,7 @@ public:
         MPSGraphTensor* g_flat_T =
             [g transposeTensor:g_flat permutation:@[ @1, @0 ] name:nil];
         MPSGraphTensor* dW =
-            [g matrixMultiplicationWithPrimaryTensor:g_flat_T
-                                      secondaryTensor:x_flat
-                                                 name:@"linear_vjp_dW"];
+            matrix_product(g, g_flat_T, x_flat, @"linear_vjp_dW");
         bctx.accumulate_grad(W_id, from_tensor(dW));
 
         // db = sum(grad over all leading axes) → (out,).
@@ -176,13 +173,9 @@ public:
         a_T = materialize_matmul_splat(g, a_T, is_const_splat(bctx.forward_ctx(), a_id));
 
         MPSGraphTensor* dA =
-            [g matrixMultiplicationWithPrimaryTensor:grad
-                                      secondaryTensor:b_T
-                                                 name:@"matmul_vjp_dA"];
+            matrix_product(g, grad, b_T, @"matmul_vjp_dA");
         MPSGraphTensor* dB =
-            [g matrixMultiplicationWithPrimaryTensor:a_T
-                                      secondaryTensor:grad
-                                                 name:@"matmul_vjp_dB"];
+            matrix_product(g, a_T, grad, @"matmul_vjp_dB");
 
         // For batched matmul where one operand has fewer leading dims,
         // MPSGraph broadcasts forward; the backward grad has the

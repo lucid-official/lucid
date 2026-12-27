@@ -37,6 +37,7 @@
 #include "../_AttrHelpers.h"
 #include "../_GeluTanh.h"
 #include "../_NanPropagation.h"
+#include "../_Product.h"
 
 namespace lucid::compile {
 
@@ -68,9 +69,7 @@ MPSGraphTensor* linear_graph(BuilderContext& ctx, const OpNode& node, bool bias_
     // matmul(x, W^T) — MPSGraph supports batched 2-D and N-D.
     MPSGraphTensor* xW = guards_product(ctx, node) && x_t.shape.count >= 2
                              ? transposed_product(graph, x_t, W_T, @"linear_xWt")
-                             : [graph matrixMultiplicationWithPrimaryTensor:x_t
-                                                            secondaryTensor:W_T
-                                                                       name:@"linear_xWt"];
+                             : matrix_product(graph, x_t, W_T, @"linear_xWt");
 
     // Optional bias add (broadcasts over leading batch dims).
     return (b_t != nil)

@@ -32,6 +32,7 @@
 #include "../_AttentionProduct.h"
 #include "../_ComplexProduct.h"
 #include "Decompositions.h"
+#include "../_Product.h"
 
 namespace lucid::compile {
 
@@ -135,15 +136,11 @@ public:
             if (e & 1) {
                 result = result == nil
                              ? base
-                             : [g matrixMultiplicationWithPrimaryTensor:result
-                                                         secondaryTensor:base
-                                                                    name:nil];
+                             : matrix_product(g, result, base, nil);
             }
             e >>= 1;
             if (e > 0) {
-                base = [g matrixMultiplicationWithPrimaryTensor:base
-                                                  secondaryTensor:base
-                                                             name:nil];
+                base = matrix_product(g, base, base, nil);
             }
         }
         ctx.bind(node.outputs[0].id, (__bridge void*)(result));
@@ -261,7 +258,7 @@ public:
 
 // The product under ``tensordot``, on operands flattened to matrices.
 MPSGraphTensor* tensordot_matmul(MPSGraph* g, MPSGraphTensor* a, MPSGraphTensor* b) {
-    return [g matrixMultiplicationWithPrimaryTensor:a secondaryTensor:b name:@"tensordot"];
+    return matrix_product(g, a, b, @"tensordot");
 }
 
 // ── tensordot — permute contracted axes to the boundary, flatten, matmul.
@@ -530,9 +527,7 @@ public:
         MPSGraphTensor* W_flat_T =
             [g transposeTensor:W_flat dimension:0 withDimension:1 name:nil];
         MPSGraphTensor* y =
-            [g matrixMultiplicationWithPrimaryTensor:outer_flat
-                                       secondaryTensor:W_flat_T
-                                                  name:nil];
+            matrix_product(g, outer_flat, W_flat_T, nil);
         if (node.inputs.size() >= 4) {
             TensorId b_id = node.inputs[3];
             if (b_id >= 0) {

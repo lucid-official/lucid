@@ -72,16 +72,6 @@ FORMS = {
 }
 
 
-# MPSGraph's own fault in the reverse graph (LCD-1319), met with the guard off too: these
-# compiled steps with a computed second operand and M == N end the process.
-def step_aborts(name, B, M, N, computed, lifted):
-    if not computed or M != N:
-        return False
-    if name == "linear-transposed-weight":
-        return B == 1 or lifted
-    return B == 1 and name in ("inner", "tensordot")
-
-
 def close(got, want):
     assert got.shape == want.shape, (got.shape, want.shape)
     assert bool(lucid.allclose(got, want, rtol=1e-4, atol=1e-5))
@@ -123,12 +113,10 @@ class Model(nn.Module):
         return y.unsqueeze(0) if self.lifted else y
 
 
-def backward(name, only_aborting=False):
+def backward(name):
     product, b_shape = FORMS[name]
     cases = itertools.product((1, 2), ((6, 6), (6, 5)), (False, True), (False, True))
     for B, (M, N), computed, lifted in cases:
-        if step_aborts(name, B, M, N, computed, lifted) is not only_aborting:
-            continue
         K = 6
         shape = b_shape(B, M, N, K)
         print("case", B, M, N, computed, lifted, flush=True)
@@ -152,12 +140,7 @@ def backward(name, only_aborting=False):
         close(traced.v.grad, eager.v.grad)
 
 
-MODES = {
-    "forward": forward,
-    "backward": backward,
-    "aborting-step": lambda name: backward(name, only_aborting=True),
-}
-MODES[sys.argv[1]](sys.argv[2])
+{"forward": forward, "backward": backward}[sys.argv[1]](sys.argv[2])
 print("done")
 """
 
@@ -198,8 +181,3 @@ def test_a_guarded_forward_runs_and_matches_eager(form: str) -> None:
 @pytest.mark.parametrize("form", _FORMS)
 def test_a_guarded_step_runs_and_matches_eager(form: str) -> None:
     _run("backward", form)
-
-
-@pytest.mark.xfail(strict=True, reason="LCD-1319: MPSGraph ends the process in this step")
-def test_the_skipped_step_runs() -> None:
-    _run("aborting-step", "inner")

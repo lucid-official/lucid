@@ -22,6 +22,7 @@
 
 #include <cstdint>
 
+#include "_Product.h"
 #include "_SignedZero.h"
 
 namespace lucid::compile {
@@ -38,7 +39,7 @@ inline MPSGraphTensor* complex_matrix_product(MPSGraph* g, MPSGraphTensor* a, MP
     MPSGraphTensor* br = [g realPartOfTensor:b name:nil];
     MPSGraphTensor* bi = [g imaginaryPartOfTensor:b name:nil];
     const auto product = [&](MPSGraphTensor* x, MPSGraphTensor* y) {
-        return [g matrixMultiplicationWithPrimaryTensor:x secondaryTensor:y name:nil];
+        return matrix_product(g, x, y, nil);
     };
     MPSGraphTensor* p1 = product(ar, br);
     MPSGraphTensor* p2 = product(ai, bi);
@@ -70,7 +71,7 @@ inline MPSGraphTensor* complex_matmul_or_nil(MPSGraph* g, MPSGraphTensor* a, MPS
 inline MPSGraphTensor* matmul_of(MPSGraph* g, MPSGraphTensor* a, MPSGraphTensor* b) {
     if (either_complex(a, b))
         return complex_matmul_or_nil(g, a, b);
-    return [g matrixMultiplicationWithPrimaryTensor:a secondaryTensor:b name:@"matmul"];
+    return matrix_product(g, a, b, @"matmul");
 }
 
 // The matrix product under ``inner``, ``a @ bT`` with the leading axes flattened: ``matmul_of``,
@@ -79,7 +80,7 @@ inline MPSGraphTensor* matmul_of(MPSGraph* g, MPSGraphTensor* a, MPSGraphTensor*
 inline MPSGraphTensor* inner_matmul_of(MPSGraph* g, MPSGraphTensor* a, MPSGraphTensor* b) {
     const bool vector_shaped = a.shape[0].longLongValue == 1 || b.shape[1].longLongValue == 1;
     if (vector_shaped && either_complex(a, b) && a.dataType == b.dataType)
-        return [g matrixMultiplicationWithPrimaryTensor:a secondaryTensor:b name:nil];
+        return matrix_product(g, a, b, nil);
     return matmul_of(g, a, b);
 }
 
