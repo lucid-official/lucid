@@ -3,7 +3,7 @@
   "name": "fast_rcnn",
   "path": "lucid.models.vision.fast_rcnn",
   "kind": "module",
-  "source": "https://github.com/lucid-official/lucid/blob/77d612e/lucid/models/vision/fast_rcnn/__init__.py#L1",
+  "source": "https://github.com/lucid-official/lucid/blob/c238a18/lucid/models/vision/fast_rcnn/__init__.py#L1",
   "members": [
     {
       "name": "FastRCNNConfig",
@@ -15,7 +15,7 @@
       ],
       "labels": [],
       "signature": "FastRCNNConfig(num_classes: int = 80, in_channels: int = 3, roi_size: int = 7, spatial_scale: float = 1.0 / 16.0, dropout: float = 0.5, bbox_reg_weights: tuple[float, float, float, float] = (10.0, 10.0, 5.0, 5.0), score_thresh: float = 0.05, nms_thresh: float = 0.3, max_detections: int = 300, batch_size_per_image: int = 64, positive_fraction: float = 0.25, fg_iou_thresh: float = 0.5, bg_iou_thresh_lo: float = 0.1)",
-      "source": "https://github.com/lucid-official/lucid/blob/77d612e/lucid/models/vision/fast_rcnn/_config.py#L11",
+      "source": "https://github.com/lucid-official/lucid/blob/c238a18/lucid/models/vision/fast_rcnn/_config.py#L11",
       "subcategory": "config",
       "methods": [],
       "summary": "Configuration for Fast R-CNN.",
@@ -41,7 +41,7 @@
       ],
       "labels": [],
       "signature": "FastRCNNForObjectDetection(config: FastRCNNConfig)",
-      "source": "https://github.com/lucid-official/lucid/blob/77d612e/lucid/models/vision/fast_rcnn/_model.py#L172",
+      "source": "https://github.com/lucid-official/lucid/blob/c238a18/lucid/models/vision/fast_rcnn/_model.py#L172",
       "subcategory": "model",
       "methods": [
         {
@@ -50,7 +50,7 @@
           "kind": "function",
           "labels": [],
           "signature": "__init__(config: FastRCNNConfig)",
-          "source": "https://github.com/lucid-official/lucid/blob/77d612e/lucid/models/vision/fast_rcnn/_model.py#L260",
+          "source": "https://github.com/lucid-official/lucid/blob/c238a18/lucid/models/vision/fast_rcnn/_model.py#L261",
           "subcategory": "model",
           "summary": null,
           "extended": null,
@@ -72,7 +72,7 @@
           "kind": "function",
           "labels": [],
           "signature": "forward(x: Tensor, proposals: list[Tensor] | None = None, targets: list[dict[str, Tensor]] | None = None)",
-          "source": "https://github.com/lucid-official/lucid/blob/77d612e/lucid/models/vision/fast_rcnn/_model.py#L475",
+          "source": "https://github.com/lucid-official/lucid/blob/c238a18/lucid/models/vision/fast_rcnn/_model.py#L476",
           "subcategory": "model",
           "summary": "Run Fast R-CNN on a batch of images.",
           "extended": null,
@@ -113,7 +113,7 @@
           "kind": "function",
           "labels": [],
           "signature": "postprocess(output: ObjectDetectionOutput, proposals: list[Tensor] | None = None)",
-          "source": "https://github.com/lucid-official/lucid/blob/77d612e/lucid/models/vision/fast_rcnn/_model.py#L564",
+          "source": "https://github.com/lucid-official/lucid/blob/c238a18/lucid/models/vision/fast_rcnn/_model.py#L565",
           "subcategory": "model",
           "summary": "Apply per-class NMS to raw Fast R-CNN output.",
           "extended": null,
@@ -156,7 +156,7 @@
       "returns": null,
       "raises": [],
       "examples": [
-        "Inference with externally-supplied proposals:\n>>> import lucid\n>>> from lucid.models.vision.fast_rcnn import fast_rcnn\n>>> model = fast_rcnn(num_classes=20)\n>>> x = lucid.randn(1, 3, 600, 800)\n>>> proposals = [lucid.tensor(\n...     [[10.0, 10.0, 200.0, 200.0],\n...      [50.0, 60.0, 300.0, 280.0]])]\n>>> out = model(x, proposals)\n>>> out.logits.shape\n(2, 21)\n>>> out.loss is None\nTrue\nTraining with ground-truth targets to compute the multi-task loss:\n>>> targets = [{\n...     \"boxes\":  lucid.tensor([[20.0, 20.0, 180.0, 180.0]]),\n...     \"labels\": lucid.tensor([3], dtype=lucid.int64),\n... }]\n>>> out = model(x, proposals, targets=targets)\n>>> out.loss.shape\n()"
+        "Inference with externally-supplied proposals:\n>>> import lucid\n>>> from lucid.models.vision.fast_rcnn import fast_rcnn\n>>> model = fast_rcnn(num_classes=20)\n>>> # A smaller input than the published one keeps the example cheap.\n>>> x = lucid.randn(1, 3, 224, 224)\n>>> proposals = [lucid.tensor(\n...     [[10.0, 10.0, 100.0, 100.0],\n...      [20.0, 30.0, 200.0, 180.0]])]\n>>> out = model(x, proposals)\n>>> out.logits.shape\n(2, 21)\n>>> out.loss is None\nTrue\nTraining with ground-truth targets to compute the multi-task loss:\n>>> targets = [{\n...     \"boxes\":  lucid.tensor([[20.0, 20.0, 180.0, 180.0]]),\n...     \"labels\": lucid.tensor([3], dtype=lucid.int64),\n... }]\n>>> out = model(x, proposals, targets=targets)\n>>> out.loss.shape\n()"
       ],
       "notes": [
         "See Girshick, \"Fast R-CNN\", ICCV 2015 ([arXiv:1504.08083](https://arxiv.org/abs/1504.08083)).  Bounding-box\ntargets follow the paper's parameterisation\n\n\n\n$$\nt_x = w_x \\frac{G_x - P_x}{P_w},\\quad\nt_y = w_y \\frac{G_y - P_y}{P_h},\\quad\nt_w = w_w \\log\\!\\frac{G_w}{P_w},\\quad\nt_h = w_h \\log\\!\\frac{G_h}{P_h},\n$$\n\nwith the default normalisation weights $(w_x, w_y, w_w, w_h) = (10, 10, 5, 5)$ matching the Fast R-CNN Caffe reference.  RoI Pool (not\nRoI Align) is used to preserve faithfulness — see `MaskRCNNForObjectDetection`\nfor the RoI Align successor.  Per-class boxes are decoded for all classes\nand per-class NMS is applied by `postprocess`."
@@ -187,7 +187,7 @@
       "kind": "function",
       "labels": [],
       "signature": "fast_rcnn(pretrained: bool = False, overrides: object = {})",
-      "source": "https://github.com/lucid-official/lucid/blob/77d612e/lucid/models/vision/fast_rcnn/_pretrained.py#L22",
+      "source": "https://github.com/lucid-official/lucid/blob/c238a18/lucid/models/vision/fast_rcnn/_pretrained.py#L22",
       "subcategory": "pretrained",
       "summary": "Fast R-CNN with VGG16 backbone (Girshick, ICCV 2015).",
       "extended": "Builds a `FastRCNNForObjectDetection` with the paper-cited\nVGG16 topology: shared backbone applied once to the full image, then\n7x7 RoI Pool over the stride-16 feature map followed by two 4096-dim\nFC layers and sibling K+1 / 4K heads.  Approximately 138M parameters\n(most in the FC layers).  Section 4.4 / Table 4 give **146x faster\ninference** than R-CNN for VGG16 (213x with truncated SVD); *training*\nis 9x faster, from 84 hours to 9.5.  Table 1 puts Fast R-CNN's VOC2007\nmAP at 66.9% against R-CNN BB's 66.0% — higher, not equal.",

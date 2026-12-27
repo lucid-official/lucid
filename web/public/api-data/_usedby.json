@@ -132,6 +132,10 @@
     },
     {
       "kind": "module",
+      "module": "lucid._ops.composite._complex_phase"
+    },
+    {
+      "kind": "module",
       "module": "lucid._ops.composite._count_samplers"
     },
     {
@@ -653,6 +657,10 @@
     {
       "kind": "module",
       "module": "lucid.nn.modules._recurrent_kernel"
+    },
+    {
+      "kind": "module",
+      "module": "lucid.nn.modules._recurrent_layout"
     },
     {
       "kind": "module",
@@ -4453,6 +4461,10 @@
     {
       "kind": "module",
       "module": "lucid.models"
+    },
+    {
+      "kind": "module",
+      "module": "lucid.models._utils._published"
     }
   ],
   "lucid.models._registry.model_entrypoint": [
@@ -25178,6 +25190,10 @@
     }
   ],
   "lucid.weights": [
+    {
+      "kind": "module",
+      "module": "lucid.models._utils._published"
+    },
     {
       "kind": "module",
       "module": "lucid.models.generative.ddpm._pretrained"
