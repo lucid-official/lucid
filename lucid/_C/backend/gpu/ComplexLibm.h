@@ -7,7 +7,7 @@
 // from a NaN pair, so ``std::pow(x, y) = exp(y * log(x))``.  NaN and infinity are read
 // from the float bits, which do not depend on how the library was compiled.
 //
-// ``gpu_libm`` is ``log2`` and the trigonometric, hyperbolic and arc functions: for
+// ``gpu_libm`` is ``log``, ``log2`` and the trigonometric, hyperbolic and arc functions: for
 // complex64 one kernel over the operand in place of MLX's, as a second pass over MLX's
 // result would double their cost.
 #pragma once
@@ -339,15 +339,19 @@ inline complex64_t lucid_catanh_finite(complex64_t z) {
 // ``log z``, the real part by ``log1p(|z|^2 - 1) / 2`` near the unit circle, where the
 // logarithm of the rounded magnitude keeps few digits.
 inline complex64_t lucid_clog_near_one(complex64_t z) {
-    const complex64_t w = lucid_clog(z);
     const float m = metal::max(metal::fabs(z.real), metal::fabs(z.imag));
     const float n = metal::min(metal::fabs(z.real), metal::fabs(z.imag));
     const float s = (m - 1.0f) * (m + 1.0f) + n * n;
-    return metal::fabs(s) < 0.5f ? complex64_t(0.5f * lucid_log1p(s), w.imag) : w;
+    const float re = metal::fabs(s) < 0.5f
+                         ? 0.5f * lucid_log1p(s)
+                         : metal::precise::log(lucid_cdiv_hypot(z.real, z.imag));
+    return complex64_t(re, lucid_catan2(z.imag, z.real));
 }
 
 // ``op`` (ComplexLibmOp) of ``z``.
 inline complex64_t lucid_complex_libm(complex64_t z, int op) {
+    if (op == 10)
+        return lucid_clog_near_one(z);
     if (op == 0)
         return lucid_complex_div(lucid_clog_near_one(z), complex64_t(0.693147182f, 0.0f));
     if (op == 4)
@@ -399,6 +403,7 @@ enum class ComplexLibmOp : int {
     Asin,
     Acos,
     Atan,
+    Log,
 };
 
 namespace gpu_complex_libm_detail {
@@ -425,6 +430,8 @@ inline mx::array mlx_value(ComplexLibmOp op, const mx::array& x) {
         return mx::arccos(x);
     case ComplexLibmOp::Atan:
         return mx::arctan(x);
+    case ComplexLibmOp::Log:
+        return mx::log(x);
     }
     return x;
 }

@@ -10,7 +10,7 @@ Storage GpuBackend::exp(const Storage& a, const Shape& shape, Dtype dt) {
 }
 
 Storage GpuBackend::log(const Storage& a, const Shape& shape, Dtype dt) {
-    return mlx_unary(a, shape, dt, [](auto& x) { return ::mlx::core::log(x); });
+    return mlx_unary(a, shape, dt, [](auto& x) { return gpu_libm(ComplexLibmOp::Log, x); });
 }
 
 Storage GpuBackend::sqrt(const Storage& a, const Shape& shape, Dtype dt) {

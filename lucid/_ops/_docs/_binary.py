@@ -285,6 +285,12 @@ Autograd: :math:`\partial L / \partial A = (\partial L / \partial C) B^{\top}`,
 :math:`\partial L / \partial B = A^{\top} (\partial L / \partial C)`, with batch
 dimensions handled via broadcasting and reduction.
 
+Complex operands that meet an infinity or a NaN have no single value across the
+two devices: Metal forms a complex product from three real products (by another
+formula when the result is a vector), and the CPU's BLAS by kernels that depend
+on the shape.  ``[[1, inf]] @ [[1], [2]]`` is ``nan+nanj`` on the CPU and
+``inf+nanj`` on Metal.  A program compiled for Metal gives Metal's value.
+
 Examples
 --------
 >>> import lucid

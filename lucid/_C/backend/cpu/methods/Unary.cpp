@@ -242,22 +242,11 @@ Storage CpuBackend::atanh(const Storage& a, const Shape& shape, Dtype dt) {
 Storage CpuBackend::log2(const Storage& a, const Shape& shape, Dtype dt) {
     // ``ln z / (ln 2 + 0i)``: the reference divides by a complex ``ln 2``, a quotient, so an
     // infinite logarithm beside a zero lane is NaN there where scaling each lane keeps the zero.
-    if (is_complex(dt)) {
-        const auto& cs = std::get<CpuStorage>(a);
-        const std::size_t n = shape_numel(shape);
-        const std::size_t nb = n * dtype_size(dt);
-        auto ptr = allocate_aligned_bytes(nb, Device::CPU);
-        if (dt == Dtype::C128)
-            cpu::vzlog<true>(reinterpret_cast<const double*>(cs.ptr.get()),
-                             reinterpret_cast<double*>(ptr.get()), n);
-        else
-            cpu::vzlog<true>(reinterpret_cast<const float*>(cs.ptr.get()),
-                             reinterpret_cast<float*>(ptr.get()), n);
-        return detail::map_complex(Storage{CpuStorage{ptr, nb, dt}}, shape, dt, [](const auto& ln) {
+    if (is_complex(dt))
+        return detail::map_complex(log(a, shape, dt), shape, dt, [](const auto& ln) {
             using C = std::remove_cvref_t<decltype(ln)>;
             return cpu::complex_div(ln, C(static_cast<typename C::value_type>(M_LN2), 0));
         });
-    }
     return unary_op(a, shape, dt, cpu::vlog2_f32, cpu::vlog2_f64,
                     [](const std::int32_t* ip, std::int32_t* op, std::size_t n) {
                         for (std::size_t i = 0; i < n; ++i)

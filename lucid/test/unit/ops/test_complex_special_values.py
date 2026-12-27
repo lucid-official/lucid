@@ -1154,13 +1154,42 @@ def test_complex128_tan_at_half_pi() -> None:
     np.testing.assert_allclose(_numpy(lucid.tan(x))[0].real, np.tan(np.pi / 2), rtol=1e-12)
 
 
+@pytest.mark.parametrize(("fn", "unit"), [("log", 1.0), ("log2", float(np.log(2.0)))])
 @pytest.mark.parametrize("device", _DEVICES)
-def test_complex_log2_keeps_its_digits_near_the_unit_circle(device: str) -> None:
+def test_complex_logarithm_keeps_its_digits_near_the_unit_circle(
+    device: str, fn: str, unit: float
+) -> None:
     # One part near +-1: ``|z|^2 - 1`` is exact there.  Away from the axes it cancels and is only
     # as good as the float32 sum (both streams).
     z = np.array([1 + 1e-4j, 1e-3j + 1, -1 + 1e-4j, 1e-4 + 1j, 1.0001 - 0.001j], dtype=np.complex64)
     re, im = z.real.astype(np.float64), z.imag.astype(np.float64)
     big, small = np.maximum(abs(re), abs(im)), np.minimum(abs(re), abs(im))
-    want = 0.5 * np.log1p((big - 1) * (big + 1) + small**2) / np.log(2.0)
-    got = _numpy(lucid.log2(lucid.tensor(z, device=device))).real
+    want = 0.5 * np.log1p((big - 1) * (big + 1) + small**2) / unit
+    got = _numpy(getattr(lucid, fn)(lucid.tensor(z, device=device))).real
     np.testing.assert_allclose(got, want, rtol=1e-5, atol=0)
+
+
+# The documented limit of the complex matrix product (``lucid.matmul``): at an infinity the
+# two devices form the sum differently.  The vector-shaped pair is the docstring's; in the
+# matrix pair Metal's three real products lose the infinite imaginary part.
+@pytest.mark.parametrize(
+    ("a", "b", "metal"),
+    [
+        ([[1, _INF]], [[1], [2]], complex(_INF, _NAN)),
+        ([[_INF, 0], [0, 1]], [[1 + 1j, 0], [0, 1]], complex(_INF, _NAN)),
+    ],
+    ids=["vector-shaped", "matrix"],
+)
+def test_complex_matmul_at_an_infinity_is_the_documented_limit(
+    a: list[list[complex]], b: list[list[complex]], metal: complex
+) -> None:
+    def product(device: str) -> np.ndarray:
+        x = lucid.tensor(a, dtype=lucid.complex64, device=device)
+        return _numpy(x @ lucid.tensor(b, dtype=lucid.complex64, device=device))
+
+    on_cpu, on_metal = product("cpu"), product("metal")
+    assert not np.isfinite(on_cpu[0, 0])
+    np.testing.assert_array_equal(on_metal[0, 0], np.complex64(metal))
+    finite = np.isfinite(on_cpu) & np.isfinite(on_metal)
+    np.testing.assert_array_equal(on_metal[finite], on_cpu[finite])
+    assert "``[[1, inf]] @ [[1], [2]]``" in str(lucid.matmul.__doc__)

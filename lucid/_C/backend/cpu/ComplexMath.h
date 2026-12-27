@@ -47,11 +47,10 @@ inline constexpr std::size_t kComplexLogTile = 1024;
 // no intermediate $x^2 + y^2$ overflows or underflows; a magnitude past the
 // type's maximum is still inf, as in ``std::log``) and the argument is
 // ``std::arg``; the logarithm of the magnitudes, the transcendental part, is
-// one vForce call per tile.  ``NearOne`` takes the real part as
-// ``log1p(|z|^2 - 1) / 2`` near the unit circle, where the logarithm of the rounded
-// magnitude keeps few digits (``log2``; the Metal stream does the same,
-// ``backend/gpu/ComplexLibm.h``).
-template <bool NearOne = false, typename Scalar>
+// one vForce call per tile.  Near the unit circle, where the logarithm of the rounded
+// magnitude keeps few digits, the real part is ``log1p(|z|^2 - 1) / 2`` (the Metal
+// stream does the same, ``backend/gpu/ComplexLibm.h``).
+template <typename Scalar>
 void vzlog(const Scalar* in, Scalar* out, std::size_t n) {
     const auto* src = reinterpret_cast<const std::complex<Scalar>*>(in);
     auto* dst = reinterpret_cast<std::complex<Scalar>*>(out);
@@ -62,23 +61,21 @@ void vzlog(const Scalar* in, Scalar* out, std::size_t n) {
             for (std::size_t i = 0; i < count; ++i)
                 magnitude[i] = std::abs(src[start + i]);
             vlog(magnitude, magnitude, count);
-            if constexpr (NearOne) {
-                Scalar s[kComplexLogTile], near_one[kComplexLogTile];
-                for (std::size_t i = 0; i < count; ++i) {
-                    const Scalar ax = std::abs(src[start + i].real());
-                    const Scalar ay = std::abs(src[start + i].imag());
-                    const Scalar m = std::max(ax, ay);
-                    const Scalar small = std::min(ax, ay);
-                    s[i] = (m - Scalar(1)) * (m + Scalar(1)) + small * small;
-                }
-                if constexpr (std::is_same_v<Scalar, float>)
-                    vlog1p_f32(s, near_one, count);
-                else
-                    vlog1p_f64(s, near_one, count);
-                for (std::size_t i = 0; i < count; ++i)
-                    if (std::abs(s[i]) < Scalar(0.5))
-                        magnitude[i] = Scalar(0.5) * near_one[i];
+            Scalar s[kComplexLogTile], near_one[kComplexLogTile];
+            for (std::size_t i = 0; i < count; ++i) {
+                const Scalar ax = std::abs(src[start + i].real());
+                const Scalar ay = std::abs(src[start + i].imag());
+                const Scalar m = std::max(ax, ay);
+                const Scalar small = std::min(ax, ay);
+                s[i] = (m - Scalar(1)) * (m + Scalar(1)) + small * small;
             }
+            if constexpr (std::is_same_v<Scalar, float>)
+                vlog1p_f32(s, near_one, count);
+            else
+                vlog1p_f64(s, near_one, count);
+            for (std::size_t i = 0; i < count; ++i)
+                if (std::abs(s[i]) < Scalar(0.5))
+                    magnitude[i] = Scalar(0.5) * near_one[i];
             for (std::size_t i = 0; i < count; ++i)
                 dst[start + i] = std::complex<Scalar>(magnitude[i], std::arg(src[start + i]));
         }
