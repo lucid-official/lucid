@@ -6,7 +6,7 @@
 // gradient into the weights, which half precision cannot hold.  The saved
 // gate and cell trajectories therefore stay float32, exactly as on CPU.
 //
-// The input is multiplied by W_ih once for all steps.  Each timestep is then one
+// The input is multiplied by W_ih for many steps at once.  Each timestep is then one
 // matmul (h_prev @ W_hh.T) and one Metal kernel that does the rest:
 //   raw = (X_t @ W_ih.T + b_ih + b_hh) + h_prev @ W_hh.T        (B, 4H)
 //   i, f = sigmoid(raw[:, :H]), sigmoid(raw[:, H:2H])
@@ -66,9 +66,17 @@ inline Storage wrap(const mx::array& a, Dtype dt) {
     return Storage{gpu::wrap_mlx_array(mx::contiguous(a), dt)};
 }
 
+// Bytes of input product a forward holds at once.
+inline constexpr std::size_t kInputChunkBytes = std::size_t{4} << 20;
+
+// Steps [first, first + n) of a (T, B, W) array.
+inline mx::array step_range(const mx::array& a, int first, int n, int B, int W) {
+    return mx::slice(a, mx::Shape{first, 0, 0}, mx::Shape{first + n, B, W});
+}
+
 // Block t of a (T, B, W) array, as (1, B, W).
 inline mx::array step(const mx::array& a, int t, int B, int W) {
-    return mx::slice(a, mx::Shape{t, 0, 0}, mx::Shape{t + 1, B, W});
+    return step_range(a, t, 1, B, W);
 }
 
 inline mx::array transposed(const mx::array& a) {
@@ -218,14 +226,25 @@ inline std::vector<Storage> forward_f32(const Storage& input,
     std::optional<mx::array> Whr_T;
     if (P > 0)
         Whr_T = mx::contiguous(transposed(arr(weights[4])));  // (H, P)
-    // (T, B, 4H).  ``addmm`` adds the bias into the product's own buffer.
-    const auto from_input = mx::contiguous(mx::reshape(
-        mx::addmm(bias, mx::reshape(arr(input), mx::Shape{T * B, I}), transposed(arr(weights[0]))),
-        mx::Shape{T, B, 4 * H}));
+    // The input's part of the pre-activations, (n, B, 4H) for n steps at a time:
+    // all T at once would be four times the size of the input.
+    const std::size_t step_bytes = sizeof(float) * 4 * static_cast<std::size_t>(B) * H;
+    const int chunk = static_cast<int>(
+        std::max<std::size_t>(1, kInputChunkBytes / std::max<std::size_t>(1, step_bytes)));
+    const auto Wih_T = transposed(arr(weights[0]));  // (I, 4H)
+    const auto input_part = [&](int first) {
+        const int n = std::min(chunk, T - first);
+        const auto x = mx::reshape(step_range(arr(input), first, n, B, I), mx::Shape{n * B, I});
+        // ``addmm`` adds the bias into the product's own buffer.
+        return mx::contiguous(mx::reshape(mx::addmm(bias, x, Wih_T), mx::Shape{n, B, 4 * H}));
+    };
 
     std::vector<mx::array> outputs, gates_steps, cells_steps{c};
+    std::optional<mx::array> part;
     for (int t = 0; t < T; ++t) {
-        auto cell = cell_step(c, from_input, mx::matmul(h, Whh_T), t, B, H, keep);
+        if (t % chunk == 0)
+            part = input_part(t);
+        auto cell = cell_step(c, *part, mx::matmul(h, Whh_T), t % chunk, B, H, keep);
         c = cell[1];
         h = Whr_T ? mx::matmul(cell[0], *Whr_T) : cell[0];
         outputs.push_back(h);
