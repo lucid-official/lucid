@@ -30,34 +30,43 @@ _CONFIGS: dict[str, dict[str, object]] = {
 }
 
 
-def _boxes(count: int) -> Tensor:
+_DEVICES = ["cpu"] + (["metal"] if lucid.metal.is_available() else [])
+
+
+def _boxes(count: int, device: str) -> Tensor:
     rows = [[8.0, 8.0, 50.0, 50.0], [2.0, 2.0, 30.0, 30.0]]
-    return lucid.tensor(rows[:count], dtype=lucid.float16).reshape(count, 4)
+    return lucid.tensor(rows[:count], dtype=lucid.float16, device=device).reshape(count, 4)
 
 
-def _target(count: int) -> dict[str, Tensor]:
-    return {"boxes": _boxes(count), "labels": lucid.tensor([1] * count).long()}
+def _target(count: int, device: str) -> dict[str, Tensor]:
+    labels = lucid.tensor([1] * count, device=device).long()
+    return {"boxes": _boxes(count, device), "labels": labels}
 
 
-def _images(side: int) -> Tensor:
+def _images(side: int, device: str) -> Tensor:
     lucid.manual_seed(0)
-    return lucid.randn(2, 3, side, side).to(lucid.float16)
+    return lucid.randn(2, 3, side, side, device=device).to(lucid.float16)
 
 
-def _build(name: str, **config: object) -> Iterator[nn.Module]:
+def _build(name: str, device: str, **config: object) -> Iterator[nn.Module]:
     gc.collect()
     lucid.manual_seed(0)
-    yield create_model(name, **config).to(lucid.float16)
+    yield create_model(name, **config).to(device).to(lucid.float16)
+
+
+@pytest.fixture(scope="module", params=_DEVICES)
+def device(request: pytest.FixtureRequest) -> str:
+    return str(request.param)
 
 
 @pytest.fixture(scope="module", params=sorted(_CONFIGS))
-def two_stage(request: pytest.FixtureRequest) -> Iterator[nn.Module]:
-    yield from _build(request.param, **_CONFIGS[request.param])
+def two_stage(request: pytest.FixtureRequest, device: str) -> Iterator[nn.Module]:
+    yield from _build(request.param, device, **_CONFIGS[request.param])
 
 
 @pytest.fixture(scope="module")
-def rcnn() -> Iterator[nn.Module]:
-    yield from _build("rcnn", num_classes=2)
+def rcnn(device: str) -> Iterator[nn.Module]:
+    yield from _build("rcnn", device, num_classes=2)
 
 
 def _dtypes(output: ObjectDetectionOutput) -> list[lucid.dtype]:
@@ -67,24 +76,28 @@ def _dtypes(output: ObjectDetectionOutput) -> list[lucid.dtype]:
 
 
 @pytest.mark.parametrize("counts", [(2, 0), (0, 0)], ids=["one-empty", "all-empty"])
-def test_two_stage_inference(two_stage: nn.Module, counts: tuple[int, int]) -> None:
+def test_two_stage_inference(
+    two_stage: nn.Module, device: str, counts: tuple[int, int]
+) -> None:
     two_stage.eval()
-    x = _images(64)
+    x = _images(64, device)
     with lucid.no_grad():
-        full = two_stage(x, proposals=[_boxes(2), _boxes(2)])
-        out = two_stage(x, proposals=[_boxes(n) for n in counts])
+        full = two_stage(x, proposals=[_boxes(2, device), _boxes(2, device)])
+        out = two_stage(x, proposals=[_boxes(n, device) for n in counts])
         dropped = two_stage(x)  # the RPN leaves nothing
     assert _dtypes(out) == _dtypes(dropped) == _dtypes(full)
     assert out.logits.shape[0] == sum(counts) and dropped.logits.shape[0] == 0
 
 
 @pytest.mark.parametrize("counts", [(1, 0), (0, 0)], ids=["one-empty", "all-empty"])
-def test_two_stage_training(two_stage: nn.Module, counts: tuple[int, int]) -> None:
+def test_two_stage_training(
+    two_stage: nn.Module, device: str, counts: tuple[int, int]
+) -> None:
     two_stage.train()
-    x = _images(64)
-    full = two_stage(x, targets=[_target(1), _target(1)])
+    x = _images(64, device)
+    full = two_stage(x, targets=[_target(1, device), _target(1, device)])
     two_stage.zero_grad()
-    out = two_stage(x, targets=[_target(n) for n in counts])
+    out = two_stage(x, targets=[_target(n, device) for n in counts])
     assert _dtypes(out) == _dtypes(full)
     assert out.loss.dtype == full.loss.dtype == lucid.float16
     assert out.logits.requires_grad and out.pred_boxes.shape[0] == out.logits.shape[0]
@@ -95,14 +108,16 @@ def test_two_stage_training(two_stage: nn.Module, counts: tuple[int, int]) -> No
 
 @pytest.mark.parametrize("counts", [(2, 0), (0, 0)], ids=["one-empty", "all-empty"])
 @pytest.mark.parametrize("training", [False, True], ids=["inference", "training"])
-def test_rcnn(rcnn: nn.Module, counts: tuple[int, int], training: bool) -> None:
+def test_rcnn(
+    rcnn: nn.Module, device: str, counts: tuple[int, int], training: bool
+) -> None:
     rcnn.train(training)
-    x = _images(64)
-    targets = [_target(1), _target(1)] if training else None
+    x = _images(64, device)
+    targets = [_target(1, device), _target(1, device)] if training else None
     with lucid.set_grad_enabled(training):
-        full = rcnn(x, proposals=[_boxes(2), _boxes(2)], targets=targets)
+        full = rcnn(x, proposals=[_boxes(2, device), _boxes(2, device)], targets=targets)
         rcnn.zero_grad()
-        out = rcnn(x, proposals=[_boxes(n) for n in counts], targets=targets)
+        out = rcnn(x, proposals=[_boxes(n, device) for n in counts], targets=targets)
     assert _dtypes(out) == _dtypes(full)
     assert out.logits.shape[0] == sum(counts)
     assert tuple(out.pred_boxes.shape[1:]) == tuple(full.pred_boxes.shape[1:])
