@@ -118,6 +118,7 @@ assert kept[1].abs().sum().item() == 0.0
 """
 
 
+@pytest.mark.requires_unsanitized_memory
 def test_an_unwritten_model_and_an_adopting_load_take_no_memory(device: str) -> None:
     done = subprocess.run(
         [sys.executable, "-c", _FOOTPRINT, device], capture_output=True, text=True, timeout=300
