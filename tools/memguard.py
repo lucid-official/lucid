@@ -179,6 +179,27 @@ def breach(root: int, limit: int, min_disk: int) -> str | None:
     return None
 
 
+def stop_job(root: int) -> None:
+    """SIGKILL the job's process group; where that is not permitted, its processes one by one.
+
+    macOS has refused the group signal with ``PermissionError`` (LCD-1335), which must not turn
+    the guard's exit code into a traceback and leave the job running.
+    """
+    try:
+        os.killpg(root, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+    except PermissionError as exc:
+        log(f"cannot signal the group of pid={root}: {exc}")
+        for pid in descendants(root, process_table()):
+            try:
+                os.kill(pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            except PermissionError as refused:
+                log(f"cannot kill pid={pid}: {refused}")
+
+
 def cmd_exec(argv: list[str]) -> int:
     """Run a command and stop its process tree when it breaks a limit."""
     parser = argparse.ArgumentParser(prog="memguard.py exec")
@@ -198,8 +219,7 @@ def cmd_exec(argv: list[str]) -> int:
         if why is not None:
             print(f"MEMGUARD-KILL {why}: {' '.join(command)[:200]}", file=sys.stderr, flush=True)
             log(f"KILL-JOB {why} cmd={' '.join(command)[:300]}")
-            with contextlib.suppress(ProcessLookupError):
-                os.killpg(job.pid, signal.SIGKILL)
+            stop_job(job.pid)
             job.wait()
             return 137
         with contextlib.suppress(subprocess.TimeoutExpired):
