@@ -797,73 +797,117 @@ MPSGraphExecutable* compile_graph(MPSGraph* graph,
               compilationDescriptor:make_compile_descriptor(half_precision)];
 }
 
-// The attention weights as an op passes them on: the axis order relative to the softmax
-// output, empty while it is that order.
-using AxisOrder = std::vector<std::int64_t>;
+// Attention weights as an op passes them on.  ``order`` is their axis order relative to the
+// softmax output, empty while it is that order; ``known`` falls once a reshape, pad or roll
+// of them leaves no way to tell.
+struct WeightsMark {
+    bool known = true;
+    std::vector<std::int64_t> order{};
+    bool upright() const { return known && order.empty(); }
+};
+using WeightsMarks = std::unordered_map<TensorId, WeightsMark>;
 
-// The order ``node`` leaves attention weights in, or nullopt when it drops the mark.
-// MPSGraph folds some ops away and still matches ``softmax(...) @ V`` through them, so the
-// mark has to survive exactly those: views and copies (``reshape`` and kin, ``contiguous``,
-// ``detach``), an inference-mode ``dropout``, and permutes that compose to the identity.
-// Any other permute stays in MPSGraph's graph and keeps it from fusing, and so did
-// arithmetic (``w * 1.0``, ``w + 0``), ``flip``, ``broadcast_to`` and a split joined again
-// (timed on an M1 Pro, macOS 27.3; LCD-1295); marking those would only cost speed.
-inline std::optional<AxisOrder> order_after(const OpNode& node, const AxisOrder& order) {
+// ``mark`` after a permute by ``perm``: the composed order, empty when it is the softmax's.
+inline WeightsMark permuted_mark(const WeightsMark& mark, const std::vector<std::int64_t>& perm) {
+    if (!mark.known)
+        return mark;
+    WeightsMark next;
+    bool in_order = true;
+    for (const std::int64_t axis : perm) {
+        const std::int64_t source =
+            mark.order.empty() ? axis : mark.order[static_cast<std::size_t>(axis)];
+        in_order = in_order && source == static_cast<std::int64_t>(next.order.size());
+        next.order.push_back(source);
+    }
+    return in_order ? WeightsMark{} : next;
+}
+
+// The mark ``node``'s result carries over from the weights it reads, or nullopt when it
+// drops it.  MPSGraph folds view-like ops away and then matches ``softmax(...) @ V``
+// through them, so every op that can hand the values on unchanged has to keep the mark:
+// ``contiguous``, ``detach``, an inference-mode ``dropout`` and a one-input
+// ``concatenate`` keep the layout; ``reshape`` and kin and a one-input ``stack`` keep it
+// only where the axis order is still the softmax's, and lose track of it otherwise; a
+// ``pad`` or ``roll`` may move nothing, so it loses track too; ``permute`` composes.
+// The rest drop it: MPSGraph did not fuse through arithmetic (``w * 1.0``, ``w + 0``),
+// ``flip``, ``broadcast_to``, ``tile``, ``tril``, a split or an unbind (timed, and compared
+// bit for bit, on an M1 Pro, macOS 27.3; LCD-1295).
+inline std::optional<WeightsMark> mark_after(const OpNode& node, const WeightsMark& mark) {
     static const std::unordered_set<std::string_view> layout_keeping{"contiguous", "detach",
                                                                      "dropout"};
     static const std::unordered_set<std::string_view> reshaping{"reshape", "view", "flatten",
                                                                 "squeeze", "unsqueeze"};
-    if (layout_keeping.count(node.name) != 0)
-        return order;
-    if (reshaping.count(node.name) != 0)
-        return order.empty() ? std::optional<AxisOrder>{AxisOrder{}} : std::nullopt;
+    const bool one_input = node.inputs.size() == 1;
+    if (layout_keeping.count(node.name) != 0 || (node.name == "concatenate" && one_input))
+        return mark;
+    if (reshaping.count(node.name) != 0 || (node.name == "stack" && one_input))
+        return mark.upright() ? mark : WeightsMark{false};
+    if (node.name == "pad" || node.name == "roll")
+        return WeightsMark{false};
     const auto* perm = node.name == "permute" ? int_vec_attr(node, "permutation") : nullptr;
     if (perm == nullptr)
         return std::nullopt;
-    AxisOrder next;
-    bool in_order = true;
-    for (const std::int64_t axis : *perm) {
-        const std::int64_t source = order.empty() ? axis : order[static_cast<std::size_t>(axis)];
-        in_order = in_order && source == static_cast<std::int64_t>(next.size());
-        next.push_back(source);
-    }
-    return in_order ? AxisOrder{} : next;
+    return permuted_mark(mark, *perm);
 }
 
-// Collect the trace ids that carry attention weights: a ``softmax`` output, or that value
-// passed on by the ops ``order_after`` follows (the graph handed in is the rewritten one, so
-// the views RankCanon puts around a rank-5+ softmax are among them).  A matrix product that
-// reads such an id is an attention value-projection; its emitter writes it transposed
-// (_AttentionProduct.h) so MPSGraph does not pattern-match ``softmax(...) @ V`` onto its fused-attention kernel,
-// which silently miscompiles for some shapes (sequence length in [17,24] with batch>=3 on
-// macOS 26 — see the engine note).  Weights in another axis order are not marked:
-// transposing transposed weights again would form the fused product.  Ops are in
-// topological order, so one forward pass propagates the mark.
+// Whether the matrix product ``node`` has to be kept from fusing.  MPSGraph fuses where the
+// left operand is the weights in the softmax's order, so weights known to be there are
+// guarded, and so are weights of unknown order on the left: the guarded form
+// ``(bᵀ @ aᵀ)ᵀ`` puts ``bᵀ`` on the left, which is safe for any ``a`` as long as ``b`` is
+// not weights too.  Transposed weights on the right must stay plain, or ``bᵀ`` would be the
+// weights.  ``matmul`` also guards upright weights on the right, which costs only speed.
+inline bool reads_weights(const OpNode& node, const WeightsMarks& marks) {
+    const auto mark_of = [&](std::size_t i) -> const WeightsMark* {
+        if (i >= node.inputs.size())
+            return nullptr;
+        const auto found = marks.find(node.inputs[i]);
+        return found == marks.end() ? nullptr : &found->second;
+    };
+    const WeightsMark* a = mark_of(0);
+    const WeightsMark* b = mark_of(1);
+    if (a != nullptr && a->upright())
+        return true;
+    if (node.name == "matmul" && b != nullptr && b->upright())
+        return true;
+    return a != nullptr && !a->known && b == nullptr;
+}
+
+// Collect the outputs of the matrix products that read attention weights: a ``softmax``
+// output, or that value passed on by the ops ``mark_after`` follows (the graph handed in is
+// the rewritten one, so the views RankCanon puts around a rank-5+ softmax are among them).
+// Such a product is an attention value-projection; its emitter writes it transposed
+// (_AttentionProduct.h) so MPSGraph does not pattern-match ``softmax(...) @ V`` onto its
+// fused-attention kernel, which silently miscompiles for some shapes (sequence length in
+// [17,24] with batch>=3 on macOS 26 — see the engine note).  Ops are in topological order,
+// so one forward pass propagates the mark.
 inline std::unordered_set<TensorId> collect_softmax_outputs(const TraceGraph& graph) {
-    std::unordered_map<TensorId, AxisOrder> derived;
+    static const std::unordered_set<std::string_view> products{
+        "matmul", "linear", "_fused_linear_relu", "_fused_linear_gelu", "inner", "tensordot"};
+    WeightsMarks marks;
+    std::unordered_set<TensorId> readers;
     auto scan = [&](const std::vector<OpNode>& nodes) {
         for (const auto& n : nodes) {
             if (n.name == "softmax") {
                 for (const auto& meta : n.outputs)
-                    derived[meta.id] = {};
-                continue;
+                    marks[meta.id] = {};
+            } else if (products.count(n.name) != 0) {
+                if (reads_weights(n, marks))
+                    for (const auto& meta : n.outputs)
+                        readers.insert(meta.id);
+            } else if (!n.inputs.empty()) {
+                const auto source = marks.find(n.inputs.front());
+                if (source == marks.end())
+                    continue;
+                if (const auto mark = mark_after(n, source->second))
+                    for (const auto& meta : n.outputs)
+                        marks[meta.id] = *mark;
             }
-            const auto source = n.inputs.empty() ? derived.end() : derived.find(n.inputs.front());
-            if (source == derived.end())
-                continue;
-            if (const auto order = order_after(n, source->second))
-                for (const auto& meta : n.outputs)
-                    derived[meta.id] = *order;
         }
     };
     scan(graph.ops);
     for (const auto& r : graph.vjp_regions)
         scan(r.bwd_ops);
-    std::unordered_set<TensorId> weights;
-    for (const auto& [id, order] : derived)
-        if (order.empty())
-            weights.insert(id);
-    return weights;
+    return readers;
 }
 
 }  // namespace

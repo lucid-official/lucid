@@ -66,7 +66,7 @@ MPSGraphTensor* linear_graph(BuilderContext& ctx, const OpNode& node, bool bias_
     MPSGraphTensor* W_T = [graph transposeTensor:W_t permutation:@[ @1, @0 ] name:@"linear_W_T"];
 
     // matmul(x, W^T) — MPSGraph supports batched 2-D and N-D.
-    MPSGraphTensor* xW = guards_weights(ctx, node.inputs[0]) && x_t.shape.count >= 2
+    MPSGraphTensor* xW = guards_product(ctx, node) && x_t.shape.count >= 2
                              ? transposed_product(graph, x_t, W_T, @"linear_xWt")
                              : [graph matrixMultiplicationWithPrimaryTensor:x_t
                                                             secondaryTensor:W_T

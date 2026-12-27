@@ -2,8 +2,8 @@
 //
 // The matrix product that reads attention weights.  On an affected GPU MPSGraph matches
 // ``softmax(...) @ V`` onto a fused-attention kernel that gives wrong values, so every
-// emitter whose product reads marked weights (``BuilderContext::is_softmax_output``) asks
-// here and emits the transposed form (LCD-1295).
+// emitter of a product the builder found reading weights asks here and emits the transposed
+// form (LCD-1295).  ``BuilderContext::is_softmax_output`` holds those products' outputs.
 //
 // Fused, and guarded: ``matmul`` (which ``bmm``, ``mv``, ``einsum``, the ``addmm`` family
 // and ``multi_dot`` record), ``linear``, and ``inner`` / ``tensordot`` where flattening
@@ -20,24 +20,25 @@
 #include <cstdint>
 #include <vector>
 
+#include "../TraceIR.h"
 #include "OpEmitter.h"
 
 namespace lucid::compile {
 
-// Whether a product reading operand ``id`` has to keep MPSGraph from fusing it.
-inline bool guards_weights(const BuilderContext& ctx, TensorId id) {
-    return apply_attention_workaround() && ctx.is_softmax_output(id);
+// Whether the product ``node`` has to keep MPSGraph from fusing it.
+inline bool guards_product(const BuilderContext& ctx, const OpNode& node) {
+    return apply_attention_workaround() && ctx.is_softmax_output(node.outputs[0].id);
 }
 
-// The same for a contraction of operand ``id``, of ``shape``, over its ``axes``.  It is the
+// The same for a contraction over ``axes`` of its first operand, of ``shape``.  It is the
 // weights' own product only over the last axis alone, with at most one leading extent above
 // one: flattening two batch axes into the rows kept MPSGraph from fusing.
 inline bool guards_contraction(const BuilderContext& ctx,
-                               TensorId id,
+                               const OpNode& node,
                                NSArray<NSNumber*>* shape,
                                const std::vector<std::int64_t>& axes) {
     const auto rank = static_cast<std::int64_t>(shape.count);
-    if (!guards_weights(ctx, id) || axes.size() != 1 || (axes[0] + rank) % rank != rank - 1)
+    if (!guards_product(ctx, node) || axes.size() != 1 || (axes[0] + rank) % rank != rank - 1)
         return false;
     int rows = 0;
     for (std::int64_t d = 0; d + 1 < rank; ++d)
@@ -61,17 +62,17 @@ transposed_product(MPSGraph* g, MPSGraphTensor* a, MPSGraphTensor* b, NSString* 
 }
 
 // The product of a contraction flattened to ``a @ b``: transposed where
-// ``guards_contraction`` holds for operand ``id``, ``plain``'s otherwise (which may be nil).
+// ``guards_contraction`` holds, ``plain``'s otherwise (which may be nil).
 inline MPSGraphTensor*
 contraction_product(const BuilderContext& ctx,
-                    TensorId id,
+                    const OpNode& node,
                     NSArray<NSNumber*>* shape,
                     const std::vector<std::int64_t>& axes,
                     MPSGraph* g,
                     MPSGraphTensor* a,
                     MPSGraphTensor* b,
                     MPSGraphTensor* (*plain)(MPSGraph*, MPSGraphTensor*, MPSGraphTensor*)) {
-    if (guards_contraction(ctx, id, shape, axes))
+    if (guards_contraction(ctx, node, shape, axes))
         return transposed_product(g, a, b, nil);
     return plain(g, a, b);
 }

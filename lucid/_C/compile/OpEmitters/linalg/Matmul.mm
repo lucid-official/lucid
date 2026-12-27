@@ -50,8 +50,7 @@ public:
             return false;
 
         // Attention value-projection workaround (_AttentionProduct.h).
-        if ((guards_weights(ctx, a_id) || guards_weights(ctx, b_id)) && a_t.shape.count >= 2 &&
-            b_t.shape.count >= 2) {
+        if (guards_product(ctx, node) && a_t.shape.count >= 2 && b_t.shape.count >= 2) {
             ctx.bind(node.outputs[0].id,
                      (__bridge void*)transposed_product(graph, a_t, b_t, @"matmul"));
             return true;

@@ -103,11 +103,10 @@ public:
     }
     void set_consumed_inputs(const std::unordered_set<TensorId>& s) { consumed_inputs_ = s; }
 
-    // Trace ids that are the output of a ``softmax`` op.  A matmul that reads
-    // one is the value-projection of an attention block; the MatmulEmitter
-    // emits it transposed to dodge a buggy MPSGraph fused-attention pass (it
-    // miscompiles ``softmax(...) @ V`` for some shapes — N in [17,24], B>=3 on
-    // macOS 26).  Populated by :class:`MpsBuilder` before the emit loop.
+    // Output ids of the matrix products that read attention weights, which their emitters
+    // write transposed to dodge a buggy MPSGraph fused-attention pass (it miscompiles
+    // ``softmax(...) @ V`` for some shapes — N in [17,24], B>=3 on macOS 26).  Populated by
+    // :class:`MpsBuilder` before the emit loop (``collect_softmax_outputs``).
     bool is_softmax_output(TensorId id) const {
         return softmax_outputs_.find(id) != softmax_outputs_.end();
     }

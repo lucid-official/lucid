@@ -340,7 +340,7 @@ public:
                                   [NSNumber numberWithLongLong:N]]
                           name:nil];
         MPSGraphTensor* c =
-            contraction_product(ctx, a_id, a.shape, ax_a, g, a_p, b_p, tensordot_matmul);
+            contraction_product(ctx, node, a.shape, ax_a, g, a_p, b_p, tensordot_matmul);
         NSMutableArray<NSNumber*>* out_sh = [NSMutableArray array];
         for (NSNumber* n : a_kept) [out_sh addObject:n];
         for (NSNumber* n : b_kept) [out_sh addObject:n];
@@ -393,7 +393,7 @@ public:
         MPSGraphTensor* a2 = [g reshapeTensor:a withShape:@[@(M), @(K)] name:nil];
         MPSGraphTensor* b2 = [g reshapeTensor:b withShape:@[@(N), @(K)] name:nil];
         MPSGraphTensor* bt = [g transposeTensor:b2 dimension:0 withDimension:1 name:nil];
-        MPSGraphTensor* c = contraction_product(ctx, a_id, sa, {-1}, g, a2, bt, inner_matmul_of);
+        MPSGraphTensor* c = contraction_product(ctx, node, sa, {-1}, g, a2, bt, inner_matmul_of);
         if (c == nil) return false;
         NSMutableArray<NSNumber*>* out_sh = [NSMutableArray array];
         for (std::int64_t d : node.outputs[0].shape) [out_sh addObject:@(d)];
