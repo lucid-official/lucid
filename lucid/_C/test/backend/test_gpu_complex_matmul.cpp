@@ -38,3 +38,12 @@ TEST(GpuComplexMatmulForm, BatchedStopsAtTheElementsTheKernelIndexes) {
     EXPECT_EQ(form({wide + 1, 2, 32}, {32, 2}), ComplexMatmulForm::Mlx);
     EXPECT_EQ(form({2, 32}, {wide + 1, 32, 2}), ComplexMatmulForm::Mlx);
 }
+
+TEST(GpuComplexMatmulForm, AnUnknownBatchLeavesOpenOnlyWhatDependsOnIt) {
+    using lucid::backend::complex_matmul_form_of;
+    EXPECT_FALSE(complex_matmul_form_of({-1, 8, 8}, {-1, 8, 8}).has_value());
+    EXPECT_FALSE(complex_matmul_form_of({-1, 32, 32}, {32, 32}).has_value());
+    EXPECT_EQ(complex_matmul_form_of({-1, 33, 33}, {33, 33}), ComplexMatmulForm::Mlx);
+    EXPECT_EQ(complex_matmul_form_of({-1, 1, 8}, {8, 8}), ComplexMatmulForm::Mlx);
+    EXPECT_EQ(complex_matmul_form_of({-1, 768, 768}, {768, 768}), ComplexMatmulForm::FourReal);
+}

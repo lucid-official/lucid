@@ -108,6 +108,7 @@ What to change in your code: `docs/migration-next.md`.
 - read the angle of a subnormal operand on Metal (LCD-1333)
 - bound the work queued by loops that read nothing (LCD-1327)
 - raise a failed run from the pass, not the dtor (LCD-1327)
+- form complex products as eager does (LCD-1310)
 
 ---
 
