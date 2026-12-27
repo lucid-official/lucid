@@ -153,9 +153,9 @@ def _run(mode: str, form: str) -> None:
         timeout=600,
         check=False,
     )
-    assert done.returncode == 0 and done.stdout.endswith("done\n"), (
-        f"exit {done.returncode} after:\n{done.stdout[-200:]}\n{done.stderr[-3000:]}"
-    )
+    assert done.returncode == 0 and done.stdout.endswith(
+        "done\n"
+    ), f"exit {done.returncode} after:\n{done.stdout[-200:]}\n{done.stderr[-3000:]}"
 
 
 _FORMS = [
