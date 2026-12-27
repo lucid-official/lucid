@@ -25,7 +25,10 @@ def _names_by_weight(module: nn.Module) -> list[list[str]]:
 
 
 def _same_value(a: Tensor, b: Tensor) -> bool:
-    return a.shape == b.shape and bool((a == b.to(a.device)).all().item())
+    if a.shape != b.shape:
+        return False
+    b = b.to(a.device)
+    return bool(((a == b) | ((a != a) & (b != b))).all().item())  # NaN twice is one value
 
 
 def settle_tied(module: nn.Module, state_dict: dict[str, Tensor], prefix: str) -> None:

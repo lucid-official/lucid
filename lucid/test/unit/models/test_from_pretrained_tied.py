@@ -334,6 +334,17 @@ def test_the_rule_needs_no_hook_and_leaves_the_callers_state_alone() -> None:
     assert not _same(state[rest[0]], state[first])
 
 
+def test_a_nan_given_twice_is_one_value() -> None:
+    model, state, first, rest = _pair("gpt_lm")
+    table = state[first].clone()
+    table[0, 0] = float("nan")
+    state[first] = table
+    state.update({key: table.clone() for key in rest})
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        model.load_state_dict(state)
+
+
 @pytest.mark.parametrize("target", ["lm_head", "tokens_embed"])
 def test_an_adapter_on_a_tied_weight_keeps_the_rule(target: str) -> None:
     lucid.manual_seed(0)

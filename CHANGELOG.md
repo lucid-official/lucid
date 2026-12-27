@@ -114,6 +114,7 @@ What to change in your code: `docs/migration-next.md`.
 - name the published weights when refusing pretrained (LCD-1337)
 - name the input when a recurrent layer refuses its width (LCD-1337)
 - settle tied keys after every load pre-hook (LCD-1321)
+- a NaN given twice to a tied weight is one value (LCD-1321)
 
 ---
 
