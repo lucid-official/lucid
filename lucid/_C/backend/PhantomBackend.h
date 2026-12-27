@@ -1192,6 +1192,43 @@ public:
                                        Dtype dt) override {
         return phantoms(3 + weights.size(), dt);
     }
+    std::vector<Storage> gru_forward(const Storage&,
+                                     const Storage&,
+                                     const std::vector<Storage>&,
+                                     const RecurrentOpts&,
+                                     bool keep,
+                                     Dtype dt) override {
+        return phantoms(keep ? 3 : 1, dt);
+    }
+    std::vector<Storage> gru_backward(const Storage&,
+                                      const Storage&,
+                                      const Storage&,
+                                      const std::vector<Storage>&,
+                                      const Storage&,
+                                      const Storage&,
+                                      const RecurrentOpts&,
+                                      Dtype dt) override {
+        return phantoms(6, dt);
+    }
+    std::vector<Storage> rnn_forward(const Storage&,
+                                     const Storage&,
+                                     const std::vector<Storage>&,
+                                     const RecurrentOpts&,
+                                     bool,
+                                     bool keep,
+                                     Dtype dt) override {
+        return phantoms(keep ? 2 : 1, dt);
+    }
+    std::vector<Storage> rnn_backward(const Storage&,
+                                      const Storage&,
+                                      const Storage&,
+                                      const std::vector<Storage>&,
+                                      const Storage&,
+                                      const RecurrentOpts&,
+                                      bool,
+                                      Dtype dt) override {
+        return phantoms(6, dt);
+    }
 
 private:
     // An unsized phantom on this backend's device: the tensor that adopts it

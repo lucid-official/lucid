@@ -16,7 +16,7 @@ Between stacked layers every module applies its ``dropout`` through
 
 import math
 import warnings
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from typing import NamedTuple
 
 import lucid as _lucid
@@ -222,6 +222,113 @@ def _packed_segments(batch_sizes: list[int]) -> list[tuple[int, int, int]]:
             segments.append((start, t, batch_sizes[start]))
             start = t
     return segments
+
+
+def _slice(x: Tensor, *index: slice) -> Tensor:
+    """``x[index]`` — or ``x`` itself when every slice spans its whole dim.
+
+    Indexing that selects everything returns a view of its own, a separate
+    tensor over the same storage: one more dispatched op and, on Metal, one
+    more allocation.  The recurrences slice a batch prefix off every state
+    and input on every call so that a packed schedule can shrink it, but on
+    a dense batch the prefix is the whole tensor and the slice only feeds
+    the next op — nothing ever holds it as a tensor of its own.
+    """
+    for sl, n in zip(index, x.shape, strict=False):  # index slices leading axes only
+        if sl.indices(int(n)) != (0, int(n), 1):
+            return x[index]
+    return x
+
+
+def _carry(state: Tensor, updated: Tensor, bs: int) -> Tensor:
+    """Splice a recomputed prefix back onto a carried state.
+
+    ``state`` is ``(1, B, H)`` (or ``(B, H)`` for the cell-based modules)
+    and ``updated`` covers only the first ``bs`` rows.  The untouched tail
+    is exactly what makes the packed recurrence work in both directions:
+
+    * running forwards the active set only shrinks, so the tail already
+      holds each finished sequence's finished state — leave it and ``h``
+      *is* ``h_n`` when the loop ends;
+    * running backwards it only grows, so the tail still holds ``h_0``
+      for sequences that have not started yet, which is what they need.
+    """
+    axis = 1 if state.ndim == 3 else 0
+    if bs >= int(state.shape[axis]):
+        return updated
+    tail = state[:, bs:] if axis == 1 else state[bs:]
+    return _lucid.cat([updated, tail], axis)
+
+
+def _reverse_along_time(x: Tensor) -> Tensor:
+    """Flip a sequence-major tensor along the time (axis-0) dimension.
+
+    Implemented via ``gather`` so the backward path works correctly —
+    the engine's ``Tensor.flip`` backward is currently broken.
+    """
+    # Reverse range [T-1, T-2, …, 0] built on the engine.
+    T: int = int(x.shape[0])
+    rev_1d: Tensor = _lucid.arange(T - 1, -1, -1, dtype=_lucid.int32, device=x.device)
+    target_shape: list[int] = [1] * x.ndim
+    target_shape[0] = T
+    bcast_shape: list[int] = [int(s) for s in x.shape]
+    idx: Tensor = rev_1d.reshape(target_shape).broadcast_to(tuple(bcast_shape)).contiguous()
+    return _lucid.gather(x, 0, idx)
+
+
+def _run_segments(
+    run: Callable[[Tensor, list[Tensor]], tuple[Tensor, list[Tensor]]],
+    layer_input: Tensor,
+    states: list[Tensor],
+    reverse: bool,
+    batch_sizes: list[int],
+) -> tuple[Tensor, list[Tensor]]:
+    """One layer and direction of a whole-sequence kernel, packed or dense.
+
+    The engine takes a whole ``(T, B, *)`` block, so rather than stepping
+    per timestep this splits time into runs where the active batch size
+    is constant and makes one call per run.  A dense input is a single
+    run covering everything, which is byte-for-byte one call — the packed
+    schedule degenerates rather than branching.
+
+    Args:
+        run: ``(chunk, states) -> (output, final states)`` for one block.
+        layer_input: ``(T, B, *)`` input, padded if packed.
+        states: The ``(1, B, *)`` initial states.
+        reverse: Whether this is the backward direction.
+        batch_sizes: Active-set size per timestep, non-increasing.
+
+    Returns:
+        ``(output, states)`` with the output padded back to ``B`` and the
+        states holding each sequence's value at its *own* last step.
+    """
+    B = int(layer_input.shape[1])
+    segments = _packed_segments(batch_sizes)
+    if reverse:
+        # The reverse pass starts at each sequence's own final element,
+        # so walk the runs from the end — which is where the shortest
+        # sequences have already dropped out.
+        segments = list(reversed(segments))
+
+    states = list(states)
+    blocks: list[tuple[int, Tensor]] = []
+    for t0, t1, bs in segments:
+        chunk = _slice(layer_input, slice(t0, t1), slice(0, bs))
+        if reverse:
+            chunk = _reverse_along_time(chunk)
+        out, new = run(chunk, [_slice(s, slice(None), slice(0, bs)) for s in states])
+        if reverse:
+            out = _reverse_along_time(out)
+        states = [_carry(s, n, bs) for s, n in zip(states, new, strict=True)]
+
+        if bs < B:
+            pad = zeros(t1 - t0, B - bs, int(out.shape[2]), device=out.device, dtype=out.dtype)
+            out = _lucid.cat([out, pad], 1)
+        blocks.append((t0, out))
+
+    blocks.sort(key=lambda pair: pair[0])
+    stacked = blocks[0][1] if len(blocks) == 1 else _lucid.cat([blk for _, blk in blocks], 0)
+    return stacked, states
 
 
 def _reorder_batch(state: Tensor, src: PackedSequence, *, to_packed: bool) -> Tensor:

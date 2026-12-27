@@ -30,106 +30,20 @@
 #include <string>
 #include <vector>
 
-#include <mlx/array.h>
-#include <mlx/fast.h>
-#include <mlx/ops.h>
-
-#include "../../core/Dtype.h"
-#include "../../core/Storage.h"
 #include "../IBackend.h"
-#include "BinaryKernelLoad.h"
-#include "HalfAccumulation.h"
-#include "MlxBridge.h"
+#include "Recurrent.h"
 
 namespace lucid::gpu::lstm {
 
 namespace mx = ::mlx::core;
-
-inline Storage cast(const Storage& s, Dtype to) {
-    return Storage{gpu::wrap_mlx_array(
-        backend::narrow_to(*std::get<GpuStorage>(s).arr, gpu::to_mlx_dtype(to)), to)};
-}
-
-inline std::vector<Storage> cast(const std::vector<Storage>& v, Dtype to) {
-    std::vector<Storage> out;
-    out.reserve(v.size());
-    for (const auto& s : v)
-        out.push_back(cast(s, to));
-    return out;
-}
-
-inline const mx::array& arr(const Storage& s) {
-    return *std::get<GpuStorage>(s).arr;
-}
-
-inline Storage wrap(const mx::array& a, Dtype dt) {
-    return Storage{gpu::wrap_mlx_array(mx::contiguous(a), dt)};
-}
-
-// Bytes of input product a forward holds at once.
-inline constexpr std::size_t kInputChunkBytes = std::size_t{4} << 20;
-
-// Steps [first, first + n) of a (T, B, W) array.
-inline mx::array step_range(const mx::array& a, int first, int n, int B, int W) {
-    return mx::slice(a, mx::Shape{first, 0, 0}, mx::Shape{first + n, B, W});
-}
-
-// Block t of a (T, B, W) array, as (1, B, W).
-inline mx::array step(const mx::array& a, int t, int B, int W) {
-    return step_range(a, t, 1, B, W);
-}
-
-inline mx::array transposed(const mx::array& a) {
-    return mx::transpose(a, std::vector<int>{1, 0});
-}
-
-// The sigmoid and tanh of MLX's own Metal ``Sigmoid`` and ``Tanh``, so that a
-// gate rounds the same here as in ``mx::sigmoid`` / ``mx::tanh``.
-inline const char* activation_src() {
-    return R"(
-inline float lucid_sigmoid(float x) {
-    float y = 1.0f / (1.0f + metal::precise::exp(metal::fabs(x)));
-    return x < 0.0f ? y : 1.0f - y;
-}
-inline float lucid_tanh(float x) {
-    return metal::precise::tanh(x);
-}
-)";
-}
-
-// One thread per (row, unit).  ``a`` is the (1, B, H) operand the grid is
-// counted from; ``H`` is its last extent.
-inline mx::fast::CustomKernelFunction make_kernel(const char* name,
-                                                  const std::vector<std::string>& inputs,
-                                                  const std::vector<std::string>& outputs,
-                                                  const std::string& body) {
-    return mx::fast::metal_kernel(name, inputs, outputs,
-                                  std::string(backend::unary_elem_index_src()) + R"(
-        const uint64_t H = uint64_t(uint(a_shape[a_ndim - 1]));
-        const uint64_t k = elem % H;
-        const uint64_t row = 4 * H * (elem / H);
-        const uint64_t at = uint64_t(t) * 4 * H * uint64_t(uint(a_shape[a_ndim - 2]));
-    )" + body,
-                                  activation_src());
-}
-
-inline std::vector<mx::array> launch(const mx::fast::CustomKernelFunction& kernel,
-                                     const std::vector<mx::array>& inputs,
-                                     const std::vector<mx::Shape>& shapes,
-                                     int B,
-                                     int H) {
-    // One thread per (row, unit), whatever the widths of the outputs.
-    const std::size_t n = static_cast<std::size_t>(B) * static_cast<std::size_t>(H);
-    std::vector<mx::Dtype> dtypes(shapes.size(), mx::float32);
-    if (n == 0) {
-        std::vector<mx::array> empty;
-        for (const auto& shape : shapes)
-            empty.push_back(mx::zeros(shape, mx::float32));
-        return empty;
-    }
-    const auto grid = backend::metal_launch_1d(n);
-    return kernel(inputs, shapes, dtypes, grid.grid, grid.threadgroup, {}, std::nullopt, false, {});
-}
+using recurrent::arr;
+using recurrent::cast;
+using recurrent::launch;
+using recurrent::make_kernel;
+using recurrent::step;
+using recurrent::step_range;
+using recurrent::transposed;
+using recurrent::wrap;
 
 // One forward step.  ``a`` = c_{t-1}, ``p`` = the input's part of every step's
 // pre-activation (T, B, 4H), ``r`` = h_{t-1} @ W_hh.T.  Returns
@@ -142,10 +56,12 @@ inline std::vector<mx::array> cell_step(const mx::array& c_prev,
                                         int H,
                                         bool keep) {
     static const std::string body = R"(
-        const float i = lucid_sigmoid(p[at + row + k] + r[row + k]);
-        const float f = lucid_sigmoid(p[at + row + H + k] + r[row + H + k]);
-        const float g = lucid_tanh(p[at + row + 2 * H + k] + r[row + 2 * H + k]);
-        const float o = lucid_sigmoid(p[at + row + 3 * H + k] + r[row + 3 * H + k]);
+        const uint64_t own = row * 4 * H;
+        const uint64_t at = (uint64_t(t) * B + row) * 4 * H;
+        const float i = lucid_sigmoid(p[at + k] + r[own + k]);
+        const float f = lucid_sigmoid(p[at + H + k] + r[own + H + k]);
+        const float g = lucid_tanh(p[at + 2 * H + k] + r[own + 2 * H + k]);
+        const float o = lucid_sigmoid(p[at + 3 * H + k] + r[own + 3 * H + k]);
         const float c = f * a[elem] + i * g;
         c_out[elem] = c;
         h_out[elem] = o * lucid_tanh(c);
@@ -154,10 +70,10 @@ inline std::vector<mx::array> cell_step(const mx::array& c_prev,
         make_kernel("lucid_lstm_step", {"a", "p", "r", "t"}, {"h_out", "c_out"}, body);
     static const auto saving = make_kernel("lucid_lstm_step_saving", {"a", "p", "r", "t"},
                                            {"h_out", "c_out", "gates"}, body + R"(
-        gates[row + k] = i;
-        gates[row + H + k] = f;
-        gates[row + 2 * H + k] = g;
-        gates[row + 3 * H + k] = o;
+        gates[own + k] = i;
+        gates[own + H + k] = f;
+        gates[own + 2 * H + k] = g;
+        gates[own + 3 * H + k] = o;
     )");
     std::vector<mx::Shape> shapes{{1, B, H}, {1, B, H}};
     if (keep)
@@ -178,28 +94,28 @@ inline std::vector<mx::array> gate_step(const mx::array& dc,
                                         int B,
                                         int H) {
     static const std::string body = R"(
-        const uint64_t cell = uint64_t(t) * H * uint64_t(uint(a_shape[a_ndim - 2])) + elem;
-        const float i = gates[at + row + k];
-        const float f = gates[at + row + H + k];
-        const float g = gates[at + row + 2 * H + k];
-        const float o = gates[at + row + 3 * H + k];
-        const float tc = lucid_tanh(cells[cell + H * uint64_t(uint(a_shape[a_ndim - 2]))]);
+        const uint64_t own = row * 4 * H;
+        const uint64_t at = (uint64_t(t) * B + row) * 4 * H;
+        const uint64_t cell = uint64_t(t) * B * H + elem;
+        const float i = gates[at + k];
+        const float f = gates[at + H + k];
+        const float g = gates[at + 2 * H + k];
+        const float o = gates[at + 3 * H + k];
+        const float tc = lucid_tanh(cells[cell + B * H]);
         const float dc_k = hidden * o * (1.0f - tc * tc) + a[elem];
-        d_gates[row + k] = dc_k * g * (i * (1.0f - i));
-        d_gates[row + H + k] = dc_k * cells[cell] * (f * (1.0f - f));
-        d_gates[row + 2 * H + k] = dc_k * i * (1.0f - g * g);
-        d_gates[row + 3 * H + k] = hidden * tc * (o * (1.0f - o));
+        d_gates[own + k] = dc_k * g * (i * (1.0f - i));
+        d_gates[own + H + k] = dc_k * cells[cell] * (f * (1.0f - f));
+        d_gates[own + 2 * H + k] = dc_k * i * (1.0f - g * g);
+        d_gates[own + 3 * H + k] = hidden * tc * (o * (1.0f - o));
         dc_prev[elem] = dc_k * f;
     )";
     static const auto carried =
         make_kernel("lucid_lstm_gate_grad", {"a", "gates", "cells", "dh", "t"},
                     {"d_gates", "dc_prev"}, "const float hidden = dh[elem];\n" + body);
-    static const auto summed = make_kernel(
-        "lucid_lstm_gate_grad_summed", {"a", "gates", "cells", "dh", "go", "t"},
-        {"d_gates", "dc_prev"},
-        "const float hidden = go[uint64_t(t) * H * uint64_t(uint(a_shape[a_ndim - 2])) + elem]"
-        " + dh[elem];\n" +
-            body);
+    static const auto summed =
+        make_kernel("lucid_lstm_gate_grad_summed", {"a", "gates", "cells", "dh", "go", "t"},
+                    {"d_gates", "dc_prev"},
+                    "const float hidden = go[uint64_t(t) * B * H + elem] + dh[elem];\n" + body);
     std::vector<mx::array> inputs{dc, gates, cells, dh};
     if (go)
         inputs.push_back(*go);
@@ -226,25 +142,12 @@ inline std::vector<Storage> forward_f32(const Storage& input,
     std::optional<mx::array> Whr_T;
     if (P > 0)
         Whr_T = mx::contiguous(transposed(arr(weights[4])));  // (H, P)
-    // The input's part of the pre-activations, (n, B, 4H) for n steps at a time:
-    // all T at once would be four times the size of the input.
-    const std::size_t step_bytes = sizeof(float) * 4 * static_cast<std::size_t>(B) * H;
-    const int chunk = static_cast<int>(
-        std::max<std::size_t>(1, kInputChunkBytes / std::max<std::size_t>(1, step_bytes)));
-    const auto Wih_T = transposed(arr(weights[0]));  // (I, 4H)
-    const auto input_part = [&](int first) {
-        const int n = std::min(chunk, T - first);
-        const auto x = mx::reshape(step_range(arr(input), first, n, B, I), mx::Shape{n * B, I});
-        // ``addmm`` adds the bias into the product's own buffer.
-        return mx::contiguous(mx::reshape(mx::addmm(bias, x, Wih_T), mx::Shape{n, B, 4 * H}));
-    };
+    recurrent::InputProduct from_input(arr(input), arr(weights[0]), bias, T, B, I, 4 * H);
 
     std::vector<mx::array> outputs, gates_steps, cells_steps{c};
-    std::optional<mx::array> part;
     for (int t = 0; t < T; ++t) {
-        if (t % chunk == 0)
-            part = input_part(t);
-        auto cell = cell_step(c, *part, mx::matmul(h, Whh_T), t % chunk, B, H, keep);
+        const auto [p, local] = from_input.at(t);
+        auto cell = cell_step(c, p, mx::matmul(h, Whh_T), local, B, H, keep);
         c = cell[1];
         h = Whr_T ? mx::matmul(cell[0], *Whr_T) : cell[0];
         outputs.push_back(h);

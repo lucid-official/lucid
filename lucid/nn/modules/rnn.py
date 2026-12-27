@@ -2,6 +2,7 @@
 Recurrent modules: LSTM, GRU, RNN.
 """
 
+from functools import partial
 from typing import override
 
 from lucid._tensor.tensor import Tensor
@@ -18,9 +19,18 @@ from lucid.nn.modules._recurrent_layout import (
     _cell_batch,
     _cell_unbatch,
     _lstm_cell_step,
-    _packed_segments,
+    _carry,
     _restore_layout,
+    _run_segments,
     _sequence_major,
+    _slice,
+)
+from lucid.nn.modules._recurrent_kernel import (
+    _ElmanKernel,
+    _GRUKernel,
+    _Kernel,
+    _kernel_layer,
+    _kernel_runs,
 )
 from lucid.nn.functional.activations import tanh, relu, sigmoid
 from lucid import stack
@@ -37,42 +47,6 @@ from lucid import stack
 def _cat_last(a: Tensor, b: Tensor) -> Tensor:
     """Concatenate two tensors along the last dimension."""
     return _lucid.cat([a, b], a.ndim - 1)
-
-
-def _slice(x: Tensor, *index: slice) -> Tensor:
-    """``x[index]`` — or ``x`` itself when every slice spans its whole dim.
-
-    Indexing that selects everything returns a view of its own, a separate
-    tensor over the same storage: one more dispatched op and, on Metal, one
-    more allocation.  The recurrences slice a batch prefix off every state
-    and input on every call so that a packed schedule can shrink it, but on
-    a dense batch the prefix is the whole tensor and the slice only feeds
-    the next op — nothing ever holds it as a tensor of its own.
-    """
-    for sl, n in zip(index, x.shape, strict=False):  # index slices leading axes only
-        if sl.indices(int(n)) != (0, int(n), 1):
-            return x[index]
-    return x
-
-
-def _carry(state: Tensor, updated: Tensor, bs: int) -> Tensor:
-    """Splice a recomputed prefix back onto a carried state.
-
-    ``state`` is ``(1, B, H)`` (or ``(B, H)`` for the cell-based modules)
-    and ``updated`` covers only the first ``bs`` rows.  The untouched tail
-    is exactly what makes the packed recurrence work in both directions:
-
-    * running forwards the active set only shrinks, so the tail already
-      holds each finished sequence's finished state — leave it and ``h``
-      *is* ``h_n`` when the loop ends;
-    * running backwards it only grows, so the tail still holds ``h_0``
-      for sequences that have not started yet, which is what they need.
-    """
-    axis = 1 if state.ndim == 3 else 0
-    if bs >= int(state.shape[axis]):
-        return updated
-    tail = state[:, bs:] if axis == 1 else state[bs:]
-    return _lucid.cat([updated, tail], axis)
 
 
 def _pad_rows(x: Tensor, total: int) -> Tensor:
@@ -106,6 +80,16 @@ def _gru_step(x: Tensor, h: Tensor, w: _Weights) -> Tensor:
     return (1.0 - z) * n + z * h
 
 
+def _join_directions(dirs: list[list[Tensor] | Tensor]) -> Tensor:
+    """A layer's ``(T, B, D * H)`` output from each direction's steps or block."""
+    steps = [d for d in dirs if isinstance(d, list)]
+    if len(steps) == len(dirs) == 2:
+        # From the loop: concatenate step by step, then stack once.
+        return stack([_cat_last(a, b) for a, b in zip(*steps, strict=True)], 0)
+    blocks = [stack(d, 0) if isinstance(d, list) else d for d in dirs]
+    return _cat_last(blocks[0], blocks[1]) if len(blocks) == 2 else blocks[0]
+
+
 def _check_nonlinearity(nonlinearity: str) -> str:
     """Refuse an activation the Elman recurrence does not have."""
     if nonlinearity not in ("tanh", "relu"):
@@ -119,7 +103,7 @@ class _FlatRecurrent(RNNBase):
     """GRU and RNN: the stacked recurrence over the flat per-layer parameters.
 
     The parameters are those :class:`RNNBase` registers.  Each subclass
-    sets ``_step``.
+    gives ``_step`` and the kernel that computes the same cell.
     """
 
     def _weights(self, layer: int, reverse: bool) -> _Weights:
@@ -140,6 +124,48 @@ class _FlatRecurrent(RNNBase):
         """One timestep of this layer's cell."""
         raise NotImplementedError
 
+    def _kernel(self) -> _Kernel:
+        """The Metal kernel of this cell."""
+        raise NotImplementedError
+
+    def _run_kernel(
+        self, kernel: _Kernel, w: _Weights, chunk: Tensor, states: list[Tensor]
+    ) -> tuple[Tensor, list[Tensor]]:
+        """One block of steps: the output and the ``(1, B, H)`` last state."""
+        out = _kernel_layer(kernel, chunk, states[0], w)
+        return out, [out[int(out.shape[0]) - 1 :]]
+
+    def _run_direction(
+        self,
+        layer_input: Tensor,
+        h0_layer: Tensor,
+        w: _Weights,
+        reverse: bool,
+        batch_sizes: list[int],
+    ) -> tuple[list[Tensor] | Tensor, Tensor]:
+        """One layer and direction: ``(output, h_n)``.
+
+        Where :func:`_kernel_runs`, a call to the kernel per run of equal
+        batch size, giving the ``(T, B, H)`` output; else a step at a time,
+        giving the steps unstacked.  ``h_n`` is ``(B, H)``.
+        """
+        if _kernel_runs(layer_input, h0_layer, w):
+            run = partial(self._run_kernel, self._kernel(), w)
+            out, (h_n,) = _run_segments(run, layer_input, [h0_layer], reverse, batch_sizes)
+            return out, h_n[0]
+
+        T, B = int(layer_input.shape[0]), int(layer_input.shape[1])
+        h: Tensor = h0_layer[0]
+        outs: list[Tensor] = []
+        for t in range(T - 1, -1, -1) if reverse else range(T):
+            bs = batch_sizes[t]
+            step = self._step(_slice(layer_input[t], slice(0, bs)), _slice(h, slice(0, bs)), w)
+            h = _carry(h, step, bs)
+            outs.append(_pad_rows(step, B))
+        if reverse:
+            outs.reverse()
+        return outs, h
+
     def _run(
         self, kind: str, x: Tensor | PackedSequence, hx: Tensor | None
     ) -> tuple[Tensor | PackedSequence, Tensor]:
@@ -154,31 +180,23 @@ class _FlatRecurrent(RNNBase):
             kind, x, self.batch_first, (("h0", hx, self.hidden_size),), self.num_layers * dirs
         )
         seq, batch_sizes = layout.seq, layout.batch_sizes
-        T: int = seq.shape[0]
-        B: int = seq.shape[1]
         h_n: list[Tensor] = []
         inp = seq
         for layer in range(self.num_layers):
-            dir_outs: list[list[Tensor]] = []
+            dir_outs: list[list[Tensor] | Tensor] = []
             for direction in range(dirs):
-                w = self._weights(layer, direction == 1)
-                h: Tensor = h0[layer * dirs + direction]
-                outs: list[Tensor] = []
-                for t in range(T - 1, -1, -1) if direction == 1 else range(T):
-                    bs = batch_sizes[t]
-                    step = self._step(_slice(inp[t], slice(0, bs)), _slice(h, slice(0, bs)), w)
-                    h = _carry(h, step, bs)
-                    outs.append(_pad_rows(step, B))
-                if direction == 1:
-                    outs.reverse()
+                idx = layer * dirs + direction
+                out_dir, h = self._run_direction(
+                    inp,
+                    _slice(h0, slice(idx, idx + 1)),
+                    self._weights(layer, direction == 1),
+                    direction == 1,
+                    batch_sizes,
+                )
                 h_n.append(h)
-                dir_outs.append(outs)
-            if dirs == 2:
-                layer_out = stack([_cat_last(dir_outs[0][t], dir_outs[1][t]) for t in range(T)], 0)
-            else:
-                layer_out = stack(dir_outs[0], 0)
+                dir_outs.append(out_dir)
             inp = _inter_layer_dropout(
-                layer_out, self.dropout_val, layer, self.num_layers, self.training
+                _join_directions(dir_outs), self.dropout_val, layer, self.num_layers, self.training
             )
         out, (h_n_tensor,) = _restore_layout(layout, inp, [stack(h_n, 0)])
         return out, h_n_tensor
@@ -412,84 +430,12 @@ class LSTM(RNNBase):
             dtype,
         )
 
-    def _reverse_along_time(self, x: Tensor) -> Tensor:
-        """Flip a sequence-major tensor along the time (axis-0) dimension.
-
-        Implemented via ``gather`` so the backward path works correctly —
-        the engine's ``Tensor.flip`` backward is currently broken.
-        """
-        # Reverse range [T-1, T-2, …, 0] built on the engine.
-        T: int = int(x.shape[0])
-        rev_1d: Tensor = _lucid.arange(T - 1, -1, -1, dtype=_lucid.int32, device=x.device)
-        target_shape: list[int] = [1] * x.ndim
-        target_shape[0] = T
-        bcast_shape: list[int] = [int(s) for s in x.shape]
-        idx: Tensor = rev_1d.reshape(target_shape).broadcast_to(tuple(bcast_shape)).contiguous()
-        return _lucid.gather(x, 0, idx)
-
-    def _run_direction(
-        self,
-        layer_input: Tensor,
-        h0_layer: Tensor,
-        c0_layer: Tensor,
-        layer: int,
-        direction: int,
-        batch_sizes: list[int],
-    ) -> tuple[Tensor, Tensor, Tensor]:
-        """Run one layer / direction, honouring a packed active-set schedule.
-
-        The engine takes a whole ``(T, B, *)`` block, so rather than stepping
-        per timestep this splits time into runs where the active batch size
-        is constant and makes one call per run.  A dense input is a single
-        run covering everything, which is byte-for-byte the previous single
-        call — the packed schedule degenerates rather than branching.
-
-        Args:
-            layer_input: ``(T, B, *)`` input, padded if packed.
-            h0_layer: ``(1, B, *)`` initial hidden state.
-            c0_layer: ``(1, B, *)`` initial cell state.
-            layer: Index of the stacked layer whose weights to use.
-            direction: ``0`` forward, ``1`` backward.
-            batch_sizes: Active-set size per timestep, non-increasing.
-
-        Returns:
-            ``(output, h_n, c_n)`` with the output padded back to ``B`` and
-            the states holding each sequence's value at its *own* last step.
-        """
-        B = int(layer_input.shape[1])
-        segments = _packed_segments(batch_sizes)
-        if direction == 1:
-            # The reverse pass starts at each sequence's own final element,
-            # so walk the runs from the end — which is where the shortest
-            # sequences have already dropped out.
-            segments = list(reversed(segments))
-
-        h, c = h0_layer, c0_layer
-        blocks: list[tuple[int, Tensor]] = []
-        for t0, t1, bs in segments:
-            chunk = _slice(layer_input, slice(t0, t1), slice(0, bs))
-            if direction == 1:
-                chunk = self._reverse_along_time(chunk)
-            out, h_new, c_new = self._run_single_layer_engine(
-                chunk,
-                _slice(h, slice(None), slice(0, bs)),
-                _slice(c, slice(None), slice(0, bs)),
-                layer,
-                direction,
-            )
-            if direction == 1:
-                out = self._reverse_along_time(out)
-            h = _carry(h, h_new, bs)
-            c = _carry(c, c_new, bs)
-
-            if bs < B:
-                pad = zeros(t1 - t0, B - bs, int(out.shape[2]), device=out.device, dtype=out.dtype)
-                out = _lucid.cat([out, pad], 1)
-            blocks.append((t0, out))
-
-        blocks.sort(key=lambda pair: pair[0])
-        stacked = blocks[0][1] if len(blocks) == 1 else _lucid.cat([blk for _, blk in blocks], 0)
-        return stacked, h, c
+    def _run_block(
+        self, layer: int, direction: int, chunk: Tensor, states: list[Tensor]
+    ) -> tuple[Tensor, list[Tensor]]:
+        """:meth:`_run_single_layer_engine` with the two states as a list."""
+        out, h, c = self._run_single_layer_engine(chunk, states[0], states[1], layer, direction)
+        return out, [h, c]
 
     def _run_single_layer_engine(
         self, layer_input: Tensor, h0_layer: Tensor, c0_layer: Tensor, layer: int, direction: int
@@ -566,8 +512,9 @@ class LSTM(RNNBase):
                 h0_slice: Tensor = _slice(h0_full, slice(idx, idx + 1))
                 c0_slice: Tensor = _slice(c0_full, slice(idx, idx + 1))
 
-                out, h_n, c_n = self._run_direction(
-                    layer_input, h0_slice, c0_slice, layer, direction, batch_sizes
+                run = partial(self._run_block, layer, direction)
+                out, (h_n, c_n) = _run_segments(
+                    run, layer_input, [h0_slice, c0_slice], direction == 1, batch_sizes
                 )
                 dir_outs.append(out)
                 h_n_layers.append(h_n)
@@ -1151,6 +1098,10 @@ class GRU(_FlatRecurrent):
         )
 
     @override
+    def _kernel(self) -> _Kernel:
+        return _GRUKernel(self._step)
+
+    @override
     def _step(self, x: Tensor, h: Tensor, w: _Weights) -> Tensor:
         return _gru_step(x, h, w)
 
@@ -1313,6 +1264,10 @@ class RNN(_FlatRecurrent):
             dtype=dtype,
         )
         self.nonlinearity = nonlinearity
+
+    @override
+    def _kernel(self) -> _Kernel:
+        return _ElmanKernel(self._step, self.nonlinearity == "relu")
 
     @override
     def _step(self, x: Tensor, h: Tensor, w: _Weights) -> Tensor:

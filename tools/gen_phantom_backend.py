@@ -94,6 +94,12 @@ OUTPUT_COUNTS: dict[str, str] = {
     "lstm_forward_train": "5",
     # A gradient for the input, h0, c0 and each weight.
     "lstm_backward": "3 + weights.size()",
+    # The output, and with ``keep`` what the backward reads; then dX, dh0 and
+    # the four weight gradients.
+    "gru_forward": "keep ? 3 : 1",
+    "gru_backward": "6",
+    "rnn_forward": "keep ? 2 : 1",
+    "rnn_backward": "6",
 }
 
 # Methods whose answer depends on the values: a phantom has none to give.

@@ -112,6 +112,7 @@
 #include "Erfc.h"
 #include "Expm1.h"
 #include "GammaKl.h"
+#include "Gru.h"
 #include "HalfAccumulation.h"
 #include "IntGemm.h"
 #include "Interpolate.h"
@@ -126,6 +127,7 @@
 #include "PoolBackward.h"
 #include "PoolForward.h"
 #include "Pow.h"
+#include "Rnn.h"
 #include "SdpaHeadDim.h"
 #include "ShapelessFused.h"
 #include "Shift.h"
@@ -1347,6 +1349,38 @@ public:
                                        const Storage& cells_all,
                                        const LstmOpts& opts,
                                        Dtype dt) override;
+
+    // GRU and Elman RNN — single layer, single direction (``gpu/Gru.h``,
+    // ``gpu/Rnn.h``).
+    std::vector<Storage> gru_forward(const Storage& input,
+                                     const Storage& h0,
+                                     const std::vector<Storage>& weights,
+                                     const RecurrentOpts& opts,
+                                     bool keep,
+                                     Dtype dt) override;
+    std::vector<Storage> gru_backward(const Storage& grad_output,
+                                      const Storage& input,
+                                      const Storage& h0,
+                                      const std::vector<Storage>& weights,
+                                      const Storage& output,
+                                      const Storage& gates,
+                                      const RecurrentOpts& opts,
+                                      Dtype dt) override;
+    std::vector<Storage> rnn_forward(const Storage& input,
+                                     const Storage& h0,
+                                     const std::vector<Storage>& weights,
+                                     const RecurrentOpts& opts,
+                                     bool relu,
+                                     bool keep,
+                                     Dtype dt) override;
+    std::vector<Storage> rnn_backward(const Storage& grad_output,
+                                      const Storage& input,
+                                      const Storage& h0,
+                                      const std::vector<Storage>& weights,
+                                      const Storage& output,
+                                      const RecurrentOpts& opts,
+                                      bool relu,
+                                      Dtype dt) override;
 
     // embedding_bag: use MLX gather + reduce
     // EmbeddingBag forward — gather + per-bag reduction in one op.

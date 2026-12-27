@@ -42,11 +42,13 @@
 #include "../core/Scope.h"
 #include "../core/TensorImpl.h"
 #include "../ops/ufunc/Astype.h"
+#include "CheckOperand.h"
 
 namespace lucid {
 
 namespace {
 
+using detail::check_operand;
 using LstmOpts = backend::IBackend::LstmOpts;
 
 // {output, hn, cn} as the caller sees them: (T, B, Hrec), (1, B, Hrec),
@@ -55,22 +57,6 @@ std::array<Shape, 3> lstm_output_shapes(const LstmOpts& opts) {
     const std::int64_t T = opts.seq_len, B = opts.batch_size, H = opts.hidden_size;
     const std::int64_t Hrec = opts.proj_size > 0 ? opts.proj_size : H;
     return {Shape{T, B, Hrec}, Shape{1, B, Hrec}, Shape{1, B, H}};
-}
-
-void check_operand(const ErrorBuilder& err,
-                   const TensorImplPtr& t,
-                   const std::string& what,
-                   const Shape& want,
-                   Dtype dt,
-                   Device dev) {
-    if (!t)
-        err.invalid_argument(what + " is null");
-    if (t->device() != dev)
-        err.device_mismatch(dev, t->device(), what + " must be on the input's device");
-    if (t->dtype() != dt)
-        err.dtype_mismatch(dt, t->dtype(), what + " must have the input's dtype");
-    if (t->shape() != want)
-        err.shape_mismatch(want, t->shape(), what);
 }
 
 // The backends read every operand as a raw buffer sized from ``opts``, so an

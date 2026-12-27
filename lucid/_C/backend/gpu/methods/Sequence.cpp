@@ -60,6 +60,49 @@ std::vector<Storage> GpuBackend::lstm_backward(const Storage& grad_output,
                 dt);
 }
 
+std::vector<Storage> GpuBackend::gru_forward(const Storage& input,
+                                             const Storage& h0,
+                                             const std::vector<Storage>& weights,
+                                             const RecurrentOpts& opts,
+                                             bool keep,
+                                             Dtype dt) {
+    return gpu::recurrent::forward(gpu::gru::Cell{}, {input, h0, weights}, opts, keep, dt);
+}
+
+std::vector<Storage> GpuBackend::gru_backward(const Storage& grad_output,
+                                              const Storage& input,
+                                              const Storage& h0,
+                                              const std::vector<Storage>& weights,
+                                              const Storage& output,
+                                              const Storage& gates,
+                                              const RecurrentOpts& opts,
+                                              Dtype dt) {
+    return gpu::recurrent::backward(gpu::gru::Cell{}, grad_output, {input, h0, weights},
+                                    {output, gates}, opts, dt);
+}
+
+std::vector<Storage> GpuBackend::rnn_forward(const Storage& input,
+                                             const Storage& h0,
+                                             const std::vector<Storage>& weights,
+                                             const RecurrentOpts& opts,
+                                             bool relu,
+                                             bool keep,
+                                             Dtype dt) {
+    return gpu::recurrent::forward(gpu::rnn::Cell{relu}, {input, h0, weights}, opts, keep, dt);
+}
+
+std::vector<Storage> GpuBackend::rnn_backward(const Storage& grad_output,
+                                              const Storage& input,
+                                              const Storage& h0,
+                                              const std::vector<Storage>& weights,
+                                              const Storage& output,
+                                              const RecurrentOpts& opts,
+                                              bool relu,
+                                              Dtype dt) {
+    return gpu::recurrent::backward(gpu::rnn::Cell{relu}, grad_output, {input, h0, weights},
+                                    {output}, opts, dt);
+}
+
 Storage GpuBackend::embedding_bag_forward(const Storage& weight,
                                           const Storage& indices,
                                           const Storage& offsets,

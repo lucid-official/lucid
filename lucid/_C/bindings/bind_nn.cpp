@@ -21,7 +21,7 @@
 //   - Spatial / vision: affine_grid, grid_sample,
 //     interpolate_{bilinear,trilinear,nearest_2d,nearest_3d},
 //     one_hot, rotate
-//   - Recurrent: lstm_forward
+//   - Recurrent: lstm_forward; gru_/rnn_forward and _backward
 //
 // Dropout ops accept an optional `generator` keyword (None = default_generator()).
 // The generator pointer is resolved at the Python→C++ boundary inside each lambda.
@@ -55,6 +55,7 @@
 #include "../nn/NormExt.h"
 #include "../nn/PoolNd.h"
 #include "../nn/RMSNorm.h"
+#include "../nn/Recurrent.h"
 #include "../nn/Spatial.h"
 #include "../nn/Vision.h"
 
@@ -102,6 +103,111 @@ void register_max_pool_with_indices(py::module_& m) {
           py::arg("stride"), py::arg("padding"), py::arg("dilation"), py::arg("ceil_mode") = false,
           "Max pooling over len(kernel) (1, 2 or 3) spatial axes with a dilation. Returns "
           "(values, int64 indices flat into each plane's spatial extent).");
+}
+
+}  // namespace
+
+namespace {
+
+// The recurrences: ``lstm_forward`` and the unrecorded halves of the GRU /
+// Elman ops behind ``lucid.nn``.
+void register_recurrent(py::module_& m) {
+    // lstm_forward is implemented as a lambda rather than a direct C++ op
+    // pointer because it needs to:
+    //   1. Validate and reshape the input to extract seq_len / batch / input_size.
+    //   2. Allocate zero h0 / c0 tensors on the correct device when the caller
+    //      passes None (common for the initial hidden state).
+    //   3. Pack IBackend::LstmOpts from the keyword arguments before calling
+    //      lstm_op.
+    //   4. Unpack the returned 3-element vector into a Python (output, h_n, c_n)
+    //      tuple via py::make_tuple.
+    m.def(
+        "lstm_forward",
+        [](const TensorImplPtr& input, py::object h0_obj, py::object c0_obj,
+           const std::vector<TensorImplPtr>& weight_tensors, int hidden_size, int num_layers,
+           bool batch_first, bool bidirectional, bool has_bias, int proj_size) -> py::tuple {
+            if (!input)
+                throw std::invalid_argument("lstm_forward: null input");
+
+            const auto& in_shape = input->shape();
+            if (in_shape.size() < 2)
+                throw std::invalid_argument("lstm_forward: input must be at least 2-D");
+
+            // Derive sequence/batch dimensions based on batch_first layout.
+            const int seq_len =
+                batch_first ? static_cast<int>(in_shape[1]) : static_cast<int>(in_shape[0]);
+            const int batch =
+                batch_first ? static_cast<int>(in_shape[0]) : static_cast<int>(in_shape[1]);
+            const int input_size = static_cast<int>(in_shape.back());
+            const int num_dirs = bidirectional ? 2 : 1;
+
+            const Dtype dt = input->dtype();
+            const Device dev = input->device();
+
+            // Allocate zeros for h0 / c0 when the caller passes None.
+            // h0 shape: (num_layers * num_dirs, batch, Hrec) where Hrec is
+            // the recurrent (possibly projected) hidden dim.  c0 always
+            // uses the cell-state dim (hidden_size).
+            const int Hrec = (proj_size > 0) ? proj_size : hidden_size;
+            auto make_zeros = [&](int rows, int last) -> TensorImplPtr {
+                Shape s{static_cast<std::int64_t>(rows), static_cast<std::int64_t>(batch),
+                        static_cast<std::int64_t>(last)};
+                auto st = backend::Dispatcher::for_device(dev).zeros(s, dt);
+                return helpers::fresh(std::move(st), s, dt, dev);
+            };
+            TensorImplPtr h0 = h0_obj.is_none() ? make_zeros(num_layers * num_dirs, Hrec)
+                                                : h0_obj.cast<TensorImplPtr>();
+            TensorImplPtr c0 = c0_obj.is_none() ? make_zeros(num_layers * num_dirs, hidden_size)
+                                                : c0_obj.cast<TensorImplPtr>();
+
+            backend::IBackend::LstmOpts opts;
+            opts.input_size = input_size;
+            opts.hidden_size = hidden_size;
+            opts.num_layers = num_layers;
+            opts.seq_len = seq_len;
+            opts.batch_size = batch;
+            opts.batch_first = batch_first;
+            opts.bidirectional = bidirectional;
+            opts.has_bias = has_bias;
+            opts.proj_size = proj_size;
+
+            // Multi-layer / bidirectional + proj_size is not yet supported
+            // by the hand-rolled CPU kernel (which is single-layer
+            // unidirectional only).  Surface this explicitly so callers see
+            // a clean error rather than a downstream BLAS shape mismatch.
+            if (proj_size > 0 && (num_layers != 1 || bidirectional))
+                throw std::invalid_argument(
+                    "lstm_forward: proj_size > 0 is currently supported only "
+                    "for num_layers=1 and bidirectional=False.");
+
+            auto results = lstm_op(input, h0, c0, weight_tensors, opts);
+            return py::make_tuple(results[0], results[1], results[2]);
+        },
+        py::arg("input"), py::arg("h0") = py::none(), py::arg("c0") = py::none(),
+        py::arg("weights"), py::arg("hidden_size"), py::arg("num_layers") = 1,
+        py::arg("batch_first") = false, py::arg("bidirectional") = false,
+        py::arg("has_bias") = true, py::arg("proj_size") = 0,
+        "LSTM forward with autograd support.\n"
+        "Inference (no requires_grad): uses the backend's lstm_forward, which on Metal "
+        "keeps no gate or cell trajectory.\n"
+        "Training  (requires_grad=True): uses BLAS path + saves gates/cells for BPTT.\n"
+        "Returns (output, h_n, c_n).  weights = [wih, whh, bih, bhh] for the standard\n"
+        "LSTM, with one extra W_hr (proj_size, hidden_size) appended when proj_size > 0.");
+
+    m.def("gru_forward", &gru_forward_op, py::arg("input"), py::arg("h0"), py::arg("weights"),
+          py::arg("keep"),
+          "One GRU layer over a (T, B, I) input on the Metal backend, not recorded by autograd.\n"
+          "Returns [output], and with keep also the two float32 tensors gru_backward takes.");
+    m.def("gru_backward", &gru_backward_op, py::arg("grad_output"), py::arg("input"), py::arg("h0"),
+          py::arg("weights"), py::arg("output"), py::arg("gates"),
+          "BPTT of gru_forward: [dX, dh0, dW_ih, dW_hh, db_ih, db_hh].");
+    m.def("rnn_forward", &rnn_forward_op, py::arg("input"), py::arg("h0"), py::arg("weights"),
+          py::arg("relu"), py::arg("keep"),
+          "One tanh or relu Elman layer over a (T, B, I) input on the Metal backend, not\n"
+          "recorded by autograd.  Returns [output], and with keep also a float32 handle on it.");
+    m.def("rnn_backward", &rnn_backward_op, py::arg("grad_output"), py::arg("input"), py::arg("h0"),
+          py::arg("weights"), py::arg("output"), py::arg("relu"),
+          "BPTT of rnn_forward: [dX, dh0, dW_ih, dW_hh, db_ih, db_hh].");
 }
 
 }  // namespace
@@ -537,87 +643,7 @@ void register_nn(py::module_& m) {
         "mode: 0=sum, 1=mean, 2=max.\n"
         "CPU: gather+reduce loop.  GPU: MLX gather+scatter_add/scatter_max.");
 
-    // lstm_forward is implemented as a lambda rather than a direct C++ op
-    // pointer because it needs to:
-    //   1. Validate and reshape the input to extract seq_len / batch / input_size.
-    //   2. Allocate zero h0 / c0 tensors on the correct device when the caller
-    //      passes None (common for the initial hidden state).
-    //   3. Pack IBackend::LstmOpts from the keyword arguments before calling
-    //      lstm_op.
-    //   4. Unpack the returned 3-element vector into a Python (output, h_n, c_n)
-    //      tuple via py::make_tuple.
-    m.def(
-        "lstm_forward",
-        [](const TensorImplPtr& input, py::object h0_obj, py::object c0_obj,
-           const std::vector<TensorImplPtr>& weight_tensors, int hidden_size, int num_layers,
-           bool batch_first, bool bidirectional, bool has_bias, int proj_size) -> py::tuple {
-            if (!input)
-                throw std::invalid_argument("lstm_forward: null input");
-
-            const auto& in_shape = input->shape();
-            if (in_shape.size() < 2)
-                throw std::invalid_argument("lstm_forward: input must be at least 2-D");
-
-            // Derive sequence/batch dimensions based on batch_first layout.
-            const int seq_len =
-                batch_first ? static_cast<int>(in_shape[1]) : static_cast<int>(in_shape[0]);
-            const int batch =
-                batch_first ? static_cast<int>(in_shape[0]) : static_cast<int>(in_shape[1]);
-            const int input_size = static_cast<int>(in_shape.back());
-            const int num_dirs = bidirectional ? 2 : 1;
-
-            const Dtype dt = input->dtype();
-            const Device dev = input->device();
-
-            // Allocate zeros for h0 / c0 when the caller passes None.
-            // h0 shape: (num_layers * num_dirs, batch, Hrec) where Hrec is
-            // the recurrent (possibly projected) hidden dim.  c0 always
-            // uses the cell-state dim (hidden_size).
-            const int Hrec = (proj_size > 0) ? proj_size : hidden_size;
-            auto make_zeros = [&](int rows, int last) -> TensorImplPtr {
-                Shape s{static_cast<std::int64_t>(rows), static_cast<std::int64_t>(batch),
-                        static_cast<std::int64_t>(last)};
-                auto st = backend::Dispatcher::for_device(dev).zeros(s, dt);
-                return helpers::fresh(std::move(st), s, dt, dev);
-            };
-            TensorImplPtr h0 = h0_obj.is_none() ? make_zeros(num_layers * num_dirs, Hrec)
-                                                : h0_obj.cast<TensorImplPtr>();
-            TensorImplPtr c0 = c0_obj.is_none() ? make_zeros(num_layers * num_dirs, hidden_size)
-                                                : c0_obj.cast<TensorImplPtr>();
-
-            backend::IBackend::LstmOpts opts;
-            opts.input_size = input_size;
-            opts.hidden_size = hidden_size;
-            opts.num_layers = num_layers;
-            opts.seq_len = seq_len;
-            opts.batch_size = batch;
-            opts.batch_first = batch_first;
-            opts.bidirectional = bidirectional;
-            opts.has_bias = has_bias;
-            opts.proj_size = proj_size;
-
-            // Multi-layer / bidirectional + proj_size is not yet supported
-            // by the hand-rolled CPU kernel (which is single-layer
-            // unidirectional only).  Surface this explicitly so callers see
-            // a clean error rather than a downstream BLAS shape mismatch.
-            if (proj_size > 0 && (num_layers != 1 || bidirectional))
-                throw std::invalid_argument(
-                    "lstm_forward: proj_size > 0 is currently supported only "
-                    "for num_layers=1 and bidirectional=False.");
-
-            auto results = lstm_op(input, h0, c0, weight_tensors, opts);
-            return py::make_tuple(results[0], results[1], results[2]);
-        },
-        py::arg("input"), py::arg("h0") = py::none(), py::arg("c0") = py::none(),
-        py::arg("weights"), py::arg("hidden_size"), py::arg("num_layers") = 1,
-        py::arg("batch_first") = false, py::arg("bidirectional") = false,
-        py::arg("has_bias") = true, py::arg("proj_size") = 0,
-        "LSTM forward with autograd support.\n"
-        "Inference (no requires_grad): uses the backend's lstm_forward, which on Metal "
-        "keeps no gate or cell trajectory.\n"
-        "Training  (requires_grad=True): uses BLAS path + saves gates/cells for BPTT.\n"
-        "Returns (output, h_n, c_n).  weights = [wih, whh, bih, bhh] for the standard\n"
-        "LSTM, with one extra W_hr (proj_size, hidden_size) appended when proj_size > 0.");
+    register_recurrent(m);
 }
 
 }  // namespace lucid::bindings

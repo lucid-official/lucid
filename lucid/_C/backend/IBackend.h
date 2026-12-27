@@ -2374,6 +2374,98 @@ public:
             .not_implemented("LSTM backward not supported on this backend");
         return {};
     }
+
+    // Extents of one GRU or Elman RNN layer in one direction: ``input`` is
+    // (seq_len, batch_size, input_size).  ``weights`` is
+    // ``[W_ih, W_hh, b_ih, b_hh]``, and ``h0`` (1, batch_size, hidden_size).
+    struct RecurrentOpts {
+        int input_size = 0;
+        int hidden_size = 0;
+        int seq_len = 1;
+        int batch_size = 1;
+    };
+
+    // Returns {output} in ``dt``; with ``keep`` also what ``gru_backward``
+    // reads: a second handle on the output and the gates, both float32.
+    virtual std::vector<Storage> gru_forward(const Storage& input,
+                                             const Storage& h0,
+                                             const std::vector<Storage>& weights,
+                                             const RecurrentOpts& opts,
+                                             bool keep,
+                                             Dtype dt) {
+        (void)input;
+        (void)h0;
+        (void)weights;
+        (void)opts;
+        (void)keep;
+        (void)dt;
+        ErrorBuilder("IBackend::gru_forward").not_implemented("GRU not supported on this backend");
+        return {};
+    }
+
+    // Returns [dX, dh0, dW_ih, dW_hh, db_ih, db_hh].
+    virtual std::vector<Storage> gru_backward(const Storage& grad_output,
+                                              const Storage& input,
+                                              const Storage& h0,
+                                              const std::vector<Storage>& weights,
+                                              const Storage& output,
+                                              const Storage& gates,
+                                              const RecurrentOpts& opts,
+                                              Dtype dt) {
+        (void)grad_output;
+        (void)input;
+        (void)h0;
+        (void)weights;
+        (void)output;
+        (void)gates;
+        (void)opts;
+        (void)dt;
+        ErrorBuilder("IBackend::gru_backward")
+            .not_implemented("GRU backward not supported on this backend");
+        return {};
+    }
+
+    // Elman recurrence, tanh or ``relu``.  Returns {output} in ``dt``; with
+    // ``keep`` also a second, float32 handle on it for ``rnn_backward``.
+    virtual std::vector<Storage> rnn_forward(const Storage& input,
+                                             const Storage& h0,
+                                             const std::vector<Storage>& weights,
+                                             const RecurrentOpts& opts,
+                                             bool relu,
+                                             bool keep,
+                                             Dtype dt) {
+        (void)input;
+        (void)h0;
+        (void)weights;
+        (void)opts;
+        (void)relu;
+        (void)keep;
+        (void)dt;
+        ErrorBuilder("IBackend::rnn_forward").not_implemented("RNN not supported on this backend");
+        return {};
+    }
+
+    // Returns [dX, dh0, dW_ih, dW_hh, db_ih, db_hh].
+    virtual std::vector<Storage> rnn_backward(const Storage& grad_output,
+                                              const Storage& input,
+                                              const Storage& h0,
+                                              const std::vector<Storage>& weights,
+                                              const Storage& output,
+                                              const RecurrentOpts& opts,
+                                              bool relu,
+                                              Dtype dt) {
+        (void)grad_output;
+        (void)input;
+        (void)h0;
+        (void)weights;
+        (void)output;
+        (void)opts;
+        (void)relu;
+        (void)dt;
+        ErrorBuilder("IBackend::rnn_backward")
+            .not_implemented("RNN backward not supported on this backend");
+        return {};
+    }
 };
 
 }  // namespace backend

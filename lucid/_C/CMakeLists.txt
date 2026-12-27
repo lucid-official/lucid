@@ -405,6 +405,7 @@ lucid_object_library(
     nn/Loss.cpp
     nn/Attention.cpp
     nn/LSTM.cpp
+    nn/Recurrent.cpp
     nn/Embedding.cpp
     nn/Spatial.cpp
     nn/Interpolate.cpp
