@@ -263,8 +263,12 @@ class Checkpoint:
         if model_cls.config_class is None:
             raise TypeError(f"{model_cls.__name__} must set config_class before loading")
         require_known_fields(self.document, model_cls.config_class, self.config_file)
-        config = replaced_config(model_cls.config_class.from_dict(self.document), **overrides)
-        model = model_cls(config)
+        saved = model_cls.config_class.from_dict(self.document)
+        model = model_cls(replaced_config(saved, **overrides))
+        published: PretrainedModel | None = None
+        if overrides:
+            with shadow_alloc():
+                published = model_cls(saved)
         state = lucid.load(str(self.weights_file), weights_only=True)
         if not isinstance(state, dict):
             raise TypeError(
@@ -277,6 +281,7 @@ class Checkpoint:
             ignore_mismatched_sizes=ignore_mismatched_sizes,
             source=str(self.path),
             architectures=self.architectures,
+            published=published,
         )
         model.name_or_path = str(self.path)
         return model
@@ -756,10 +761,10 @@ def load_state_dict_checked(
     RuntimeError
         On a mismatch it may not ignore, or when nothing matched.
     """
-    state_dict = _without_removed(state_dict, published, model)
     aligned = _Alignment.of(model, state_dict, architectures)
     own = model.state_dict()
     aligned.rename(getattr(model, "_checkpoint_aliases", {}), own)
+    aligned.state = _without_removed(aligned.state, published, model)
     mismatched = _shape_mismatches(own, aligned.state)
     if mismatched and not ignore_mismatched_sizes:
         raise RuntimeError(

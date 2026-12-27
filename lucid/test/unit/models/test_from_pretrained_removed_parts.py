@@ -7,8 +7,10 @@ refused.  Nothing here touches the network: the published files are saved from a
 built here.
 """
 
+import json
 import warnings
 from collections.abc import Iterator
+from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
@@ -22,7 +24,7 @@ from lucid.models import (
     create_model,
     register_model,
 )
-from lucid.models._checkpoint import load_state_dict_checked
+from lucid.models._checkpoint import load_state_dict_checked, replaced_config
 from lucid.models._registry import _REGISTRY
 from lucid.models.generative.diamond import DIAMONDConfig, DIAMONDModel
 from lucid.models.vision.googlenet import GoogLeNetForImageClassification
@@ -60,25 +62,91 @@ def googlenet_published(monkeypatch: pytest.MonkeyPatch, googlenet_weights: Path
     return googlenet_weights
 
 
-@pytest.mark.parametrize(
-    "load",
-    [
-        GoogLeNetForImageClassification.from_pretrained,
-        AutoModelForImageClassification.from_pretrained,
-    ],
-    ids=["PretrainedModel", "AutoModel"],
-)
-def test_googlenet_without_its_auxiliary_heads(
-    googlenet_published: Path, load: type[object]
+@dataclass(frozen=True)
+class _Source:
+    """One published checkpoint, reachable by registry name, hub folder and local folder."""
+
+    name: str
+    cls: type[PretrainedModel]
+    factory: str
+    build: dict[str, object]
+    tag: str
+    stated: dict[str, object]  # the hub file's record of the config
+    override: dict[str, object]
+    gone: tuple[str, ...]
+
+
+_SOURCES = [
+    _Source(
+        "googlenet_cls",
+        GoogLeNetForImageClassification,
+        "googlenet",
+        {},
+        "IMAGENET1K_V1",
+        {"num_classes": 1000},
+        {"aux_logits": False},
+        ("aux1.", "aux2."),
+    ),
+    _Source(
+        "diamond",
+        DIAMONDModel,
+        "diamond",
+        {"num_actions": 4},
+        "Breakout",
+        {"num_actions": 4},
+        {"with_agent": False},
+        ("reward_end.", "actor_critic."),
+    ),
+]
+
+
+@pytest.fixture(scope="module", params=_SOURCES, ids=lambda s: s.name)
+def source(
+    request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFactory
+) -> Iterator[tuple[_Source, dict[str, Path]]]:
+    case: _Source = request.param
+    root = tmp_path_factory.mktemp(case.name)
+    lucid.manual_seed(0)
+    model = create_model(case.name, **case.build)
+    hub, local = root / "hub", root / "local"
+    model.save_pretrained(str(local), safe_serialization=True)
+    hub.mkdir()
+    document = {
+        "library_name": "lucid",
+        "architecture": case.factory,
+        "model_type": case.factory,
+        "config": case.stated,
+        "weights": {"tag": case.tag, "sha256": ""},
+    }
+    (hub / "config.json").write_text(json.dumps(document))
+    lucid.save_safetensors(model.state_dict(), str(hub / "model.safetensors"))
+    yield case, {"hub": hub, "local": local}
+
+
+@pytest.mark.parametrize("path", ["name", "hub", "local"])
+def test_a_part_turned_off_takes_no_weights_from_any_source(
+    source: tuple[_Source, dict[str, Path]], path: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    case, folders = source
+    weights = folders["hub"] / "model.safetensors"
+    monkeypatch.setattr(_loading, "download", lambda *_a, **_k: weights)
+    where = case.name if path == "name" else str(folders[path])
     with warnings.catch_warnings():
         warnings.simplefilter("error")  # nothing is reported as unused or fresh
-        model = load("googlenet_cls", aux_logits=False)  # type: ignore[operator]
-    published = lucid.load_safetensors(str(googlenet_published))
+        model = case.cls.from_pretrained(where, **case.override)
+    published = lucid.load_safetensors(str(weights))
     own = model.state_dict()
-    assert set(own) == {k for k in published if not k.startswith("aux")}
+    assert set(own) == {k for k in published if not k.startswith(case.gone)}
+    assert set(own) < set(published)
     assert all(bool((own[k] == published[k]).all().item()) for k in own)
-    assert not model.config.aux_logits
+    if path != "local":  # what ``pretrained=`` sets for the tag holds beside the override
+        tagged = create_model(case.name, pretrained=True).config
+        assert model.config == replaced_config(tagged, **case.override)
+
+
+def test_the_auto_class_takes_the_override_too(googlenet_published: Path) -> None:
+    model = AutoModelForImageClassification.from_pretrained("googlenet_cls", aux_logits=False)
+    assert not any(k.startswith("aux") for k in model.state_dict())
 
 
 def test_a_replaced_head_is_still_refused(googlenet_published: Path) -> None:
@@ -115,10 +183,9 @@ def diamond_published() -> Iterator[PretrainedModel]:
 @pytest.mark.parametrize(
     "overrides, gone",
     [
-        ({"with_agent": False}, ("reward_end.", "actor_critic.")),
         ({"upsampler_channels": None, "upsampler_layers": None}, ("upsampler.",)),
     ],
-    ids=["agent", "upsampler"],
+    ids=["upsampler"],
 )
 def test_a_part_left_unbuilt_takes_no_weights(
     diamond_published: PretrainedModel,
