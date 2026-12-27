@@ -109,6 +109,7 @@ What to change in your code: `docs/migration-next.md`.
 - bound the work queued by loops that read nothing (LCD-1327)
 - raise a failed run from the pass, not the dtor (LCD-1327)
 - form complex products as eager does (LCD-1310)
+- load DIAMOND's weights without its agent (LCD-1337)
 
 ---
 

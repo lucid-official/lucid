@@ -18,7 +18,10 @@ it in four places, so the number a factory builds is exactly what the
 published checkpoints hold.
 """
 
+from typing import Final
+
 import lucid.weights as weights_mod
+from lucid.nn._incompatible_keys import _IncompatibleKeys
 from lucid.models._registry import register_model
 from lucid.models.generative.diamond._config import DIAMONDConfig
 from lucid.models.generative.diamond._model import DIAMONDForWorldModeling, DIAMONDModel
@@ -50,6 +53,25 @@ _CFG_CSGO = DIAMONDConfig(
     upsampler_attn_depths=(0, 0, 0, 1),
     upsampling_factor=5,
 )
+
+
+#: The parts ``with_agent=False`` leaves out, by the prefix of their weights.
+_AGENT: Final = ("reward_end.", "actor_critic.")
+
+
+def _load_released(model: DIAMONDModel, entry: WeightsEnum, name: str) -> None:
+    """Load released weights, without the agent's when the model's config leaves the agent out."""
+    with_agent = model.config.with_agent
+    result = weights_mod.load_weight_entry(model, entry, name=name, strict=with_agent)
+    # ``None`` where a local folder is being built: that loader drops the absent parts itself.
+    if with_agent or not isinstance(result, _IncompatibleKeys):
+        return
+    foreign = [key for key in result.unexpected_keys if not key.startswith(_AGENT)]
+    if result.missing_keys or foreign:
+        raise RuntimeError(
+            f"{name}: the released weights do not fit this configuration; missing "
+            f"{result.missing_keys}, unexpected {foreign}"
+        )
 
 
 def _tag(pretrained: bool | str) -> bool | str:
@@ -205,7 +227,7 @@ def diamond(
     entry = weights_mod.resolve_weights(DIAMONDWeights, _tag(pretrained), weights)
     model = DIAMONDModel(apply_overrides(_CFG_ATARI, _actions_for(entry, overrides)))
     if entry is not None:
-        weights_mod.load_weight_entry(model, entry, name="diamond")
+        _load_released(model, entry, "diamond")
     return model
 
 
@@ -271,7 +293,7 @@ def diamond_world_model(
     if entry is not None:
         # The checkpoint is the agent's; this wrapper keeps it under
         # ``diamond``, so the load targets that rather than the wrapper.
-        weights_mod.load_weight_entry(model.diamond, entry, name="diamond")
+        _load_released(model.diamond, entry, "diamond")
     return model
 
 
@@ -335,5 +357,5 @@ def diamond_csgo(
     entry = weights_mod.resolve_weights(DIAMONDWeights, _csgo_tag(pretrained), weights)
     model = DIAMONDModel(apply_overrides(_CFG_CSGO, overrides))
     if entry is not None:
-        weights_mod.load_weight_entry(model, entry, name="diamond_csgo")
+        _load_released(model, entry, "diamond_csgo")
     return model

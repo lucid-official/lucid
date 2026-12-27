@@ -8,9 +8,11 @@ where a plausible-looking implementation is silently a different model.
 Each test names the mis-wiring it catches.
 """
 
+import dataclasses
 import itertools
 import math
 import re
+from pathlib import Path
 
 import pytest
 
@@ -18,6 +20,7 @@ import lucid
 import lucid.nn.init as init
 import lucid.nn as nn
 import lucid.optim as optim
+import lucid.serialization
 from lucid.models import create_model
 from lucid.models.generative.diamond import DIAMONDConfig, DIAMONDForWorldModeling, DIAMONDModel
 from lucid.models.generative.diamond import _config as _diamond_config
@@ -1324,3 +1327,28 @@ class TestImaginedActionAlignment:
         assert [a[0].item() for _, _, a in seen["reward"][: length - 1]] == (
             out.history_actions[0].tolist()[:-1]
         )
+
+
+@pytest.mark.parametrize("name", ["diamond", "diamond_world_model"])
+def test_released_weights_load_without_the_agent(
+    name: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``pretrained=True`` with ``with_agent=False`` takes the denoiser's weights (LCD-1337).
+
+    The released file also holds the agent's, which a strict load refused.  The "released"
+    file here is a small model's own, so nothing is downloaded.
+    """
+    sizes = {
+        key: value for key, value in dataclasses.asdict(_tiny()).items() if key != "with_agent"
+    }
+    released = create_model("diamond", **sizes)
+    path = tmp_path / "released.safetensors"
+    lucid.serialization.save_safetensors(released.state_dict(), str(path))
+    monkeypatch.setattr("lucid.weights._loading.download", lambda *a, **k: path)
+
+    built = create_model(name, pretrained=True, with_agent=False, **sizes)
+    model = getattr(built, "diamond", built)
+    assert model.reward_end is None and model.actor_critic is None
+    wanted = released.state_dict()
+    held = model.state_dict()
+    assert held and all(lucid.equal(value, wanted[key]) for key, value in held.items())
