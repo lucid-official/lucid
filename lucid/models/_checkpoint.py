@@ -14,7 +14,7 @@ import os
 import stat
 import warnings
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass, is_dataclass, replace
+from dataclasses import dataclass, fields, is_dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Final, override
 
@@ -913,6 +913,26 @@ def _report_left(
         )
 
 
+def _refuse_non_fields(name: str, overrides: Mapping[str, object]) -> None:
+    """Raise for a keyword that is no config field, before any weight is fetched.
+
+    A factory also takes keywords of its own (``weights=``), which would download.
+    """
+    from lucid.models._registry import _REGISTRY, _normalize
+
+    model_class = _REGISTRY[_normalize(name)].model_class
+    config_class = None if model_class is None else model_class.config_class
+    if config_class is None or not is_dataclass(config_class):
+        return
+    known = {field.name for field in fields(config_class) if field.init}
+    unknown = [key for key in overrides if key not in known]
+    if unknown:
+        raise TypeError(
+            f"from_pretrained({name!r}) takes config fields as keywords, and "
+            f"{', '.join(map(repr, unknown))} is not a field of {config_class.__name__}."
+        )
+
+
 def load_registered(
     factory: ModelFactory,
     name: str,
@@ -939,8 +959,8 @@ def load_registered(
     name : str
         Its registered name, for messages.
     overrides : Mapping[str, object]
-        Config fields to change; an unknown one raises ``TypeError`` from the
-        factory before any weight is fetched.
+        Config fields to change; anything else raises ``TypeError`` before any
+        weight is fetched.
     strict : bool
         Whether missing and unexpected keys are errors, when there are overrides.
     ignore_mismatched_sizes : bool
@@ -954,6 +974,7 @@ def load_registered(
     """
     if not overrides:
         return factory(pretrained=True)
+    _refuse_non_fields(name, overrides)
     model = factory(pretrained=False, **overrides)  # refuses a bad field before any download
     published = factory(pretrained=True)
     config = replaced_config(published.config, **overrides)

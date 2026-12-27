@@ -155,3 +155,16 @@ def test_a_registered_name_follows_the_rule(published_untied: PretrainedModel, c
     with pytest.warns(UserWarning, match="ties weights"):
         model = cls.from_pretrained(_PROBE, tie_word_embeddings=True)
     assert _same(_input(model), _input(published_untied))
+
+
+@pytest.mark.parametrize("keyword", ["weights", "pretrained"])
+@pytest.mark.parametrize("cls", [GPTLMHeadModel, AutoModelForLanguageModeling], ids=["class", "auto"])
+def test_a_keyword_that_is_no_field_is_refused_before_a_download(
+    cls: type, keyword: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def download(*_args: object, **_kwargs: object) -> Path:
+        raise AssertionError("fetched weights for a keyword that is refused")
+
+    monkeypatch.setattr("lucid.weights._loading.download", download)
+    with pytest.raises(TypeError, match=keyword):
+        cls.from_pretrained("gpt_lm", **{keyword: True})
