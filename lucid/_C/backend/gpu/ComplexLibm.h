@@ -113,13 +113,18 @@ inline float lucid_catan2(float y, float x) {
     return metal::precise::atan2(y, x);
 }
 
-// ``std::log``.  The logarithm and angle of a subnormal pair are read off the scaled pair.
+// ``std::log``.  The angle of a pair that needs it is read off the scaled pair.  So is the
+// logarithm when both parts are tiny; with one part of ordinary size the unscaled magnitude
+// is exact, and subtracting ``64 ln 2`` from the scaled one would cost its digits.
 inline complex64_t lucid_clog(complex64_t z) {
     const bool up = lucid_needs_up(z.real, z.imag);
     const float x = up ? lucid_up(z.real) : z.real;
     const float y = up ? lucid_up(z.imag) : z.imag;
-    const float log_abs = metal::precise::log(lucid_cdiv_hypot(x, y));
-    return complex64_t(up ? log_abs - 44.3614196f : log_abs, lucid_catan2(y, x));
+    const bool tiny = up && metal::max(metal::fabs(z.real), metal::fabs(z.imag)) < 0x1p-100f;
+    const float log_abs =
+        tiny ? metal::precise::log(lucid_cdiv_hypot(x, y)) - 44.3614196f
+             : metal::precise::log(lucid_cdiv_hypot(z.real, z.imag));
+    return complex64_t(log_abs, lucid_catan2(y, x));
 }
 
 // ``std::exp``.
