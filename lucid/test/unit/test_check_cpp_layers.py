@@ -288,6 +288,13 @@ def test_real_engine_tree_passes() -> None:
             "host-buffer",
             "reinterpret_cast",
         ),
+        # 13. MPSGraph's matrix product outside its owner (LCD-1319)
+        (
+            "compile/OpEmitters/BadEmitter.mm",
+            "void f() { [g matrixMultiplicationWithPrimaryTensor:a secondaryTensor:b name:nil]; }\n",
+            "mps-product",
+            "matrixMultiplicationWithPrimaryTensor",
+        ),
     ],
 )
 def test_injected_violation_is_reported(
@@ -348,6 +355,11 @@ def test_canonical_owner_files_and_downward_includes_are_allowed(tmp_path: Path)
         engine,
         "backend/gpu/ShapelessFused.h",
         "auto fused = ::mlx::core::compile(steps, /*shapeless=*/true);\n",
+    )
+    _write(
+        engine,
+        "compile/OpEmitters/_Product.h",
+        "void f() { [g matrixMultiplicationWithPrimaryTensor:a secondaryTensor:b name:nil]; }\n",
     )
     _write(
         engine,

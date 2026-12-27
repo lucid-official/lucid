@@ -344,6 +344,41 @@ nodes = [
     "lucid/test/unit/test_check_cpp_layers.py::test_canonical_owner_files_and_downward_includes_are_allowed",
 ]
 
+# LCD-1319: MPSGraph ended the process on a product of reshaped matrices.
+[[rule]]
+id = "E-MPS-PRODUCT"
+statement = """
+MPSGraph's matrix product is called in compile/OpEmitters/_Product.h only; an emitter or a VJP
+forms a product through compile::matrix_product."""
+why = "A float32 product of a reshaped matrix can abort MPSGraph, which no caller can catch."
+scope = ["lucid/_C/**"]
+doc = "engine"
+gap = """
+A name-based scan: a selector built from a string, or a product MPSGraph forms under another \
+method, passes."""
+enforce = [
+    { level = "commit", check = "cpp-layers" },
+    { level = "push", check = "cpp-layers" },
+    { level = "test", check = "test-cpp-layers" },
+]
+
+[[rule.control]]
+kind = "seed"
+check = ["cpp-layers"]
+tree = ["lucid/_C"]
+path = "lucid/_C/compile/OpEmitters/_Seed.mm"
+clean = "void f() { matrix_product(g, a, b, nil); } /* matrixMultiplicationWithPrimaryTensor */\n"
+text = "void f() { [g matrixMultiplicationWithPrimaryTensor:a secondaryTensor:b name:nil]; }\n"
+expect = '_Seed\.mm:1: \[mps-product\]'
+
+[[rule.control]]
+kind = "pytest"
+check = ["test-cpp-layers"]
+nodes = [
+    "lucid/test/unit/test_check_cpp_layers.py::test_injected_violation_is_reported",
+    "lucid/test/unit/test_check_cpp_layers.py::test_canonical_owner_files_and_downward_includes_are_allowed",
+]
+
 # LCD-1042, LCD-1045, LCD-1126: a manual save and restore is skipped by a throw.
 [[rule]]
 id = "E-TLS-GUARD"

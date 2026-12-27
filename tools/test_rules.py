@@ -3082,7 +3082,8 @@ def test_the_real_records_say_what_the_inventory_says() -> None:
         + ("E-ABI-BUMP", "E-VERIFY-CPP", "E-GRAD-MASK")
         + ("H3",)
         + ("H10",)
-        + ("E-LAYERS", "E-BLAS-OWNER", "E-MLX-COMPILE", "E-TLS-GUARD", "E-RESULT-BUILD"),
+        + ("E-LAYERS", "E-BLAS-OWNER", "E-MLX-COMPILE", "E-TLS-GUARD", "E-RESULT-BUILD")
+        + ("E-MPS-PRODUCT",),
         Verdict.PARTLY,
     )
     assert verdicts == {**enforced, **partly}

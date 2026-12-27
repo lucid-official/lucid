@@ -92,6 +92,12 @@ Enforces the C++ architecture invariants documented in ``obsidian/DEVELOPMENT.md
 Existing legacy violations are recorded in ``_ALLOWLIST`` with a date and issue
 citation. The allow-list is a strict ratchet: any new violation OR any stale
 allow-list entry whose violation has been resolved causes the check to fail.
+
+13. ``mps-product``:
+    MPSGraph aborts on some float32 matrix products (LCD-1319), so every product of the
+    compiled graph is formed by ``lucid::compile::matrix_product``.  A call to
+    ``matrixMultiplicationWithPrimaryTensor`` is only permitted in
+    ``compile/OpEmitters/_Product.h``.
 """
 
 import argparse
@@ -395,6 +401,9 @@ _NEEDS_GRAD_LIST = re.compile(
 # (``x.compile(``, ``p->compile(``) and ``lucid::compile::`` (a namespace, followed by ``::``) are
 # not matched.
 _MLX_COMPILE = re.compile(r"\b(?:mlx(?:::core)?|mx)::compile\b|(?<![\w.>])compile(?=\s*\()")
+# MPSGraph's matrix product, and the one file that may name it (LCD-1319).
+_MPS_PRODUCT = re.compile(r"\bmatrixMultiplicationWithPrimaryTensor\b")
+PRODUCT_OWNER = "compile/OpEmitters/_Product.h"
 # Bare thread-local state setters (LCD-1042, LCD-1045): forbidden outside their
 # guard/state owner files and Python bindings so throwing paths cannot skip a
 # manual restore.
@@ -682,6 +691,22 @@ def _check_mlx_compile(rel_posix: str, code: str) -> list[Violation]:
     ]
 
 
+def _check_mps_product(rel_posix: str, code: str) -> list[Violation]:
+    if rel_posix == PRODUCT_OWNER:
+        return []
+    return [
+        Violation(
+            rel_posix,
+            _line_of(code, m.start()),
+            "mps-product",
+            m.group(0),
+            f"MPSGraph's matrix product is formed outside {PRODUCT_OWNER}, which keeps it "
+            "from aborting (LCD-1319); call lucid::compile::matrix_product",
+        )
+        for m in _MPS_PRODUCT.finditer(code)
+    ]
+
+
 def _check_tls_setters(rel_posix: str, code: str) -> list[Violation]:
     if rel_posix.startswith("bindings/"):
         return []
@@ -779,7 +804,7 @@ def _check_host_buffer(rel_posix: str, code: str) -> list[Violation]:
 
 
 def scan_file(path: Path, engine: Path = ENGINE) -> list[Violation]:
-    """Scan a single C++/ObjC++ file under ``engine`` for all 12 invariants."""
+    """Scan a single C++/ObjC++ file under ``engine`` for all 13 invariants."""
     rel_posix = path.resolve().relative_to(engine.resolve()).as_posix()
     raw = path.read_text(encoding="utf-8", errors="replace")
     code = strip_code(raw)
@@ -792,6 +817,7 @@ def scan_file(path: Path, engine: Path = ENGINE) -> list[Violation]:
     violations.extend(_check_goto(rel_posix, code))
     violations.extend(_check_hand_grad_mask(rel_posix, code))
     violations.extend(_check_mlx_compile(rel_posix, code))
+    violations.extend(_check_mps_product(rel_posix, code))
     violations.extend(_check_tls_setters(rel_posix, code))
     violations.extend(_check_backend_framework(rel_posix, raw, code))
     violations.extend(_check_hand_built_result(rel_posix, code))
@@ -880,7 +906,7 @@ def check(
 
     print(
         f"[check_cpp_layers] all C++ layer rules OK "
-        f"(12 invariants checked, {len(allowed_hits)} listed site(s) on _ALLOWLIST)"
+        f"(13 invariants checked, {len(allowed_hits)} listed site(s) on _ALLOWLIST)"
     )
     return 0
 
