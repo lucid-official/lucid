@@ -613,8 +613,8 @@ void register_nn(py::module_& m) {
         py::arg("batch_first") = false, py::arg("bidirectional") = false,
         py::arg("has_bias") = true, py::arg("proj_size") = 0,
         "LSTM forward with autograd support.\n"
-        "Inference (no requires_grad): uses the backend's lstm_forward "
-        "(BLAS-backed on CPU; proj_size > 0 routes through lstm_forward_train).\n"
+        "Inference (no requires_grad): uses the backend's lstm_forward, which on Metal "
+        "keeps no gate or cell trajectory.\n"
         "Training  (requires_grad=True): uses BLAS path + saves gates/cells for BPTT.\n"
         "Returns (output, h_n, c_n).  weights = [wih, whh, bih, bhh] for the standard\n"
         "LSTM, with one extra W_hr (proj_size, hidden_size) appended when proj_size > 0.");
