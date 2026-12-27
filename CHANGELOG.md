@@ -48,6 +48,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - read a saved stack's signature from the module it wraps
 
+- take integer tensors in config fields again
+
 ### Performance
 
 - pick the complex matmul form by shape on Metal (LCD-1287)

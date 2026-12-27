@@ -134,3 +134,14 @@ def test_each_copy_stays_where_its_head_was(device: str, dtype: lucid.dtype) -> 
     assert [(h.weight.device, h.weight.dtype) for h in after] == want
     model.eval()
     assert model(_x().to(device).to(dtype)).logits.shape == (2, 3)
+
+
+def test_refusal_names_the_adapted_layer_under_a_saved_copy() -> None:
+    model = peft.get_peft_model(_resnet(), peft.LoraConfig(r=2, target_modules=["classifier"]))
+    model.add_adapter(
+        "saved",
+        peft.LoraConfig(r=2, target_modules=["layer1.0.conv1"], modules_to_save=["classifier"]),
+    )
+    with pytest.raises(NotImplementedError, match=r"\(lora\.Linear\)"):
+        model.reset_classifier(3)
+    assert model.config.num_classes == 5

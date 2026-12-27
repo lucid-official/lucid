@@ -15,7 +15,7 @@ from functools import cache
 from types import UnionType
 from typing import TYPE_CHECKING, Union, get_args, get_origin, get_type_hints
 
-from lucid._promotion import as_builtin
+from lucid._promotion import as_builtin, is_integer, try_unwrap
 
 if TYPE_CHECKING:
     from _typeshed import DataclassInstance
@@ -30,19 +30,28 @@ def _atoms(annotation: object) -> Iterator[object]:
         yield from _atoms(part)
 
 
+def _holds_integers(value: object) -> bool:
+    """Whether ``value`` is a tensor or an array of an integer dtype (``bool`` is not one)."""
+    impl = try_unwrap(value)
+    if impl is not None:
+        return is_integer(impl.dtype)
+    return getattr(getattr(value, "dtype", None), "kind", None) in ("i", "u")
+
+
 def _non_integers(path: str, value: object) -> Iterator[tuple[str, object]]:
-    """Each ``bool``, non-integral number, tensor or array in ``value``, with the index path to it."""
+    """Each ``bool`` or non-integral number in ``value``, with the index path to it.
+
+    A tensor or an array counts by its dtype: one of integers is left as it is.
+    """
     if isinstance(value, (tuple, list)):
         for i, item in enumerate(value):
             yield from _non_integers(f"{path}[{i}]", item)
         return
     number = as_builtin(value)  # another library's bool is no ``bool``
-    # A tensor or an array is refused whatever it holds: a config is plain data that is
-    # written to ``config.json``, and a float in one would pass as the number it holds.
     if (
         isinstance(number, bool)
         or (isinstance(number, numbers.Number) and not isinstance(number, numbers.Integral))
-        or hasattr(number, "ndim")
+        or (hasattr(number, "ndim") and not _holds_integers(number))
     ):
         yield path, value
 
@@ -113,8 +122,8 @@ def check_field_types(
     of failing inside a ``tuple()``, an arithmetic check or a layer.  A field
     annotated as a tuple (optionally ``None``) takes a sequence.  A field
     annotated ``int``, optionally ``None``, or a tuple of them, holds integers:
-    a float, a ``bool``, a tensor or an array is refused, a NumPy integer is
-    taken.  Defaults are the class's own and are not looked at.  A field that
+    a float, a ``bool`` or a complex number is refused, alone or as the dtype of
+    a tensor or an array.  An integer one is taken as it is.  Defaults are the class's own and are not looked at.  A field that
     also takes a float, a ``bool`` or a named choice is its config's to check.
 
     Parameters

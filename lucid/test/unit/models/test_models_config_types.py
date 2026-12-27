@@ -149,14 +149,30 @@ def test_a_nested_tuple_field_names_the_entry() -> None:
 
 @pytest.mark.parametrize(
     "value",
-    [lucid.tensor(2.7), lucid.tensor(2.0), lucid.tensor(2), lucid.tensor(True), np.array(2.7), 2j],
-    ids=["float", "whole-float", "int", "bool", "array", "complex"],
+    [lucid.tensor(2.7), lucid.tensor(2.0), lucid.tensor(True), np.array(2.7), np.array(True), 2j],
+    ids=["float", "whole-float", "bool", "array", "bool-array", "complex"],
 )
 def test_a_tensor_or_other_number_is_no_integer(value: object) -> None:
     with pytest.raises(TypeError, match="num_classes must be an integer"):
         ResNetConfig(num_classes=value)  # type: ignore[arg-type]
     with pytest.raises(TypeError, match=r"layers\[0\] must be an integer"):
         ResNetConfig(layers=(value, 1, 1, 1))  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize(
+    "value",
+    [lucid.tensor(3), lucid.tensor(3, dtype=lucid.int8), np.array(3), np.int64(3)],
+    ids=["tensor", "int8", "array", "numpy"],
+)
+def test_an_integer_tensor_or_array_is_taken_as_before(value: object) -> None:
+    assert ResNetConfig(num_classes=value).num_classes == 3  # type: ignore[arg-type]
+    assert ResNetConfig(layers=(value, 1, 1, 1)).layers[0] == 3  # type: ignore[arg-type]
+    assert ResNetConfig(layers=[value, 1, 1, 1]).layers[0] == 3  # type: ignore[arg-type]
+
+
+def test_a_1d_integer_tensor_is_taken_for_a_tuple_field() -> None:
+    config = ResNetConfig(layers=lucid.tensor([3, 4, 6, 3]))  # type: ignore[arg-type]
+    assert [int(n) for n in config.layers] == [3, 4, 6, 3]
 
 
 def test_reset_classifier_reads_a_0d_integer_tensor() -> None:

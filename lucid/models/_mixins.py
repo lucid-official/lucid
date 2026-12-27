@@ -202,11 +202,14 @@ def _head_copies(module: nn.Module, path: str) -> list[tuple[nn.Module, str]]:
     """
     # A LoRA layer says which of its parts have a row per class only when it is plain; any
     # other adapter method does not say at all.  Either way it is not a set of copies.
-    if isinstance(module, WrappedProjection) and not hasattr(module, "base_layer"):
+    # (By its own children: a wrapper forwards the attributes of what it runs.)
+    if isinstance(module, WrappedProjection) and "base_layer" not in module._modules:
         return [(holder, name) for holder, name, _ in module._lucid_vocab_linears()]
+    kind = type(module)
+    layer = f"{kind.__module__.removeprefix('lucid.peft.tuners.').partition('.')[0]}.{kind.__name__}"
     raise NotImplementedError(
         f"reset_classifier: the head at {path!r} carries adapter weights "
-        f"({type(module).__name__}), which a new head would drop; call merge_and_unload() "
+        f"({layer}), which a new head would drop; call merge_and_unload() "
         f"or unload() first, or reset the head before get_peft_model and name it in "
         f"modules_to_save instead of target_modules"
     )
