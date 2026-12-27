@@ -18,6 +18,21 @@ from lucid.peft._forwarding import _ForwardsAttributes
 from lucid.peft._slots import _as_names, _SlotState, _set_training
 
 
+def _shared_hooks(module: nn.Module) -> dict[int, object]:
+    """A ``deepcopy`` memo under which a copy of ``module`` keeps the hooks its owners share.
+
+    A tuner's hook reads the call in progress from the tuner, so a copy of the module
+    must call that same hook: copying it would copy the tuner, and give the copy one
+    that no call ever reaches.  An owner says so with ``_shares_hooks``.
+    """
+    return {
+        id(hook): hook
+        for part in module.modules()
+        for hook in (*part._forward_pre_hooks.values(), *part._forward_hooks.values())
+        if getattr(getattr(hook, "__self__", hook), "_shares_hooks", False)
+    }
+
+
 class ModulesToSaveWrapper(_ForwardsAttributes):
     """Hold ``module`` beside a trained copy per adapter; the active adapter's copy runs.
 
@@ -73,7 +88,9 @@ class ModulesToSaveWrapper(_ForwardsAttributes):
     def update(self, adapter_name: str) -> None:
         """Give ``adapter_name`` a trained copy of the original, if it has none yet."""
         if adapter_name not in self.modules_to_save:
-            self.modules_to_save[adapter_name] = copy.deepcopy(self.original_module)
+            self.modules_to_save[adapter_name] = copy.deepcopy(
+                self.original_module, _shared_hooks(self.original_module)
+            )
 
     # ── a vocabulary resize (a head trained in full) ───────────────────────
 

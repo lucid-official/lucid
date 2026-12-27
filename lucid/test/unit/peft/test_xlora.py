@@ -18,6 +18,7 @@ from lucid.models import create_model
 from lucid.peft import (
     IA3Config,
     LoraConfig,
+    ModulesToSaveWrapper,
     PeftModel,
     PeftType,
     XLoraConfig,
@@ -525,3 +526,33 @@ class TestFile:
                 _classifier(source).parameters(), _classifier(other).parameters(), strict=True
             )
         )
+
+
+class TestSavedModules:
+    """``modules_to_save`` added later, over a module X-LoRA hooks (LCD-1309)."""
+
+    @pytest.mark.parametrize("saved", ["transformer", "transformer.h.0"])
+    @pytest.mark.parametrize("ran", [False, True])
+    def test_the_copy_mixes_the_experts(self, tmp_path: Path, saved: str, ran: bool) -> None:
+        ids = _ids()
+        wanted = _xlora(tmp_path / "plain")(ids).logits
+        peft = _xlora(tmp_path / "saved")
+        host = peft.base_model
+        assert isinstance(host, XLoraModel)
+        if ran:
+            peft(ids)  # the tuner now holds scalings that cannot be deep-copied
+        host.lora_model.add_adapter(
+            "n", LoraConfig(r=2, target_modules=["lm_head"], modules_to_save=[saved])
+        )
+        host.lora_model.set_adapter("n")  # the copy runs from here
+        wrapper = host.model.get_submodule(saved)
+        assert isinstance(wrapper, ModulesToSaveWrapper) and wrapper.active_adapter == "n"
+        assert lucid.allclose(peft(ids).logits, wanted)
+
+        host.unload()
+        hooked = [
+            module
+            for module in host.model.modules()
+            if module._forward_hooks or module._forward_pre_hooks
+        ]
+        assert not hooked

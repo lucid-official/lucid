@@ -66,6 +66,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - average PlaNet's overshooting as released, off by default
 
+- keep X-LoRA's hooks bound when a hooked module is copied
+
 ### Performance
 
 - pick the complex matmul form by shape on Metal (LCD-1287)

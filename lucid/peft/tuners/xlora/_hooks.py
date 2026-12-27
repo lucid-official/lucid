@@ -1,7 +1,7 @@
 """The forward hook that makes a LoRA layer an X-LoRA layer (private)."""
 
 from collections.abc import Mapping
-from typing import Protocol
+from typing import ClassVar, Protocol
 
 from lucid._tensor.tensor import Tensor
 from lucid._types import _ModuleOutput
@@ -37,6 +37,7 @@ class _ScaledExperts:
     """
 
     __slots__ = ("_layer", "_mixer")
+    _shares_hooks: ClassVar[bool] = True  # copies of the layer call this same hook
 
     def __init__(self, mixer: _Mixer, layer_number: int) -> None:
         self._mixer = mixer

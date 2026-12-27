@@ -109,6 +109,8 @@ class XLoraModel(_FileFormat, _AdapterHost, peft_type=PeftType.XLORA):
     """
 
     _config_class: ClassVar[type[PeftConfig]] = XLoraConfig
+    #: A copy of a hooked module keeps the hooks bound to this tuner.
+    _shares_hooks: ClassVar[bool] = True
 
     def __init__(
         self,
@@ -251,6 +253,15 @@ class XLoraModel(_FileFormat, _AdapterHost, peft_type=PeftType.XLORA):
         trunk = getattr(self.model, prefix, None) if isinstance(prefix, str) and prefix else None
         if isinstance(trunk, nn.Module):
             self._handles.append(trunk.register_forward_hook(self._tap_features))
+
+    def _unhook_copies(self) -> None:
+        """Take this tuner's hooks off the modules copied from hooked ones; no handle holds them."""
+        for module in self.model.modules():
+            for hooks in (module._forward_pre_hooks, module._forward_hooks):
+                for key, hook in list(hooks.items()):
+                    owner = getattr(hook, "__self__", getattr(hook, "_mixer", None))
+                    if owner is self:
+                        del hooks[key]
 
     def _mark_only_adapters_as_trainable(self) -> None:
         train = not self.xlora_config.inference_mode
@@ -526,6 +537,7 @@ class XLoraModel(_FileFormat, _AdapterHost, peft_type=PeftType.XLORA):
         for handle in self._handles:
             handle.remove()
         self._handles.clear()
+        self._unhook_copies()
         held = self.__dict__.pop("_experts", None)
         if isinstance(held, PeftModel):
             held.unload()
