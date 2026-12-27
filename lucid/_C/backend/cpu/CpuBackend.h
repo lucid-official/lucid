@@ -201,9 +201,7 @@ public:
     Storage zeros(const Shape& shape, Dtype dt) override {
         std::size_t n = shape_numel(shape);
         std::size_t nb = n * dtype_size(dt);
-        auto ptr = allocate_aligned_bytes(nb, Device::CPU);
-        detail::zero_bytes(ptr.get(), nb);
-        return Storage{CpuStorage{ptr, nb, dt}};
+        return Storage{CpuStorage{allocate_zeroed_bytes(nb, Device::CPU), nb, dt}};
     }
 
     Storage ones(const Shape& shape, Dtype dt) override;
