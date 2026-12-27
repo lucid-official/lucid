@@ -1563,48 +1563,43 @@ def rpn_loss(
         )
         pos, neg = sampler(labels)
         n_pos = int(pos.shape[0])
-        n_this = n_pos + int(neg.shape[0])
-        if n_this == 0:
-            continue
-        n_sampled += n_this
+        n_sampled += n_pos + int(neg.shape[0])
 
         sampled = lucid.cat([pos, neg], dim=0)
         obj_target = labels[sampled].to(objectness.dtype)
         obj_parts.append(
             F.binary_cross_entropy_with_logits(objectness[b][sampled], obj_target, reduction="sum")
         )
-        if n_pos > 0:
-            matched_gt = gt_boxes[matched[pos].long()]
-            reg_targets = encode_boxes(matched_gt, anchors_cat[pos], (1.0, 1.0, 1.0, 1.0))
-            reg_targets = _as_coded(reg_targets, matched_gt, pred_deltas[b])
-            reg_parts.append(
-                F.smooth_l1_loss(pred_deltas[b][pos], reg_targets, beta=1.0 / 9.0, reduction="sum")
-            )
+        # With no positive this is an empty sum: zero, in the dtype and graph of the term.
+        matched_gt = gt_boxes[matched[pos].long()]
+        reg_targets = encode_boxes(matched_gt, anchors_cat[pos], (1.0, 1.0, 1.0, 1.0))
+        reg_targets = _as_target(reg_targets, pred_deltas.dtype, gt_boxes)
+        reg_parts.append(
+            F.smooth_l1_loss(pred_deltas[b][pos], reg_targets, beta=1.0 / 9.0, reduction="sum")
+        )
 
-    if n_sampled == 0:
-        zero = objectness.new_zeros()
-        return zero, zero
-
-    obj = lucid.cat([t.reshape(1) for t in obj_parts]).sum() / n_sampled
-    reg = (
-        lucid.cat([t.reshape(1) for t in reg_parts]).sum() / n_sampled
-        if reg_parts
-        else objectness.new_zeros()
-    )
+    divisor = max(n_sampled, 1)
+    obj = lucid.cat([t.reshape(1) for t in obj_parts]).sum() / divisor
+    reg = lucid.cat([t.reshape(1) for t in reg_parts]).sum() / divisor
     return obj, reg
 
 
 def _label_proposals(
     props: Tensor, gt_boxes: Tensor, gt_labels: Tensor, matcher: Matcher
 ) -> tuple[Tensor, Tensor]:
-    """Matched ground-truth index and class id (0 = background) per proposal."""
+    """Matched ground-truth index and class id per proposal.
+
+    The class is ``0`` for background and ``-1`` for an overlap between the matcher's two
+    thresholds, which is sampled as neither and reaches no loss.
+    """
     if int(gt_boxes.shape[0]) == 0:
         zeros = lucid.zeros((int(props.shape[0]),), device=props.device.type).long()
         return zeros, zeros
     matched = matcher(box_iou(gt_boxes, props))
     clamped = matched.clip(min=0).long()
     labels = gt_labels[clamped]
-    return clamped, lucid.where(matched >= 0, labels, lucid.zeros_like(labels))
+    unmatched = lucid.where(matched == Matcher.BETWEEN_THRESHOLDS, -1, lucid.zeros_like(labels))
+    return clamped, lucid.where(matched >= 0, labels, unmatched)
 
 
 def select_training_samples(
@@ -1677,7 +1672,7 @@ def select_training_samples(
             props = lucid.cat([props, gt_boxes], dim=0)
 
         clamped, labels = _label_proposals(props, gt_boxes, gt_labels, matcher)
-        binary = lucid.where(labels > 0, lucid.ones_like(labels), lucid.zeros_like(labels))
+        binary = lucid.where(labels > 0, lucid.ones_like(labels), labels)  # keeps -1
 
         pos, neg = sampler(binary)
         keep = lucid.tensor(
@@ -1745,16 +1740,13 @@ def fastrcnn_loss(
     labels_cat = lucid.cat(labels, dim=0)
     n_total = int(labels_cat.shape[0])
     if n_total == 0:
-        zero = class_logits.new_zeros()
-        return zero, zero
+        return class_logits.sum(), box_deltas.sum()  # empty sums, still in the graph
 
     cls_loss = F.cross_entropy(class_logits, labels_cat.long())
 
     flat = cast(list[int], labels_cat.tolist())
     pos_idx = [i for i, v in enumerate(flat) if v > 0]
-    if not pos_idx:
-        return cls_loss, class_logits.new_zeros()
-
+    # No positive leaves the selection empty, and the term an empty sum.
     pos = lucid.tensor(pos_idx, device=dev).long()
     pos_labels = labels_cat[pos].long()
     k = int(box_deltas.shape[1]) // 4
@@ -1821,6 +1813,12 @@ def project_masks_on_boxes(
     return _as_dtype(cropped[:, 0], dtype)
 
 
+def _no_mask_loss(mask_logits: Tensor) -> Tensor:
+    """``L_mask`` over no RoI: zero, in the dtype and graph of the loss over some."""
+    none = mask_logits[:0]
+    return F.binary_cross_entropy_with_logits(none, none.detach(), reduction="sum")
+
+
 def maskrcnn_loss(mask_logits: Tensor, labels: Tensor, mask_targets: Tensor) -> Tensor:
     r"""``L_mask`` — per-pixel sigmoid BCE on the ground-truth class only.
 
@@ -1866,7 +1864,7 @@ def maskrcnn_loss(mask_logits: Tensor, labels: Tensor, mask_targets: Tensor) -> 
     flat = cast(list[int], labels.reshape(-1).tolist())
     pos_idx = [i for i, v in enumerate(flat) if v > 0]
     if not pos_idx or int(mask_logits.shape[0]) == 0:
-        return mask_logits.new_zeros()
+        return _no_mask_loss(mask_logits)
 
     pos = lucid.tensor(pos_idx, device=dev).long()
     k = int(mask_logits.shape[1])

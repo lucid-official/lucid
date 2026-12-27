@@ -62,6 +62,7 @@ from lucid.models._utils._detection import (
     clip_boxes_to_image,
     fastrcnn_loss,
     maskrcnn_loss,
+    _no_mask_loss,
     multiscale_roi_align,
     nms_nonempty,
     project_masks_on_boxes,
@@ -404,7 +405,7 @@ class MaskRCNNForObjectDetection(ObjectDetectionModel):
         """
         dev = mask_logits.device.type
         if not any("masks" in t for t in targets):
-            return lucid.zeros((), device=dev)
+            return _no_mask_loss(mask_logits)
 
         m = int(mask_logits.shape[-1])
         target_parts: list[Tensor] = []
@@ -424,7 +425,7 @@ class MaskRCNNForObjectDetection(ObjectDetectionModel):
             offset += n
 
         if not target_parts:
-            return mask_logits.new_zeros()
+            return _no_mask_loss(mask_logits)
 
         keep = lucid.tensor(index_parts, device=dev).long()
         labels_cat = lucid.cat(labels, dim=0)[keep]

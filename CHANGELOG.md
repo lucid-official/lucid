@@ -72,6 +72,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - leave out weights of parts an override turns off (LCD-1292)
 
+- ignore in-between proposals, keep loss dtype (LCD-1294)
+
 ### Performance
 
 - pick the complex matmul form by shape on Metal (LCD-1287)

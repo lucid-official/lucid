@@ -434,7 +434,7 @@ class FastRCNNForObjectDetection(ObjectDetectionModel):
         labels_list = host_ints(cls_labels)
         valid_mask = [n for n, label in enumerate(labels_list) if label >= 0]
         if not valid_mask:
-            cls_loss: Tensor = all_logits.new_zeros(1)
+            cls_loss: Tensor = all_logits[:0].sum()  # every RoI ignored
         else:
             valid_t = lucid.tensor(valid_mask, device=dev).long()
             cls_loss = F.cross_entropy(all_logits[valid_t], cls_labels[valid_t])
@@ -461,14 +461,10 @@ class FastRCNNForObjectDetection(ObjectDetectionModel):
             # foreground count and not by 4.
             reg_loss_parts.append(_smooth_l1(pred_d - tgt_d).sum())
 
-        if reg_loss_parts:
-            reg_loss = lucid.cat([l.reshape(1) for l in reg_loss_parts]).sum() / float(
-                max(N_total, 1)
-            )
-        else:
-            # Scalar in both branches — a foreground-free batch used to
-            # return shape (1,), so the total loss changed rank.
-            reg_loss = all_logits.new_zeros()
+        if not reg_loss_parts:
+            # An empty sum: zero, in the dtype and graph of the term, and a scalar.
+            reg_loss_parts.append(_smooth_l1(pred_deltas[:0, 0] - bbox_targets[:0]).sum())
+        reg_loss = lucid.cat([l.reshape(1) for l in reg_loss_parts]).sum() / float(max(N_total, 1))
 
         return (cls_loss + reg_loss).reshape(())
 

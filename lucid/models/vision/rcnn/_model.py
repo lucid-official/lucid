@@ -417,13 +417,14 @@ class RCNNForObjectDetection(ObjectDetectionModel):
         n = int(proposals.shape[0])
 
         if n == 0:
-            zero = lucid.zeros((), device=dev)
-            return zero, zero
+            return logits.sum(), deltas.sum()  # empty sums, still in the graph
 
         if int(gt_boxes.shape[0]) == 0:
             # No objects: every proposal is background and nothing regresses.
             background = lucid.zeros((n,), device=dev).long()
-            return self._classifier_loss(logits, background), lucid.zeros((), device=dev)
+            none = deltas[:0]
+            no_box = F.smooth_l1_loss(none, none.detach(), reduction="sum")
+            return self._classifier_loss(logits, background), no_box
 
         iou = box_iou(gt_boxes, proposals)  # (M, N)
         best_iou, best_gt = iou.max(dim=0)  # (N,)
@@ -439,9 +440,7 @@ class RCNNForObjectDetection(ObjectDetectionModel):
         # deltas are trained.
         near = cast(list[float], (best_iou > cfg.bbox_reg_iou_thresh).float().tolist())
         keep = [i for i, v in enumerate(near) if v > 0.0]
-        if not keep:
-            return cls_loss, lucid.zeros((), device=dev)
-
+        # With nothing near this is an empty sum: zero, in the dtype and graph of the term.
         idx = lucid.tensor(keep, device=dev).long()
         props_k = proposals[idx]
         matched = gt_boxes[best_gt[idx].long()]
@@ -455,7 +454,7 @@ class RCNNForObjectDetection(ObjectDetectionModel):
             [i * k_classes + max(0, c - 1) for i, c in enumerate(rows)], device=dev
         ).long()
         pred = per_class.reshape(len(keep) * k_classes, 4)[offsets]
-        reg_loss = F.smooth_l1_loss(pred, reg_targets, reduction="sum") / float(len(keep))
+        reg_loss = F.smooth_l1_loss(pred, reg_targets, reduction="sum") / float(max(len(keep), 1))
         return cls_loss, reg_loss
 
     @override
