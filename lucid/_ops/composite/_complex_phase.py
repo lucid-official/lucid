@@ -29,6 +29,7 @@ higher order follows.
 from typing import final, override
 
 import lucid
+from lucid._C import engine as _C_engine
 from lucid._tensor.tensor import Tensor
 from lucid.autograd.function import Function, FunctionCtx
 
@@ -43,6 +44,10 @@ def _sgn_value(z: Tensor) -> Tensor:
 
 def _angle_value(z: Tensor) -> Tensor:
     """``atan2(Im z, Re z)`` of a complex tensor."""
+    # Metal's ``atan2`` reads a subnormal part as zero; the angle of its complex
+    # logarithm is read off the scaled parts.  A trace keeps ``atan2``.
+    if z.device.type == "metal" and _C_engine.compile.current_tracer() is None:
+        return lucid.imag(lucid.log(z.detach()))
     return lucid.atan2(lucid.imag(z), lucid.real(z))
 
 

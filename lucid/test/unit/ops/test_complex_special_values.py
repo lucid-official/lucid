@@ -1506,3 +1506,11 @@ def test_complex_power_one_keeps_tiny_parts(device: str) -> None:
     got = (x ** lucid.full_like(x, 1.0)).item()
     assert math.isclose(got.real, z.real, rel_tol=1e-5)
     assert math.isclose(got.imag, z.imag, rel_tol=1e-5)
+
+
+def test_complex_angle_of_subnormal_parts(device: str) -> None:
+    tiny = _NORMAL / 8
+    operands = [complex(0.0, tiny), complex(-tiny, tiny), complex(tiny, -tiny)]
+    x = lucid.tensor(operands, dtype=lucid.complex64, device=device)
+    for got, z in zip(lucid.angle(x).tolist(), operands):
+        assert math.isclose(got, cmath.phase(z), rel_tol=1e-6), z
