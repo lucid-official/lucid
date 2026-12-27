@@ -70,6 +70,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - keep the Transformer stacks callable by src and tgt (LCD-1303)
 
+- leave out weights of parts an override turns off (LCD-1292)
+
 ### Performance
 
 - pick the complex matmul form by shape on Metal (LCD-1287)

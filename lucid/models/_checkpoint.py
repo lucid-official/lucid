@@ -679,6 +679,32 @@ def _incompatibility(
     return f"Error(s) loading {name} from {source}: " + "; ".join(parts) + "." + saved + hint
 
 
+def _without_removed(
+    state: Mapping[str, Tensor], published: nn.Module | None, model: nn.Module
+) -> Mapping[str, Tensor]:
+    """``state`` less the weights of the parts ``model``'s config turned off.
+
+    A part is turned off when ``published`` has a module there and ``model`` declares the
+    same attribute as ``nn.Identity`` (GoogLeNet's ``aux_logits=False``) or ``None``
+    (DIAMOND's ``with_agent=False``).  A name ``model`` does not declare at all is a
+    renamed or missing layer, and stays for the loader to refuse.  Without ``published``
+    there is nothing to compare, and ``state`` is returned as it is.
+    """
+    if published is None:
+        return state
+    declared = dict(model.named_modules())
+    gone: list[str] = []
+    for name, module in published.named_modules():
+        parent, _, leaf = name.rpartition(".")
+        if not name or parent not in declared or next(module.parameters(), None) is None:
+            continue
+        # ``...`` stands for an attribute that is not there, which is not a ``None``.
+        held = getattr(declared[parent], leaf, declared[parent]._modules.get(leaf, ...))
+        if held is None or isinstance(held, nn.Identity):
+            gone.append(f"{name}.")
+    return {key: value for key, value in state.items() if not key.startswith(tuple(gone))}
+
+
 def load_state_dict_checked(
     model: nn.Module,
     state_dict: Mapping[str, Tensor],
@@ -687,6 +713,7 @@ def load_state_dict_checked(
     ignore_mismatched_sizes: bool,
     source: str,
     architectures: Sequence[str] | None = None,
+    published: nn.Module | None = None,
 ) -> None:
     """Load ``state_dict`` into ``model``, refusing in one short message what does not fit.
 
@@ -719,12 +746,17 @@ def load_state_dict_checked(
     architectures : sequence of str or None, optional
         The class names the checkpoint's ``config.json`` lists, which a message
         names when none of them is ``model``'s class.
+    published : Module or None, optional
+        The model ``state_dict`` was published for, of ``model``'s class, built at
+        the config of those weights.  Weights of a part ``model``'s config turned off
+        are left out.
 
     Raises
     ------
     RuntimeError
         On a mismatch it may not ignore, or when nothing matched.
     """
+    state_dict = _without_removed(state_dict, published, model)
     aligned = _Alignment.of(model, state_dict, architectures)
     own = model.state_dict()
     aligned.rename(getattr(model, "_checkpoint_aliases", {}), own)
@@ -831,9 +863,10 @@ def load_registered(
     model is built at the published weights' config with the overrides applied, so
     a setting that those weights need and the factory's default does not have
     (``transform_input``) holds beside them.  It takes whatever the weights can
-    give it: each one whose shape survived the override.  A transfer head
-    (``num_classes=10``) is the ``ignore_mismatched_sizes`` case: every other weight
-    loads and the head keeps its fresh initialisation.
+    give it: each one whose shape survived the override, and none of a part the
+    override turned off.  A transfer head (``num_classes=10``) is the
+    ``ignore_mismatched_sizes`` case: every other weight loads and the head keeps
+    its fresh initialisation.
 
     Parameters
     ----------
@@ -868,5 +901,6 @@ def load_registered(
         strict=strict,
         ignore_mismatched_sizes=ignore_mismatched_sizes,
         source=repr(name),
+        published=published,
     )
     return model

@@ -20,7 +20,6 @@ from dataclasses import dataclass, fields, is_dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
-import lucid.nn as nn
 from lucid.nn._shadow import shadow_alloc
 from lucid.weights._loading import _local_weights
 from lucid.weights._registry import weights_for
@@ -405,23 +404,6 @@ def load_hub(
     raise refusals[0]
 
 
-def _without_removed(
-    state: Mapping[str, Tensor], factory_module: Module, destination: Module
-) -> dict[str, Tensor]:
-    """``state`` less the weights of the parts the caller's config turned off.
-
-    A config can replace a head with ``nn.Identity`` (GoogLeNet's ``aux_logits=False``), where
-    ``pretrained=`` loads and then drops it.
-    """
-    held = [name for name, _ in factory_module.named_parameters()]
-    gone = tuple(
-        f"{name}."
-        for name, module in destination.named_modules()
-        if isinstance(module, nn.Identity) and any(k.startswith(f"{name}.") for k in held)
-    )
-    return {key: value for key, value in state.items() if not key.startswith(gone)}
-
-
 def fill_hub(
     published: _Published,
     shadow: PretrainedModel,
@@ -467,12 +449,11 @@ def fill_hub(
         model, targets = _run(published, shadow=False)
     for module, renames in targets:
         state = {renames.get(key, key): value for key, value in state_dict.items()}
-        destination = module
+        destination, factory_part = module, None
         if other is not None:
             prefix = next(n for n, held in shadow.named_modules() if held is module)
             if isinstance(other, type(shadow)):
-                destination = other.get_submodule(prefix)
-                state = _without_removed(state, module, destination)
+                destination, factory_part = other.get_submodule(prefix), module
             else:
                 destination = other
                 if prefix:
@@ -484,5 +465,6 @@ def fill_hub(
             ignore_mismatched_sizes=ignore_mismatched_sizes,
             source=source,
             architectures=[type(shadow).__name__] if other is not None else None,
+            published=factory_part,
         )
     return model
