@@ -26,6 +26,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - prove a batch-1 executable before saving it (LCD-1286)
 
+- norm by arithmetic without a deprecated call (LCD-1286)
+
 ### Performance
 
 - pick the complex matmul form by shape on Metal (LCD-1287)

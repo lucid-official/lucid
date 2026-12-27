@@ -208,15 +208,13 @@ MPSGraphTensor* normalize_by_arithmetic(MPSGraph* g,
                                               secondaryTensor:wide(mean)
                                                          name:nil];
     MPSGraphTensor* floor = [g constantWithScalar:eps dataType:f32];
-    MPSGraphTensor* inv_std = [g
-        reverseSquareRootWithTensor:[g additionWithPrimaryTensor:wide(var)
-                                                 secondaryTensor:floor
-                                                            name:nil]
-                               name:nil];
+    MPSGraphTensor* stddev = [g
+        squareRootWithTensor:[g additionWithPrimaryTensor:wide(var) secondaryTensor:floor name:nil]
+                        name:nil];
     // The per-channel factors first: constant over the call, folded by MPSGraph.
-    MPSGraphTensor* scale = [g multiplicationWithPrimaryTensor:wide(gamma)
-                                               secondaryTensor:inv_std
-                                                          name:nil];
+    MPSGraphTensor* scale = [g divisionWithPrimaryTensor:wide(gamma)
+                                         secondaryTensor:stddev
+                                                    name:nil];
     MPSGraphTensor* y = [g multiplicationWithPrimaryTensor:shifted secondaryTensor:scale name:nil];
     y = [g additionWithPrimaryTensor:y secondaryTensor:wide(beta) name:nil];
     return x.dataType == f32 ? y : [g castTensor:y toType:x.dataType name:@"batch_norm_eval"];

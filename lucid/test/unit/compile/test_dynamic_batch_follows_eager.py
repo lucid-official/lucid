@@ -12,6 +12,8 @@ import pytest
 
 import lucid
 import lucid.compile as lc
+from lucid.compile._entry.module import CompiledModule
+from lucid.compile._entry.save_batch import executable_to_save
 from lucid._C import engine as _C_engine
 import lucid.nn as nn
 import lucid.nn.functional as F
@@ -527,3 +529,163 @@ def test_a_dynamic_file_of_an_earlier_version_says_to_save_again(
     meta.write_bytes(bytes(raw))
     with pytest.raises(RuntimeError, match="compile the function and save it again"):
         lc.load_compiled(path)
+
+
+# A file saved after a batch of one only: that trace cannot say which axis is
+# the batch, so the save traces the call again at another size (LCD-1286).
+
+
+def _relu_norm(x: lucid.Tensor) -> lucid.Tensor:
+    return F.relu(F.layer_norm(x, [4])) * 2.0
+
+
+@pytest.mark.parametrize(
+    "fn",
+    (_times_two, _relu_norm, lambda x: x.unsqueeze(1), lambda x: x[:, :2].sum(1)),
+    ids=("scalar", "norm", "unsqueeze1", "slice-sum"),
+)
+def test_a_file_saved_after_batch_one_takes_every_batch(fn: Op, tmp_path: Path) -> None:
+    compiled = lc.compile(fn, dynamic=True)
+    compiled(_batch(1, (4,)))
+    path = str(tmp_path / "saved")
+    assert lc.save_compiled(compiled, path)
+    loaded = lc.load_compiled(path)
+    for n in (1, 2, 5):
+        x = _batch(n, (4,))
+        _same(loaded(x), fn(x), f"batch {n}")
+
+
+#: Functions that move the batch: the graph at batch 1 reads like one that keeps it.
+_MOVES_THE_BATCH: dict[str, Op] = {
+    "unsqueeze0": lambda x: x.unsqueeze(0),
+    "reshape": lambda x: x.reshape(1, -1, 4),
+    "add-axis": lambda x: x[None] * 2.0,
+}
+
+
+@pytest.mark.parametrize("name", sorted(_MOVES_THE_BATCH))
+def test_a_file_saved_after_batch_one_never_misplaces_the_batch(
+    name: str, tmp_path: Path
+) -> None:
+    fn = _MOVES_THE_BATCH[name]
+    compiled = lc.compile(fn, dynamic=True)
+    compiled(_batch(1, (4,)))
+    path = str(tmp_path / "saved")
+    assert lc.save_compiled(compiled, path)
+    loaded = lc.load_compiled(path)
+    _same(loaded(_batch(1, (4,))), fn(_batch(1, (4,))), "batch 1")
+    # A file for the batch of one alone: another size is refused, not misread.
+    with pytest.raises((ValueError, RuntimeError), match="shape"):
+        loaded(_batch(3, (4,)))
+
+
+@pytest.mark.parametrize(
+    "model, shape",
+    (
+        (lambda: nn.Sequential(nn.Linear(4, 8), nn.GELU(), nn.Linear(8, 2)), (4,)),
+        (lambda: nn.TransformerEncoderLayer(8, 2, 16, batch_first=True), (5, 8)),
+    ),
+    ids=("mlp", "encoder"),
+)
+def test_a_model_saved_after_batch_one_is_saved_for_every_batch(
+    model: Callable[[], nn.Module], shape: Shape, tmp_path: Path
+) -> None:
+    compiled = lc.compile(model().to("metal").eval(), dynamic=True)
+    compiled(_batch(1, shape))
+    ((key, entry),) = compiled._cache.items()
+    exe = executable_to_save(compiled, key, entry)
+    # The graph of the second trace, whose carrier is not one row long.
+    assert exe is not entry.exe
+    assert [s[0] for s in exe.input_shapes if list(s[1:]) == list(shape)] != [1]
+    assert lc.save_compiled(compiled, str(tmp_path / "model"))
+
+
+def test_saving_leaves_no_trace_of_itself(tmp_path: Path) -> None:
+    compiled = lc.compile(lambda x: x + lucid.randn(1, 4, device="metal"), dynamic=True)
+    compiled(_batch(1, (4,)))
+    lucid.manual_seed(7)
+    want = lucid.randn(1, 4, device="metal")
+    lucid.manual_seed(7)
+    assert lc.save_compiled(compiled, str(tmp_path / "noisy"))
+    _same(lucid.randn(1, 4, device="metal"), want, "the next draw")
+    assert compiled.cache_info()["entries"] == 1
+
+
+def test_a_save_under_other_settings_is_refused(tmp_path: Path) -> None:
+    compiled = lc.compile(_times_two, dynamic=True)
+    compiled(_batch(1, (4,)))
+    with lucid.amp.autocast("metal"):
+        with pytest.raises(RuntimeError, match="batch above 1"):
+            lc.save_compiled(compiled, str(tmp_path / "other"))
+
+
+@pytest.mark.parametrize(
+    "fn", (lambda x: x * 2.0, lambda x: x.unsqueeze(0)), ids=("shared", "per-shape")
+)
+def test_a_failure_at_one_batch_leaves_the_other_sizes_compiled(
+    fn: Op, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    compile_for = CompiledModule._compile_for
+
+    def fails_at_three(
+        self: object,
+        args: tuple[lucid.Tensor, ...],
+        kwargs: dict[str, object],
+        **options: bool,
+    ) -> object:
+        return None if args[0].shape[0] == 3 else compile_for(self, args, kwargs, **options)
+
+    monkeypatch.setattr(CompiledModule, "_compile_for", fails_at_three)
+    compiled = lc.compile(fn, dynamic=True)
+    for n in (2, 3, 4, 2, 3, 4):
+        x = _batch(n, (4,))
+        _same(compiled(x), fn(x), f"batch {n}")
+    # Batch 3 ran eagerly, but for the executable that serves every size once
+    # batch 2 has made it; batches 2 and 4 always ran compiled.
+    ran = sum(timing["n_hits"] for timing in compiled.timing())
+    assert ran == (6 if compiled.cache_info()["entries"] == 1 else 4), compiled.timing()
+
+
+@pytest.mark.parametrize("order", ((2, 5, 1, 4), (1, 4, 2), (3, 2)), ids=str)
+@pytest.mark.parametrize("size", (8, 6), ids=("8px", "6px"))
+def test_a_convolutional_net_keeps_one_executable(
+    order: tuple[int, ...], size: int
+) -> None:
+    def net() -> nn.Module:
+        lucid.manual_seed(0)
+        return (
+            nn.Sequential(
+                nn.Conv2d(3, 4, 3, padding=1),
+                nn.BatchNorm2d(4),
+                nn.ReLU(),
+                nn.MaxPool2d(2),
+                nn.Flatten(),
+                nn.Linear(4 * (size // 2) ** 2, 5),
+            )
+            .to("metal")
+            .eval()
+        )
+
+    model = net()
+    model.train()
+    model(_batch(4, (3, size, size)))  # statistics that are not the initial ones
+    model.eval()
+    compiled = lc.compile(model, dynamic=True)
+    before = [b.to("cpu").tolist() for b in model.buffers()]
+    for n in order:
+        x = _batch(n, (3, size, size))
+        _same(compiled(x), model(x), f"batch {n}")
+    assert compiled.cache_info()["entries"] == 1 + (1 in order)
+    assert [b.to("cpu").tolist() for b in model.buffers()] == before
+
+
+@pytest.mark.parametrize("norm, shape", ((nn.BatchNorm1d, (6, 3)), (nn.BatchNorm3d, (6, 2, 2, 2))))
+def test_eval_batch_norm_of_every_rank_keeps_one_executable(
+    norm: type[nn.Module], shape: Shape
+) -> None:
+    model = norm(6).to("metal").eval()
+    compiled = lc.compile(model, dynamic=True)
+    for n in (2, 5, 3):
+        x = _batch(n, shape)
+        _same(compiled(x), model(x), f"batch {n}")
+    assert compiled.cache_info()["entries"] == 1
