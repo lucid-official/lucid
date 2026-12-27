@@ -72,9 +72,14 @@ FORMS = {
 }
 
 
-# A compiled step aborts for these with a computed second operand, with the guard off and
-# without a softmax too: MPSGraph's own fault in the reverse of a reshape and transpose.
-STEP_ABORTS_UNGUARDED = ("linear-transposed-weight", "inner", "tensordot")
+# MPSGraph's own fault in the reverse graph (LCD-1319), met with the guard off too: these
+# compiled steps with a computed second operand and M == N end the process.
+def step_aborts(name, B, M, N, computed, lifted):
+    if not computed or M != N:
+        return False
+    if name == "linear-transposed-weight":
+        return B == 1 or lifted
+    return B == 1 and name in ("inner", "tensordot")
 
 
 def close(got, want):
@@ -118,11 +123,11 @@ class Model(nn.Module):
         return y.unsqueeze(0) if self.lifted else y
 
 
-def backward(name):
+def backward(name, only_aborting=False):
     product, b_shape = FORMS[name]
     cases = itertools.product((1, 2), ((6, 6), (6, 5)), (False, True), (False, True))
     for B, (M, N), computed, lifted in cases:
-        if computed and name in STEP_ABORTS_UNGUARDED:
+        if step_aborts(name, B, M, N, computed, lifted) is not only_aborting:
             continue
         K = 6
         shape = b_shape(B, M, N, K)
@@ -138,14 +143,21 @@ def backward(name):
 
         want = loss_of(eager(s))
         want.backward()
-        got = make_step(traced, loss_of)(s)
+        step = make_step(traced, loss_of)
+        got = step(s)
+        assert not step.eager_only
         got.backward()
         close(got.detach(), want.detach())
         close(traced.q.grad, eager.q.grad)
         close(traced.v.grad, eager.v.grad)
 
 
-{"forward": forward, "backward": backward}[sys.argv[1]](sys.argv[2])
+MODES = {
+    "forward": forward,
+    "backward": backward,
+    "aborting-step": lambda name: backward(name, only_aborting=True),
+}
+MODES[sys.argv[1]](sys.argv[2])
 print("done")
 """
 
@@ -186,3 +198,8 @@ def test_a_guarded_forward_runs_and_matches_eager(form: str) -> None:
 @pytest.mark.parametrize("form", _FORMS)
 def test_a_guarded_step_runs_and_matches_eager(form: str) -> None:
     _run("backward", form)
+
+
+@pytest.mark.xfail(strict=True, reason="LCD-1319: MPSGraph ends the process in this step")
+def test_the_skipped_step_runs() -> None:
+    _run("aborting-step", "inner")
