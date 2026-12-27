@@ -33,7 +33,7 @@ from lucid.models._embeddings import (
     resolved_padding,
 )
 from lucid.models._utils._common import TokenIdRangeError
-from lucid.models._utils._config_types import check_field_types
+from lucid.models._utils._config_types import check_field_types, plain_integers
 from lucid.models._utils._text import init_text_module_weights
 
 #: Keys ``config.json`` holds beside the config's own fields: ``model_type`` names the family,
@@ -173,7 +173,7 @@ class ModelConfig(ABC):
         """
         if not is_dataclass(self):
             raise TypeError(f"{type(self).__name__} must be decorated with @dataclass")
-        d: dict[str, object] = asdict(self)
+        d = {name: plain_integers(value) for name, value in asdict(self).items()}
         d["model_type"] = self.model_type
         return d
 

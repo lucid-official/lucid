@@ -13,7 +13,15 @@ from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import fields, is_dataclass
 from functools import cache
 from types import UnionType
-from typing import TYPE_CHECKING, Union, get_args, get_origin, get_type_hints
+from typing import (
+    TYPE_CHECKING,
+    Protocol,
+    Union,
+    get_args,
+    get_origin,
+    get_type_hints,
+    runtime_checkable,
+)
 
 from lucid._promotion import as_builtin, is_integer, try_unwrap
 
@@ -39,7 +47,7 @@ def _holds_integers(value: object) -> bool:
 
 
 def _non_integers(path: str, value: object) -> Iterator[tuple[str, object]]:
-    """Each ``bool`` or non-integral number in ``value``, with the index path to it.
+    """Each ``bool``, string or non-integral number in ``value``, with the index path to it.
 
     A tensor or an array counts by its dtype: one of integers is left as it is.
     """
@@ -49,11 +57,34 @@ def _non_integers(path: str, value: object) -> Iterator[tuple[str, object]]:
         return
     number = as_builtin(value)  # another library's bool is no ``bool``
     if (
-        isinstance(number, bool)
+        isinstance(number, (bool, str, bytes))
         or (isinstance(number, numbers.Number) and not isinstance(number, numbers.Integral))
         or (hasattr(number, "ndim") and not _holds_integers(number))
     ):
         yield path, value
+
+
+@runtime_checkable
+class _Listable(Protocol):
+    """A tensor, an array or an array scalar: its values come out as Python numbers."""
+
+    def tolist(self) -> object: ...
+
+
+def plain_integers(value: object) -> object:
+    """``value`` with each integer tensor, array and foreign integer as a plain ``int``.
+
+    Looks inside lists, tuples and dicts, so the result can be written as JSON.
+    Anything else comes back as it is.
+    """
+    if isinstance(value, dict):
+        return {key: plain_integers(item) for key, item in value.items()}
+    if isinstance(value, (tuple, list)):
+        items = [plain_integers(item) for item in value]
+        return items if isinstance(value, list) else tuple(items)
+    if isinstance(value, _Listable) and _holds_integers(value):
+        return value.tolist()
+    return value
 
 
 def _tuple_members(annotation: object) -> tuple[list[object], bool]:
@@ -122,9 +153,10 @@ def check_field_types(
     of failing inside a ``tuple()``, an arithmetic check or a layer.  A field
     annotated as a tuple (optionally ``None``) takes a sequence.  A field
     annotated ``int``, optionally ``None``, or a tuple of them, holds integers:
-    a float, a ``bool`` or a complex number is refused, alone or as the dtype of
-    a tensor or an array.  An integer one is taken as it is.  Defaults are the class's own and are not looked at.  A field that
-    also takes a float, a ``bool`` or a named choice is its config's to check.
+    a float, a ``bool``, a string or a complex number is refused, alone or as the
+    dtype of a tensor or an array.  An integer one is taken as it is.  Defaults are
+    the class's own and are not looked at.  A field that also takes a float, a
+    ``bool`` or a named choice is its config's to check.
 
     Parameters
     ----------
@@ -164,6 +196,9 @@ def check_field_types(
     given = dict(zip(positional, args, strict=False))  # extras are __init__'s to refuse
     given.update(kwargs)
     for name, value in given.items():
+        if isinstance(value, (str, bytes)) and name in hints:
+            # A lone string for a tuple field is a missing sequence, which names it better.
+            _check_sequences(config_class.__name__, name, value, hints[name])
         if name in integer_only:
             for where, entry in _non_integers(name, value):
                 raise TypeError(

@@ -6,7 +6,9 @@ is held to it without anyone listing it.
 """
 
 import dataclasses
+import json
 import pickle
+from pathlib import Path
 from types import UnionType
 from typing import TYPE_CHECKING, get_args, get_origin, get_type_hints
 
@@ -184,3 +186,55 @@ def test_reset_classifier_reads_a_0d_integer_tensor() -> None:
     )
     model.reset_classifier(lucid.tensor(3))
     assert model.config.num_classes == 3 and type(model.config.num_classes) is int
+
+
+@pytest.mark.parametrize("config_class", _config_classes(), ids=lambda c: c.__name__)
+def test_a_string_in_an_integer_field_names_the_field(
+    config_class: type[ModelConfig],
+) -> None:
+    hints = get_type_hints(config_class)
+    for field in dataclasses.fields(config_class):
+        atoms = _atoms(hints[field.name])
+        if not field.init or int not in atoms or not atoms <= {int, type(None), Ellipsis}:
+            continue
+        kind = "(an integer|a sequence)"  # a field may take one or several
+        with pytest.raises(TypeError, match=rf"{field.name} must be {kind}, got '3'"):
+            config_class(**{field.name: "3"})
+        with pytest.raises(TypeError, match=rf"{field.name}\[0\] must be an integer"):
+            config_class(**{field.name: ("3",)})
+
+
+@pytest.mark.parametrize(
+    "value",
+    [lucid.tensor(3), np.int64(3), np.array(3, dtype=np.int32)],
+    ids=["tensor", "numpy-scalar", "numpy-0d"],
+)
+def test_to_dict_writes_plain_integers(value: object) -> None:
+    config = ResNetConfig(num_classes=value, layers=[value, 1, 1, 1])  # type: ignore[arg-type]
+    written = config.to_dict()
+    assert type(written["num_classes"]) is int and written["num_classes"] == 3
+    assert [type(n) for n in written["layers"]] == [int] * 4  # type: ignore[attr-defined]
+    assert json.loads(json.dumps(written))["layers"] == [3, 1, 1, 1]
+
+
+@pytest.mark.parametrize(
+    "value",
+    [lucid.tensor([3, 1, 1, 1]), np.array([3, 1, 1, 1])],
+    ids=["tensor", "numpy"],
+)
+def test_to_dict_writes_a_1d_integer_array_as_a_list(value: object) -> None:
+    written = ResNetConfig(layers=value).to_dict()["layers"]  # type: ignore[arg-type]
+    assert [type(n) for n in written] == [int] * 4  # type: ignore[attr-defined]
+    assert list(written) == [3, 1, 1, 1]  # type: ignore[call-overload]
+
+
+def test_a_model_built_from_tensor_sizes_saves_and_loads(tmp_path: Path) -> None:
+    model = create_model(
+        "resnet_18_cls",
+        num_classes=lucid.tensor(3),
+        layers=(1, 1, 1, 1),
+        hidden_sizes=(8, 16, 32, 64),
+    )
+    model.save_pretrained(str(tmp_path))
+    loaded = type(model).from_pretrained(str(tmp_path))
+    assert loaded.config.num_classes == 3 and type(loaded.config.num_classes) is int
