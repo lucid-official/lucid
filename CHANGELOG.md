@@ -82,6 +82,7 @@ What to change in your code: `docs/migration-next.md`.
 - share a seq2seq prefix over layers as released (LCD-1322)
 - read a prefix's layer order before the model changes (LCD-1322)
 - keep complex log1p and atan finite at subnormal parts (LCD-1293)
+- keep log1p's real part positive beside a -0 real part (LCD-1293)
 
 ---
 

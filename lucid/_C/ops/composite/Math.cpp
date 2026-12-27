@@ -30,6 +30,7 @@
 #include "../bfunc/Mul.h"
 #include "../bfunc/Pow.h"
 #include "../bfunc/Sub.h"
+#include "../complex/Conj.h"
 #include "../gfunc/Gfunc.h"
 #include "../ufunc/Arith.h"
 #include "../ufunc/Astype.h"
@@ -146,8 +147,12 @@ TensorImplPtr log1p_lanes(const TensorImplPtr& a) {
             // The quotient above is NaN for a subnormal complex increment.  A
             // ``d`` of zero is added as it is: it has the sign the real part of
             // ``log1p(-0)`` needs, and ``0 / u`` is NaN at a subnormal ``u``.
+            // Where ``a`` itself is not zero, a real part of ``-0`` would give
+            // that sign to ``+y²/2`` at ``a = -0 + yj``; ``conj(0)`` is
+            // ``+0 - 0j``, which clears it and keeps the imaginary part's sign.
             auto lost = sub_op(a, increment);
-            change = where_op(equal_op(lost, zero), lost, div_op(lost, u));
+            auto exact = where_op(equal_op(a, zero), lost, add_op(lost, conj_op(zero)));
+            change = where_op(equal_op(lost, zero), exact, div_op(lost, u));
             usable = isfinite_op(change);
         } else {
             auto vanished = equal_op(increment, zero);

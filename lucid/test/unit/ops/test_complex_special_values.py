@@ -1393,6 +1393,40 @@ def test_log1p_of_a_tiny_complex_operand_is_the_operand(dtype: str, device: str)
         assert grad == pytest.approx(1.0, abs=1e-6), want
 
 
+@pytest.mark.parametrize("sub", [1e-310, 5e-324])
+def test_log1p_of_a_subnormal_complex128_operand_is_the_operand(sub: float) -> None:
+    # Compared exactly: an absolute tolerance would pass a zero.
+    given = [complex(sub, sub), complex(0.0, sub), complex(-0.0, -sub), complex(1e-20, sub)]
+    z = lucid.tensor(given, dtype=lucid.complex128, requires_grad=True)
+    out = lucid.log1p(z)
+    out.real.sum().backward()
+    assert out.tolist() == given
+    assert z.grad.tolist() == pytest.approx([1.0] * len(given))
+
+
+@pytest.mark.parametrize("dtype", ["complex64", "complex128"])
+def test_log1p_beside_a_negative_zero_real_part_is_not_negative(dtype: str, device: str) -> None:
+    # The real part is +y^2/2, which rounds to +0 here; -0 would be its negation.
+    if device == "metal" and dtype == "complex128":
+        pytest.skip("Metal has no complex128")
+    subs = [1e-40] if dtype == "complex64" else [1e-310, 5e-324]
+    ys = [sign * y for y in [1e-30, *subs] for sign in (1.0, -1.0)]
+    z = lucid.tensor([complex(-0.0, y) for y in ys], dtype=getattr(lucid, dtype), device=device)
+    for y, got in zip(ys, lucid.log1p(z).tolist()):
+        assert math.copysign(1.0, got.real) == 1.0, y
+        assert math.copysign(1.0, got.imag) == math.copysign(1.0, y), y
+
+
+@pytest.mark.parametrize("dtype", ["complex64", "complex128"])
+def test_log1p_keeps_the_signs_of_a_zero_operand(dtype: str, device: str) -> None:
+    if device == "metal" and dtype == "complex128":
+        pytest.skip("Metal has no complex128")
+    zeros = [complex(-0.0, 0.0), complex(-0.0, -0.0), complex(0.0, -0.0)]
+    z = lucid.tensor(zeros, dtype=getattr(lucid, dtype), device=device)
+    for want, got in zip(zeros, lucid.log1p(z).tolist()):
+        assert math.copysign(1.0, got.imag) == math.copysign(1.0, want.imag), want
+
+
 @pytest.mark.parametrize("dtype", ["complex64", "complex128"])
 def test_log1p_of_a_huge_imaginary_part_keeps_the_real_part(dtype: str, device: str) -> None:
     if device == "metal" and dtype == "complex128":
