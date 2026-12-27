@@ -25,6 +25,8 @@ What to change in your code: `docs/migration-next.md`.
 
 - Prompt tuning, prefix tuning and p-tuning for the plain Transformer, with `get_encoder` and `get_decoder` on it (LCD-1296, LCD-1303).
 
+- allocate large zero-filled blocks without touching them (LCD-1326)
+
 ### Changed
 
 - **Behaviour change:** `lucid.compile(dynamic=True)` shares one executable between batch sizes only after two sizes recorded the same computation. `save_compiled` raises `ValueError` for a dynamic executable that has answered one size only: call it at a second size first (LCD-1286, LCD-1288).

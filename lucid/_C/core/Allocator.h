@@ -117,4 +117,30 @@ constexpr std::size_t kCpuAlignment = 64;
 std::shared_ptr<std::byte[]> allocate_aligned_bytes(std::size_t nbytes,
                                                     Device device = Device::CPU);
 
+// Allocate a buffer whose bytes are all zero.
+//
+// As :func:`allocate_aligned_bytes`, and the one place a zero-filled host
+// buffer should come from.  A large block is asked from the system already
+// zeroed, so its pages take physical memory only when they are written: a
+// parameter that a checkpoint is about to replace costs none (LCD-1326).
+// A pooled block has been used before and is filled here.
+//
+// Parameters
+// ----------
+// nbytes : std::size_t
+//     Number of bytes.  ``0`` returns an empty ``shared_ptr``.
+// device : Device, optional
+//     As in :func:`allocate_aligned_bytes`.
+//
+// Returns
+// -------
+// std::shared_ptr<std::byte[]>
+//     Owning handle to a ``kCpuAlignment``-aligned, zero-filled buffer.
+//
+// Raises
+// ------
+// OutOfMemory
+//     As in :func:`allocate_aligned_bytes`.
+std::shared_ptr<std::byte[]> allocate_zeroed_bytes(std::size_t nbytes, Device device = Device::CPU);
+
 }  // namespace lucid

@@ -28,6 +28,7 @@
 #include <atomic>
 #include <cstdint>
 #include <cstdlib>
+#include <cstring>
 #include <limits>
 #include <mutex>
 #include <string>
@@ -146,16 +147,30 @@ throw_out_of_memory(std::size_t nbytes, Device device, const std::string& why = 
     throw err;
 }
 
-}  // namespace
-
-std::shared_ptr<std::byte[]> allocate_aligned_bytes(std::size_t nbytes, Device device) {
-    if (nbytes == 0)
-        return {};
+void refuse_past_physical_memory(std::size_t nbytes, Device device) {
     if (nbytes > physical_memory_bytes()) [[unlikely]]
         throw_out_of_memory(nbytes, device,
                             "one buffer cannot be larger than the machine's " +
                                 std::to_string(physical_memory_bytes()) +
                                 " bytes of physical memory: ");
+}
+
+// Owns a block that came straight from the system, and counts it.
+std::shared_ptr<std::byte[]> own_unpooled(void* raw, std::size_t nbytes, Device device) {
+    MemoryTracker::track_alloc(nbytes, device);
+    auto deleter = [nbytes, device](std::byte* p) {
+        std::free(p);
+        MemoryTracker::track_free(nbytes, device);
+    };
+    return std::shared_ptr<std::byte[]>(static_cast<std::byte*>(raw), deleter);
+}
+
+}  // namespace
+
+std::shared_ptr<std::byte[]> allocate_aligned_bytes(std::size_t nbytes, Device device) {
+    if (nbytes == 0)
+        return {};
+    refuse_past_physical_memory(nbytes, device);
 
     // Only CPU allocations up to kMaxClass go through the thread-local pool.
     // GPU-device allocations bypass the pool because this allocator owns only
@@ -194,12 +209,26 @@ std::shared_ptr<std::byte[]> allocate_aligned_bytes(std::size_t nbytes, Device d
     // The deleter always calls std::free because there is no pool for these.
     if (::posix_memalign(&raw, kCpuAlignment, nbytes) != 0 || !raw)
         throw_out_of_memory(nbytes, device);
-    MemoryTracker::track_alloc(nbytes, device);
-    auto deleter = [nbytes, device](std::byte* p) {
-        std::free(p);
-        MemoryTracker::track_free(nbytes, device);
-    };
-    return std::shared_ptr<std::byte[]>(static_cast<std::byte*>(raw), deleter);
+    return own_unpooled(raw, nbytes, device);
+}
+
+std::shared_ptr<std::byte[]> allocate_zeroed_bytes(std::size_t nbytes, Device device) {
+    if (nbytes > kMaxClass) {
+        refuse_past_physical_memory(nbytes, device);
+        // calloc takes a large block from the kernel, whose fresh pages read as
+        // zero and are backed on the first write.  Such a block starts on a page,
+        // so it meets kCpuAlignment, though calloc promises 16 bytes only.
+        void* raw = std::calloc(1, nbytes);
+        if (!raw)
+            throw_out_of_memory(nbytes, device);
+        if (reinterpret_cast<std::uintptr_t>(raw) % kCpuAlignment == 0) [[likely]]
+            return own_unpooled(raw, nbytes, device);
+        std::free(raw);
+    }
+    auto block = allocate_aligned_bytes(nbytes, device);
+    if (block)
+        std::memset(block.get(), 0, nbytes);
+    return block;
 }
 
 }  // namespace lucid
