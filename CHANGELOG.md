@@ -45,6 +45,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - make the LSTM input product a chunk of steps at a time (LCD-1301)
 - run the Metal GRU and RNN as one op per layer (LCD-1305)
 
+### Added
+
+- differentiate nn.LSTM twice through a recorded recurrence (LCD-1307)
+
 ---
 
 ## [3.17.0] — 2026-12-27

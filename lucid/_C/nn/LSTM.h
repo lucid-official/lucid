@@ -164,6 +164,12 @@ public:
     // so their entries are empty and never checked.
     std::vector<std::weak_ptr<TensorImpl>> saved_sources;
 
+    // Every forward operand after autocast's casts (``c0`` null when it takes
+    // no gradient), and its version then: what the ``create_graph`` backward
+    // runs the recurrence on.
+    std::vector<TensorImplPtr> graph_args;
+    std::vector<std::int64_t> graph_versions;
+
     backend::IBackend::LstmOpts opts;
     Dtype dtype = Dtype::F32;
     Device device = Device::CPU;
@@ -204,16 +210,8 @@ public:
     //     (plus ``dW_hr`` when projected).
     std::vector<Storage> apply_barrier() override;
 
-    // create_graph is not supported: BPTT runs on storages, not graph ops.
-    // Implementing the graph half of the barrier protocol makes the refusal
-    // a clear NotImplementedError at the first arriving gradient, rather
-    // than the engine summing the three outputs' gradients into one tensor
-    // (a ShapeMismatch when hn and the sequence differ in shape).
-    //
-    // Raises
-    // ------
-    // NotImplementedError
-    //     Always.
+    // ``create_graph``: the recurrence runs again as recorded ops and the
+    // gradients are taken through those (``LSTMGraph.h``).
     void accumulate_barrier_grad_for_graph(std::uint32_t input_nr, TensorImplPtr grad) override;
     std::vector<TensorImplPtr> apply_barrier_for_graph() override;
 
@@ -298,6 +296,9 @@ private:
     std::array<std::optional<Storage>, 3> grad_slots_;
     // The backward pass the slots belong to, and those of outer passes.
     PassSlots<std::array<std::optional<Storage>, 3>> passes_;
+    // The same pair for a ``create_graph`` pass; null until a gradient arrives.
+    std::array<TensorImplPtr, 3> graph_slots_;
+    PassSlots<std::array<TensorImplPtr, 3>> graph_passes_;
 };
 
 // Run a single-layer LSTM forward pass and return ``{output, hn, cn}``.

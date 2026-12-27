@@ -118,6 +118,10 @@ HELD: dict[str, str] = {
     "LstmBackward::saved_weights": GUARDED,
     "LstmBackward::gates_all": _DERIVED,
     "LstmBackward::cells_all": _DERIVED,
+    "LstmBackward::graph_args": (
+        "read only by apply_barrier_for_graph, which checks every one's version first"
+    ),
+    "LstmBackward::graph_slots_": "gradients the engine delivered to this pass",
     "ScatterReduceNode::saved_impl_inputs_": GUARDED,
     "ScatterReduceNode::saved_base_": GUARDED,
     "ScatterReduceNode::saved_indices_": GUARDED,

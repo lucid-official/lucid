@@ -282,12 +282,15 @@ def test_hooks_on_the_outputs_see_and_replace_each_slots_gradient(
 
 
 @pytest.mark.parametrize("proj_size", [0, 3])
-def test_create_graph_through_the_node_is_refused_by_name(proj_size: int) -> None:
+def test_create_graph_through_the_node_gives_the_first_gradient(proj_size: int) -> None:
     m = nn.LSTM(_I, _H, proj_size=proj_size)
     x = lucid.randn(_T, _B, _I, requires_grad=True)
     out, (h, c) = m(x)
-    with pytest.raises(NotImplementedError, match="create_graph"):
-        lucid.autograd.grad((out.sum() + h.sum() + c.sum()), x, create_graph=True)
+    total = out.sum() + h.sum() + c.sum()
+    (eager,) = lucid.autograd.grad(total, x, retain_graph=True)
+    (graph,) = lucid.autograd.grad(total, x, create_graph=True)
+    assert graph.grad_fn is not None
+    np.testing.assert_allclose(_numpy(graph.detach()), _numpy(eager), rtol=1e-5, atol=1e-6)
 
 
 def _numpy(t: object) -> np.ndarray:

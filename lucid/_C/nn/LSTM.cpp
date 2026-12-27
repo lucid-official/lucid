@@ -25,6 +25,7 @@
 #include <array>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "../autograd/AccumulateGrad.h"
@@ -41,8 +42,11 @@
 #include "../core/Helpers.h"
 #include "../core/Scope.h"
 #include "../core/TensorImpl.h"
+#include "../ops/bfunc/Add.h"
+#include "../ops/composite/Indexing.h"
 #include "../ops/ufunc/Astype.h"
 #include "CheckOperand.h"
+#include "LSTMGraph.h"
 
 namespace lucid {
 
@@ -151,10 +155,12 @@ std::vector<Storage> LstmBackward::apply(Storage grad_out) {
 
 namespace {
 
-[[noreturn]] void refuse_create_graph() {
-    ErrorBuilder("LstmBackward")
-        .not_implemented("create_graph=True is not yet supported for op 'LstmBackward'; use "
-                         "retain_graph=True with multiple backward calls instead");
+// ``c0`` as a tensor again, from the first step of ``cells_all``.
+TensorImplPtr initial_cells(const Storage& cells_all, const LstmOpts& opts, Dtype dt, Device dev) {
+    const std::int64_t B = opts.batch_size, H = opts.hidden_size;
+    const Dtype kept = storage_dtype(cells_all);
+    const auto all = helpers::fresh(Storage{cells_all}, {opts.seq_len + 1, B, H}, kept, dev);
+    return astype_op(narrow_op(all, 0, 0, 1), dt);
 }
 
 void autocast_lstm_operands(TensorImplPtr& input,
@@ -188,7 +194,17 @@ void record_saved_sources(LstmBackward& bwd,
                           const TensorImplPtr& input_in,
                           const TensorImplPtr& h0_in,
                           const TensorImplPtr& c0_in,
-                          const std::vector<TensorImplPtr>& weights_in) {
+                          const std::vector<TensorImplPtr>& weights_in,
+                          std::vector<TensorImplPtr> operands) {
+    // ``operands`` are the forward's after autocast: what the ``create_graph``
+    // backward runs the recurrence on.
+    // A ``c0`` that takes no gradient is not held: ``cells_all`` starts with
+    // its values already.
+    if (!operands[2]->requires_grad())
+        operands[2] = nullptr;
+    for (const auto& t : operands)
+        bwd.graph_versions.push_back(t ? t->version() : 0);
+    bwd.graph_args = std::move(operands);
     // Versions, by forward argument, of what BPTT reads by value — input,
     // h0 and the weight matrices — whether or not it takes a gradient: a
     // write into a weight that does not require grad still changes every
@@ -213,13 +229,28 @@ void record_saved_sources(LstmBackward& bwd,
 
 }  // namespace
 
-void LstmBackward::accumulate_barrier_grad_for_graph(std::uint32_t /*input_nr*/,
-                                                     TensorImplPtr /*grad*/) {
-    refuse_create_graph();
+void LstmBackward::accumulate_barrier_grad_for_graph(std::uint32_t input_nr, TensorImplPtr grad) {
+    if (input_nr >= graph_slots_.size())
+        ErrorBuilder("LstmBackward")
+            .fail("gradient for output slot " + std::to_string(input_nr) + " of a 3-output node");
+    graph_passes_.enter(graph_slots_, {});
+    auto& slot = graph_slots_[input_nr];
+    slot = slot ? add_op(slot, grad) : std::move(grad);
 }
 
 std::vector<TensorImplPtr> LstmBackward::apply_barrier_for_graph() {
-    refuse_create_graph();
+    graph_passes_.enter(graph_slots_, {});
+    // ``validate_versions`` covers what the eager BPTT reads; the recurrence
+    // run again also reads ``c0`` and the biases.
+    for (std::size_t k = 0; k < graph_args.size(); ++k)
+        if (graph_args[k] && graph_args[k]->version() != graph_versions[k])
+            throw VersionMismatch(graph_versions[k], graph_args[k]->version(),
+                                  "lstm input " + std::to_string(k));
+    const auto seeds = std::exchange(graph_slots_, {});
+    auto args = graph_args;
+    if (!args[2])
+        args[2] = initial_cells(cells_all, opts, dtype, device);
+    return lstm_graph_grads(args, seeds, opts);
 }
 
 void LstmBackward::release_saved() {
@@ -229,8 +260,12 @@ void LstmBackward::release_saved() {
     gates_all = Storage{CpuStorage{}};
     cells_all = Storage{CpuStorage{}};
     saved_sources.clear();
+    graph_args.clear();
+    graph_versions.clear();
     grad_slots_ = {};
     passes_ = {};
+    graph_slots_ = {};
+    graph_passes_ = {};
 }
 
 void LstmBackward::validate_versions() {
@@ -366,7 +401,7 @@ std::vector<TensorImplPtr> LstmBackward::forward(const TensorImplPtr& input_in,
         }
     }
     bwd->set_next_edges(std::move(edges));
-    record_saved_sources(*bwd, input_in, h0_in, c0_in, weights_in);
+    record_saved_sources(*bwd, input_in, h0_in, c0_in, weights_in, std::move(edge_tensors));
 
     // Every output shares the one node; ``grad_output_nr`` tells the engine
     // which barrier slot an arriving gradient belongs to.

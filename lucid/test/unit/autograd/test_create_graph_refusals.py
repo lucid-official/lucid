@@ -48,8 +48,6 @@ _PARTIAL_REFUSALS = {
     "InterpolateNearestBackward2D": "a non-integer scale factor",
     "InterpolateNearestBackward3D": "a non-integer scale factor",
     "LpNormalizeBackward": "an infinite ord or one below 1",
-    "LstmBackward": "every case; the reference's LSTM double-backward goes through its "
-    "composite cell",
     "PythonBackwardNode": "a Function with several outputs, or a backward that is not "
     "differentiable",
 }
