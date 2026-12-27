@@ -49,8 +49,10 @@ struct Cell {
         for (int t = T - 1; t >= 0; --t) {
             const auto h = recurrent::step(Out, t, B, H);
             const auto dh = mx::add(recurrent::step(Go, t, B, H), dh_next);
-            const auto slope = relu ? mx::astype(mx::greater(h, mx::array(0.0f)), mx::float32)
-                                    : mx::subtract(one, mx::multiply(h, h));
+            // As ``relu``'s own backward: a NaN output passes the gradient on.
+            const auto slope =
+                relu ? mx::astype(mx::logical_not(mx::less_equal(h, mx::array(0.0f))), mx::float32)
+                     : mx::subtract(one, mx::multiply(h, h));
             d_pre.push_back(mx::multiply(dh, slope));
             dh_next = mx::matmul(d_pre.back(), Whh);
         }

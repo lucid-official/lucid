@@ -449,3 +449,29 @@ def test_cpu_half_formats_stay_with_the_loop(kind: str, dtype: str) -> None:
     layer = _layer(kind, _Case(4, 2, 3, 5), "cpu", getattr(lucid, dtype))
     out, _ = layer(lucid.randn(4, 2, 3).to(getattr(lucid, dtype)))
     assert out.grad_fn is not None and out.grad_fn.name() == "StackBackward"
+
+
+@pytest.mark.parametrize("special", [float("nan"), float("inf"), float("-inf")])
+def test_relu_gradient_at_a_non_finite_input_is_the_loops(special: float, device: str) -> None:
+    def run() -> _Grads:
+        layer = _layer("relu", _Case(4, 2, 3, 5), device, lucid.float32)
+        lucid.manual_seed(1)
+        x = lucid.randn(4, 2, 3)
+        x[1, 0, 2] = special
+        x = x.to(device=device)
+        x.requires_grad = True
+        out, h_n = layer(x)
+        (out.sum() + h_n.sum()).backward()
+        found = {"output": out, "h_n": h_n, "x": x.grad}
+        found.update({name: p.grad for name, p in layer.named_parameters()})
+        return _on_cpu(found)
+
+    got, want = run(), _reference(run)
+    for name, ref in want.items():
+        # A NaN equals nothing, so the lanes are compared by class and then by value.
+        assert lucid.isnan(got[name]).tolist() == lucid.isnan(ref).tolist(), name
+        finite = lucid.isfinite(ref)
+        assert lucid.isfinite(got[name]).tolist() == finite.tolist(), name
+        zero = lucid.zeros_like(ref)
+        clean = lucid.where(finite, got[name], zero)
+        _assert_close({name: clean}, {name: lucid.where(finite, ref, zero)}, _TOLERANCE)

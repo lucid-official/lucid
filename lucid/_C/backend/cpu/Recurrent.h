@@ -303,7 +303,8 @@ std::vector<Storage> rnn_backward(const Storage& grad_output,
         S* at = dpre.data() + n(t, B, H);
         for (std::size_t j = 0; j < n(B, H); ++j) {
             const S y = Y[n(t, B, H) + j];
-            const S slope = relu ? (y > S(0) ? S(1) : S(0)) : S(1) - y * y;
+            // As ``relu``'s own backward: a NaN output passes the gradient on.
+            const S slope = relu ? (y <= S(0) ? S(0) : S(1)) : S(1) - y * y;
             at[j] = (go[n(t, B, H) + j] + dh[j]) * slope;
         }
         gemm(false, false, B, H, H, at, H, Whh, H, S(0), dh.data(), H);
