@@ -72,8 +72,8 @@ inline bool follows_a_dropped_unit(MPSGraphTensor* tensor) {
         }
         if (waiting && !dropped)
             continue;
-        objc_setAssociatedObject(
-            t, &kDroppedUnitKey, @(dropped), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        objc_setAssociatedObject(t, &kDroppedUnitKey, @(dropped),
+                                 OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         if (!waiting)
             pending.pop_back();
     }
