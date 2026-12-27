@@ -1,9 +1,9 @@
-"""The Metal GRU and RNN kernels against the per-step loop and the CPU (LCD-1305).
+"""The GRU and RNN kernels against the per-step loop (LCD-1305, LCD-1308).
 
-On Metal ``nn.GRU`` and ``nn.RNN`` run a layer in one direction as one engine
-op with its own backward, rather than a Python loop per step.  The CPU keeps
-the loop, so in float64 it is the reference for every value and gradient, and
-on Metal the loop is reached by turning the kernel off.
+``nn.GRU`` and ``nn.RNN`` run a layer in one direction as one engine op with
+its own backward, rather than a Python loop per step: on Metal, and on the CPU
+in float32 and float64.  The reference for every value and gradient is the
+loop, reached by turning the kernel off, in float64 on the CPU.
 """
 
 from collections.abc import Callable
@@ -71,10 +71,10 @@ def _layer(kind: str, case: _Case, device: str, dtype: lucid.dtype) -> nn.Module
 
 
 @pytest.mark.parametrize("kind", _KINDS)
-def test_the_layer_is_one_node(kind: str, device_gpu_only: str) -> None:
+def test_the_layer_is_one_node(kind: str, device: str) -> None:
     # Every comparison with the loop below would pass if the kernel never ran.
-    layer = _layer(kind, _Case(4, 2, 3, 5), device_gpu_only, lucid.float32)
-    out, _ = layer(lucid.randn(4, 2, 3, device=device_gpu_only))
+    layer = _layer(kind, _Case(4, 2, 3, 5), device, lucid.float32)
+    out, _ = layer(lucid.randn(4, 2, 3, device=device))
     node = out.grad_fn
     assert node is not None
     # The view the output is handed out as, over the kernel's node.
@@ -123,6 +123,13 @@ def _loop_only(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(rnn_module, "_kernel_runs", lambda x, h0, w: False)
 
 
+def _reference[T](run: Callable[[], T]) -> T:
+    """What ``run`` gives with the kernel off."""
+    with pytest.MonkeyPatch.context() as patch:
+        _loop_only(patch)
+        return run()
+
+
 @pytest.mark.parametrize("scale", [1e-9, 1e-2, 1.0])
 @pytest.mark.parametrize("case", _CASES, ids=lambda c: c.id)
 @pytest.mark.parametrize("kind", _KINDS)
@@ -130,7 +137,20 @@ def test_metal_matches_cpu_float64(
     kind: str, case: _Case, scale: float, device_gpu_only: str
 ) -> None:
     got = _run(kind, case, device_gpu_only, lucid.float32, scale)
-    _assert_close(got, _run(kind, case, "cpu", lucid.float64, scale), _TOLERANCE)
+    want = _reference(lambda: _run(kind, case, "cpu", lucid.float64, scale))
+    _assert_close(got, want, _TOLERANCE)
+
+
+@pytest.mark.parametrize("scale", [1e-9, 1e-2, 1.0])
+@pytest.mark.parametrize("dtype", ["float32", "float64"])
+@pytest.mark.parametrize("case", _CASES, ids=lambda c: c.id)
+@pytest.mark.parametrize("kind", _KINDS)
+def test_cpu_kernel_matches_the_loop(kind: str, case: _Case, dtype: str, scale: float) -> None:
+    got = _run(kind, case, "cpu", getattr(lucid, dtype), scale)
+    want = _reference(lambda: _run(kind, case, "cpu", lucid.float64, scale))
+    # Against float64 rounded to the run's own epsilon.
+    epsilon = 2.0**-23 if dtype == "float32" else 2.0**-52
+    _assert_close(got, want, 512 * epsilon)
 
 
 # The forward takes the input product 4 MiB at a time: at B = 64, H = 64 that
@@ -138,20 +158,21 @@ def test_metal_matches_cpu_float64(
 @pytest.mark.parametrize(
     "kind, steps", [("gru", 84), ("gru", 85), ("gru", 86), ("gru", 171), ("tanh", 257)]
 )
-def test_chunked_input_product(kind: str, steps: int, device_gpu_only: str) -> None:
+def test_chunked_input_product(kind: str, steps: int, device: str) -> None:
     case = _Case(steps, 64, 3, 64)
-    got = _run(kind, case, device_gpu_only, lucid.float32)
-    _assert_close(got, _run(kind, case, "cpu", lucid.float64), _TOLERANCE)
+    got = _run(kind, case, device, lucid.float32)
+    want = _reference(lambda: _run(kind, case, "cpu", lucid.float64))
+    _assert_close(got, want, _TOLERANCE)
 
 
 @pytest.mark.parametrize("kind", _KINDS)
-def test_lazy_backward_repeats(kind: str, device_gpu_only: str) -> None:
+def test_lazy_backward_repeats(kind: str, device: str) -> None:
     # A kernel writing past its output corrupts whatever the allocator put
     # next, which differs from run to run.
     case = _Case(5, 3, 3, 4)
-    first = _run(kind, case, device_gpu_only, lucid.float32)
+    first = _run(kind, case, device, lucid.float32)
     for _ in range(20):
-        again = _run(kind, case, device_gpu_only, lucid.float32)
+        again = _run(kind, case, device, lucid.float32)
         for name, value in first.items():
             assert again[name].tolist() == value.tolist(), name
 
@@ -162,7 +183,8 @@ def test_half_formats_round_the_float32_result(kind: str, dtype: str, device_gpu
     case = _Case(6, 3, 4, 9, bidirectional=True)
     got = _run(kind, case, device_gpu_only, getattr(lucid, dtype))
     epsilon = 2.0**-10 if dtype == "float16" else 2.0**-7
-    _assert_close(got, _run(kind, case, "cpu", lucid.float64), 64 * epsilon)
+    want = _reference(lambda: _run(kind, case, "cpu", lucid.float64))
+    _assert_close(got, want, 64 * epsilon)
 
 
 def _packed_run(kind: str, device: str, batch_first: bool, dropout: float) -> _Grads:
@@ -193,24 +215,20 @@ def _packed_run(kind: str, device: str, batch_first: bool, dropout: float) -> _G
 @pytest.mark.parametrize("dropout", [0.0, 0.5])
 @pytest.mark.parametrize("kind", _KINDS)
 def test_packed_matches_the_loop(
-    kind: str,
-    dropout: float,
-    batch_first: bool,
-    device_gpu_only: str,
-    monkeypatch: pytest.MonkeyPatch,
+    kind: str, dropout: float, batch_first: bool, device: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    got = _packed_run(kind, device_gpu_only, batch_first, dropout)
+    got = _packed_run(kind, device, batch_first, dropout)
     _loop_only(monkeypatch)
-    want = _packed_run(kind, device_gpu_only, batch_first, dropout)
+    want = _packed_run(kind, device, batch_first, dropout)
     _assert_close(got, want, _TOLERANCE)
 
 
 @pytest.mark.parametrize("kind", _KINDS)
-def test_strided_and_unbatched_operands(kind: str, device_gpu_only: str) -> None:
-    layer = _layer(kind, _Case(6, 3, 4, 5), device_gpu_only, lucid.float32)
+def test_strided_and_unbatched_operands(kind: str, device: str) -> None:
+    layer = _layer(kind, _Case(6, 3, 4, 5), device, lucid.float32)
     lucid.manual_seed(1)
-    wide = lucid.randn(6, 3, 8, device=device_gpu_only)
-    state = lucid.randn(1, 5, 3, device=device_gpu_only)
+    wide = lucid.randn(6, 3, 8, device=device)
+    state = lucid.randn(1, 5, 3, device=device)
     x, h0 = wide[:, :, ::2], state.permute(0, 2, 1)
     got = layer(x, h0)
     want = layer(x.contiguous(), h0.contiguous())
@@ -246,11 +264,11 @@ def test_inference_matches_and_keeps_nothing(kind: str, device_gpu_only: str) ->
 
 
 @pytest.mark.parametrize("kind", _KINDS)
-def test_writes_between_forward_and_backward(kind: str, device_gpu_only: str) -> None:
+def test_writes_between_forward_and_backward(kind: str, device: str) -> None:
     case = _Case(4, 2, 3, 5)
-    layer = _layer(kind, case, device_gpu_only, lucid.float32)
+    layer = _layer(kind, case, device, lucid.float32)
     lucid.manual_seed(1)
-    x = lucid.randn(4, 2, 3, device=device_gpu_only)
+    x = lucid.randn(4, 2, 3, device=device)
 
     def grad_of(write_output: bool) -> list[object]:
         layer.zero_grad()
@@ -314,18 +332,18 @@ def _second(kind: str, device: str, dtype: lucid.dtype, tied: bool) -> dict[str,
 
 @pytest.mark.parametrize("tied", [False, True])
 @pytest.mark.parametrize("kind", _KINDS)
-def test_create_graph_matches_cpu_float64(kind: str, tied: bool, device_gpu_only: str) -> None:
-    got = _second(kind, device_gpu_only, lucid.float32, tied)
-    want = _second(kind, "cpu", lucid.float64, tied)
+def test_create_graph_matches_cpu_float64(kind: str, tied: bool, device: str) -> None:
+    got = _second(kind, device, lucid.float32, tied)
+    want = _reference(lambda: _second(kind, "cpu", lucid.float64, tied))
     _assert_close(got, want, 4 * _TOLERANCE)
 
 
 @pytest.mark.parametrize("kind", _KINDS)
-def test_function_transforms(kind: str, device_gpu_only: str) -> None:
-    layer = _layer(kind, _Case(4, 2, 3, 5), device_gpu_only, lucid.float32)
+def test_function_transforms(kind: str, device: str) -> None:
+    layer = _layer(kind, _Case(4, 2, 3, 5), device, lucid.float32)
     lucid.manual_seed(1)
-    x = lucid.randn(4, 2, 3, device=device_gpu_only)
-    batch = lucid.randn(3, 4, 2, 3, device=device_gpu_only)
+    x = lucid.randn(4, 2, 3, device=device)
+    batch = lucid.randn(3, 4, 2, 3, device=device)
 
     def total(t: lucid.Tensor) -> lucid.Tensor:
         return layer(t)[0].square().sum()
@@ -341,9 +359,9 @@ def test_function_transforms(kind: str, device_gpu_only: str) -> None:
     _assert_close(_on_cpu({"v": mapped}), _on_cpu({"v": each}), _TOLERANCE)
 
 
-def test_engine_op_refuses_operands_it_cannot_read(device_gpu_only: str) -> None:
+def test_engine_op_refuses_operands_it_cannot_read(device: str) -> None:
     def zeros(*shape: int) -> object:
-        return lucid.zeros(*shape, device=device_gpu_only)._impl
+        return lucid.zeros(*shape, device=device)._impl
 
     weights = [zeros(15, 3), zeros(15, 5), zeros(15), zeros(15)]
     with pytest.raises((RuntimeError, ValueError)):
@@ -355,10 +373,10 @@ def test_engine_op_refuses_operands_it_cannot_read(device_gpu_only: str) -> None
 
 
 @pytest.mark.parametrize("kind", _KINDS)
-def test_wrong_input_size_names_the_input(kind: str, device_gpu_only: str) -> None:
-    layer = _layer(kind, _Case(4, 2, 3, 5), device_gpu_only, lucid.float32)
+def test_wrong_input_size_names_the_input(kind: str, device: str) -> None:
+    layer = _layer(kind, _Case(4, 2, 3, 5), device, lucid.float32)
     with pytest.raises(RuntimeError, match="input's last dimension"):
-        layer(lucid.randn(4, 2, 7, device=device_gpu_only))
+        layer(lucid.randn(4, 2, 7, device=device))
 
 
 def _output_grads(
@@ -415,11 +433,19 @@ def _output_grads(
 @pytest.mark.parametrize("layers", [1, 2])
 @pytest.mark.parametrize("kind", [*_KINDS, "lstm"])
 def test_output_and_final_state_are_separate(
-    kind: str, layers: int, bidirectional: bool, layout: str, given_h0: bool, device_gpu_only: str
+    kind: str, layers: int, bidirectional: bool, layout: str, given_h0: bool, device: str
 ) -> None:
     # A final state sliced from the tensor returned as ``output`` puts its
     # gradient into the output's: in ``output.grad``, ``autograd.grad`` and
     # every hook on it.
     case = (layers, bidirectional, layout, given_h0)
-    got = _output_grads(kind, device_gpu_only, *case)
-    _assert_close(got, _output_grads(kind, "cpu", *case), _TOLERANCE)
+    got = _output_grads(kind, device, *case)
+    _assert_close(got, _reference(lambda: _output_grads(kind, "cpu", *case)), _TOLERANCE)
+
+
+@pytest.mark.parametrize("dtype", ["float16", "bfloat16"])
+@pytest.mark.parametrize("kind", _KINDS)
+def test_cpu_half_formats_stay_with_the_loop(kind: str, dtype: str) -> None:
+    layer = _layer(kind, _Case(4, 2, 3, 5), "cpu", getattr(lucid, dtype))
+    out, _ = layer(lucid.randn(4, 2, 3).to(getattr(lucid, dtype)))
+    assert out.grad_fn is not None and out.grad_fn.name() == "StackBackward"
