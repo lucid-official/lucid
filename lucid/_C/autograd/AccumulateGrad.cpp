@@ -38,18 +38,26 @@ std::vector<TensorImplPtr> AccumulateGrad::apply_for_graph(const TensorImplPtr& 
     return {};
 }
 
-void schedule_held_gradient(const TensorImpl& tensor) {
-    const Storage* held = nullptr;
-    const TensorImplPtr graph = tensor.grad_as_impl();
-    if (graph) {
-        if (!graph->requires_grad() && !graph->grad_fn())
-            held = &graph->raw_storage();
-    } else if (tensor.grad_storage()) {
-        held = &*tensor.grad_storage();
-    }
-    const auto* gpu = held != nullptr ? std::get_if<GpuStorage>(held) : nullptr;
+namespace {
+
+void schedule_pending(const Storage& held) {
+    const auto* gpu = std::get_if<GpuStorage>(&held);
     if (gpu != nullptr && gpu->arr && !gpu->arr->is_available())
         ::mlx::core::async_eval({*gpu->arr});
+}
+
+}  // namespace
+
+void schedule_held_value(const TensorImpl& tensor) {
+    if (!tensor.requires_grad() && !tensor.grad_fn())
+        schedule_pending(tensor.raw_storage());
+}
+
+void schedule_held_gradient(const TensorImpl& tensor) {
+    if (const TensorImplPtr graph = tensor.grad_as_impl())
+        schedule_held_value(*graph);
+    else if (tensor.grad_storage())
+        schedule_pending(*tensor.grad_storage());
 }
 
 bool prepare_leaf_grad(TensorImpl& leaf, Storage& grad_out) {
