@@ -52,3 +52,7 @@ For a copy of its own, pass clones: `model.load_state_dict({k: v.clone() for k, 
 ### Prefix tuning on encoder-decoders follows the reference's layer order
 
 A new adapter gives decoder layer `j` the prefix block `2j mod L`, and `num_layers` defaults to the deeper of the two stacks. 3.17.0 gave layer `j` block `j` and used the encoder's depth. Adapter files that 3.17.0 and older versions saved keep their order and their output. A `state_dict` copied by hand into a new adapter carries no order: call `model.set_prefix_layer_order("per_layer")` after the copy.
+
+### Prompt adapters of two layouts do not share a model
+
+3.17.0 took a `SEQ_2_SEQ_LM` prompt adapter beside one of another task type and read it in the wrong layout. `add_adapter`, `load_adapter` and `set_adapter` now raise `ValueError`. Other task types still mix.

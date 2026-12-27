@@ -43,6 +43,8 @@ What to change in your code: `docs/migration-next.md`.
 
 - **Behaviour change:** `lucid.compile` runs a model that holds an `nn.GRU` or `nn.RNN` eagerly on Metal, as it does for `nn.LSTM`: the compiled time loop was slower. `compiled_step` raises and names `make_step`, and `save_compiled` refuses such a model. On the CPU too, a write into the input or a weight of these layers between forward and backward can now raise `VersionMismatch` (LCD-1308).
 
+- **Behaviour change:** a prompt-learning model refuses an adapter whose `task_type` belongs to an encoder-decoder when the model's prompts sit on a single stack, or the reverse, in place of reading it in the wrong layout (LCD-1328).
+
 ### Performance
 
 - `nn.LSTM`, `nn.GRU` and `nn.RNN` on Metal run as one operation per layer in place of a graph per time step. Inference with an LSTM can use up to about twice the peak memory, and a GRU or RNN call of one or two steps can be slower than before (LCD-1301, LCD-1305).
@@ -98,24 +100,26 @@ What to change in your code: `docs/migration-next.md`.
 - Metal `complex64` `sqrt` and `rsqrt` are finite at the smallest normal parts, and `log`, `log2`, `log10` and `pow` keep their digits beside a subnormal part (LCD-1325).
 
 - `nn.RNN` with `relu` passes the gradient on through a NaN, as the time loop does (LCD-1329).
-- keep rank-2 products from aborting MPSGraph (LCD-1319)
-- guard only products that can abort MPSGraph (LCD-1319)
-- guard a product whose unit axis moved first (LCD-1319)
-- refuse a prompt adapter of another task type (LCD-1328)
-- exit 137 where the group kill is refused (LCD-1335)
-- refuse only a prompt adapter of another layout (LCD-1328)
-- keep tiny parts of a complex power on Metal (LCD-1333)
-- read the angle of a subnormal operand on Metal (LCD-1333)
-- bound the work queued by loops that read nothing (LCD-1327)
-- raise a failed run from the pass, not the dtor (LCD-1327)
-- form complex products as eager does (LCD-1310)
-- load DIAMOND's weights without its agent (LCD-1337)
-- keep a gradient path through empty RoI pooling (LCD-1337)
-- name the published weights when refusing pretrained (LCD-1337)
-- name the input when a recurrent layer refuses its width (LCD-1337)
-- settle tied keys after every load pre-hook (LCD-1321)
-- a NaN given twice to a tied weight is one value (LCD-1321)
-- keep tied weights tied over an assign load (LCD-1330)
+
+- `lucid.compile` no longer ends the process on Metal for a matrix product whose left operand lost an axis of size one, for example a batch of one with a square result. Small models with such a product, classifier heads after global pooling included, run up to about 20% slower compiled (LCD-1319).
+
+- A compiled training step on Metal gave a wrong gradient for the input when the input lost an axis of size one, was flipped, and then went into a matrix product (LCD-1319).
+
+- On Metal, batch-norm statistics updated under `no_grad` and repeated accumulating backward passes keep at most four submissions queued when nothing is read, which lowers the peak memory of linear models; accumulation through convolutions is unchanged (LCD-1327).
+
+- On Metal, a power of a tiny `complex64` base keeps both parts (`z ** 1`), and `angle` of a subnormal operand is no longer 0 (LCD-1333).
+
+- `lucid.compile` forms large complex matrix products, and batches of 32 or more small ones, as eager does, so the two agree at infinite parts. With `dynamic=True`, small complex batched products compile once per batch size (LCD-1310).
+
+- DIAMOND loads its pretrained weights with `with_agent=False` (LCD-1337).
+
+- RoI pooling without any box keeps a gradient path, with a zero gradient, to every feature map (LCD-1337).
+
+- A recurrent layer or cell given an input of the wrong width names `input_size` in the error, and a refused `pretrained=True` names the models of the family that publish weights (LCD-1337).
+
+- A zoo model's tied embeddings stay tied after `load_state_dict(..., assign=True)`; each name used to come out with its own parameter (LCD-1330).
+
+- Loading a checkpoint that holds the same NaN under both keys of a tied weight no longer warns that the two differ (LCD-1321).
 
 ---
 
