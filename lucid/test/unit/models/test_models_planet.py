@@ -25,7 +25,13 @@ from lucid.models import (
 )
 from lucid.models.generative.planet import PlaNetOutput
 from lucid.models._utils._generative import generative_activation
-from lucid.models.generative._common._rssm import RSSM, _gumbel_argmax, categorical_kl, rssm_kl
+from lucid.models.generative._common._rssm import (
+    RSSM,
+    RSSMState,
+    _gumbel_argmax,
+    categorical_kl,
+    rssm_kl,
+)
 
 
 def _tiny_cfg(**overrides: object) -> PlaNetConfig:
@@ -838,3 +844,73 @@ class TestPlanner:
             model.planet.rssm.initial(1), horizon=4, iterations=6, candidates=128, elites=16
         )
         assert float(chosen[0, 0].item()) > 0.5
+
+
+class TestFreeNatsPlacement:
+    """PlaNet floors each step, the Dreamer releases the mean (LCD-1302)."""
+
+    @staticmethod
+    def _states() -> tuple[RSSMState, RSSMState]:
+        # Unit Gaussians whose means differ by 0 at one step and sqrt(12) at the next:
+        # the per-step divergences are 0 and 6 nats.
+        mean = lucid.tensor([[[0.0], [12.0**0.5]]])
+        zeros = lucid.zeros(1, 2, 1)
+        ones = lucid.ones(1, 2, 1)
+        posterior = RSSMState(stoch=mean, deter=zeros, mean=mean, std=ones)
+        prior = RSSMState(stoch=zeros, deter=zeros, mean=zeros, std=ones)
+        return posterior, prior
+
+    def test_each_step_is_clipped_before_averaging(self) -> None:
+        posterior, prior = self._states()
+        assert float(rssm_kl(posterior, prior, free_nats=3.0).item()) == 0.0
+        each = rssm_kl(posterior, prior, free_nats=3.0, clip_each_step=True)
+        assert float(each.item()) == pytest.approx(1.5)
+
+    def test_planet_floors_each_step_and_the_overshooting_term(self) -> None:
+        cfg = dict(
+            action_dim=2,
+            stoch_size=4,
+            deter_size=8,
+            hidden_size=8,
+            cnn_depth=4,
+            reward_hidden=8,
+        )
+        lucid.manual_seed(0)
+        model = create_model("planet_world_model", free_nats=0.02, **cfg).eval()
+        lucid.manual_seed(1)
+        obs = lucid.randn((2, 5, 3, 64, 64))
+        act = lucid.randn((2, 5, 2))
+        lucid.manual_seed(2)
+        out = model(obs, act)
+        lucid.manual_seed(2)
+        priors, posteriors = model.planet.observe(obs, act)
+        wanted = rssm_kl(posteriors, priors, free_nats=0.02, clip_each_step=True)
+        assert float(out.kl_loss.item()) == float(wanted.item())
+        lucid.manual_seed(0)
+        floored = create_model("planet_world_model", free_nats=1e9, **cfg).eval()
+        lucid.manual_seed(2)
+        assert float(floored(obs, act).overshoot_kl_loss.item()) == 0.0
+
+    @pytest.mark.parametrize("name", ["dreamer_world_model", "dreamer_discrete_world_model"])
+    def test_dreamer_still_floors_the_mean(self, name: str) -> None:
+        lucid.manual_seed(0)
+        model = create_model(
+            name,
+            action_dim=2,
+            stoch_size=4,
+            deter_size=8,
+            hidden_size=8,
+            cnn_depth=4,
+            free_nats=0.01,
+            pcont=False,
+        ).eval()
+        lucid.manual_seed(1)
+        obs = lucid.randn((2, 5, 3, 64, 64))
+        act = lucid.randn((2, 5, 2))
+        lucid.manual_seed(2)
+        out = model(obs, act, rewards=lucid.zeros(2, 5))
+        lucid.manual_seed(2)
+        priors, posteriors = model.dreamer.observe(obs, act)
+        assert float(out.kl_loss.item()) == float(
+            rssm_kl(posteriors, priors, free_nats=0.01).item()
+        )

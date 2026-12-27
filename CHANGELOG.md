@@ -54,6 +54,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - name a string in an integer field, save tensor sizes (LCD-1304)
 
+- floor PlaNet's divergence per step, as released (LCD-1302)
+
 ### Performance
 
 - pick the complex matmul form by shape on Metal (LCD-1287)

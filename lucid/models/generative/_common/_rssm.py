@@ -162,7 +162,7 @@ class RSSMState(NamedTuple):
         """
         if self.mean is None or self.std is None:
             raise ValueError(
-                "this state carries a categorical latent; it has no mean or " "standard deviation"
+                "this state carries a categorical latent; it has no mean or standard deviation"
             )
         return self.mean, self.std
 
@@ -1120,7 +1120,13 @@ class RSSM(nn.Module):
         )
 
 
-def rssm_kl(posterior: RSSMState, prior: RSSMState, *, free_nats: float = 3.0) -> Tensor:
+def rssm_kl(
+    posterior: RSSMState,
+    prior: RSSMState,
+    *,
+    free_nats: float = 3.0,
+    clip_each_step: bool = False,
+) -> Tensor:
     r"""Scalar :math:`\mathrm{KL}(q \,\|\, p)` with a free-nats floor.
 
     The divergence is summed over the latent dimension, averaged over batch
@@ -1133,6 +1139,16 @@ def rssm_kl(posterior: RSSMState, prior: RSSMState, *, free_nats: float = 3.0) -
                 \mathbb{E}\,\mathrm{KL}\big(q(s \mid h, o)
                     \,\|\, p(s \mid h)\big) - \texttt{free\_nats}\big).
 
+    With ``clip_each_step`` the two operations swap: each step's excess is
+    clipped, and those are averaged,
+
+    .. math::
+
+        \mathcal{L}_{\mathrm{KL}} =
+            \mathbb{E}\,\max\big(0,\;
+                \mathrm{KL}\big(q(s \mid h, o)
+                    \,\|\, p(s \mid h)\big) - \texttt{free\_nats}\big).
+
     Parameters
     ----------
     posterior : RSSMState
@@ -1142,6 +1158,9 @@ def rssm_kl(posterior: RSSMState, prior: RSSMState, *, free_nats: float = 3.0) -
         The dynamics' own prediction.
     free_nats : float, default=3.0
         Divergence below this many nats costs nothing.
+    clip_each_step : bool, default=False
+        Apply the floor to every step's divergence before averaging, as the
+        PlaNet release does, instead of to their mean.
 
     Returns
     -------
@@ -1165,9 +1184,11 @@ def rssm_kl(posterior: RSSMState, prior: RSSMState, *, free_nats: float = 3.0) -
     This is the excess form, the one PlaNet writes, so a value printed here
     sits ``free_nats`` below a Dreamer-style report.
 
-    The floor is applied to the mean, as the Dreamer and DreamerV2 releases
-    do.  The PlaNet release applies it to each step before averaging, which
-    this function does not.
+    Where the floor goes follows each family's released code: the Dreamer
+    and DreamerV2 releases apply it to the mean (the default), the PlaNet
+    release to each step (``clip_each_step=True``).  The two differ whenever
+    some steps are below the threshold and others above it: per step, a
+    quiet step cannot offset a surprising one.
 
     Examples
     --------
@@ -1195,8 +1216,10 @@ def rssm_kl(posterior: RSSMState, prior: RSSMState, *, free_nats: float = 3.0) -
         prior_mean, _ = prior.gaussian()
         per_step = normal_kl(posterior_mean, posterior.logvar, prior_mean, prior.logvar).sum(dim=-1)
 
-    kl = per_step.mean()
-    return (kl - free_nats).clip(0.0, None) if free_nats > 0.0 else kl
+    kl = per_step if clip_each_step else per_step.mean()
+    if free_nats > 0.0:
+        kl = (kl - free_nats).clip(0.0, None)
+    return kl.mean() if clip_each_step else kl
 
 
 def categorical_kl(posterior_logits: Tensor, prior_logits: Tensor) -> Tensor:
@@ -1238,7 +1261,7 @@ def categorical_kl(posterior_logits: Tensor, prior_logits: Tensor) -> Tensor:
 
     Summed over the stochastic axes and kept per step.  The free-nats floor
     is the caller's: DreamerV3 applies it to each of these values before
-    averaging, DreamerV2 and :func:`rssm_kl` to their mean.
+    averaging, DreamerV2 and :func:`rssm_kl` by default to their mean.
     """
     posterior_log = F.log_softmax(posterior_logits, dim=-1)
     prior_log = F.log_softmax(prior_logits, dim=-1)

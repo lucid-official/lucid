@@ -78,8 +78,8 @@ class PlaNetOutput(ModelOutput):
         ``recon_loss + reward_loss + kl_weight * kl_loss``.  ``None`` on
         :class:`PlaNetModel`, which builds no objective.
     recon_loss, reward_loss, kl_loss : Tensor or None, optional
-        The one-step terms separately.  ``kl_loss`` is already clamped
-        at ``free_nats``.
+        The one-step terms separately.  ``kl_loss`` is the mean over steps
+        of each step's divergence in excess of ``free_nats``.
     overshoot_kl_loss, overshoot_reward_loss : Tensor or None, optional
         The latent-overshooting terms, averaged over distances.  ``None``
         when overshooting is off or the sequence is too short.  Reported
@@ -408,7 +408,8 @@ class PlaNetForWorldModeling(WorldModelingModel):
     Both likelihoods are unit-variance Gaussians, so their log-densities
     reduce to one-half squared error up to constants that do not affect the
     gradient — the observation term summed over pixels, the reward term a
-    scalar.  The KL carries a free-nats floor; see :func:`rssm_kl`.
+    scalar.  The KL carries a free-nats floor, applied to each step before
+    averaging, as the released code does; see :func:`rssm_kl`.
 
     Parameters
     ----------
@@ -489,7 +490,8 @@ class PlaNetForWorldModeling(WorldModelingModel):
         The posterior is stop-gradiented, so this term teaches the
         transition and never pulls the encoder toward being easier to
         predict.  ``d = 1`` is excluded because it *is* the ordinary KL,
-        which the caller already charges.
+        which the caller already charges.  Each step's divergence has the
+        same ``free_nats`` floor as the one-step term, as in the released code.
 
         The reward head is supervised on the overshot states too.  It is
         otherwise trained only on posteriors while the planner evaluates it
@@ -529,7 +531,7 @@ class PlaNetForWorldModeling(WorldModelingModel):
             if d < 2:
                 continue
             target = posteriors.map(partial(_detached_window, start=d, span=span))
-            term = rssm_kl(target, cur, free_nats=0.0)
+            term = rssm_kl(target, cur, free_nats=self._free_nats, clip_each_step=True)
             total = term if total is None else total + term
             if rewards is not None and self._overshoot_reward_weight > 0.0:
                 predicted = self.planet.predict_reward(cur)
@@ -558,7 +560,7 @@ class PlaNetForWorldModeling(WorldModelingModel):
         # summed over pixels for the frame and averaged over (B, T).
         diff = (reconstruction - observations) ** 2
         recon_loss = 0.5 * diff.reshape(b, t, -1).sum(dim=-1).mean()
-        kl_loss = rssm_kl(posteriors, priors, free_nats=self._free_nats)
+        kl_loss = rssm_kl(posteriors, priors, free_nats=self._free_nats, clip_each_step=True)
 
         reward_loss = None
         total = recon_loss + self._kl_weight * kl_loss
