@@ -30,7 +30,7 @@
   "vulture_ignore_decorators": "@_emitter,@register_kl,@register_model,@register_weights,@_register_preset,@_register",
   "vulture_ignore_names": "__*__",
   "vulture_min_confidence": 60,
-  "vulture_whitelist_ast_sha256": "917465098599679b"
+  "vulture_whitelist_ast_sha256": "7b21358f2c9c029e"
  },
  "rebaselines": [
   {
@@ -201,6 +201,11 @@
   {
    "date": "2026-12-27",
    "reason": "register_module is called by the adapted-head resize, so its whitelist entry hides nothing (LCD-1255)",
+   "by": "chanlee"
+  },
+  {
+   "date": "2026-12-27",
+   "reason": "PlaNet's two overshooting losses are read now, so their whitelist lines are gone (LCD-1309)",
    "by": "chanlee"
   }
  ],

@@ -92,8 +92,6 @@ _.stage_features  # ConvNeXt.stage_features property in lucid/models/vision/conv
 _.decoder_hidden_states  # Seq2SeqLMOutput field in lucid/models/_output.py
 _.decoder_attentions  # Seq2SeqLMOutput field in lucid/models/_output.py
 _.encoder_attentions  # Seq2SeqLMOutput field in lucid/models/_output.py
-_.overshoot_kl_loss  # PlaNetOutput field in lucid/models/generative/planet/_model.py
-_.overshoot_reward_loss  # PlaNetOutput field in lucid/models/generative/planet/_model.py
 _.short_context  # VJEPAPredictorOutput field in lucid/models/vision/vjepa/_model.py
 _.short_targets  # VJEPAPredictorOutput field in lucid/models/vision/vjepa/_model.py
 _.long_context  # VJEPAPredictorOutput field in lucid/models/vision/vjepa/_model.py
