@@ -880,7 +880,7 @@ inline bool reads_weights(const OpNode& node, const WeightsMarks& marks) {
 // fused-attention kernel, which silently miscompiles for some shapes (sequence length in
 // [17,24] with batch>=3 on macOS 26 — see the engine note).  Ops are in topological order,
 // so one forward pass propagates the mark.
-inline std::unordered_set<TensorId> collect_softmax_outputs(const TraceGraph& graph) {
+inline std::unordered_set<TensorId> collect_attention_weights_readers(const TraceGraph& graph) {
     static const std::unordered_set<std::string_view> products{
         "matmul", "linear", "_fused_linear_relu", "_fused_linear_gelu", "inner", "tensordot"};
     WeightsMarks marks;
@@ -1191,7 +1191,7 @@ CompiledExecutable* MpsBuilder::compile_trace(bool dynamic_batch,
                         trace_consumed.insert(iid);
         }
         ctx.set_consumed_inputs(trace_consumed);
-        ctx.set_softmax_outputs(collect_softmax_outputs(graph));
+        ctx.set_attention_weights_readers(collect_attention_weights_readers(graph));
 
         // Emit ops in dispatch order.
         std::size_t op_idx = 0;
@@ -1583,7 +1583,7 @@ MpsBuilder::compile_trace_with_backward(TensorId loss_id,
                     trace_consumed.insert(tid);
             mark_vjp_regions_consumed(graph, trace_consumed);
             ctx.set_consumed_inputs(trace_consumed);
-            ctx.set_softmax_outputs(collect_softmax_outputs(graph));
+            ctx.set_attention_weights_readers(collect_attention_weights_readers(graph));
         }
 
         // Emit forward ops.
@@ -1935,7 +1935,7 @@ MpsBuilder::compile_generic_fused_step(TensorId loss_id,
                     trace_consumed.insert(tid);
             mark_vjp_regions_consumed(graph, trace_consumed);
             ctx.set_consumed_inputs(trace_consumed);
-            ctx.set_softmax_outputs(collect_softmax_outputs(graph));
+            ctx.set_attention_weights_readers(collect_attention_weights_readers(graph));
         }
 
         // Emit ops in trace order.  Before reaching the first op that
@@ -2338,7 +2338,7 @@ CompiledExecutable* MpsBuilder::compile_generic_fused_step_with_vars(
                     trace_consumed.insert(tid);
             mark_vjp_regions_consumed(graph, trace_consumed);
             ctx.set_consumed_inputs(trace_consumed);
-            ctx.set_softmax_outputs(collect_softmax_outputs(graph));
+            ctx.set_attention_weights_readers(collect_attention_weights_readers(graph));
         }
 
         // Step 3: emit trace ops with ghost-grad derivation, same as

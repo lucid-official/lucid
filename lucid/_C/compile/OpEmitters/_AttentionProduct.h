@@ -3,7 +3,7 @@
 // The matrix product that reads attention weights.  On an affected GPU MPSGraph matches
 // ``softmax(...) @ V`` onto a fused-attention kernel that gives wrong values, so every
 // emitter of a product the builder found reading weights asks here and emits the transposed
-// form (LCD-1295).  ``BuilderContext::is_softmax_output`` holds those products' outputs.
+// form (LCD-1295).  ``BuilderContext::reads_attention_weights`` holds those products' outputs.
 //
 // Fused, and guarded: ``matmul`` (which ``bmm``, ``mv``, ``einsum``, the ``addmm`` family
 // and ``multi_dot`` record), ``linear``, and ``inner`` / ``tensordot`` where flattening
@@ -27,7 +27,7 @@ namespace lucid::compile {
 
 // Whether the product ``node`` has to keep MPSGraph from fusing it.
 inline bool guards_product(const BuilderContext& ctx, const OpNode& node) {
-    return apply_attention_workaround() && ctx.is_softmax_output(node.outputs[0].id);
+    return apply_attention_workaround() && ctx.reads_attention_weights(node.outputs[0].id);
 }
 
 // The same for a contraction over ``axes`` of its first operand, of ``shape``.  It is the
@@ -49,14 +49,21 @@ inline bool guards_contraction(const BuilderContext& ctx,
 // ``a @ b`` for operands of at least two axes, written ``(bᵀ @ aᵀ)ᵀ``: the product's direct
 // operands are then transposes, which MPSGraph does not match.  The same values, at the
 // cost of the transposes.
+//
+// Each operand passes through an identity node.  Without it MPSGraph's canonicalization
+// failed an assertion and ended the process where one operand had been reshaped from a
+// leading unit dimension and the result was reshaped back to one (macOS 27.3).
 inline MPSGraphTensor*
 transposed_product(MPSGraph* g, MPSGraphTensor* a, MPSGraphTensor* b, NSString* name) {
     const auto swapped = [&](MPSGraphTensor* t, NSString* label) {
         const auto rank = static_cast<NSInteger>(t.shape.count);
         return [g transposeTensor:t dimension:rank - 1 withDimension:rank - 2 name:label];
     };
-    MPSGraphTensor* product = [g matrixMultiplicationWithPrimaryTensor:swapped(b, nil)
-                                                       secondaryTensor:swapped(a, nil)
+    const auto operand = [&](MPSGraphTensor* t) {
+        return [g identityWithTensor:swapped(t, nil) name:nil];
+    };
+    MPSGraphTensor* product = [g matrixMultiplicationWithPrimaryTensor:operand(b)
+                                                       secondaryTensor:operand(a)
                                                                   name:@"matmul_attn"];
     return swapped(product, name);
 }

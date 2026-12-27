@@ -106,11 +106,13 @@ public:
     // Output ids of the matrix products that read attention weights, which their emitters
     // write transposed to dodge a buggy MPSGraph fused-attention pass (it miscompiles
     // ``softmax(...) @ V`` for some shapes — N in [17,24], B>=3 on macOS 26).  Populated by
-    // :class:`MpsBuilder` before the emit loop (``collect_softmax_outputs``).
-    bool is_softmax_output(TensorId id) const {
-        return softmax_outputs_.find(id) != softmax_outputs_.end();
+    // :class:`MpsBuilder` before the emit loop (``collect_attention_weights_readers``).
+    bool reads_attention_weights(TensorId id) const {
+        return attention_weights_readers_.find(id) != attention_weights_readers_.end();
     }
-    void set_softmax_outputs(const std::unordered_set<TensorId>& s) { softmax_outputs_ = s; }
+    void set_attention_weights_readers(const std::unordered_set<TensorId>& s) {
+        attention_weights_readers_ = s;
+    }
 
     // Saved-state side-table.
     //
@@ -150,7 +152,7 @@ private:
     Device device_;
     std::unordered_map<TensorId, void*> tensors_;
     std::unordered_set<TensorId> consumed_inputs_;
-    std::unordered_set<TensorId> softmax_outputs_;
+    std::unordered_set<TensorId> attention_weights_readers_;
     // Saved tensors keyed by (forward output id, slot name).  Owned
     // for the duration of this BuilderContext (== one compile call).
     std::unordered_map<TensorId, std::unordered_map<std::string, void*>> saved_;

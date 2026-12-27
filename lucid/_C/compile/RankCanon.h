@@ -65,7 +65,7 @@
 // outside would be lost.
 //
 // Attention needs no exemption: ``MpsBuilder``'s fused-attention workaround
-// (``collect_softmax_outputs``) runs on the rewritten graph and follows the views.
+// (``collect_attention_weights_readers``) runs on the rewritten graph and follows the views.
 //
 // Feeds
 // -----
