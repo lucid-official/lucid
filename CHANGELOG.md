@@ -41,6 +41,8 @@ What to change in your code: `docs/migration-next.md`.
 
 - `nn.LSTM`, `nn.GRU` and `nn.RNN` on Metal run as one operation per layer in place of a graph per time step. Inference with an LSTM can use up to about twice the peak memory, and a GRU or RNN call of one or two steps can be slower than before (LCD-1301, LCD-1305).
 
+- give the CPU the GRU and RNN kernels (LCD-1308)
+
 ### Fixed
 
 - Complex `log`, `log10` and `log1p` keep the real part near the unit circle on both devices: `log(1 + 1e-4j).real` was 0 (LCD-1284).

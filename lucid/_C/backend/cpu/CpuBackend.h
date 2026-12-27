@@ -124,6 +124,7 @@
 #include "Norm.h"
 #include "Parallel.h"
 #include "Pool.h"
+#include "Recurrent.h"
 #include "Reduce.h"
 #include "ScatterReduce.h"
 #include "SdpaMask.h"
@@ -2024,6 +2025,11 @@ private:
                                       const LstmOpts& opts,
                                       const Shape& out_shape,
                                       Dtype dt) override;
+
+    // GRU and Elman layers (``cpu/Recurrent.h``), float32 and float64; what
+    // ``keep`` adds is in the operands' dtype.  The 16-bit formats stay with
+    // the caller's loop.
+    LUCID_RECURRENT_OVERRIDES;
 
     // Float32 and float64 run natively; the 16-bit formats widen to float32
     // at the door and round back on the way out.  The saved gate and cell

@@ -97,6 +97,12 @@ std::vector<std::pair<Shape, Dtype>> grad_shapes(const TensorImplPtr& input,
     return want;
 }
 
+// The dtype of what a forward keeps for its backward: a 16-bit layer keeps
+// float32.
+Dtype kept_dtype(Dtype dt) {
+    return dt == Dtype::F64 ? Dtype::F64 : Dtype::F32;
+}
+
 }  // namespace
 
 std::vector<TensorImplPtr> gru_forward_op(const TensorImplPtr& input,
@@ -113,8 +119,8 @@ std::vector<TensorImplPtr> gru_forward_op(const TensorImplPtr& input,
                                                                 storages(weights), opts, keep, dt);
     std::vector<std::pair<Shape, Dtype>> want{{Shape{T, B, H}, dt}};
     if (keep) {
-        want.emplace_back(Shape{T, B, H}, Dtype::F32);
-        want.emplace_back(Shape{T, B, 4 * H}, Dtype::F32);
+        want.emplace_back(Shape{T, B, H}, kept_dtype(dt));
+        want.emplace_back(Shape{T, B, 4 * H}, kept_dtype(dt));
     }
     return tensors(std::move(res), want, dev);
 }
@@ -131,8 +137,8 @@ std::vector<TensorImplPtr> gru_backward_op(const TensorImplPtr& grad_output,
     const Device dev = input->device();
     const std::int64_t T = opts.seq_len, B = opts.batch_size, H = opts.hidden_size;
     check_operand(err, grad_output, "grad_output", Shape{T, B, H}, dt, dev);
-    check_operand(err, output, "output", Shape{T, B, H}, Dtype::F32, dev);
-    check_operand(err, gates, "gates", Shape{T, B, 4 * H}, Dtype::F32, dev);
+    check_operand(err, output, "output", Shape{T, B, H}, kept_dtype(dt), dev);
+    check_operand(err, gates, "gates", Shape{T, B, 4 * H}, kept_dtype(dt), dev);
     OpScopeFull scope{"gru_backward", dev, dt, input->shape()};
 
     auto res = backend::Dispatcher::for_device(dev).gru_backward(
@@ -156,7 +162,7 @@ std::vector<TensorImplPtr> rnn_forward_op(const TensorImplPtr& input,
         input->storage(), h0->storage(), storages(weights), opts, relu, keep, dt);
     std::vector<std::pair<Shape, Dtype>> want{{Shape{T, B, H}, dt}};
     if (keep)
-        want.emplace_back(Shape{T, B, H}, Dtype::F32);
+        want.emplace_back(Shape{T, B, H}, kept_dtype(dt));
     return tensors(std::move(res), want, dev);
 }
 
@@ -172,7 +178,7 @@ std::vector<TensorImplPtr> rnn_backward_op(const TensorImplPtr& grad_output,
     const Device dev = input->device();
     const std::int64_t T = opts.seq_len, B = opts.batch_size, H = opts.hidden_size;
     check_operand(err, grad_output, "grad_output", Shape{T, B, H}, dt, dev);
-    check_operand(err, output, "output", Shape{T, B, H}, Dtype::F32, dev);
+    check_operand(err, output, "output", Shape{T, B, H}, kept_dtype(dt), dev);
     OpScopeFull scope{"rnn_backward", dev, dt, input->shape()};
 
     auto res = backend::Dispatcher::for_device(dev).rnn_backward(

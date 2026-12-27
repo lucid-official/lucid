@@ -1,4 +1,4 @@
-"""The Metal kernels of the GRU and Elman recurrences.
+"""The engine kernels of the GRU and Elman recurrences.
 
 One call runs a whole layer in one direction.  The engine's ``gru_`` /
 ``rnn_forward`` and ``_backward`` record nothing in autograd;
@@ -27,7 +27,8 @@ type _Step = Callable[[Tensor, Tensor, _Weights], Tensor]
 
 _Impls = list[_C_engine.TensorImpl]
 
-_KERNEL_DTYPES = (_lucid.float32, _lucid.float16, _lucid.bfloat16)
+_METAL_DTYPES = (_lucid.float32, _lucid.float16, _lucid.bfloat16)
+_CPU_DTYPES = (_lucid.float32, _lucid.float64)
 
 
 class _Kernel(ABC):
@@ -166,7 +167,8 @@ class _KernelLayer(Function):
             raise _C_engine.VersionMismatch(
                 "a bias was written in place between forward and backward"
             )
-        with _lucid.enable_grad(), _lucid.amp.autocast("metal", enabled=False):
+        device = operands[0].device.type
+        with _lucid.enable_grad(), _lucid.amp.autocast(device, enabled=False):
             # A clone per operand: two that are one tensor (tied weights) each
             # get their own share, not the sum of both.
             args = [
@@ -186,27 +188,31 @@ class _KernelLayer(Function):
 
 
 def _kernel_runs(x: Tensor, h0: Tensor, weights: _Weights) -> bool:
-    """Whether the Metal kernel serves these operands; the loop takes the rest.
+    """Whether an engine kernel serves these operands; the loop takes the rest.
 
-    The CPU, complex and integer operands, a trace (so that the compile
-    records the steps) and an empty batch stay with the loop, as do operands of
-    differing dtypes outside autocast, which its first step refuses.
+    Complex and integer operands, a trace (so that the compile records the
+    steps) and an empty batch stay with the loop, as do operands of differing
+    dtypes outside autocast, which its first step refuses.  On the CPU so do
+    the 16-bit formats, which the loop rounds at every step, and autocast.
     """
-    if x.device.type != "metal" or x.ndim != 3 or int(x.shape[1]) == 0:
+    if x.ndim != 3 or int(x.shape[1]) == 0:
         return False
     if _C_engine.compile.current_tracer() is not None:
         return False
+    metal = x.device.type == "metal"
+    served = _METAL_DTYPES if metal else _CPU_DTYPES
     operands = [x, h0, *(w for w in weights if w is not None)]
-    if any(t.dtype not in _KERNEL_DTYPES or t.device != x.device for t in operands):
+    if any(t.dtype not in served or t.device != x.device for t in operands):
         return False
-    autocast = _lucid.amp.autocast.is_autocast_enabled("metal")
-    return autocast or all(t.dtype == x.dtype for t in operands)
+    if _lucid.amp.autocast.is_autocast_enabled(x.device.type):
+        return metal
+    return all(t.dtype == x.dtype for t in operands)
 
 
 def _kernel_layer(kernel: _Kernel, x: Tensor, h0: Tensor, weights: _Weights) -> Tensor:
-    """``(T, B, I)`` and ``(1, B, H)`` to ``(T, B, H)``, by the Metal kernel."""
+    """``(T, B, I)`` and ``(1, B, H)`` to ``(T, B, H)``, by the engine kernel."""
     out_dtype = x.dtype
-    autocast = _lucid.amp.autocast.get_autocast_dtype("metal")
+    autocast = _lucid.amp.autocast.get_autocast_dtype(x.device.type)
     if autocast is not None:
         # The kernel computes in float32 whatever it is given.
         out_dtype = kernel.autocast_output(autocast, h0.dtype)

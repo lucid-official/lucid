@@ -125,7 +125,7 @@ class _FlatRecurrent(RNNBase):
         raise NotImplementedError
 
     def _kernel(self) -> _Kernel:
-        """The Metal kernel of this cell."""
+        """The engine kernel of this cell."""
         raise NotImplementedError
 
     def _run_kernel(

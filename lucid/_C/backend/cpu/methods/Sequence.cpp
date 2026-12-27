@@ -846,5 +846,66 @@ std::vector<Storage> CpuBackend::lstm_widen(const std::vector<Storage>& weights)
     return wide;
 }
 
+std::vector<Storage> CpuBackend::gru_forward(const Storage& input,
+                                             const Storage& h0,
+                                             const std::vector<Storage>& weights,
+                                             const RecurrentOpts& opts,
+                                             bool keep,
+                                             Dtype dt) {
+    if (dt == Dtype::F64)
+        return cpu::recurrent::gru_forward<double>(input, h0, weights, opts, keep, dt);
+    if (dt == Dtype::F32)
+        return cpu::recurrent::gru_forward<float>(input, h0, weights, opts, keep, dt);
+    return IBackend::gru_forward(input, h0, weights, opts, keep, dt);
+}
+
+std::vector<Storage> CpuBackend::gru_backward(const Storage& grad_output,
+                                              const Storage& input,
+                                              const Storage& h0,
+                                              const std::vector<Storage>& weights,
+                                              const Storage& output,
+                                              const Storage& gates,
+                                              const RecurrentOpts& opts,
+                                              Dtype dt) {
+    if (dt == Dtype::F64)
+        return cpu::recurrent::gru_backward<double>(grad_output, input, h0, weights, output, gates,
+                                                    opts, dt);
+    if (dt == Dtype::F32)
+        return cpu::recurrent::gru_backward<float>(grad_output, input, h0, weights, output, gates,
+                                                   opts, dt);
+    return IBackend::gru_backward(grad_output, input, h0, weights, output, gates, opts, dt);
+}
+
+std::vector<Storage> CpuBackend::rnn_forward(const Storage& input,
+                                             const Storage& h0,
+                                             const std::vector<Storage>& weights,
+                                             const RecurrentOpts& opts,
+                                             bool relu,
+                                             bool keep,
+                                             Dtype dt) {
+    if (dt == Dtype::F64)
+        return cpu::recurrent::rnn_forward<double>(input, h0, weights, opts, relu, keep, dt);
+    if (dt == Dtype::F32)
+        return cpu::recurrent::rnn_forward<float>(input, h0, weights, opts, relu, keep, dt);
+    return IBackend::rnn_forward(input, h0, weights, opts, relu, keep, dt);
+}
+
+std::vector<Storage> CpuBackend::rnn_backward(const Storage& grad_output,
+                                              const Storage& input,
+                                              const Storage& h0,
+                                              const std::vector<Storage>& weights,
+                                              const Storage& output,
+                                              const RecurrentOpts& opts,
+                                              bool relu,
+                                              Dtype dt) {
+    if (dt == Dtype::F64)
+        return cpu::recurrent::rnn_backward<double>(grad_output, input, h0, weights, output, opts,
+                                                    relu, dt);
+    if (dt == Dtype::F32)
+        return cpu::recurrent::rnn_backward<float>(grad_output, input, h0, weights, output, opts,
+                                                   relu, dt);
+    return IBackend::rnn_backward(grad_output, input, h0, weights, output, opts, relu, dt);
+}
+
 }  // namespace backend
 }  // namespace lucid

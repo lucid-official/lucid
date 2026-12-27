@@ -2386,7 +2386,8 @@ public:
     };
 
     // Returns {output} in ``dt``; with ``keep`` also what ``gru_backward``
-    // reads: a second handle on the output and the gates, both float32.
+    // reads: a second handle on the output and the gates, float64 for a
+    // float64 layer and float32 otherwise.
     virtual std::vector<Storage> gru_forward(const Storage& input,
                                              const Storage& h0,
                                              const std::vector<Storage>& weights,
@@ -2426,7 +2427,8 @@ public:
     }
 
     // Elman recurrence, tanh or ``relu``.  Returns {output} in ``dt``; with
-    // ``keep`` also a second, float32 handle on it for ``rnn_backward``.
+    // ``keep`` also a second handle on it, as ``gru_forward``'s, for
+    // ``rnn_backward``.
     virtual std::vector<Storage> rnn_forward(const Storage& input,
                                              const Storage& h0,
                                              const std::vector<Storage>& weights,
@@ -2467,6 +2469,24 @@ public:
         return {};
     }
 };
+
+// The overrides of ``IBackend``'s GRU and Elman methods, for a backend that
+// has the kernels to declare them by instead of copying the signatures.
+#define LUCID_RECURRENT_OVERRIDES                                                                  \
+    std::vector<Storage> gru_forward(const Storage& input, const Storage& h0,                      \
+                                     const std::vector<Storage>& weights,                          \
+                                     const RecurrentOpts& opts, bool keep, Dtype dt) override;     \
+    std::vector<Storage> gru_backward(const Storage& grad_output, const Storage& input,            \
+                                      const Storage& h0, const std::vector<Storage>& weights,      \
+                                      const Storage& output, const Storage& gates,                 \
+                                      const RecurrentOpts& opts, Dtype dt) override;               \
+    std::vector<Storage> rnn_forward(                                                              \
+        const Storage& input, const Storage& h0, const std::vector<Storage>& weights,              \
+        const RecurrentOpts& opts, bool relu, bool keep, Dtype dt) override;                       \
+    std::vector<Storage> rnn_backward(const Storage& grad_output, const Storage& input,            \
+                                      const Storage& h0, const std::vector<Storage>& weights,      \
+                                      const Storage& output, const RecurrentOpts& opts, bool relu, \
+                                      Dtype dt) override
 
 }  // namespace backend
 }  // namespace lucid
