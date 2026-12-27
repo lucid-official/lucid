@@ -25,8 +25,6 @@ What to change in your code: `docs/migration-next.md`.
 
 - Prompt tuning, prefix tuning and p-tuning for the plain Transformer, with `get_encoder` and `get_decoder` on it (LCD-1296, LCD-1303).
 
-- allocate large zero-filled blocks without touching them (LCD-1326)
-
 ### Changed
 
 - **Behaviour change:** `lucid.compile(dynamic=True)` shares one executable between batch sizes only after two sizes recorded the same computation. `save_compiled` raises `ValueError` for a dynamic executable that has answered one size only: call it at a second size first (LCD-1286, LCD-1288).
@@ -39,13 +37,17 @@ What to change in your code: `docs/migration-next.md`.
 
 - **Behaviour change:** `load_state_dict` on a model with tied embeddings keeps the input table when the state holds two different tables, on every path that loads, and warns once (LCD-1321).
 
+- **Behaviour change:** `load_state_dict(assign=True)` puts the loaded tensors themselves in place, as the reference does, in place of a copy on the CPU: a load costs no extra memory, and the parameters share their storage with the state dict (LCD-1326).
+
+- **Behaviour change:** prefix tuning on an encoder-decoder shares the prefix over the decoder layers in the reference's order, and `num_layers` defaults to the deeper stack. Adapter files of older versions keep their order. `PeftModel.set_prefix_layer_order` chooses it by hand (LCD-1322).
+
+- **Behaviour change:** `lucid.compile` runs a model that holds an `nn.GRU` or `nn.RNN` eagerly on Metal, as it does for `nn.LSTM`: the compiled time loop was slower. `compiled_step` raises and names `make_step`, and `save_compiled` refuses such a model. On the CPU too, a write into the input or a weight of these layers between forward and backward can now raise `VersionMismatch` (LCD-1308).
+
 ### Performance
 
 - `nn.LSTM`, `nn.GRU` and `nn.RNN` on Metal run as one operation per layer in place of a graph per time step. Inference with an LSTM can use up to about twice the peak memory, and a GRU or RNN call of one or two steps can be slower than before (LCD-1301, LCD-1305).
 
-- give the CPU the GRU and RNN kernels (LCD-1308)
-
-- run nn.GRU and nn.RNN eagerly under compile (LCD-1308)
+- `nn.GRU` and `nn.RNN` on the CPU run one Accelerate kernel per layer for `float32` and `float64`: 1.6 to 25 times faster than the loop at common sizes. Calls of one or two steps can be slower (LCD-1308).
 
 ### Fixed
 
@@ -63,7 +65,7 @@ What to change in your code: `docs/migration-next.md`.
 
 - A compiled optimizer step follows a parameter that was converted to another dtype or device (LCD-1317).
 
-- `lucid.peft` warns when `exclude_modules` leaves no module out, and when `target_modules` matches nothing while `target_parameters` do. The convolution docs state which integer operands they take (LCD-1298).
+- Peft warns when `exclude_modules` leaves no module out, and when `target_modules` matches nothing while `target_parameters` do. The convolution docs state which integer operands they take (LCD-1298).
 
 - `PeftModel.generate` repeats `adapter_names` and `task_ids` for every row of a search, and refuses a list that does not hold one entry per prompt (LCD-1318).
 
@@ -84,13 +86,12 @@ What to change in your code: `docs/migration-next.md`.
 - `from_pretrained` refuses a keyword that is no config field before it downloads anything (LCD-1315).
 
 - `lucid.diffeq.odeint_dense` takes `host_time`, as `odeint` does (LCD-1316).
-- copy an X-LoRA model after a forward
-- share a seq2seq prefix over layers as released (LCD-1322)
-- read a prefix's layer order before the model changes (LCD-1322)
-- keep complex log1p and atan finite at subnormal parts (LCD-1293)
-- keep log1p's real part positive beside a -0 real part (LCD-1293)
-- adopt the loaded tensors in an assign load (LCD-1326)
-- leave large zero-filled CPU tensors unwritten (LCD-1326)
+
+- `lucid.empty`, `lucid.zeros` and `nn.utils.skip_init` take physical memory on the CPU only for the pages that are written, for tensors over 4 MB (LCD-1326).
+
+- An X-LoRA model can be copied and pickled after a forward (LCD-1324).
+
+- Complex `log1p`, `atan` and `atanh` on the CPU are finite for operands with subnormal parts, and `log1p` keeps the real part when the imaginary part is huge (LCD-1293).
 
 ---
 
