@@ -134,26 +134,22 @@
     "peak_bytes": 42772
   },
   "gru_adam/metal": {
-    "allocations": 408,
+    "allocations": 41,
     "forward_ops": {
-      "add": 24,
-      "full": 6,
-      "linear": 13,
+      "gru": 1,
+      "gru_backward": 1,
+      "linear": 1,
       "mse_loss": 1,
-      "mul": 18,
       "permute": 2,
-      "sigmoid": 12,
-      "split_at": 43,
-      "squeeze": 8,
-      "stack": 2,
-      "sub": 6,
-      "tanh": 6,
+      "split_at": 2,
+      "squeeze": 2,
+      "stack": 1,
       "zeros": 1
     },
-    "frees": 408,
+    "frees": 41,
     "host_allocations": 0,
     "host_syncs": 1,
-    "peak_bytes": 53780
+    "peak_bytes": 14084
   },
   "lstm_adam/cpu": {
     "allocations": 34,
