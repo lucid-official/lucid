@@ -17,6 +17,7 @@
 #include <optional>
 #include <sstream>
 #include <stdexcept>
+#include <string_view>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -30,6 +31,7 @@
 #include "MpsBuilder.h"
 #include "MpsDtype.h"
 #include "OpEmitters/OpEmitter.h"
+#include "OpEmitters/_AttrHelpers.h"
 #include "OpEmitters/_CancellingSums.h"
 #include "OpEmitters/_SignedZero.h"
 #include "RankCanon.h"
@@ -795,40 +797,72 @@ MPSGraphExecutable* compile_graph(MPSGraph* graph,
               compilationDescriptor:make_compile_descriptor(half_precision)];
 }
 
-// Collect the trace ids that carry attention weights — a ``softmax`` output,
-// or a value transitively derived from one through an (inference-mode identity)
-// ``dropout`` (the ``softmax → attn_drop → @V`` pattern of ViT / GPT-2), or
-// a ``reshape`` of either — the views RankCanon puts around a rank-5+ softmax
-// (the graph handed in is the rewritten one, so the weights reach the matmul
-// through them).  A matmul that reads such an id is an attention value-projection; the
-// MatmulEmitter emits those transposed so MPSGraph does not pattern-match
-// ``softmax(...) @ V`` onto its fused-attention kernel, which silently
-// miscompiles for some shapes (sequence length in [17,24] with batch>=3 on
-// macOS 26 — see the engine note).  Ops are in topological order, so one
-// forward pass propagates the marker correctly.
+// What an op does to the attention-weights mark of an operand it reads.
+enum class MarkStep { Drops, Keeps, SwapsLastTwo };
+
+// MPSGraph folds some ops away and still matches ``softmax(...) @ V`` through them, so the
+// mark has to survive exactly those: views and copies (``reshape`` and kin, ``contiguous``,
+// ``detach``), an inference-mode ``dropout``, and a permute that leaves the last two axes in
+// place.  A permute that swaps them hands the matmul the weights transposed, which MPSGraph
+// does not fuse and which must not be marked: transposing it again would form the fused
+// product.  A second swap brings the weights back.  Arithmetic (``w * 1.0``, ``w + 0``),
+// ``flip``, ``broadcast_to`` and a split joined again kept MPSGraph from fusing (measured
+// on an M1 Pro, macOS 27.3; LCD-1295).
+inline MarkStep mark_step(const OpNode& node) {
+    static const std::unordered_set<std::string_view> identity{
+        "reshape", "view", "flatten", "squeeze", "unsqueeze", "contiguous", "detach", "dropout"};
+    if (identity.count(node.name) != 0)
+        return MarkStep::Keeps;
+    const auto* perm = node.name == "permute" ? int_vec_attr(node, "permutation") : nullptr;
+    if (perm == nullptr || perm->size() < 2)
+        return MarkStep::Drops;
+    const auto rank = static_cast<std::int64_t>(perm->size());
+    const std::int64_t row = (*perm)[perm->size() - 2];
+    const std::int64_t col = perm->back();
+    if (row == rank - 2 && col == rank - 1)
+        return MarkStep::Keeps;
+    if (row == rank - 1 && col == rank - 2)
+        return MarkStep::SwapsLastTwo;
+    return MarkStep::Drops;
+}
+
+// Collect the trace ids that carry attention weights: a ``softmax`` output, or that value
+// passed on by the ops ``mark_step`` names (the graph handed in is the rewritten one, so
+// the views RankCanon puts around a rank-5+ softmax are among them).  A matmul that reads
+// such an id is an attention value-projection; the MatmulEmitter emits those transposed so
+// MPSGraph does not pattern-match ``softmax(...) @ V`` onto its fused-attention kernel,
+// which silently miscompiles for some shapes (sequence length in [17,24] with batch>=3 on
+// macOS 26 — see the engine note).  Ops are in topological order, so one forward pass
+// propagates the mark.
 inline std::unordered_set<TensorId> collect_softmax_outputs(const TraceGraph& graph) {
-    std::unordered_set<TensorId> derived;
-    auto input_is_derived = [&](const OpNode& n) {
-        for (TensorId iid : n.inputs)
-            if (iid >= 0 && derived.count(iid) != 0)
-                return true;
-        return false;
-    };
+    // id -> whether the value is the weights with their last two axes swapped.
+    std::unordered_map<TensorId, bool> derived;
     auto scan = [&](const std::vector<OpNode>& nodes) {
         for (const auto& n : nodes) {
             if (n.name == "softmax") {
                 for (const auto& meta : n.outputs)
-                    derived.insert(meta.id);
-            } else if ((n.name == "dropout" || n.name == "reshape") && input_is_derived(n)) {
-                for (const auto& meta : n.outputs)
-                    derived.insert(meta.id);
+                    derived[meta.id] = false;
+                continue;
             }
+            const MarkStep step = mark_step(n);
+            if (step == MarkStep::Drops || n.inputs.empty())
+                continue;
+            const auto source = derived.find(n.inputs[0]);
+            if (source == derived.end())
+                continue;
+            const bool swapped = source->second != (step == MarkStep::SwapsLastTwo);
+            for (const auto& meta : n.outputs)
+                derived[meta.id] = swapped;
         }
     };
     scan(graph.ops);
     for (const auto& r : graph.vjp_regions)
         scan(r.bwd_ops);
-    return derived;
+    std::unordered_set<TensorId> weights;
+    for (const auto& [id, swapped] : derived)
+        if (!swapped)
+            weights.insert(id);
+    return weights;
 }
 
 }  // namespace
