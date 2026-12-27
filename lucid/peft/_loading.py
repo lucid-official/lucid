@@ -13,7 +13,7 @@ from lucid.nn._incompatible_keys import _IncompatibleKeys
 from lucid._tensor.tensor import Tensor
 from lucid.peft._adapted import _AdaptedModel
 from lucid.peft._config import PeftConfig, _adapter_directory, _require_config
-from lucid.peft._conventions import _in_current_convention
+from lucid.peft._conventions import _file_layer_order, _in_current_convention
 from lucid.peft._convert import AdapterFile, ConversionContext, ConvertMode, convert_adapter
 from lucid.peft._heads import _reading_heads
 from lucid.peft._refusals import (
@@ -25,6 +25,7 @@ from lucid.peft._refusals import (
 )
 from lucid.peft._state_dict import _planned_load
 from lucid.peft.tuners._host import _tuner_for
+from lucid.peft.tuners._prompt._tuner import _PromptLearningTuner
 from lucid.serialization import load_safetensors
 
 _WEIGHTS_NAME: Final = "adapter_model.safetensors"
@@ -220,6 +221,14 @@ def _build_filled[W: _AdaptedModel](
     return wrapper
 
 
+def _take_layer_order(wrapper: _AdaptedModel, adapter_name: str, directory: str) -> None:
+    """Give a prefix loaded from ``directory`` the layer order its file was written in."""
+    host = wrapper.base_model
+    if isinstance(host, _PromptLearningTuner) and host._layer_order_matters(adapter_name):
+        order = _file_layer_order(directory, _WEIGHTS_NAME, adapter_name)
+        host._set_layer_order(adapter_name, order)
+
+
 def _load_adapter(
     wrapper: _AdaptedModel,
     where: str,
@@ -264,6 +273,7 @@ def _load_adapter(
         loaded = _load_checked(wrapper, weights, adapter_name, options.strict_adapter_check)
     if config is not None:
         config._unstaged(wrapper.peft_config[adapter_name])
+    _take_layer_order(wrapper, adapter_name, directory)
     if not is_trainable:
         wrapper.eval()
     return loaded

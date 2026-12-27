@@ -23,8 +23,8 @@ class PrefixTuningConfig(PromptLearningConfig, peft_type=PeftType.PREFIX_TUNING)
     ``prefix_projection`` the vectors are produced from a smaller embedding by a
     two-layer MLP while training, which the paper found steadier; the file
     still stores the finished vectors.  An encoder-decoder model gets the prefix
-    on the decoder's self-attention, so ``num_layers`` left out is the decoder's
-    layer count when the model's config declares one (``num_decoder_layers``).
+    on the decoder's self-attention, so ``num_layers`` left out is the deeper
+    stack's layer count when the config declares ``num_decoder_layers`` (Notes).
 
     Field names, their order, defaults and ``adapter_config.json`` are the reference adapter
     library's.
@@ -53,6 +53,15 @@ class PrefixTuningConfig(PromptLearningConfig, peft_type=PeftType.PREFIX_TUNING)
     ------
     TypeError
         A field holds a value of the wrong type.
+
+    Notes
+    -----
+    On an encoder-decoder the rows are shared out over the layers as the reference
+    does it: of the :math:`L = ` ``num_layers`` pairs of key and value blocks,
+    decoder layer :math:`j` reads pair :math:`2j \bmod L`.  For an even
+    :math:`L` half the trained blocks are therefore never read.  Adapters this
+    library saved up to 3.17.0 gave layer :math:`j` pair :math:`j` and keep it
+    (:meth:`~lucid.peft.PeftModel.set_prefix_layer_order`).
 
     Examples
     --------

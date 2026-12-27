@@ -4,7 +4,7 @@ import enum
 from abc import ABC, abstractmethod
 from collections.abc import Mapping
 from types import MappingProxyType
-from typing import ClassVar, Self
+from typing import ClassVar, Literal, Self
 
 import lucid
 import lucid.nn as nn
@@ -19,6 +19,13 @@ class _Injection(enum.StrEnum):
     EMBEDDINGS = "embeddings"
     #: As keys and values in front of every attention layer's (prefix tuning).
     KEY_VALUES = "key_values"
+
+
+#: Which row block each layer of an encoder-decoder's decoder reads from a prefix of ``L`` layers
+#: (``2 x L`` blocks of rows, keys and values alternating): ``"reference"``, the reference's, gives
+#: layer ``j`` block ``2j mod L``; ``"per_layer"``, that of the adapters this library saved up to
+#: 3.17.0, gives it block ``j``.
+type _LayerOrder = Literal["reference", "per_layer"]
 
 
 class _PromptEncoder(nn.Module, ABC):
@@ -37,6 +44,8 @@ class _PromptEncoder(nn.Module, ABC):
     injection: ClassVar[_Injection]
     #: Whether the prompt depends on the task each batch row belongs to (``task_ids``).
     per_task: ClassVar[bool] = False
+    #: How an encoder-decoder's prefix is shared out over the decoder's layers (prefix tuning).
+    layer_order: _LayerOrder = "reference"
     #: The tensors an adapter file holds, by the encoder's own key and the file's: the prompt
     #: always, and whatever else the method keeps beside it.
     stored: ClassVar[Mapping[str, str]] = MappingProxyType(

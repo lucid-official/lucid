@@ -41,6 +41,11 @@ class MultitaskPromptTuningConfig(PromptTuningConfig, peft_type=PeftType.MULTITA
     (``num_virtual_tokens``, ``tokenizer_name_or_path``, …) hold as for
     :class:`~lucid.peft.PromptTuningConfig`.
 
+    On an encoder-decoder the prompt goes in front of the encoder's input alone.
+    The reference's model, called with ``labels`` and no ``decoder_input_ids``,
+    also puts its second block of rows before the decoder's inputs and trains it;
+    here those rows are stored and receive no gradient.
+
     Parameters
     ----------
     task_type, peft_type, auto_mapping, peft_version, base_model_name_or_path, revision, inference_mode

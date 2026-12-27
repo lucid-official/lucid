@@ -24,7 +24,8 @@ import lucid
 import lucid.nn as nn
 from lucid._tensor.tensor import Tensor
 from lucid.nn.hooks import RemovableHandle
-from lucid.peft._config import PeftConfig, PromptLearningConfig, TaskType
+from lucid.peft._config import PeftConfig, PeftType, PromptLearningConfig, TaskType
+from lucid.peft._conventions import _LAYER_ORDER_KEY
 from lucid.peft._modules_to_save import ModulesToSaveWrapper
 from lucid.peft._slots import _adapter_slots, _as_names, _outermost_slots
 from lucid.peft.tuners._host import _AdapterHost, _TakeBack
@@ -181,6 +182,35 @@ class _PromptLearningTuner(_FileFormat, _AdapterHost):
         """The adapter's prompt as its file stores it, on the CPU."""
         self._require_known([adapter_name])
         return self.prompt_encoder[adapter_name].prompt_embeddings().cpu()
+
+    def _layer_order_matters(self, adapter_name: str) -> bool:
+        """Whether the two ``_LayerOrder`` readings of the adapter's prefix differ."""
+        config = self.peft_config[adapter_name]
+        return (
+            isinstance(config, PromptLearningConfig)
+            and config.peft_type == PeftType.PREFIX_TUNING
+            and config.num_transformer_submodules == 2
+            and (config.num_layers or 0) > 1
+        )
+
+    def _set_layer_order(self, adapter_name: str, layer_order: str) -> None:
+        """Set how the adapter's prefix is shared out over an encoder-decoder's decoder layers."""
+        self._require_known([adapter_name])
+        if layer_order not in ("reference", "per_layer"):
+            raise ValueError(f"layer_order must be 'reference' or 'per_layer', got {layer_order!r}")
+        if not self._layer_order_matters(adapter_name):
+            raise ValueError(
+                f"adapter {adapter_name!r} is not a prefix of two or more layers for an "
+                "encoder-decoder, which is all a layer order applies to"
+            )
+        encoder = self.prompt_encoder[adapter_name]
+        encoder.layer_order = "per_layer" if layer_order == "per_layer" else "reference"
+
+    def _file_metadata(self, adapter_name: str) -> dict[str, str]:
+        """What the adapter's weights file says beside its tensors."""
+        if not self._layer_order_matters(adapter_name):
+            return {}
+        return {_LAYER_ORDER_KEY: self.prompt_encoder[adapter_name].layer_order}
 
     # ── building an adapter ───────────────────────────────────────────────
 

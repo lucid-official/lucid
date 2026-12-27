@@ -54,20 +54,30 @@ def _fill_sizes(model: nn.Module, config: PromptLearningConfig, *, key_values: b
 
     ``key_values`` is whether the method's prompt is a key/value prefix (``_Injection.KEY_VALUES``),
     which is sized to the attention, not to the hidden size, and has a layer for every layer of the
-    stack it is cached for: an encoder-decoder's prefix goes to the decoder, whose layer count its
-    config declares separately (``num_decoder_layers``), as T5's does.
+    stack it is cached for (:func:`_prefix_layers`).
     """
     if key_values:
         if config.num_layers is None:
-            decoder_layers = _first_int(getattr(model, "config", None), (_DECODER_LAYERS,))
-            config.num_layers = (
-                decoder_layers if decoder_layers is not None else _model_size(model, "num_layers")
-            )
+            config.num_layers = _prefix_layers(model)
         _fit_key_values(model, config)
         return
     for field in _SIZE_NAMES:
         if getattr(config, field) is None:
             setattr(config, field, _model_size(model, field))
+
+
+def _prefix_layers(model: nn.Module) -> int:
+    """How many layers a prefix for ``model`` has: the stack's, the deeper stack's of an encoder-decoder.
+
+    The reference counts the encoder's, which leaves a deeper decoder without a prefix (it raises
+    there); the two counts agree wherever both run.
+    """
+    held = getattr(model, "config", None)
+    decoder = _first_int(held, (_DECODER_LAYERS,))
+    if decoder is None:
+        return _model_size(model, "num_layers")
+    encoder = _first_int(held, _SIZE_NAMES["num_layers"])
+    return decoder if encoder is None else max(encoder, decoder)
 
 
 def _fit_key_values(model: nn.Module, config: PromptLearningConfig) -> None:

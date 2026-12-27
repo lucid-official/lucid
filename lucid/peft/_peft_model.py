@@ -33,6 +33,7 @@ from lucid.peft._loading import (
     _read_converted,
     _ReadOptions,
     _stored_config,
+    _take_layer_order,
 )
 from lucid.peft._model_prep import _enable_input_require_grads, _is_quantized_model
 from lucid.peft._refusals import (
@@ -337,6 +338,47 @@ class PeftModel(_AdaptedModel):
         (2, 16)
         """
         return self._prompt_host("get_prompt_embedding_to_save")._prompt_to_save(adapter_name)
+
+    def set_prefix_layer_order(
+        self, layer_order: Literal["reference", "per_layer"], adapter_name: str | None = None
+    ) -> None:
+        r"""Say how an encoder-decoder's prefix is shared out over the decoder's layers.
+
+        A prefix of :math:`L` layers holds :math:`2L` blocks of rows, keys and values in turn.
+        In the ``"reference"`` order, the one new adapters have, decoder layer :math:`j` reads
+        the pair :math:`2j \bmod L`; in ``"per_layer"``, the order of the adapters this library
+        saved up to 3.17.0, it reads pair :math:`j`.  A loaded adapter takes the order its file
+        was written in, so this is only for a file that does not say who wrote it.
+
+        Parameters
+        ----------
+        layer_order : {"reference", "per_layer"}
+            The order the adapter's prefix was trained in.
+        adapter_name : str, optional
+            The adapter to set; the one in use by default.
+
+        Raises
+        ------
+        TypeError
+            The model's adapters are not prompt learning.
+        ValueError
+            An unknown order or adapter, or one that is not a prefix of two or more layers for
+            an encoder-decoder.
+
+        Examples
+        --------
+        >>> from lucid.models import create_model
+        >>> from lucid.peft import PrefixTuningConfig, get_peft_model
+        >>> model = create_model("t5_small_seq2seq", vocab_size=32, hidden_size=8, head_dim=4,
+        ...                      intermediate_size=16, num_hidden_layers=2,
+        ...                      num_decoder_layers=2, num_attention_heads=2)
+        >>> config = PrefixTuningConfig(num_virtual_tokens=2, task_type="SEQ_2_SEQ_LM")
+        >>> peft = get_peft_model(model, config)
+        >>> peft.set_prefix_layer_order("per_layer")
+        """
+        host = self._prompt_host("set_prefix_layer_order")
+        name = adapter_name if adapter_name is not None else host.active_adapters[0]
+        host._set_layer_order(name, layer_order)
 
     def get_prompt(
         self, batch_size: int, task_ids: Tensor | None = None, max_cache_len: int | None = None
@@ -927,6 +969,12 @@ class PeftModel(_AdaptedModel):
             peft_version=_PARITY_VERSION,
         )
 
+    def _file_metadata(self, adapter_name: str) -> dict[str, str]:
+        """What an adapter's weights file says beside its tensors, after the reference's format tag."""
+        host = self.base_model
+        extra = host._file_metadata(adapter_name) if isinstance(host, _PromptLearningTuner) else {}
+        return {"format": "pt", **extra}
+
     def save_pretrained(
         self,
         save_directory: str | os.PathLike[str],
@@ -1044,9 +1092,8 @@ class PeftModel(_AdaptedModel):
         for name, file in files.items():
             path = root if name == "default" else _output_directory(os.path.join(root, name))
             # The reference's writer tags its files with this format string.
-            save_safetensors(
-                file.state, os.path.join(path, _WEIGHTS_NAME), metadata={"format": "pt"}
-            )
+            weights_path = os.path.join(path, _WEIGHTS_NAME)
+            save_safetensors(file.state, weights_path, metadata=self._file_metadata(name))
             file.config.save_pretrained(path)
 
     def _converted_to_plain(
@@ -1201,6 +1248,7 @@ class PeftModel(_AdaptedModel):
         peft_model = cls._model_class(config.task_type)._filled(
             model, config, converted.tensors, adapter_name, strict_adapter_check
         )
+        _take_layer_order(peft_model, adapter_name, directory)
         if not is_trainable:
             peft_model.eval()
         return peft_model

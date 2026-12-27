@@ -79,6 +79,7 @@ What to change in your code: `docs/migration-next.md`.
 
 - `lucid.diffeq.odeint_dense` takes `host_time`, as `odeint` does (LCD-1316).
 - copy an X-LoRA model after a forward
+- share a seq2seq prefix over layers as released (LCD-1322)
 
 ---
 

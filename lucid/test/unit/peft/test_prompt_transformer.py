@@ -104,7 +104,8 @@ def test_rows_go_where_the_reference_puts_them(method: str) -> None:
                 lucid.utils.cache.DynamicCache(), lucid.utils.cache.DynamicCache()
             )
             for layer in range(2):
-                key, value = (planes[2 * layer + i].expand(2, -1, -1, -1) for i in (0, 1))
+                block = 2 * layer % 2  # the pair of rows the reference gives this layer
+                key, value = (planes[2 * block + i].expand(2, -1, -1, -1) for i in (0, 1))
                 cache.update(key, value, layer)
             decoded = decoder(
                 targets + table[_VIRTUAL : _VIRTUAL + 4],

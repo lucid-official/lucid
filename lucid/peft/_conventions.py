@@ -17,9 +17,13 @@ from typing import Final, Literal
 
 from lucid._tensor.tensor import Tensor
 from lucid.peft._config import PeftConfig
+from lucid.peft.tuners._prompt._encoder import _LayerOrder
 
 #: The ``lora_B`` of an ``nn.MultiheadAttention``'s output projection, as a file keys it.
 _MHA_OUTPUT_B: Final = ".base_layer.out_proj.lora_B.weight"
+
+#: The key of a weights file's metadata that says how its prefix is shared out over decoder layers.
+_LAYER_ORDER_KEY: Final = "lucid_prefix_layer_order"
 
 type _Writer = Literal["lucid", "reference"]
 
@@ -38,14 +42,56 @@ def _applied_twice(version: str) -> bool:
     return release < (0, 21, 1) or ("dev" not in number and release < (0, 22, 0))
 
 
+def _header_of(weights_path: str) -> dict[str, object]:
+    """The header of a ``safetensors`` file that has been read once, so is sound."""
+    with open(weights_path, "rb") as handle:
+        header: dict[str, object] = json.loads(
+            handle.read(int.from_bytes(handle.read(8), "little"))
+        )
+    return header
+
+
+def _config_fields(directory: str) -> dict[str, object]:
+    """What ``adapter_config.json`` in ``directory`` holds, or nothing without one."""
+    path = os.path.join(directory, "adapter_config.json")
+    return PeftConfig.from_json_file(path) if os.path.isfile(path) else {}
+
+
+def _file_layer_order(directory: str, weights_name: str, adapter_name: str) -> _LayerOrder:
+    """How the prefix in ``directory``'s file is to be shared out over an encoder-decoder's decoder.
+
+    The file's metadata says it; without that, a file this library wrote is one of its releases
+    up to 3.17.0, and any other follows the reference.  Where the files do not say who wrote
+    them, the reference's reading is taken with a warning that names the other.
+    """
+    path = os.path.join(directory, weights_name)
+    metadata = _header_of(path).get("__metadata__")
+    stated = metadata.get(_LAYER_ORDER_KEY) if isinstance(metadata, dict) else None
+    if stated == "reference" or stated == "per_layer":
+        return "reference" if stated == "reference" else "per_layer"
+    if stated is not None:
+        raise ValueError(f"{path!r} states an unknown {_LAYER_ORDER_KEY}: {stated!r}")
+    writer = _writer_of(path, _config_fields(directory))
+    if writer == "lucid":
+        return "per_layer"
+    if writer is None:
+        warnings.warn(
+            f"Adapter '{adapter_name}' in {directory!r} does not say which library wrote it, and "
+            "its prefix is read as the reference's. If this library wrote it in 3.17.0 or older, "
+            "it needs the legacy layout: call "
+            f"set_prefix_layer_order('per_layer', adapter_name='{adapter_name}') on the model.",
+            stacklevel=4,
+        )
+    return "reference"
+
+
 def _writer_of(weights_path: str, fields: dict[str, object]) -> _Writer | None:
     """Which library wrote the adapter, or ``None`` when the files do not tell."""
     mapping = fields.get("auto_mapping")
     library = mapping.get("parent_library") if isinstance(mapping, dict) else None
     if isinstance(library, str) and library.split(".")[0] == "lucid":
         return "lucid"
-    with open(weights_path, "rb") as handle:  # already read, so the header is sound
-        names = list(json.loads(handle.read(int.from_bytes(handle.read(8), "little"))))
+    names = list(_header_of(weights_path))
     if "__metadata__" not in names:
         return None
     return "reference" if names[0] == "__metadata__" else "lucid"
@@ -62,8 +108,7 @@ def _in_current_convention(
     doubled = [key for key in weights if key.endswith(_MHA_OUTPUT_B)]
     if not doubled:
         return weights
-    path = os.path.join(directory, "adapter_config.json")
-    fields = PeftConfig.from_json_file(path) if os.path.isfile(path) else {}
+    fields = _config_fields(directory)
     version = fields.get("peft_version")
     if isinstance(version, str) and not _applied_twice(version):
         return weights
