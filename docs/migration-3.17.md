@@ -175,6 +175,7 @@ No entry is filed under autograd alone. These affect it:
 
 - **`nn.LSTM` is no longer compiled** (LCD-1195). The whole forward pass that uses one runs eagerly, and the fallback report says so. The old compiled LSTM lost small states. Expect the LSTM to take 1.0 to 2.0x as long, and the rest of that forward to lose its speed-up. Same code.
 - Compiled programs now fall back to eager instead of freezing state your forward changes. You may see new fallback warnings.
+- **Files from `save_compiled` made with `dynamic=True`** no longer load (LCD-1285): a result that does not follow the batch could get the wrong size. Compile and save them again. Files made without `dynamic=True` load as before.
 - **Complex tensors** (LCD-1152): a compiled function that uses complex `sin`, `cos`, `sinh`, `cosh`, or a `matmul` or `outer` with a single row or column, runs eagerly, because the compiled results differed at infinities and NaN.
 
 ## Core ML

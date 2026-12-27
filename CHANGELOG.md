@@ -113,6 +113,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Behaviour change:** `load_compiled` refuses a file that `save_compiled` wrote from a `dynamic=True` function in an earlier version. Compile and save it again; other files load as before (LCD-1285).
+
 - **Behaviour change:** `conj()` of a real tensor returns the tensor itself, as in the reference, so writing to the result always writes the original. Use `x.conj().clone()` for a separate tensor (LCD-1280).
 
 - **Behaviour change:** `lucid.peft` refuses the initialisations `"pissa"`, `"olora"` and `"lora_ga"` for an adapter added beside another one, because they rewrite the base weights and changed what the first adapter computed. Create the model with that adapter first; loading a trained one is not affected (LCD-1279).
@@ -467,6 +469,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Behaviour change:** the engine extension no longer exposes `engine.transpose` or the unused `compile_fused_training_step`, `OptimizerSpec`, `OptimizerKind` and `use_manual_vjp*` bindings. The public Python API is unchanged (LCD-1189).
 
 ### Fixed
+
+- Under `lucid.compile(..., dynamic=True)`, a result that comes only from a buffer or from an argument without a batch axis keeps its own size; it took the batch size of the call when the two sizes were equal at the first call (LCD-1285).
+
+- Batch norm compiled with `dynamic=True` and run in training mode under `no_grad()` updates `running_var` with the batch size of the call, not of the first call (LCD-1285).
+
+- A loaded `dynamic=True` file called with arguments of different batch sizes raises instead of ending the process (LCD-1285).
 
 - `lucid.compile(..., dynamic=True)` no longer ends the process or returns a result of the wrong size when a function pads, unsqueezes or otherwise moves the batch axis; it compiles such a function for each shape (LCD-1283).
 
@@ -965,10 +973,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Core ML export of a model that keeps part of its work in float16 no longer fails in a FLOAT32 package, and `x ** c`, a half `var` and `amax` / `amin` of a bool value now export (LCD-1273).
 
 - A custom backward that is compiled into the graph keeps the rounding of a cancelling sum, as eager does (LCD-1272).
-
-- take the batch of a dynamic result from the graph (LCD-1285)
-
-- keep a dynamic decline to the shapes it is for (LCD-1285)
 
 ### Performance
 
