@@ -6,11 +6,13 @@ only at a batch other than the traced one, or when the traced batch equals anoth
 """
 
 from collections.abc import Callable
+from pathlib import Path
 
 import pytest
 
 import lucid
 import lucid.compile as lc
+from lucid._C import engine as _C_engine
 import lucid.nn as nn
 import lucid.nn.functional as F
 from lucid.test._fixtures.devices import metal_available
@@ -256,3 +258,131 @@ def test_a_result_as_long_as_the_traced_batch_keeps_its_own_length() -> None:
     for n in (4, 6, 2):
         x = _batch(n, (3, 4))
         _same(compiled(x), model(x), f"batch {n}")
+
+
+# Results that are no batch: what a buffer or a fixed argument gives keeps its
+# own size, however long the traced batch was (LCD-1285).
+
+
+class _Buffered(nn.Module):
+    """``fn(x, buffer)``, with a linear layer for the cases that want one."""
+
+    def __init__(
+        self, buffer: lucid.Tensor, fn: Callable[[nn.Module, lucid.Tensor], object]
+    ) -> None:
+        super().__init__()
+        self.register_buffer("b", buffer)
+        self.linear = nn.Linear(4, 4)
+        self.fn = fn
+
+    def forward(self, x: lucid.Tensor) -> object:
+        return self.fn(self, x)
+
+
+def _ramp(*shape: int) -> lucid.Tensor:
+    return w(*shape).to("cpu")
+
+
+#: name → (buffer shape, function, sample shape, whether one executable serves).
+_BUFFERED: dict[str, tuple[Shape, Callable[..., object], Shape, bool]] = {
+    "buffer-alone": ((4,), lambda m, x: (x * m.b, m.b * 2), (4,), True),
+    "times-buffer": ((4,), lambda m, x: x * m.b, (4,), True),
+    "matrix-buffer": ((3, 4), lambda m, x: m.b * x, (3, 4), True),
+    "beside-linear": ((4,), lambda m, x: (m.linear(x), m.b * 2), (4,), True),
+    "positions": ((4, 6), lambda m, x: m.linear(x.mT + m.b.mT[:, :4]), (4, 6), False),
+    "joined": ((4, 4), lambda m, x: lucid.cat([x, m.b], 0), (4,), False),
+    "statistic": ((4,), lambda m, x: (x.mean(0) + m.b, x), (4,), False),
+}
+
+
+@pytest.mark.parametrize("order", ((4, 6, 2, 4), (6, 4, 2), (1, 4, 6)), ids=str)
+@pytest.mark.parametrize("name", sorted(_BUFFERED))
+def test_a_buffer_keeps_its_own_size(name: str, order: tuple[int, ...]) -> None:
+    buffer, fn, shape, one_executable = _BUFFERED[name]
+    model = _Buffered(_ramp(*buffer), fn).to("metal").eval()
+    compiled = lc.compile(model, dynamic=True)
+    for n in order:
+        x = _batch(n, shape)
+        _same(compiled(x), model(x), f"{name}: batch {n}")
+    if one_executable and 1 not in order:
+        assert compiled._symbolic_resolved is True
+        assert compiled.cache_info()["entries"] == 1
+
+
+def test_batch_norm_statistics_as_long_as_the_batch() -> None:
+    model = nn.BatchNorm1d(4).to("metal").eval()
+    compiled = lc.compile(model, dynamic=True)
+    for n in (4, 6, 2):
+        x = _batch(n, (4,))
+        _same(compiled(x), model(x), f"batch {n}")
+
+
+def test_reloaded_state_and_a_compiled_module_inside_another() -> None:
+    model = _Buffered(_ramp(4), lambda m, x: (m.linear(x), m.b * 2)).to("metal")
+    inner = lc.compile(model.eval(), dynamic=True)
+    outer = lc.compile(lambda x: inner(x), dynamic=True)
+    other = _Buffered(_ramp(4) * 3.0, model.fn).to("metal").eval()
+    for state in (model.state_dict(), other.state_dict()):
+        inner.load_state_dict(state)
+        for n in (4, 6, 2):
+            x = _batch(n, (4,))
+            _same(inner(x), model(x), f"batch {n}")
+            _same(outer(x), model(x), f"nested, batch {n}")
+
+
+def test_a_saved_executable_keeps_which_results_follow_the_batch(
+    tmp_path: Path,
+) -> None:
+    model = _Buffered(_ramp(4, 4), lambda m, x: (x * m.b.sum(0), m.b * 2)).to("metal").eval()
+    compiled = lc.compile(model, dynamic=True)
+    # A package keeps its feed order only when the feeds share a shape.
+    compiled(_batch(4, (4,)))
+    ((_, entry),) = compiled._cache.items()
+    path = str(tmp_path / "dynamic")
+    assert _C_engine.compile.save_executable(entry.exe, path)
+    loaded = _C_engine.compile.load_executable(path)
+    x = _batch(6, (4,))
+    feeds = [
+        x._impl if source is not None else entry.external_feeds[tid]
+        for tid, source in zip(entry.exe.input_ids, entry.input_source, strict=True)
+    ]
+    shapes = [tuple(o.shape) for o in _C_engine.compile.run_executable(loaded, feeds)]
+    assert shapes == [(6, 4), (4, 4)]
+
+
+#: name → (function of two arguments, the batch each takes call by call).
+_Calls = tuple[tuple[int, int], ...]
+_PAIRS: dict[str, tuple[Callable[..., object], _Calls]] = {
+    "fixed": (lambda a, b: (a * 2, b + 1), ((2, 2), (5, 2), (3, 2), (2, 2))),
+    "fixed-as-long": (lambda a, b: (a * 2, b + 1), ((4, 4), (6, 4), (4, 4), (2, 4))),
+    "fixed-first": (lambda b, a: (a * 2, b + 1), ((4, 4), (4, 6), (4, 2))),
+    "together": (lambda a, b: a + b, ((3, 3), (5, 5), (1, 1), (2, 2))),
+    "parting-join": (
+        lambda a, b: lucid.cat([a, b], 0),
+        ((3, 3), (5, 3), (3, 5), (2, 2)),
+    ),
+    "parting-product": (lambda a, b: a @ b.mT, ((3, 3), (5, 3), (3, 5), (2, 2))),
+}
+
+
+@pytest.mark.parametrize("backwards", (False, True), ids=("forwards", "backwards"))
+@pytest.mark.parametrize("name", sorted(_PAIRS))
+def test_two_arguments_answer_as_eager_whatever_their_batches(name: str, backwards: bool) -> None:
+    fn, calls = _PAIRS[name]
+    compiled = lc.compile(fn, dynamic=True)
+    for na, nb in calls[::-1] if backwards else calls:
+        a, b = _batch(na, (4,)), _batch(nb, (4,))
+        want, got = fn(a, b), compiled(a, b)
+        if isinstance(want, dict):
+            want, got = tuple(want.values()), tuple(got[k] for k in want)
+        _same(got, want, f"{name}: batches {na}, {nb}")
+
+
+def test_a_keyword_argument_keeps_its_own_batch() -> None:
+    def fn(a: lucid.Tensor, b: lucid.Tensor) -> tuple[lucid.Tensor, lucid.Tensor]:
+        return a * 2, b * 3
+
+    compiled = lc.compile(fn, dynamic=True)
+    for na, nb in ((3, 3), (5, 3), (3, 3), (1, 3), (6, 1)):
+        a, b = _batch(na, (4,)), _batch(nb, (4,))
+        _same(compiled(a, b=b), fn(a, b), f"batches {na}, {nb}")

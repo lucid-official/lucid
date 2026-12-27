@@ -27,10 +27,11 @@ Acceptance gate (Plan §1.4):
 
 import time
 from dataclasses import dataclass, field, replace
-from typing import TYPE_CHECKING, Callable, Iterator, Mapping, Self, cast, final, override
+from typing import TYPE_CHECKING, Callable, Iterator, Mapping, Self, Sequence, cast, final, override
 
 from lucid._C import engine as _C_engine
 
+from lucid.compile._core.batch_axis import batch_carriers
 from lucid.compile._core.buffer_writes import CarriedWrites, HeldWrites, TraceAnswer
 from lucid.compile._core.fallback import (
     EagerFallbackSet,
@@ -223,6 +224,14 @@ def _feed_sources(
             return None
         input_source.append(feed_source.get(id(impl)))
     return input_source
+
+
+def _fixed_feeds(ext: dict[int, _C_engine.TensorImpl], batched: Sequence[Tensor]) -> list[int]:
+    """The feeds of a symbolic executable that keep their traced leading size."""
+    from lucid._dispatch import _unwrap
+
+    carriers = {id(_unwrap(t)) for t in batched}
+    return [tid for tid, impl in ext.items() if id(impl) not in carriers]
 
 
 #: What a call that needs gradients is told, once per process.
@@ -1141,50 +1150,39 @@ class CompiledModule[**P, R](_ModuleWrapper):
     ) -> bool:
         """Whether to attempt a symbolic-batch lowering for this traced graph.
 
-        Returns the cached ``_symbolic_resolved`` once resolved; on the first
-        trace, ``True`` only if ``dynamic=True`` was requested AND the safety
-        gate (:func:`graph_symbolic_safe`) clears the graph of batch-baking ops
-        (broadcast / batch-axis join / batch-shaped constant).  Otherwise the
-        compile uses per-shape static caching.
+        ``False`` once a trace has settled the module on per-shape keys, and for a
+        call with no batch to share: ``dynamic=True`` not requested, or a first
+        argument of leading size 1 or none.  Otherwise the safety gate
+        (:func:`graph_symbolic_safe`) decides, on every trace: one trace's verdict
+        does not hold for another that splits the arguments differently.
         """
-        if self._symbolic_resolved is not None:
-            return bool(self._symbolic_resolved)
-        if not self._symbolic:
+        if self._symbolic_resolved is False or not self._symbolic:
             return False
-        from lucid._tensor.tensor import Tensor
         from lucid.compile._core.symbolic_gate import graph_symbolic_safe
 
-        first = args[0] if args else None
-        if not isinstance(first, Tensor) or not first.shape:
+        batched = batch_carriers(args, kwargs or {})
+        if not batched:
             return False
         # The tensors whose leading axis is the batch, by trace id, so the
         # gate's axis rules follow the batch rather than every weight.
         batch_ids: set[int] | None = None
         lookup = getattr(tracer, "lookup_id", None)
         if lookup is not None:
-            batch_ids = set()
-            for a in args:
-                if isinstance(a, Tensor) and a.shape and a.shape[0] == first.shape[0]:
-                    tid = lookup(a._impl)
-                    if tid is not None:
-                        batch_ids.add(int(tid))
+            batch_ids = {int(tid) for t in batched if (tid := lookup(t._impl)) is not None}
         constants = self._built_in_call(tracer, args, kwargs or {})
-        return graph_symbolic_safe(graph, int(first.shape[0]), batch_ids, constants)
+        return graph_symbolic_safe(graph, int(batched[0].shape[0]), batch_ids, constants)
 
     def _settle_symbolic(self, used: bool, args: tuple[object, ...]) -> None:
         """Record what this trace settles about the symbolic batch.
 
-        A key wildcards every leading axis but 1, so whatever sits under a
-        wildcard key must be symbolic: one later lowering that declines moves
-        the module to per-shape keys.  A trace at batch 1 is keyed by its shape,
-        and speaks for no other size unless it declined.
+        A key wildcards the batch of a call, so whatever sits under a wildcard
+        key must be symbolic: one later lowering that declines moves the module
+        to per-shape keys.  A call with no batch to share is keyed by its shapes,
+        and says nothing about other sizes.
         """
-        if not self._symbolic:
+        if not self._symbolic or not batch_carriers(args, {}):
             return
-        if used and (
-            self._symbolic_resolved is not None
-            or tuple(getattr(args[0], "shape", ()))[:1] == (1,)
-        ):
+        if used and self._symbolic_resolved is not None:
             return
         object.__setattr__(self, "_symbolic_resolved", used)
 
@@ -1211,33 +1209,27 @@ class CompiledModule[**P, R](_ModuleWrapper):
         ext: dict[int, _C_engine.TensorImpl],
         use_dynamic: bool,
         explicit_outputs: list[int],
+        batched: Sequence[Tensor] = (),
     ) -> _C_engine.compile.CompiledExecutable | None:
         """Lower ``graph`` to an executable (symbolic or static).
 
-        For the symbolic path, the model's parameters are flagged so the builder
-        keeps their first dim static (only the per-call feeds get the symbolic
-        leading axis).  Returns the executable, or ``None`` on a graceful
-        lowering failure (unsupported op / off-dim-0 view / backend rejection),
+        For the symbolic path, every feed outside ``batched`` — parameters, buffers,
+        tensors the model reads besides the call, an argument without the batch
+        axis — is flagged so the builder keeps its leading dim static.  Returns the
+        executable, or ``None`` on a graceful lowering failure (unsupported op /
+        off-dim-0 view / backend rejection),
         which the caller turns into a static retry or eager fallback.  Strict
         index mode declines a graph that holds an index op: a replay would not
         read the index back (LCD-991).
         """
-        from lucid._dispatch import _unwrap
 
         if declines_for_strict_index(graph):
             return None
 
-        param_ids: list[int] = []
-        if use_dynamic:
-            p_impls = [_unwrap(p) for p in self._model.parameters()]
-            id_to_tid = {id(impl): tid for tid, impl in ext.items()}
-            for p_impl in p_impls:
-                tid = id_to_tid.get(id(p_impl))
-                if tid is not None:
-                    param_ids.append(tid)
+        fixed = _fixed_feeds(ext, batched) if use_dynamic else []
         try:
             exe = _C_engine.compile.compile_or_cached(
-                graph, ext, use_dynamic, param_ids, explicit_outputs
+                graph, ext, use_dynamic, fixed, explicit_outputs
             )
         except RuntimeError as why:
             # The engine says why it could not build the graph — an
@@ -1387,7 +1379,7 @@ class CompiledModule[**P, R](_ModuleWrapper):
         # so ``compile_or_cached`` returns None — falls back to per-shape static.
         # What this trace settles for later shapes: ``_settle_symbolic``.
         use_dynamic = self._want_symbolic(graph, args, tracer, kwargs)
-        exe = self._emit(graph, ext, use_dynamic, explicit_outputs)
+        exe = self._emit(graph, ext, use_dynamic, explicit_outputs, batch_carriers(args, kwargs))
         if exe is None and use_dynamic:
             use_dynamic = False  # symbolic lowering failed → per-shape static
             exe = self._emit(graph, ext, False, explicit_outputs)

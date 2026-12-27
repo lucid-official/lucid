@@ -14,6 +14,7 @@
 #include <deque>
 #include <initializer_list>
 #include <memory>
+#include <optional>
 #include <sstream>
 #include <stdexcept>
 #include <unordered_map>
@@ -546,26 +547,59 @@ inline std::int64_t traced_batch(const std::vector<TensorId>& ids,
     return -1;
 }
 
-// Whether every result of a symbolic-batch graph follows the batch as the runner reads it:
-// ``output_shapes_for_call`` gives a result the call's batch size when its recorded leading
-// axis is the traced one, so exactly those the graph must type with a symbolic axis 0, and
-// no result may carry it anywhere else.  A pad or unsqueeze along axis 0 does not.
-inline bool results_follow_batch(const std::vector<MPSGraphTensor*>& targets,
-                                 const std::vector<Shape>& logical,
-                                 std::int64_t batch) {
+// Every id the batch can reach: the feeds that carry it, and whatever an op makes of one.
+inline std::unordered_set<TensorId> batch_dependents(const TraceGraph& graph,
+                                                     const std::vector<TensorId>& feeds,
+                                                     const std::unordered_set<TensorId>& fixed) {
+    std::unordered_set<TensorId> reached;
+    for (const TensorId& id : feeds) {
+        if (fixed.count(id) == 0)
+            reached.insert(id);
+    }
+    const auto carries = [&reached](TensorId id) { return reached.count(id) != 0; };
+    for (const OpNode& node : graph.ops) {
+        if (std::ranges::any_of(node.inputs, carries)) {
+            for (const auto& out : node.outputs)
+                reached.insert(out.id);
+        }
+    }
+    return reached;
+}
+
+// The results of a symbolic-batch graph that carry the batch, by the type the graph gives
+// them: a symbolic axis 0.  ``output_shapes_for_call`` gives those, and no others, the
+// call's batch size.  Nothing when the graph cannot say which they are: a symbolic axis
+// elsewhere, one on a result that was not the traced batch long (a pad along axis 0), or a
+// result made from the batch, as long as it, and typed as fixed.
+inline std::optional<std::unordered_set<std::size_t>>
+batch_results(const TraceGraph& graph,
+              const std::vector<TensorId>& feeds,
+              const std::vector<Shape>& feed_shapes,
+              const std::unordered_set<TensorId>& fixed,
+              const std::vector<MPSGraphTensor*>& targets,
+              const std::vector<TensorId>& ids,
+              const std::vector<Shape>& logical) {
+    const std::unordered_set<TensorId> dependents = batch_dependents(graph, feeds, fixed);
+    const std::int64_t batch = traced_batch(feeds, feed_shapes, fixed);
+    std::unordered_set<std::size_t> carried;
     for (std::size_t j = 0; j < targets.size(); ++j) {
         NSArray<NSNumber*>* shape = targets[j].shape;
         if (shape == nil)
-            return false;
+            return std::nullopt;
         for (NSUInteger a = 1; a < shape.count; ++a) {
             if (shape[a].longLongValue < 0)
-                return false;
+                return std::nullopt;
         }
-        const bool carried = shape.count > 0 && shape[0].longLongValue < 0;
-        if (carried != (!logical[j].empty() && logical[j][0] == batch))
-            return false;
+        const bool batch_long = !logical[j].empty() && logical[j][0] == batch;
+        if (shape.count > 0 && shape[0].longLongValue < 0) {
+            if (!batch_long)
+                return std::nullopt;
+            carried.insert(j);
+        } else if (batch_long && dependents.count(ids[j]) != 0) {
+            return std::nullopt;
+        }
     }
-    return true;
+    return carried;
 }
 
 // Whether the graph has a symbolic batch: a negative dim on a feed.
@@ -847,6 +881,7 @@ public:
     std::vector<TensorId> grad_output_ids;              // Phase 1.3
     bool dynamic_batch = false;                         // Phase 1.6
     std::unordered_set<std::size_t> static_feed_slots;  // Phase 1.6
+    std::unordered_set<std::size_t> batch_outputs;      // results that carry the batch
     // Bind order against ``executable.feedTensors``: position ``k`` of the
     // ``inputsArray`` handed to MPSGraph carries Lucid feed slot
     // ``feed_order[k]``.  Empty = the two orders coincide, which is the
@@ -878,13 +913,16 @@ public:
 
 namespace {
 
-// Phase 1.6: tell the runner this executable's batch is symbolic, and which feed slots
-// are parameters, whose leading dim is structural: a call rewrites only the others'.
+// Phase 1.6: tell the runner this executable's batch is symbolic, which results carry it
+// (``batch_results``), and which feeds do not — parameters, buffers, an argument with no
+// batch axis — whose leading dim is structural: a call rewrites only the others'.
 inline void mark_symbolic_batch(CompiledExecutable& exe,
-                                const std::unordered_set<TensorId>& params) {
+                                const std::unordered_set<TensorId>& fixed,
+                                std::unordered_set<std::size_t> batched) {
     exe.dynamic_batch = true;
+    exe.batch_outputs = std::move(batched);
     for (std::size_t i = 0; i < exe.input_ids.size(); ++i) {
-        if (params.count(exe.input_ids[i]) != 0)
+        if (fixed.count(exe.input_ids[i]) != 0)
             exe.static_feed_slots.insert(i);
     }
 }
@@ -1249,11 +1287,11 @@ CompiledExecutable* MpsBuilder::compile_trace(bool dynamic_batch,
         }
         if (target_tensors.empty())
             return fail("compile_trace: no graph outputs found (every op output consumed)");
+        std::optional<std::unordered_set<std::size_t>> batched;
         if (dynamic_batch &&
-            !results_follow_batch(target_tensors, output_shapes,
-                                  traced_batch(ordered_feed_ids, input_shapes, param_id_set)))
+            !(batched = batch_results(graph, ordered_feed_ids, input_shapes, param_id_set,
+                                      target_tensors, target_ids, output_shapes)))
             return fail("compile_trace: a result does not keep the symbolic batch on axis 0");
-
         // Build the feed dictionary for compileWithDevice:feeds: — maps
         // each placeholder to a shape descriptor.
         const std::vector<Shape> declared_shapes =
@@ -1285,7 +1323,7 @@ CompiledExecutable* MpsBuilder::compile_trace(bool dynamic_batch,
         // (whose first dim is structural) so a BS != trace-BS call
         // only rewrites the leading axis for non-parameter slots.
         if (dynamic_batch)
-            mark_symbolic_batch(*exe, param_id_set);
+            mark_symbolic_batch(*exe, param_id_set, std::move(*batched));
         return exe.release();
     }
 }

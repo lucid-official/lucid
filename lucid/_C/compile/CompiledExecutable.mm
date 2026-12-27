@@ -130,6 +130,9 @@ public:
     // declared parameters and therefore keep their static shape even
     // in dynamic-batch mode.
     std::unordered_set<std::size_t> static_feed_slots;
+    // Positions in ``output_shapes`` the graph types with the symbolic batch: a
+    // call gives their leading axis its own batch size, and no other result's.
+    std::unordered_set<std::size_t> batch_outputs;
     // Bind order against ``executable.feedTensors``: position ``k`` of the
     // ``inputsArray`` handed to MPSGraph carries Lucid feed slot
     // ``feed_order[k]``.  Empty = the two orders coincide, which is the
@@ -241,6 +244,7 @@ CompiledExecutable* relabel_executable(const CompiledExecutable* exe,
     copy->grad_output_ids = exe->grad_output_ids;
     copy->dynamic_batch = exe->dynamic_batch;
     copy->static_feed_slots = exe->static_feed_slots;
+    copy->batch_outputs = exe->batch_outputs;
     copy->feed_order = exe->feed_order;
     copy->feed_target_shapes = exe->feed_target_shapes;
     return copy;
@@ -630,27 +634,23 @@ inline std::int64_t first_batch_axis(const CompiledExecutable* exe,
 }
 
 // The shape each output takes for this call: ``exe->output_shapes``, except that on a
-// dynamic-batch executable (Phase 1.6) an output whose leading axis is the *traced* batch
-// size (the first non-parameter input's recorded one) is batch-shaped and takes this call's
-// batch size, the leading axis of the first non-parameter feed.  Scalar reductions over
-// the batch stay 0-D, and outputs unrelated to the batch stay static.
+// dynamic-batch executable (Phase 1.6) the results the graph types with the symbolic batch
+// (``batch_outputs``) take this call's, the leading axis of the first feed that carries it.
+// Scalar reductions over the batch stay 0-D, and every other result keeps its shape.
 inline std::vector<Shape> output_shapes_for_call(const CompiledExecutable* exe,
                                                  const std::vector<TensorImplPtr>& feeds) {
     std::vector<Shape> shapes = exe->output_shapes;
-    if (!exe->dynamic_batch)
+    if (exe->batch_outputs.empty())
         return shapes;
     std::vector<Shape> fed;
     fed.reserve(feeds.size());
     for (const auto& impl : feeds)
         fed.push_back(impl ? impl->shape() : Shape{});
     const std::int64_t batch_size = first_batch_axis(exe, fed);
-    const std::int64_t traced_batch_size = first_batch_axis(exe, exe->input_shapes);
-    if (batch_size < 0 || traced_batch_size < 0)
+    if (batch_size < 0)
         return shapes;
-    for (Shape& s : shapes) {
-        if (!s.empty() && s[0] == traced_batch_size)
-            s[0] = batch_size;
-    }
+    for (const std::size_t j : exe->batch_outputs)
+        shapes[j][0] = batch_size;
     return shapes;
 }
 
@@ -1149,13 +1149,15 @@ LUCID_API void run_executable_inplace(CompiledExecutable* exe,
 //     vec<vec<int64>> feed_target_shapes   (version 2: the shape each feed placeholder
 //                                           was declared at; an empty entry, or no
 //                                           entries, means the slot's input_shape)
+//     vec<u64> batch_outputs         (version 3: the results that carry the symbolic
+//                                     batch; a dynamic file older than it is refused)
 //
 // Hand-rolled to avoid pulling in protobuf / json deps.  Bumping
 // the version byte lets future Lucid releases reject incompatible
 // caches without crashing.
 
 namespace {
-constexpr uint8_t kMetaFormatVersion = 2;
+constexpr uint8_t kMetaFormatVersion = 3;
 constexpr uint8_t kMetaFirstVersion = 1;
 constexpr char kMetaMagic[4] = {'L', 'M', 'P', 'S'};
 
@@ -1170,6 +1172,11 @@ inline void write_vec(std::vector<uint8_t>& out, const std::vector<T>& v) {
     write_pod<uint32_t>(out, static_cast<uint32_t>(v.size()));
     for (const T& x : v)
         write_pod<T>(out, x);
+}
+
+// A set of slot positions, as a vec<u64>.
+inline void write_slots(std::vector<uint8_t>& out, const std::unordered_set<std::size_t>& slots) {
+    write_vec<uint64_t>(out, std::vector<uint64_t>(slots.begin(), slots.end()));
 }
 
 inline void write_vec_vec_i64(std::vector<uint8_t>& out, const std::vector<Shape>& vv) {
@@ -1219,19 +1226,30 @@ inline bool read_vec_vec_i64(const uint8_t*& p, const uint8_t* end, std::vector<
     return true;
 }
 
-// The version-2 trailer: the shape each feed placeholder was declared at.  A version-1
-// file has none (every slot is bound at its input shape).  The error text, or nullptr.
-inline const char* read_feed_target_shapes(uint8_t version,
-                                           const uint8_t*& p,
-                                           const uint8_t* end,
-                                           std::size_t n_inputs,
-                                           std::vector<Shape>& out) {
-    if (version < 2)
-        return nullptr;
-    if (!read_vec_vec_i64(p, end, out))
+// The trailers: the shape each feed placeholder was declared at (version 2; a version-1
+// file binds every slot at its input shape) and which results carry the symbolic batch
+// (version 3).  A dynamic-batch file without the second does not say, and guessing from
+// the sizes is how a result got the wrong one.  The error text, or nullptr.
+inline const char* read_trailers(uint8_t version,
+                                 bool dynamic,
+                                 const uint8_t*& p,
+                                 const uint8_t* end,
+                                 std::size_t n_inputs,
+                                 const std::vector<Shape>& output_shapes,
+                                 std::vector<Shape>& targets,
+                                 std::vector<uint64_t>& batched) {
+    if (version >= 2 && !read_vec_vec_i64(p, end, targets))
         return "truncated feed_target_shapes";
-    if (!out.empty() && out.size() != n_inputs)
+    if (!targets.empty() && targets.size() != n_inputs)
         return "load_executable: feed_target_shapes does not match the inputs";
+    if (version < 3)
+        return dynamic ? "load_executable: a dynamic-batch file from an earlier build" : nullptr;
+    if (!read_vec(p, end, batched))
+        return "truncated batch_outputs";
+    for (const uint64_t j : batched) {
+        if (j >= output_shapes.size() || output_shapes[j].empty())
+            return "load_executable: batch_outputs does not match the outputs";
+    }
     return nullptr;
 }
 
@@ -1327,10 +1345,9 @@ bool save_executable(const CompiledExecutable* exe, const std::string& path) {
         for (std::size_t i = 0; i < out_dt.size(); ++i)
             out_dt[i] = static_cast<uint8_t>(exe->output_dtypes[i]);
         write_vec<uint8_t>(meta, out_dt);
-        std::vector<uint64_t> static_slots(exe->static_feed_slots.begin(),
-                                           exe->static_feed_slots.end());
-        write_vec<uint64_t>(meta, static_slots);
+        write_slots(meta, exe->static_feed_slots);
         write_vec_vec_i64(meta, exe->feed_target_shapes);
+        write_slots(meta, exe->batch_outputs);
 
         const std::string meta_path = path + ".meta";
         return atomic_write(meta_path, meta);
@@ -1373,7 +1390,7 @@ CompiledExecutable* load_executable(const std::string& path, std::string* error_
     std::vector<std::int64_t> input_ids, output_ids, grad_output_ids;
     std::vector<Shape> input_shapes, output_shapes;
     std::vector<uint8_t> input_dt_raw, output_dt_raw;
-    std::vector<uint64_t> static_slots;
+    std::vector<uint64_t> static_slots, batched;
     std::vector<Shape> feed_target_shapes;
 
     if (!read_vec(p, end, input_ids))
@@ -1392,8 +1409,8 @@ CompiledExecutable* load_executable(const std::string& path, std::string* error_
         return fail("truncated output_dtypes");
     if (!read_vec(p, end, static_slots))
         return fail("truncated static_feed_slots");
-    if (const char* bad =
-            read_feed_target_shapes(version, p, end, input_shapes.size(), feed_target_shapes);
+    if (const char* bad = read_trailers(version, dynamic_byte != 0, p, end, input_shapes.size(),
+                                        output_shapes, feed_target_shapes, batched);
         bad != nullptr)
         return fail(bad);
 
@@ -1447,8 +1464,8 @@ CompiledExecutable* load_executable(const std::string& path, std::string* error_
         result->output_dtypes.resize(output_dt_raw.size());
         for (std::size_t i = 0; i < output_dt_raw.size(); ++i)
             result->output_dtypes[i] = static_cast<Dtype>(output_dt_raw[i]);
-        for (uint64_t s : static_slots)
-            result->static_feed_slots.insert(static_cast<std::size_t>(s));
+        result->static_feed_slots.insert(static_slots.begin(), static_slots.end());
+        result->batch_outputs.insert(batched.begin(), batched.end());
         // Feed order after a package round-trip.
         //
         // ``executable.feedTensors`` is nil on a package-loaded

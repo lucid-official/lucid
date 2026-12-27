@@ -44,6 +44,7 @@ from typing import TYPE_CHECKING, final, override
 
 from lucid._C import engine as _C_engine
 from lucid.compile._core.ambient_state import _autocast_state, _factory_defaults
+from lucid.compile._core.batch_axis import batch_of
 from lucid.compile._core.callable_slots import callable_slots, cell_value, global_names, read_slot
 from lucid.compile._core.fallback import _fallback_notice
 from lucid.compile._core.hook_contract import HookContract, HookSite
@@ -118,7 +119,7 @@ class TensorSig:
     layout: tuple[int, ...] | None = None
 
     @classmethod
-    def of(cls, t: Tensor, *, dynamic_batch: bool = False) -> TensorSig:
+    def of(cls, t: Tensor, *, batch: int | None = None) -> TensorSig:
         """Build a :class:`TensorSig` summary of ``t`` for cache keying.
 
         Parameters
@@ -126,13 +127,9 @@ class TensorSig:
         t : Tensor
             Input whose shape / dtype / device / ``requires_grad``
             are read.  The values themselves are never captured.
-        dynamic_batch : bool, optional
-            When ``True`` wildcard the leading axis to ``-1`` so two
-            calls that differ only in batch size share a cache
-            entry.  A batch of one keeps its size: its views are
-            contiguous where another batch's are not (``x[:, :2]``),
-            and ``squeeze`` drops its axis, so no trace of another
-            batch stands for it, nor it for them.
+        batch : int, optional
+            The call's batch size (:func:`~.batch_axis.batch_of`).  A leading
+            axis of that size is wildcarded to ``-1``; any other stays in the key.
 
         Returns
         -------
@@ -142,14 +139,11 @@ class TensorSig:
         """
         # ``device.type`` (e.g. ``'metal'`` / ``'cpu'``) is hashable;
         # full device repr would include an index slot we don't need.
-        # When ``dynamic_batch`` is set we coerce the leading dim of
-        # any ≥1-D tensor to ``-1`` so different batch sizes share
-        # the same cache entry (Phase 1.6 symbolic-batch opt-in).
         from lucid._dtype import _ENGINE_TO_DTYPE
 
         impl = t._impl
         shape = tuple(impl.shape)
-        if dynamic_batch and len(shape) >= 1 and shape[0] != 1:
+        if batch is not None and shape and shape[0] == batch:
             shape = (-1, *shape[1:])
         # ``impl.stride`` builds a list on every call, so only a strided tensor pays for it.
         return cls(
@@ -911,7 +905,7 @@ class TraceReads:
         return self.grad_leaf or any(impl.requires_grad for impl in self.pinned)
 
 
-def _arg_sig(value: object, *, dynamic_batch: bool = False) -> object:
+def _arg_sig(value: object, *, batch: int | None = None) -> object:
     """Normalise one call argument into a hashable signature leaf.
 
     Tensors become :class:`TensorSig`; lists / tuples / dicts are
@@ -923,18 +917,16 @@ def _arg_sig(value: object, *, dynamic_batch: bool = False) -> object:
     # Lucid Tensor → TensorSig; everything else passes through if
     # hashable.  Iterables (list / tuple) are normalised to a tuple of
     # element sigs so a user-side ``forward(self, [x, y])`` is captured
-    # too.  ``dynamic_batch`` propagates into the Tensor case so the
-    # leading dim is wildcarded.
+    # too.  ``batch`` propagates into the Tensor case so a leading
+    # dim of that size is wildcarded.
     from lucid._tensor.tensor import Tensor
 
     if isinstance(value, Tensor):
-        return TensorSig.of(value, dynamic_batch=dynamic_batch)
+        return TensorSig.of(value, batch=batch)
     if isinstance(value, (list, tuple)):
-        return tuple(_arg_sig(v, dynamic_batch=dynamic_batch) for v in value)
+        return tuple(_arg_sig(v, batch=batch) for v in value)
     if isinstance(value, dict):
-        return tuple(
-            sorted((str(k), _arg_sig(v, dynamic_batch=dynamic_batch)) for k, v in value.items())
-        )
+        return tuple(sorted((str(k), _arg_sig(v, batch=batch)) for k, v in value.items()))
     return atom_sig(value)
 
 
@@ -1409,10 +1401,9 @@ def signature_of(
     """Compute the :class:`CacheKey` for this ``model(*args, **kwargs)`` call.
 
     ``dynamic=True`` opts into Phase 1.6's symbolic batch axis: the
-    leading dim of every input tensor is wildcarded to ``-1`` in the
-    captured :class:`TensorSig`, so a call sequence like
-    ``compiled(x_bs8); compiled(x_bs32)`` shares a single cache entry
-    (a batch of one has its own, :meth:`TensorSig.of`).
+    leading dim of every input tensor as long as the call's batch is
+    wildcarded to ``-1`` (:func:`~.batch_axis.batch_of`), so a call sequence
+    like ``compiled(x_bs8); compiled(x_bs32)`` shares a single cache entry.
     ``dynamic`` is itself recorded in :attr:`CacheKey.dynamic` so the
     same model can co-exist as static + dynamic.
 
@@ -1429,8 +1420,8 @@ def signature_of(
         Keyword call arguments; summarised the same way as ``args`` and
         sorted by key so insertion order doesn't affect the cache key.
     dynamic : bool
-        When ``True`` wildcard the leading axis of every tensor sig
-        (dynamic batching).  Recorded in :attr:`CacheKey.dynamic`.
+        When ``True`` wildcard the batch axis of every tensor sig that
+        carries it (dynamic batching).  Recorded in :attr:`CacheKey.dynamic`.
     param_fingerprint : tuple of (dtype_str, device_str) pairs, optional
         Pre-computed parameter fingerprint (dtype × device pairs across
         every parameter, deduplicated).  Defaults to the result of
@@ -1475,10 +1466,9 @@ def signature_of(
 
     arg_list = tuple(args)
     leaves = leaf_tensors(arg_list, kwargs)
-    arg_sigs = tuple(_arg_sig(a, dynamic_batch=dynamic) for a in arg_list)
-    kwarg_sigs = tuple(
-        sorted((str(k), _arg_sig(v, dynamic_batch=dynamic)) for k, v in kwargs.items())
-    )
+    batch = batch_of(arg_list) if dynamic else None
+    arg_sigs = tuple(_arg_sig(a, batch=batch) for a in arg_list)
+    kwarg_sigs = tuple(sorted((str(k), _arg_sig(v, batch=batch)) for k, v in kwargs.items()))
     fp = param_fingerprint if param_fingerprint is not None else _param_fingerprint(model)
     module_state = _module_state(model)
     return CacheKey(

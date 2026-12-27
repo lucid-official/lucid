@@ -300,6 +300,7 @@ NAMES: dict[str, tuple[tuple[str, str, str | None], ...]] = {
         ("fused_step", "lucid.compile._entry.fused_step", "fused_step"),
         ("make_step", "lucid.compile._entry.step", "make_step"),
     ),
+    "lucid.compile._core.batch_axis": (("Tensor", "lucid._tensor.tensor", "Tensor"),),
     "lucid.compile._core.bn_runstats": (
         ("Module", "lucid.nn.module", "Module"),
         ("_C_TensorImpl", "lucid._C.engine", "TensorImpl"),
