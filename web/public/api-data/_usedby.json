@@ -12,10 +12,6 @@
     },
     {
       "kind": "module",
-      "module": "lucid._contraction"
-    },
-    {
-      "kind": "module",
       "module": "lucid._device"
     },
     {
@@ -25,10 +21,6 @@
     {
       "kind": "module",
       "module": "lucid._dtype"
-    },
-    {
-      "kind": "module",
-      "module": "lucid._engine_scope"
     },
     {
       "kind": "module",
@@ -53,6 +45,22 @@
     {
       "kind": "module",
       "module": "lucid._factories.random"
+    },
+    {
+      "kind": "module",
+      "module": "lucid._operands._contraction"
+    },
+    {
+      "kind": "module",
+      "module": "lucid._operands._promotion"
+    },
+    {
+      "kind": "module",
+      "module": "lucid._operands._scalar_args"
+    },
+    {
+      "kind": "module",
+      "module": "lucid._operands._scalar_cast"
     },
     {
       "kind": "module",
@@ -200,15 +208,11 @@
     },
     {
       "kind": "module",
-      "module": "lucid._promotion"
+      "module": "lucid._runtime._defaults"
     },
     {
       "kind": "module",
-      "module": "lucid._scalar_args"
-    },
-    {
-      "kind": "module",
-      "module": "lucid._scalar_cast"
+      "module": "lucid._runtime._engine_scope"
     },
     {
       "kind": "module",
@@ -312,6 +316,10 @@
     },
     {
       "kind": "module",
+      "module": "lucid.compile._core.batch_proof"
+    },
+    {
+      "kind": "module",
       "module": "lucid.compile._core.bn_runstats"
     },
     {
@@ -401,6 +409,10 @@
     {
       "kind": "module",
       "module": "lucid.compile._optim.lbfgs"
+    },
+    {
+      "kind": "module",
+      "module": "lucid.compile._optim.spec"
     },
     {
       "kind": "module",
@@ -637,6 +649,10 @@
     {
       "kind": "module",
       "module": "lucid.nn.modules._conv_common"
+    },
+    {
+      "kind": "module",
+      "module": "lucid.nn.modules._recurrent_kernel"
     },
     {
       "kind": "module",
@@ -1228,6 +1244,10 @@
     },
     {
       "kind": "module",
+      "module": "lucid.nn.modules._recurrent_kernel"
+    },
+    {
+      "kind": "module",
       "module": "lucid.nn.modules.cross_map_lrn"
     }
   ],
@@ -1343,6 +1363,10 @@
     {
       "kind": "module",
       "module": "lucid.linalg._slogdet"
+    },
+    {
+      "kind": "module",
+      "module": "lucid.nn.modules._recurrent_kernel"
     },
     {
       "kind": "module",
@@ -13546,6 +13570,10 @@
     },
     {
       "kind": "module",
+      "module": "lucid.models._tied"
+    },
+    {
+      "kind": "module",
       "module": "lucid.models._utils._classification"
     },
     {
@@ -14605,6 +14633,10 @@
     {
       "kind": "module",
       "module": "lucid.models._sampling"
+    },
+    {
+      "kind": "module",
+      "module": "lucid.models._search"
     },
     {
       "kind": "module",
@@ -19266,6 +19298,10 @@
     },
     {
       "kind": "module",
+      "module": "lucid.peft.tuners._prompt._encoder"
+    },
+    {
+      "kind": "module",
       "module": "lucid.peft.tuners._prompt._tuner"
     },
     {
@@ -19381,6 +19417,10 @@
     {
       "kind": "module",
       "module": "lucid.peft.tuners._host"
+    },
+    {
+      "kind": "module",
+      "module": "lucid.peft.tuners._prompt._encoder"
     },
     {
       "kind": "module",
@@ -19876,6 +19916,10 @@
     },
     {
       "kind": "module",
+      "module": "lucid.peft.tuners._prompt._encoder"
+    },
+    {
+      "kind": "module",
       "module": "lucid.peft.tuners._prompt._layout"
     },
     {
@@ -19991,6 +20035,10 @@
     {
       "kind": "module",
       "module": "lucid.peft._mixed_model"
+    },
+    {
+      "kind": "module",
+      "module": "lucid.peft.tuners._prompt._sites"
     },
     {
       "kind": "module",
@@ -23410,6 +23458,10 @@
     }
   ],
   "lucid.stack": [
+    {
+      "kind": "module",
+      "module": "lucid.nn.modules._recurrent_kernel"
+    },
     {
       "kind": "module",
       "module": "lucid.nn.modules._recurrent_layout"

@@ -3,7 +3,7 @@
   "name": "planet",
   "path": "lucid.models.generative.planet",
   "kind": "module",
-  "source": "https://github.com/lucid-official/lucid/blob/cd9faa8/lucid/models/generative/planet/__init__.py#L1",
+  "source": "https://github.com/lucid-official/lucid/blob/77d612e/lucid/models/generative/planet/__init__.py#L1",
   "members": [
     {
       "name": "PlaNetConfig",
@@ -14,8 +14,8 @@
         "WorldModelConfig"
       ],
       "labels": [],
-      "signature": "PlaNetConfig(sample_size: int | tuple[int, int] = WORLD_MODEL_IMAGE_SIZE, in_channels: int = 3, out_channels: int = 3, act_fn: GenerativeActivation = 'relu', action_dim: int = 1, stoch_size: int = 30, deter_size: int = 200, hidden_size: int = 200, cnn_depth: int = 32, min_std: float = 0.1, mean_only: bool = False, free_nats: float = 3.0, kl_weight: float = 1.0, overshoot_distance: int | None = None, overshoot_weight: float = 1.0, overshoot_reward_weight: float = 1.0, reward_hidden: int = 200, reward_layers: int = 2, reward_loss_scale: float = 1.0)",
-      "source": "https://github.com/lucid-official/lucid/blob/cd9faa8/lucid/models/generative/planet/_config.py#L20",
+      "signature": "PlaNetConfig(sample_size: int | tuple[int, int] = WORLD_MODEL_IMAGE_SIZE, in_channels: int = 3, out_channels: int = 3, act_fn: GenerativeActivation = 'relu', action_dim: int = 1, stoch_size: int = 30, deter_size: int = 200, hidden_size: int = 200, cnn_depth: int = 32, min_std: float = 0.1, mean_only: bool = False, free_nats: float = 3.0, kl_weight: float = 1.0, overshoot_distance: int | None = None, overshoot_weight: float = 0.0, overshoot_reward_weight: float = 0.0, reward_hidden: int = 200, reward_layers: int = 2, reward_loss_scale: float = 1.0)",
+      "source": "https://github.com/lucid-official/lucid/blob/77d612e/lucid/models/generative/planet/_config.py#L20",
       "subcategory": "config",
       "methods": [],
       "summary": "Frozen configuration for the PlaNet family.",
@@ -30,20 +30,20 @@
         {
           "name": "overshoot_distance",
           "annotation": "int or None",
-          "description": "How many steps ahead **latent overshooting** trains the dynamics.\n`None` overshoots as far as each batch allows (the paper's full\nsetting); `1` disables it, leaving the ordinary one-step bound.\nCosts one extra recurrence sweep per distance — see Notes.",
+          "description": "How many steps ahead **latent overshooting** trains the dynamics.\n`None` overshoots as far as each batch allows (the paper's full\nsetting); `1` disables it, leaving the ordinary one-step bound.\nNothing is rolled out while both weights below are zero.\nCosts one extra recurrence sweep per distance — see Notes.",
           "default": "None"
         },
         {
           "name": "overshoot_weight",
           "annotation": "float",
-          "description": "Multiplier on the averaged multi-step divergence.",
-          "default": "1.0"
+          "description": "Multiplier on the averaged multi-step divergence.  Off by default,\nas in the released code (`overshooting_scale` in\n`planet/scripts/configs.py`).",
+          "default": "0.0"
         },
         {
           "name": "overshoot_reward_weight",
           "annotation": "float",
-          "description": "Multiplier on reward prediction at the overshot states.  Without\nit the reward head only ever sees posterior states while the\nplanner only ever evaluates prior ones — see Notes.",
-          "default": "1.0"
+          "description": "Multiplier on reward prediction at the overshot states, which the\nreleased code does not have.  Without\nit the reward head only ever sees posterior states while the\nplanner only ever evaluates prior ones — see Notes.",
+          "default": "0.0"
         },
         {
           "name": "reward_hidden",
@@ -86,7 +86,7 @@
       ],
       "labels": [],
       "signature": "PlaNetForWorldModeling(config: PlaNetConfig)",
-      "source": "https://github.com/lucid-official/lucid/blob/cd9faa8/lucid/models/generative/planet/_model.py#L393",
+      "source": "https://github.com/lucid-official/lucid/blob/77d612e/lucid/models/generative/planet/_model.py#L400",
       "subcategory": "model",
       "methods": [
         {
@@ -95,7 +95,7 @@
           "kind": "function",
           "labels": [],
           "signature": "__init__(config: PlaNetConfig)",
-          "source": "https://github.com/lucid-official/lucid/blob/cd9faa8/lucid/models/generative/planet/_model.py#L458",
+          "source": "https://github.com/lucid-official/lucid/blob/77d612e/lucid/models/generative/planet/_model.py#L466",
           "subcategory": "model",
           "summary": null,
           "extended": null,
@@ -117,7 +117,7 @@
           "kind": "function",
           "labels": [],
           "signature": "forward(observations: Tensor, actions: Tensor, rewards: Tensor | None = None)",
-          "source": "https://github.com/lucid-official/lucid/blob/cd9faa8/lucid/models/generative/planet/_model.py#L546",
+          "source": "https://github.com/lucid-official/lucid/blob/77d612e/lucid/models/generative/planet/_model.py#L565",
           "subcategory": "model",
           "summary": "Override in subclasses to define the computation.",
           "extended": null,
@@ -139,7 +139,7 @@
           "kind": "function",
           "labels": [],
           "signature": "plan(state: RSSMState, horizon: int = 12, iterations: int = 10, candidates: int = 1000, elites: int = 100)",
-          "source": "https://github.com/lucid-official/lucid/blob/cd9faa8/lucid/models/generative/planet/_model.py#L594",
+          "source": "https://github.com/lucid-official/lucid/blob/77d612e/lucid/models/generative/planet/_model.py#L613",
           "subcategory": "model",
           "summary": "Choose an action by searching imagined trajectories (CEM).",
           "extended": "The paper's planner.  It never touches an environment: candidate\naction sequences are rolled forward through the learned dynamics\nand scored by the learned reward head, so the entire search is a\nforward pass over this model's own parameters.\n\nThe cross-entropy method fits a diagonal Gaussian over action\nsequences to its own best samples, repeatedly:\n\n$$\n\\mu, \\sigma \\;\\leftarrow\\;\n    \\mathrm{mean}, \\mathrm{std}\\Big(\n        \\operatorname*{top-K}_{a^{(j)} \\sim\n            \\mathcal{N}(\\mu, \\sigma^2)}\n        \\textstyle\\sum_{\\tau} r\\big(s_\\tau^{(j)}\\big)\n    \\Big),\n$$\n\nand the first action of the final mean is returned.  Searching in\na compact latent rather than in pixels is what makes a thousand\ncandidates per step affordable.",
@@ -192,7 +192,7 @@
         }
       ],
       "summary": "PlaNet with the variational training objective.",
-      "extended": "Wraps `PlaNetModel` with the bound of Hafner et al., 2019:\n\n$$\n\\mathcal{L} =\n    \\underbrace{\\mathbb{E}_q\\big[\\log p(o_t \\mid h_t, s_t)\n                      + \\log p(r_t \\mid h_t, s_t)\\big]}\n               _{\\text{reconstruction}}\n    \\;-\\;\n    \\beta\\,\\underbrace{\\mathrm{KL}\\big(q(s_t \\mid h_t, o_t)\n                      \\,\\|\\, p(s_t \\mid h_t)\\big)}_{\\text{consistency}} .\n$$\n\nBoth likelihoods are unit-variance Gaussians, so their log-densities\nreduce to one-half squared error up to constants that do not affect the\ngradient — the observation term summed over pixels, the reward term a\nscalar.  The KL carries a free-nats floor; see `rssm_kl`.",
+      "extended": "Wraps `PlaNetModel` with the bound of Hafner et al., 2019:\n\n$$\n\\mathcal{L} =\n    \\underbrace{\\mathbb{E}_q\\big[\\log p(o_t \\mid h_t, s_t)\n                      + \\log p(r_t \\mid h_t, s_t)\\big]}\n               _{\\text{reconstruction}}\n    \\;-\\;\n    \\beta\\,\\underbrace{\\mathrm{KL}\\big(q(s_t \\mid h_t, o_t)\n                      \\,\\|\\, p(s_t \\mid h_t)\\big)}_{\\text{consistency}} .\n$$\n\nBoth likelihoods are unit-variance Gaussians, so their log-densities\nreduce to one-half squared error up to constants that do not affect the\ngradient — the observation term summed over pixels, the reward term a\nscalar.  The KL carries a free-nats floor, applied to each step before\naveraging, as the released code does; see `rssm_kl`.",
       "parameters": [
         {
           "name": "config",
@@ -229,7 +229,7 @@
       ],
       "labels": [],
       "signature": "PlaNetModel(config: PlaNetConfig)",
-      "source": "https://github.com/lucid-official/lucid/blob/cd9faa8/lucid/models/generative/planet/_model.py#L132",
+      "source": "https://github.com/lucid-official/lucid/blob/77d612e/lucid/models/generative/planet/_model.py#L133",
       "subcategory": "model",
       "methods": [
         {
@@ -238,7 +238,7 @@
           "kind": "function",
           "labels": [],
           "signature": "__init__(config: PlaNetConfig)",
-          "source": "https://github.com/lucid-official/lucid/blob/cd9faa8/lucid/models/generative/planet/_model.py#L201",
+          "source": "https://github.com/lucid-official/lucid/blob/77d612e/lucid/models/generative/planet/_model.py#L202",
           "subcategory": "model",
           "summary": null,
           "extended": null,
@@ -260,7 +260,7 @@
           "kind": "function",
           "labels": [],
           "signature": "encode(observations: Tensor)",
-          "source": "https://github.com/lucid-official/lucid/blob/cd9faa8/lucid/models/generative/planet/_model.py#L227",
+          "source": "https://github.com/lucid-official/lucid/blob/77d612e/lucid/models/generative/planet/_model.py#L228",
           "subcategory": "model",
           "summary": "Embed a frame sequence — `(B, T, C, 64, 64) -> (B, T, embed_size)`.",
           "extended": null,
@@ -282,7 +282,7 @@
           "kind": "function",
           "labels": [],
           "signature": "observe(observations: Tensor, actions: Tensor, state: RSSMState | None = None, sample: bool | None = None)",
-          "source": "https://github.com/lucid-official/lucid/blob/cd9faa8/lucid/models/generative/planet/_model.py#L231",
+          "source": "https://github.com/lucid-official/lucid/blob/77d612e/lucid/models/generative/planet/_model.py#L232",
           "subcategory": "model",
           "summary": "Filter a trajectory into posterior states.",
           "extended": null,
@@ -331,7 +331,7 @@
           "kind": "function",
           "labels": [],
           "signature": "imagine(state: RSSMState, actions: Tensor, sample: bool | None = None)",
-          "source": "https://github.com/lucid-official/lucid/blob/cd9faa8/lucid/models/generative/planet/_model.py#L291",
+          "source": "https://github.com/lucid-official/lucid/blob/77d612e/lucid/models/generative/planet/_model.py#L292",
           "subcategory": "model",
           "summary": "Roll the dynamics forward with no observations at all.",
           "extended": null,
@@ -374,7 +374,7 @@
           "kind": "function",
           "labels": [],
           "signature": "decode(state: RSSMState)",
-          "source": "https://github.com/lucid-official/lucid/blob/cd9faa8/lucid/models/generative/planet/_model.py#L343",
+          "source": "https://github.com/lucid-official/lucid/blob/77d612e/lucid/models/generative/planet/_model.py#L344",
           "subcategory": "model",
           "summary": "Reconstruct frames from a state — `(B, T, C, 64, 64)`.",
           "extended": null,
@@ -396,7 +396,7 @@
           "kind": "function",
           "labels": [],
           "signature": "predict_reward(state: RSSMState)",
-          "source": "https://github.com/lucid-official/lucid/blob/cd9faa8/lucid/models/generative/planet/_model.py#L347",
+          "source": "https://github.com/lucid-official/lucid/blob/77d612e/lucid/models/generative/planet/_model.py#L348",
           "subcategory": "model",
           "summary": "Predict reward from a state — `(B, T)`.",
           "extended": null,
@@ -418,7 +418,7 @@
           "kind": "function",
           "labels": [],
           "signature": "forward(observations: Tensor, actions: Tensor)",
-          "source": "https://github.com/lucid-official/lucid/blob/cd9faa8/lucid/models/generative/planet/_model.py#L351",
+          "source": "https://github.com/lucid-official/lucid/blob/77d612e/lucid/models/generative/planet/_model.py#L352",
           "subcategory": "model",
           "summary": "Override in subclasses to define the computation.",
           "extended": null,
@@ -488,7 +488,7 @@
       ],
       "labels": [],
       "signature": "PlaNetOutput(observation: Tensor, reward: Tensor, posterior_stoch: Tensor, posterior_mean: Tensor, posterior_std: Tensor, prior_mean: Tensor, prior_std: Tensor, deter: Tensor, loss: Tensor | None = None, recon_loss: Tensor | None = None, reward_loss: Tensor | None = None, kl_loss: Tensor | None = None, overshoot_kl_loss: Tensor | None = None, overshoot_reward_loss: Tensor | None = None)",
-      "source": "https://github.com/lucid-official/lucid/blob/cd9faa8/lucid/models/generative/planet/_model.py#L54",
+      "source": "https://github.com/lucid-official/lucid/blob/77d612e/lucid/models/generative/planet/_model.py#L54",
       "subcategory": "model",
       "methods": [],
       "summary": "Forward output of the latent dynamics model.",
@@ -541,12 +541,12 @@
         {
           "name": "recon_loss, reward_loss, kl_loss",
           "annotation": "(Tensor or None, optional)",
-          "description": "The one-step terms separately.  `kl_loss` is already clamped\nat `free_nats`."
+          "description": "The one-step terms separately.  `kl_loss` is the mean over steps\nof each step's divergence in excess of `free_nats`."
         },
         {
           "name": "overshoot_kl_loss, overshoot_reward_loss",
           "annotation": "(Tensor or None, optional)",
-          "description": "The latent-overshooting terms, averaged over distances.  `None`\nwhen overshooting is off or the sequence is too short.  Reported\nseparately because they enter `loss` with their own weights\nand are otherwise invisible."
+          "description": "The latent-overshooting terms, averaged over every step and\ndistance.  `None` when the term's weight is zero (the default),\n`overshoot_distance` is 1, or the sequence has one step.  Reported\nseparately because they enter `loss` with their own weights\nand are otherwise invisible."
         }
       ],
       "warns": [],
@@ -558,7 +558,7 @@
       "kind": "function",
       "labels": [],
       "signature": "planet(pretrained: bool = False, overrides: object = {})",
-      "source": "https://github.com/lucid-official/lucid/blob/cd9faa8/lucid/models/generative/planet/_pretrained.py#L51",
+      "source": "https://github.com/lucid-official/lucid/blob/77d612e/lucid/models/generative/planet/_pretrained.py#L51",
       "subcategory": "pretrained",
       "summary": "Construct PlaNet's latent dynamics model — no training objective.",
       "extended": "The architecture of Hafner et al., 2019: a four-layer stride-2\nconvolutional encoder, a recurrent state-space model with a 200-unit\ndeterministic path and a 30-unit stochastic state, a mirrored\ntransposed-convolutional decoder, and a two-layer reward head.",
@@ -803,7 +803,7 @@
       "kind": "function",
       "labels": [],
       "signature": "planet_world_model(pretrained: bool = False, overrides: object = {})",
-      "source": "https://github.com/lucid-official/lucid/blob/cd9faa8/lucid/models/generative/planet/_pretrained.py#L110",
+      "source": "https://github.com/lucid-official/lucid/blob/77d612e/lucid/models/generative/planet/_pretrained.py#L110",
       "subcategory": "pretrained",
       "summary": "Construct PlaNet with its variational objective.",
       "extended": "Same trunk as `planet`, wrapped with the bound of Hafner et al.,\n2019 — reconstruction and reward likelihoods against a KL between the\nposterior and the dynamics' own prior, floored at `free_nats`.",
