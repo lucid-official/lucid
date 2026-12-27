@@ -1338,7 +1338,9 @@ class Module(_StateDictHookMixin):
             missing or unexpected keys.
         assign : bool
             If ``True`` replace each parameter/buffer object with the
-            loaded tensor, taking its dtype and device; each module's
+            loaded tensor, taking its dtype and device.  Nothing is
+            copied: the parameters share their storage with
+            ``state_dict``, so training changes it too.  Each module's
             ``_load_from_state_dict`` sees it as
             ``local_metadata["assign_to_params_buffers"]``.  If ``False``
             (default) copy data into the existing parameter preserving its
