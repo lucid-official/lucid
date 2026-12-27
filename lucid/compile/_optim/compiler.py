@@ -1410,7 +1410,7 @@ class _CompiledRMSprop(_CompiledStepBase):
             else:
                 new_ga = g - diff * gs("lerp_complement")
             new_state["grad_avg"] = new_ga
-            avg = (sq - new_ga * new_ga).clip(0.0)  # floored, as eager
+            avg = sq.where(sq < new_ga * new_ga, sq - new_ga * new_ga)  # never < 0, as eager
         denom = avg.sqrt() + gs("eps")
         if mom_on:
             buf = gs("momentum") * state["momentum_buffer"] + g / denom

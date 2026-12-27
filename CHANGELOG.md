@@ -116,6 +116,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - keep buffers intact if a half step raises (LCD-1311)
 
+- keep a centered RMSprop step bounded (LCD-1313)
+
 ### Performance
 
 - pick the complex matmul form by shape on Metal (LCD-1287)

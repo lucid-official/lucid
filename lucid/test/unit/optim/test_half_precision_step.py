@@ -14,6 +14,7 @@ import pytest
 import lucid
 import lucid.nn as nn
 import lucid.optim as optim
+from lucid.compile import compile_optimizer
 from lucid.optim.swa_utils import get_ema_avg_fn, get_swa_avg_fn
 from lucid.test._fixtures.devices import metal_available
 
@@ -186,6 +187,29 @@ def test_centered_rmsprop_small_alternating_gradients(fmt: str, device: str) -> 
         p.grad = lucid.tensor([[1e-4, 0.0, -1e-4][k % 3]], dtype=half, device=device)
         opt.step()
     assert bool(lucid.isfinite(p.detach()).all()), p.tolist()
+
+
+@pytest.mark.parametrize("device", _DEVICES)
+@pytest.mark.parametrize("compiled", [False, True])
+@pytest.mark.parametrize("momentum", [0.0, 0.9])
+@pytest.mark.parametrize("grad", [1e-5, 1e-4, 1e-3, -1e-3, 1e-2])
+def test_centered_rmsprop_does_not_run_away_on_a_constant_gradient(
+    grad: float, momentum: float, compiled: bool, device: str
+) -> None:
+    """The variance of a constant gradient underflows; eps alone must not divide the step."""
+    if compiled and device == "cpu":
+        pytest.skip("compiled steps run on Metal")
+    p = nn.Parameter(lucid.tensor([0.25], dtype=lucid.float16, device=device))
+    opt: object = optim.RMSprop([p], lr=0.05, centered=True, momentum=momentum)
+    if compiled:
+        opt = compile_optimizer(opt)
+    largest, before = 0.0, 0.25
+    for _ in range(40):
+        p.grad = lucid.tensor([grad], dtype=lucid.float16, device=device)
+        opt.step()
+        now = float(p.item())
+        largest, before = max(largest, abs(now - before)), now
+    assert largest < (200 if momentum else 40) * 0.05, (largest, before)
 
 
 _OPTIMIZERS = sorted(
