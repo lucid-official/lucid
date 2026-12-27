@@ -92,15 +92,12 @@ What to change in your code: `docs/migration-next.md`.
 - An X-LoRA model can be copied and pickled after a forward (LCD-1324).
 
 - Complex `log1p`, `atan` and `atanh` on the CPU are finite for operands with subnormal parts, and `log1p` keeps the real part when the imaginary part is huge (LCD-1293).
-- schedule the held gradient before adding (LCD-1323)
-- schedule a pending scalar total before adding (LCD-1323)
-- schedule a pass's held gradients together (LCD-1323)
-- submit nothing for a constant added to a scalar (LCD-1323)
-- scale tiny complex operands on Metal (LCD-1325)
-- sign a flushed complex angle, test tiny parts (LCD-1325)
-- keep the angle's sign in Metal's complex log2 (LCD-1325)
-- leave log2 on the real axis as the quotient (LCD-1325)
-- pass the relu RNN gradient through a NaN (LCD-1329)
+
+- On Metal, gradient accumulation no longer holds the work of every micro-batch until the optimizer steps, and an in-place running sum such as `total += loss.detach()` no longer grows a graph until it is read. A tight loop that adds pending results one by one is slower: each addition is handed to the GPU at once (LCD-1323).
+
+- Metal `complex64` `sqrt` and `rsqrt` are finite at the smallest normal parts, and `log`, `log2`, `log10` and `pow` keep their digits beside a subnormal part (LCD-1325).
+
+- `nn.RNN` with `relu` passes the gradient on through a NaN, as the time loop does (LCD-1329).
 
 ---
 
