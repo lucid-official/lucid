@@ -27,7 +27,7 @@ Acceptance gate (Plan §1.4):
 
 import time
 from dataclasses import dataclass, field, replace
-from typing import TYPE_CHECKING, Callable, Iterator, Mapping, Self, Sequence, cast, final, override
+from typing import TYPE_CHECKING, Callable, Iterator, Self, Sequence, cast, final, override
 
 from lucid._C import engine as _C_engine
 
@@ -42,6 +42,7 @@ from lucid.compile._core.fallback import (
     run_or_answer_eagerly,
 )
 from lucid.compile._core.index_strict import declines_for_strict_index
+from lucid.compile._core.return_spec import extract_return_impls, repack_outputs
 from lucid.compile._core.signature import (
     CacheKey,
     ParamFingerprint,
@@ -59,135 +60,6 @@ if TYPE_CHECKING:
     from lucid._tensor.tensor import Tensor
     from lucid.compile._core.trace_context import CompileAttempt
     from lucid.nn.module import Module
-
-
-# Return-spec descriptors: small tags + nested children so that the
-# executable's flat output list can be re-packed into the structure
-# the user's forward returned.  ``("tensor", slot_index)`` is a leaf —
-# replace with the executable output at ``slot_index``.  Other tags
-# are container nodes whose children are themselves return-spec
-# descriptors.
-#
-# Examples:
-#   * ``return out`` (Tensor)               →  ("tensor", 0)
-#   * ``return out, h_n`` (tuple)           →  ("tuple", [("tensor", 0), ("tensor", 1)])
-#   * ``return {"loss": l, "logits": x}``  →  ("dict", [("loss", ("tensor", 0)),
-#                                                       ("logits", ("tensor", 1))])
-
-
-def _extract_return_impls(
-    value: object, tracer: _C_engine.compile.Tracer
-) -> tuple[object, list[int]]:
-    """Walk ``value`` and replace every Tensor with a slot descriptor.
-
-    Returns ``(return_spec, explicit_outputs)`` where:
-
-    * ``return_spec`` is the same structure as ``value`` but with each
-      Tensor swapped for a ``("tensor", slot_index)`` leaf;
-    * ``explicit_outputs`` is the flat ordered list of trace TensorIds
-      that the slot indices reference.
-
-    A Tensor whose impl wasn't observed during the trace is left in
-    place (its impl appears as an external feed) — we still allocate a
-    slot for it so the executable's flat output list lines up with the
-    spec.  The Python compile harness handles that case by falling
-    back to eager when the tensor isn't reachable in the graph.
-
-    The slots' tensors are handed to the tracer (``keep_answer``), so the
-    result can stand as the call if the trace is refused for a tensor the
-    call made and keeps (:func:`~lucid.compile._core.buffer_writes.held_writes`).
-    """
-    from lucid._dispatch import _unwrap
-    from lucid._tensor.tensor import Tensor
-
-    flat_ids: list[int] = []
-    flat_impls: list[_C_engine.TensorImpl] = []
-
-    def visit(v: object) -> object:
-        """Recursive walk producing the spec tree + side-effecting ``flat_ids``.
-
-        Tensors become ``("tensor", slot)`` leaves whose ``slot`` is
-        an index into ``flat_ids`` (the per-output trace id); every
-        other container type (tuple / list / dict / dataclass) becomes
-        a tagged node carrying its children; scalars passthrough.
-        """
-        if isinstance(v, Tensor):
-            impl = _unwrap(v)
-            tid = tracer.read_id(impl)
-            if tid is None and tracer.made_here(impl):
-                # A constant the trace made and folded: eager answers a new
-                # tensor on every call, and so does the compiled call.
-                return ("constant", v)
-            if tid is None:
-                # Tensor that flows out untouched (external feed
-                # returned as-is, or a host-precomputed factory the
-                # builder skips).  Mark with a sentinel so the run
-                # path knows to passthrough.
-                return ("passthrough", v)
-            slot = len(flat_ids)
-            flat_ids.append(int(tid))
-            flat_impls.append(impl)
-            return ("tensor", slot)
-        if isinstance(v, tuple):
-            return ("tuple", [visit(x) for x in v])
-        if isinstance(v, list):
-            return ("list", [visit(x) for x in v])
-        if isinstance(v, Mapping):
-            return ("dict", [(k, visit(x)) for k, x in v.items()])
-        # Dataclass or BaseModelOutput-style record: walk its
-        # __dict__-equivalent in declaration order.  We require
-        # ``__dataclass_fields__`` to avoid blindly mutating arbitrary
-        # objects.
-        fields = getattr(v, "__dataclass_fields__", None)
-        if fields is not None:
-            kvs = []
-            for fname in fields:
-                kvs.append((fname, visit(getattr(v, fname))))
-            return ("dataclass", type(v), kvs)
-        # Anything else (None, scalar, str, …) passes through as-is.
-        return ("scalar", v)
-
-    spec = visit(value)
-    tracer.keep_answer(flat_impls)
-    # ``visit`` refers to itself, so the list outlives this call until a
-    # collection: emptied, it holds no tensor anyone could take for a holder.
-    flat_impls.clear()
-    return spec, flat_ids
-
-
-def _repack_outputs(spec: object, outs_wrapped: list[object]) -> object:
-    """Inverse of :func:`_extract_return_impls`.
-
-    ``outs_wrapped`` is the flat list of wrapped Tensors returned by
-    :func:`_C_engine.compile.run_executable` followed by :func:`_wrap`.
-    Walks ``spec`` and substitutes each ``("tensor", slot)`` leaf with
-    ``outs_wrapped[slot]``.  Reassembles tuples / lists / dicts /
-    dataclasses in the original order.
-    """
-    tag = spec[0]
-    if tag == "tensor":
-        return outs_wrapped[spec[1]]
-    if tag == "passthrough":
-        return spec[1]
-    if tag == "constant":
-        from lucid._tensor.tensor import Tensor
-
-        constant = spec[1]
-        return constant.clone() if isinstance(constant, Tensor) else constant
-    if tag == "scalar":
-        return spec[1]
-    if tag == "tuple":
-        return tuple(_repack_outputs(child, outs_wrapped) for child in spec[1])
-    if tag == "list":
-        return [_repack_outputs(child, outs_wrapped) for child in spec[1]]
-    if tag == "dict":
-        return {k: _repack_outputs(child, outs_wrapped) for (k, child) in spec[1]}
-    if tag == "dataclass":
-        cls = spec[1]
-        kvs = spec[2]
-        kwargs = {k: _repack_outputs(child, outs_wrapped) for (k, child) in kvs}
-        return cls(**kwargs)
-    raise RuntimeError(f"_repack_outputs: unknown spec tag {tag!r}")
 
 
 def _feed_sources(
@@ -272,7 +144,7 @@ class _CacheEntry:
     # is the path (sequence of keys / indices) to insert that output at
     # within a nested Python structure of tuples/lists/dicts.  When
     # ``return_spec`` is None, the executable returns a single Tensor.
-    # See :func:`_extract_return_impls` for the format.
+    # See :func:`extract_return_impls` for the format.
     return_spec: object = None
     # JSON-serialised TraceGraph used to build this executable —
     # cheap to compute at compile time and useful for ``graph_dump``
@@ -1255,7 +1127,15 @@ class CompiledModule[**P, R](_ModuleWrapper):
     def _trace_forward(
         self, args: tuple[object, ...], kwargs: dict[str, object]
     ) -> (
-        tuple[_C_engine.compile.Tracer, object, list[int], HeldWrites] | TraceAnswer[object] | None
+        tuple[
+            _C_engine.compile.Tracer,
+            object,
+            list[int],
+            tuple[_C_engine.TensorImpl, ...],
+            HeldWrites,
+        ]
+        | TraceAnswer[object]
+        | None
     ):
         """Trace ``self._model(*args, **kwargs)`` in the caller's grad mode.
 
@@ -1294,13 +1174,14 @@ class CompiledModule[**P, R](_ModuleWrapper):
         if not tracer.graph.ops:
             _fallback_notice("empty-trace", "traced call recorded no operations")
             return None
-        return_spec, explicit_outputs = _extract_return_impls(return_value, tracer)
+        leaves = leaf_tensors(args, kwargs)
+        return_spec, explicit_outputs, unread = extract_return_impls(return_value, tracer, leaves)
         del return_value
         held = held_writes(tracer, stands=True)
         if held:
             outs: list[object] = [_wrap(impl) for impl in tracer.take_answer()]
-            return stood_as_the_call(tracer, self._model, _repack_outputs(return_spec, outs))
-        return tracer, return_spec, explicit_outputs, held
+            return stood_as_the_call(tracer, self._model, repack_outputs(return_spec, outs, leaves))
+        return tracer, return_spec, explicit_outputs, unread, held
 
     def _compile_for(
         self, args: tuple[object, ...], kwargs: dict[str, object]
@@ -1343,7 +1224,7 @@ class CompiledModule[**P, R](_ModuleWrapper):
         traced = self._trace_forward(args, kwargs)
         if not isinstance(traced, tuple):
             return traced  # nothing compiled, or the trace-time call standing as the call
-        tracer, return_spec, explicit_outputs, held = traced
+        tracer, return_spec, explicit_outputs, unread, held = traced
         graph = tracer.graph
 
         # If this graph has attention, make sure the fused-attention workaround
@@ -1392,7 +1273,7 @@ class CompiledModule[**P, R](_ModuleWrapper):
             graph_json=trace_to_json(graph),
             compile_ms=(time.perf_counter() - t_compile_start) * 1000.0,
             carried=carried,
-            reads=TraceReads.of(tracer, exe.input_ids, input_source),
+            reads=TraceReads.of(tracer, exe.input_ids, input_source, unread),
             retained=_C_engine.compile.retained_bytes_estimate(graph),
         )
 
@@ -1482,7 +1363,7 @@ class CompiledModule[**P, R](_ModuleWrapper):
         # heuristic if the spec is missing (older cached entries).
         outs_wrapped = [_wrap(o) for o in outs]
         if entry.return_spec is not None:
-            return _repack_outputs(entry.return_spec, cast(list[object], outs_wrapped))
+            return repack_outputs(entry.return_spec, cast(list[object], outs_wrapped), leaves)
 
         # Legacy: single forward output → plain Tensor.  Multi-output →
         # tuple.  No grad_fn — the compiled forward graph is its own

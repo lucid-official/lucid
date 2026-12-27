@@ -2084,7 +2084,6 @@
    },
    "PERF401": {
     "lucid/compile/_debug/diagnose.py": 1,
-    "lucid/compile/_entry/module.py": 1,
     "lucid/models/_utils/_detection.py": 1,
     "lucid/models/_utils/_segmentation.py": 1,
     "lucid/models/vision/fcn/_model.py": 1,
@@ -2104,7 +2103,7 @@
     "lucid/_factories/converters.py": 1,
     "lucid/compile/__init__.py": 1,
     "lucid/compile/_core/symbolic_gate.py": 1,
-    "lucid/compile/_entry/module.py": 3,
+    "lucid/compile/_entry/module.py": 1,
     "lucid/compile/_entry/segmented_step.py": 1,
     "lucid/compile/_entry/step.py": 1,
     "lucid/utils/data/dataloader.py": 2,

@@ -478,6 +478,8 @@ Mainly a correctness release. Many silent wrong answers are fixed: in `lucid.com
 
 - A compiled function reads a tensor made by copying a slice (`x[4:].clone()`) from where it begins. Given two or more of them it could read other elements of the tensor they were cut from and return a wrong result with no error; 3.16.4 does this too. Compiled OSF adapters were affected (LCD-1289).
 
+- A compiled function that returns an argument it does not read (`return logits, labels`) returns the tensor of the current call; it returned the first call's, with no error, in 3.16.4 too. A closure's or a global's tensor returned that way is current after it is replaced (LCD-1290).
+
 - Under `lucid.compile(..., dynamic=True)`, a result that comes only from a buffer or from an argument without a batch axis keeps its own size; it took the batch size of the call when the two sizes were equal at the first call (LCD-1285).
 
 - Batch norm compiled with `dynamic=True` and run in training mode under `no_grad()` updates `running_var` with the batch size of the call, not of the first call (LCD-1285).

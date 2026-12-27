@@ -311,6 +311,7 @@ NAMES: dict[str, tuple[tuple[str, str, str | None], ...]] = {
         ("CacheKey", "lucid.compile._core.signature", "CacheKey"),
         ("Module", "lucid.nn.module", "Module"),
     ),
+    "lucid.compile._core.return_spec": (("Tensor", "lucid._tensor.tensor", "Tensor"),),
     "lucid.compile._core.rng_replay": (
         ("_C_engine", "lucid._C", "engine"),
         ("_StreamState", "lucid._factories._generator", "_StreamState"),

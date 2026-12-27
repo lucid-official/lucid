@@ -859,7 +859,8 @@ class TraceReads:
         autograd as a leaf.  Every call of the signature makes it again, so
         this is decided once.
     fed : tuple of TensorImpl
-        Every feed from outside the trace (:func:`outside_feeds`).
+        Every feed from outside the trace (:func:`outside_feeds`), and what
+        the call answers with unread.
     """
 
     pinned: tuple[_C_engine.TensorImpl, ...] = ()
@@ -868,7 +869,11 @@ class TraceReads:
 
     @classmethod
     def of(
-        cls, tracer: _C_engine.compile.Tracer, input_ids: Iterable[int], sources: Iterable[object]
+        cls,
+        tracer: _C_engine.compile.Tracer,
+        input_ids: Iterable[int],
+        sources: Iterable[object],
+        unread: Iterable[_C_engine.TensorImpl] = (),
     ) -> TraceReads:
         """Read them off a finished trace.
 
@@ -881,6 +886,9 @@ class TraceReads:
         sources : iterable of object
             For each of ``input_ids``, where a call takes it from — ``None``
             for a feed the executable's own record supplies.
+        unread : iterable of TensorImpl, optional
+            Tensors from outside that the call answers with though no traced
+            op read them: a replacement makes the answer stale all the same.
 
         Returns
         -------
@@ -896,7 +904,7 @@ class TraceReads:
             grad_leaf=any(
                 impl.requires_grad and impl.is_leaf and id(impl) not in ids for impl in held
             ),
-            fed=outside_feeds(tracer),
+            fed=(*outside_feeds(tracer), *unread),
         )
 
     def require_grad(self) -> bool:
