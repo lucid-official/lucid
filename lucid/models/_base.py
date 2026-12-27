@@ -33,7 +33,7 @@ from lucid.models._embeddings import (
     resolved_padding,
 )
 from lucid.models._utils._common import TokenIdRangeError
-from lucid.models._utils._config_types import check_integer_fields
+from lucid.models._utils._config_types import check_field_types
 from lucid.models._utils._text import init_text_module_weights
 
 #: Keys ``config.json`` holds beside the config's own fields: ``model_type`` names the family,
@@ -116,8 +116,8 @@ class ModelConfig(ABC):
     _former_model_types: ClassVar[tuple[str, ...]] = ()
 
     def __new__(cls, *args: object, **kwargs: object) -> Self:
-        r"""Refuse a non-integer in an integer field before ``__init__`` runs."""
-        check_integer_fields(cls, args, kwargs)
+        r"""Refuse a wrong kind of value in a tuple or integer field before ``__init__`` runs."""
+        check_field_types(cls, args, kwargs)
         return super().__new__(cls)
 
     @override
@@ -166,10 +166,10 @@ class ModelConfig(ABC):
 
         Examples
         --------
-        >>> cfg = MyConfig(hidden_size=1024)
-        >>> d = cfg.to_dict()
-        >>> d["hidden_size"], d["model_type"]
-        (1024, 'myfamily')
+        >>> from lucid.models.vision.resnet import ResNetConfig
+        >>> d = ResNetConfig(num_classes=10).to_dict()
+        >>> d["num_classes"], d["model_type"]
+        (10, 'resnet')
         """
         if not is_dataclass(self):
             raise TypeError(f"{type(self).__name__} must be decorated with @dataclass")
@@ -210,9 +210,9 @@ class ModelConfig(ABC):
 
         Examples
         --------
-        >>> cfg = MyConfig.from_dict({"hidden_size": 512, "model_type": "myfamily"})
-        >>> cfg.hidden_size
-        512
+        >>> from lucid.models.vision.resnet import ResNetConfig
+        >>> ResNetConfig.from_dict({"num_classes": 10, "model_type": "resnet"}).num_classes
+        10
         """
         if is_hub_document(d):
             raise ValueError(
@@ -260,8 +260,13 @@ class ModelConfig(ABC):
 
         Examples
         --------
-        >>> cfg = MyConfig(hidden_size=1024)
-        >>> cfg.save("/tmp/myconfig.json")
+        >>> import os, tempfile
+        >>> from lucid.models.vision.vit import ViTConfig
+        >>> with tempfile.TemporaryDirectory() as folder:
+        ...     path = os.path.join(folder, "config.json")
+        ...     ViTConfig(num_classes=10).save(path)
+        ...     os.path.getsize(path) > 0
+        True
         """
         with open(path, "w", encoding="utf-8") as f:
             json.dump(self.to_dict(), f, indent=2, sort_keys=True)
@@ -301,7 +306,13 @@ class ModelConfig(ABC):
 
         Examples
         --------
-        >>> cfg = MyConfig.load("/tmp/myconfig.json")
+        >>> import os, tempfile
+        >>> from lucid.models.vision.resnet import ResNetConfig
+        >>> with tempfile.TemporaryDirectory() as folder:
+        ...     path = os.path.join(folder, "config.json")
+        ...     ResNetConfig(num_classes=10).save(path)
+        ...     ResNetConfig.load(path).num_classes
+        10
         """
         config_file = Path(path)
         d = read_document(config_file)
@@ -500,12 +511,12 @@ class PretrainedModel(nn.Module):
 
         Examples
         --------
-        >>> # Registered name
-        >>> model = ResNetForImageClassification.from_pretrained("resnet_50")
-        >>>
-        >>> # Local directory
-        >>> model.save_pretrained("/tmp/my_resnet50")
-        >>> reloaded = ResNetForImageClassification.from_pretrained("/tmp/my_resnet50")
+        >>> import tempfile
+        >>> from lucid.models.vision.lenet import LeNetForImageClassification as LeNet
+        >>> with tempfile.TemporaryDirectory() as folder:  # or a registered name
+        ...     LeNet(LeNet.config_class(num_classes=5)).save_pretrained(folder)
+        ...     LeNet.from_pretrained(folder).config.num_classes
+        5
         """
         from lucid.models._registry import is_model, model_entrypoint
 
@@ -569,8 +580,12 @@ class PretrainedModel(nn.Module):
 
         Examples
         --------
-        >>> model = create_model("resnet_50")
-        >>> model.save_pretrained("/tmp/my_resnet50", safe_serialization=True)
+        >>> import os, tempfile
+        >>> from lucid.models import create_model
+        >>> with tempfile.TemporaryDirectory() as folder:
+        ...     create_model("lenet_5_cls").save_pretrained(folder, safe_serialization=True)
+        ...     sorted(os.listdir(folder))
+        ['config.json', 'model.safetensors']
         """
         os.makedirs(path, exist_ok=True)
         document = self.config.to_dict()
@@ -602,13 +617,14 @@ class PretrainedModel(nn.Module):
 
         Examples
         --------
-        >>> model = create_model("resnet_50")
+        >>> from lucid.models import create_model
+        >>> model = create_model("lenet_5_cls")
         >>> model.num_parameters()
-        25557032
-        >>> for p in model.backbone.parameters():
-        ...     p.requires_grad = False
-        >>> model.num_parameters(only_trainable=True) < 25557032
-        True
+        61706
+        >>> for name, p in model.named_parameters():
+        ...     p.requires_grad = name.startswith("classifier")
+        >>> model.num_parameters(only_trainable=True)  # the head alone
+        850
         """
         total: int = 0
         for p in self.parameters():

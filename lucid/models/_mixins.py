@@ -17,9 +17,11 @@ from lucid._C import engine as _C_engine
 import lucid.nn as nn
 import lucid.nn.functional as F
 
+from lucid._scalar_args import _as_int
 from lucid._tensor.tensor import Tensor
 from lucid.utils.cache import Cache, DynamicCache, StaticCache
 from lucid.models._base import PretrainedModel
+from lucid.models._embeddings import WrappedProjection
 from lucid.models._sampling import (
     _SamplingParams,
     _check_attention_mask,
@@ -181,26 +183,63 @@ def _child_module(root: nn.Module, parent: nn.Module, name: str, path: str) -> n
     )
 
 
-def _locate_class_head(root: nn.Module, path: str) -> tuple[nn.Module, str, nn.Linear]:
-    """Resolve a dotted head ``path`` to ``(owner, attribute name, Linear)``.
+def _is_wrapped(module: nn.Module) -> bool:
+    """Whether ``module`` stands where a layer of the model was, holding it (an adapter's doing)."""
+    return isinstance(module, WrappedProjection) or hasattr(module, "get_base_layer")
+
+
+def _head_copies(module: nn.Module, path: str) -> list[tuple[nn.Module, str]]:
+    """``(holder, name)`` of each full copy a wrapper on the head at ``path`` holds.
+
+    A module trained in full (``modules_to_save``) keeps the original and a trained
+    copy per adapter, and all of them are replaced.  An adapter layer on the head
+    holds weights shaped for the old head, which a new head would silently drop.
+
+    Raises
+    ------
+    NotImplementedError
+        The wrapper holds adapter weights rather than copies of the head.
+    """
+    # A LoRA layer says which of its parts have a row per class only when it is plain; any
+    # other adapter method does not say at all.  Either way it is not a set of copies.
+    if isinstance(module, WrappedProjection) and not hasattr(module, "base_layer"):
+        return [(holder, name) for holder, name, _ in module._lucid_vocab_linears()]
+    raise NotImplementedError(
+        f"reset_classifier: the head at {path!r} carries adapter weights "
+        f"({type(module).__name__}), which a new head would drop; call merge_and_unload() "
+        f"or unload() first, or reset the head before get_peft_model and name it in "
+        f"modules_to_save instead of target_modules"
+    )
+
+
+def _locate_class_heads(
+    root: nn.Module, parent: nn.Module, names: list[str], path: str
+) -> list[tuple[nn.Module, str, nn.Linear, bool]]:
+    """Resolve a dotted head path to every ``(owner, name, Linear, is_copy)`` behind it.
 
     Containers keep their children under their position (``"0"``, ``"1"``),
     so a path walks a ``ModuleList`` the same way it walks an attribute.  A
     path that ends on a ``Sequential`` stands for the last ``Linear`` inside
     it: the head of a ``[Dropout, Linear]`` or a multi-layer classifier is
-    the projection to the classes, not the layers before it.
+    the projection to the classes, not the layers before it.  A wrapper met on
+    the way holds more than one such head (``is_copy``).
     """
-    *walk, name = path.split(".")
-    owner = root
-    for step in walk:
-        owner = _child_module(root, owner, step, path)
-    target = _child_module(root, owner, name, path)
+    name, *rest = names
+    target = _child_module(root, parent, name, path)
+    if _is_wrapped(target):
+        return [
+            (owner, key, head, True)
+            for holder, copy in _head_copies(target, path)
+            for owner, key, head, _ in _locate_class_heads(root, holder, [copy, *rest], path)
+        ]
+    if rest:
+        return _locate_class_heads(root, target, rest, path)
     if isinstance(target, nn.Linear):
-        return owner, name, target
+        return [(parent, name, target, False)]
     if isinstance(target, nn.Sequential):
         for child_name, child in reversed(list(target.named_children())):
-            if isinstance(child, nn.Linear):
-                return target, child_name, child
+            if isinstance(child, nn.Linear) or _is_wrapped(child):
+                return _locate_class_heads(root, target, [child_name], path)
         raise RuntimeError(f"reset_classifier: no Linear layer found in {path!r}")
     raise NotImplementedError(f"reset_classifier not implemented for {type(target).__name__}")
 
@@ -228,16 +267,33 @@ def _reset_class_heads(model: PretrainedModel, paths: tuple[str, ...], num_class
 
     Every replacement and the new config are built first and installed after, so
     a path that names nothing, or a config that refuses the width, leaves the
-    model as it was.
+    model as it was.  The copies of a wrapped head start equal, as the copies a
+    wrapper makes do, and each keeps its ``requires_grad``.
     """
     plan = model._planned_configs(num_classes=num_classes)
     swaps = []
     for path in paths:
-        owner, name, old = _locate_class_head(model, path)
-        swaps.append((owner, name, _renewed_linear(old, num_classes)))
+        first: nn.Linear | None = None
+        for owner, name, old, is_copy in _locate_class_heads(model, model, path.split("."), path):
+            new = _renewed_linear(old, num_classes)
+            if is_copy:
+                first = new if first is None else first
+                _start_from(new, first, old)
+            swaps.append((owner, name, new))
     for owner, name, head in swaps:
-        setattr(owner, name, head)
+        owner.register_module(name, head)
     model._install_configs(plan)
+
+
+def _start_from(new: nn.Linear, first: nn.Linear, old: nn.Linear) -> None:
+    """Give ``new`` the values of ``first`` and the freezing of ``old``."""
+    with lucid.no_grad():
+        new.weight.copy_(first.weight)
+        if new.bias is not None and first.bias is not None:
+            new.bias.copy_(first.bias)
+    new.weight.requires_grad = old.weight.requires_grad
+    if new.bias is not None and old.bias is not None:
+        new.bias.requires_grad = old.bias.requires_grad
 
 
 class ClassificationHeadMixin:
@@ -369,7 +425,8 @@ class ClassificationHeadMixin:
         RuntimeError
             If the head is a ``Sequential`` containing no ``Linear``.
         NotImplementedError
-            If the head is some other custom module type.
+            If the head is some other custom module type, or carries adapter
+            weights (it was in an adapter's ``target_modules``).
         AttributeError
             If a path the family declares in ``_class_heads`` names no
             submodule.
@@ -388,15 +445,18 @@ class ClassificationHeadMixin:
         Every new head is built before anything is changed, so a refusal
         leaves the model as it was.
 
+        A head in ``modules_to_save`` of a ``lucid.peft`` model is replaced in
+        the original and in every adapter's copy.
+
         Examples
         --------
-        >>> model = AutoModelForImageClassification.from_pretrained("resnet_50")
-        >>> model.reset_classifier(num_classes=10)
-        >>> model(lucid.randn(1, 3, 224, 224)).logits.shape
-        (1, 10)
-        >>> model.config.num_classes
-        10
+        >>> from lucid.models import create_model
+        >>> model = create_model("lenet_5_cls")
+        >>> model.reset_classifier(num_classes=3)
+        >>> model(lucid.randn(1, 1, 32, 32)).logits.shape, model.config.num_classes
+        ((1, 3), 3)
         """
+        num_classes = _as_int("reset_classifier", "num_classes", num_classes)
         if num_classes < 1:
             raise ValueError(f"reset_classifier: num_classes must be positive, got {num_classes}")
         if not isinstance(self, PretrainedModel):
@@ -944,10 +1004,10 @@ class CausalLMMixin:
 
         Examples
         --------
-        >>> model = AutoModelForCausalLM.from_pretrained("gpt")
+        >>> model = AutoModelForCausalLM.from_pretrained("gpt")  # doctest: +SKIP
         >>> tokens = lucid.tensor([[1, 2, 3]]).long()
-        >>> out = model.generate(tokens, max_new_tokens=5)
-        >>> out.shape
+        >>> out = model.generate(tokens, max_new_tokens=5)  # doctest: +SKIP
+        >>> out.shape  # doctest: +SKIP
         (1, 8)
         """
         cfg = getattr(self, "config", None)
@@ -1027,11 +1087,14 @@ class DiffusionMixin:
 
     Examples
     --------
-    >>> from lucid.models import AutoModelForImageGeneration
+    >>> from lucid.models import create_model
     >>> from lucid.models.generative import DDPMScheduler
-    >>> model = AutoModelForImageGeneration.from_pretrained("ddpm_cifar_gen")
-    >>> scheduler = DDPMScheduler(num_train_timesteps=1000)
-    >>> out = model.generate(scheduler, n_samples=4, num_inference_steps=50)
+    >>> model = create_model(  # a tiny override of the paper's CIFAR-10 model
+    ...     "ddpm_cifar_gen", base_channels=8, channel_mult=(1, 2), num_res_blocks=1,
+    ...     attention_resolutions=(16,), num_train_timesteps=10, resnet_groups=4,
+    ... ).eval()
+    >>> scheduler = DDPMScheduler(num_train_timesteps=10)
+    >>> out = model.generate(scheduler, n_samples=4, num_inference_steps=2)
     >>> out.samples.shape
     (4, 3, 32, 32)
     """
@@ -1098,11 +1161,11 @@ class DiffusionMixin:
 
         Examples
         --------
-        >>> model = AutoModelForImageGeneration.from_pretrained("ddpm_cifar_gen")
-        >>> scheduler = DDPMScheduler(num_train_timesteps=1000)
+        >>> model = AutoModelForImageGeneration.from_pretrained("ddpm_cifar_gen")  # doctest: +SKIP
+        >>> scheduler = DDPMScheduler(num_train_timesteps=1000)  # doctest: +SKIP
         >>> out = model.generate(scheduler, n_samples=4, num_inference_steps=50,
-        ...                      device="cpu")
-        >>> out.samples.shape
+        ...                      device="cpu")  # doctest: +SKIP
+        >>> out.samples.shape  # doctest: +SKIP
         (4, 3, 32, 32)
         """
         from lucid.models._output import GenerationOutput

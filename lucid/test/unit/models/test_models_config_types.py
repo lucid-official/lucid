@@ -7,14 +7,19 @@ is held to it without anyone listing it.
 
 import dataclasses
 import pickle
-from typing import TYPE_CHECKING, get_args, get_type_hints
+from types import UnionType
+from typing import TYPE_CHECKING, get_args, get_origin, get_type_hints
 
 import numpy as np
 import pytest
 
+import lucid
 import lucid.models  # noqa: F401  (imports every family, so every config subclass exists)
+from lucid.models import create_model
 from lucid.models._base import ModelConfig
-from lucid.models._utils._config_types import check_integer_fields
+from lucid.models._utils._config_types import check_field_types
+from lucid.models.vision.crossvit import CrossViTConfig
+from lucid.models.vision.cspnet import CSPNetConfig
 from lucid.models.vision.resnet import ResNetConfig
 from lucid.models.vision.vit import ViTConfig
 
@@ -64,14 +69,14 @@ def test_lists_and_integer_like_values_are_still_taken() -> None:
         def __index__(self) -> int:
             return 3
 
-    check_integer_fields(ResNetConfig, (), {"layers": [1, 1, 1, 1], "in_channels": Index()})
+    check_field_types(ResNetConfig, (), {"layers": [1, 1, 1, 1], "in_channels": Index()})
     assert ViTConfig(image_size=32, patch_size=16).image_size == 32
     config = ResNetConfig(num_classes=3)
     assert pickle.loads(pickle.dumps(config)) == config
 
 
 def test_a_class_that_is_no_dataclass_is_left_alone() -> None:
-    check_integer_fields(object, (), {"anything": 8.5})
+    check_field_types(object, (), {"anything": 8.5})
 
 
 @dataclasses.dataclass(frozen=True)
@@ -113,3 +118,53 @@ def test_another_librarys_numbers_are_read_as_what_they_are() -> None:
     for value in (np.bool_(True), np.float32(8.0)):
         with pytest.raises(TypeError, match="patch_size must be an integer"):
             ViTConfig(patch_size=value)
+
+
+def _is_tuple_only(annotation: object) -> bool:
+    members = get_args(annotation) if get_origin(annotation) is UnionType else (annotation,)
+    kept = [m for m in members if m is not type(None)]
+    return bool(kept) and all(get_origin(m) is tuple for m in kept)
+
+
+@pytest.mark.parametrize("config_class", _config_classes(), ids=lambda c: c.__name__)
+def test_no_tuple_field_takes_a_single_value(config_class: type[ModelConfig]) -> None:
+    hints = get_type_hints(config_class)
+    for field in dataclasses.fields(config_class):
+        if not field.init or not _is_tuple_only(hints[field.name]):
+            continue
+        for value in (12, "12"):
+            with pytest.raises(TypeError, match=rf"{field.name} must be a sequence"):
+                config_class(**{field.name: value})
+
+
+def test_a_bare_string_is_not_read_as_a_tuple_of_characters() -> None:
+    with pytest.raises(TypeError, match="block_type must be a sequence, got 'dark'"):
+        CSPNetConfig(block_type="dark")  # type: ignore[arg-type]
+
+
+def test_a_nested_tuple_field_names_the_entry() -> None:
+    with pytest.raises(TypeError, match=r"depths\[1\] must be a sequence, got 2"):
+        CrossViTConfig(depths=((1, 1, 0), 2))  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize(
+    "value",
+    [lucid.tensor(2.7), lucid.tensor(2.0), lucid.tensor(2), lucid.tensor(True), np.array(2.7), 2j],
+    ids=["float", "whole-float", "int", "bool", "array", "complex"],
+)
+def test_a_tensor_or_other_number_is_no_integer(value: object) -> None:
+    with pytest.raises(TypeError, match="num_classes must be an integer"):
+        ResNetConfig(num_classes=value)  # type: ignore[arg-type]
+    with pytest.raises(TypeError, match=r"layers\[0\] must be an integer"):
+        ResNetConfig(layers=(value, 1, 1, 1))  # type: ignore[arg-type]
+
+
+def test_reset_classifier_reads_a_0d_integer_tensor() -> None:
+    model = create_model(
+        "resnet_18_cls",
+        layers=(1, 1, 1, 1),
+        hidden_sizes=(8, 16, 32, 64),
+        stem_channels=8,
+    )
+    model.reset_classifier(lucid.tensor(3))
+    assert model.config.num_classes == 3 and type(model.config.num_classes) is int

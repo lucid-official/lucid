@@ -1,17 +1,19 @@
-"""The type rule every model config is held to on construction.
+"""The type rules every model config is held to on construction.
 
-A count or a width is an integer.  The value rules (positive, divisible, a rate
-below one) stay with each config; this one runs first, so that a float or a
-``bool`` is named where it was written.
+A count or a width is an integer, and a per-stage field is a sequence.  The value
+rules (positive, divisible, a rate below one) stay with each config; these run
+first, so that a float, a ``bool``, a tensor or a lone value is named where it
+was written.
 """
 
 import annotationlib
 import inspect
 import numbers
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import fields, is_dataclass
 from functools import cache
-from typing import TYPE_CHECKING, get_args, get_type_hints
+from types import UnionType
+from typing import TYPE_CHECKING, Union, get_args, get_origin, get_type_hints
 
 from lucid._promotion import as_builtin
 
@@ -29,23 +31,59 @@ def _atoms(annotation: object) -> Iterator[object]:
 
 
 def _non_integers(path: str, value: object) -> Iterator[tuple[str, object]]:
-    """Each ``bool`` or non-integral number in ``value``, with the index path to it."""
+    """Each ``bool``, non-integral number, tensor or array in ``value``, with the index path to it."""
     if isinstance(value, (tuple, list)):
         for i, item in enumerate(value):
             yield from _non_integers(f"{path}[{i}]", item)
         return
     number = as_builtin(value)  # another library's bool is no ``bool``
-    if isinstance(number, bool) or (
-        isinstance(number, numbers.Real) and not isinstance(number, numbers.Integral)
+    # A tensor or an array is refused whatever it holds: a config is plain data that is
+    # written to ``config.json``, and a float in one would pass as the number it holds.
+    if (
+        isinstance(number, bool)
+        or (isinstance(number, numbers.Number) and not isinstance(number, numbers.Integral))
+        or hasattr(number, "ndim")
     ):
         yield path, value
 
 
+def _tuple_members(annotation: object) -> tuple[list[object], bool]:
+    """The tuple types ``annotation`` is made of and whether it admits ``None``.
+
+    Empty when it admits anything besides tuples and ``None``.
+    """
+    union = get_origin(annotation) in (Union, UnionType)
+    members = get_args(annotation) if union else (annotation,)
+    kept = [m for m in members if m is not type(None)]
+    if any(get_origin(m) is not tuple for m in kept):
+        return [], False
+    return kept, len(kept) < len(members)
+
+
+def _check_sequences(owner: str, path: str, value: object, annotation: object) -> None:
+    """Refuse a lone value where ``annotation`` admits nothing but tuples (and ``None``).
+
+    Looks inside a list or tuple as far as the annotation nests tuples.
+    """
+    tuples, optional = _tuple_members(annotation)
+    if not tuples or (value is None and optional):
+        return
+    lone = isinstance(value, (str, bytes)) or not isinstance(value, Iterable)
+    if lone or getattr(value, "ndim", None) == 0:  # a 0-d tensor claims to be iterable
+        raise TypeError(f"{owner}: {path} must be a sequence, got {value!r}")
+    if not isinstance(value, (tuple, list)):
+        return  # walking a one-shot iterable would use it up
+    entries = [a for m in tuples for a in get_args(m) if a is not Ellipsis]
+    if entries and all(get_origin(a) is tuple for a in entries):
+        for i, item in enumerate(value):
+            _check_sequences(owner, f"{path}[{i}]", item, entries[0])
+
+
 @cache
-def _integer_fields(
+def _typed_fields(
     config_class: type[DataclassInstance],
-) -> tuple[tuple[str, ...], frozenset[str]]:
-    """The parameters of a config's ``__init__`` in order, and its integer-only fields.
+) -> tuple[tuple[str, ...], dict[str, object], frozenset[str]]:
+    """A config's ``__init__`` parameters in order, its field hints, and its integer-only fields.
 
     The order is the signature's, not the fields': an ``InitVar`` or an ``__init__`` of the
     class's own puts others between them.
@@ -61,20 +99,23 @@ def _integer_fields(
         config_class.__init__, annotation_format=annotationlib.Format.FORWARDREF
     )
     order = [p.name for p in signature.parameters.values() if p.kind is p.POSITIONAL_OR_KEYWORD]
-    return tuple(order[1:]), frozenset(integer_only)
+    init_hints = {f.name: hints[f.name] for f in fields(config_class) if f.init}
+    return tuple(order[1:]), init_hints, frozenset(integer_only)
 
 
-def check_integer_fields(
+def check_field_types(
     config_class: type, args: Sequence[object], kwargs: Mapping[str, object]
 ) -> None:
-    """Refuse a float or a ``bool`` given to a field that holds integers.
+    """Refuse a wrong kind of value in a tuple field or an integer field.
 
-    Runs before ``__init__`` and ``__post_init__``, so a width of ``8.5`` or a
-    depth of ``True`` is named where it was written instead of failing inside
-    an arithmetic check or a layer.  A field annotated ``int``, optionally
-    ``None``, or a tuple of them, holds integers.  Defaults are the class's own
-    and are not looked at.  A field that also takes a float, a ``bool`` or a
-    named choice is its config's to check.
+    Runs before ``__init__`` and ``__post_init__``, so a ``layers`` of ``12``, a
+    width of ``8.5`` or a depth of ``True`` is named where it was written instead
+    of failing inside a ``tuple()``, an arithmetic check or a layer.  A field
+    annotated as a tuple (optionally ``None``) takes a sequence.  A field
+    annotated ``int``, optionally ``None``, or a tuple of them, holds integers:
+    a float, a ``bool``, a tensor or an array is refused, a NumPy integer is
+    taken.  Defaults are the class's own and are not looked at.  A field that
+    also takes a float, a ``bool`` or a named choice is its config's to check.
 
     Parameters
     ----------
@@ -94,23 +135,30 @@ def check_integer_fields(
     Examples
     --------
     >>> from dataclasses import dataclass
-    >>> from lucid.models._utils._config_types import check_integer_fields
+    >>> from lucid.models._utils._config_types import check_field_types
     >>> @dataclass(frozen=True)
     ... class Cfg:
     ...     widths: tuple[int, ...] = (8, 16)
-    >>> check_integer_fields(Cfg, (), {"widths": (8, 16)})
-    >>> check_integer_fields(Cfg, (), {"widths": (8.5, 16)})
+    >>> check_field_types(Cfg, (), {"widths": (8, 16)})
+    >>> check_field_types(Cfg, (), {"widths": (8.5, 16)})
     Traceback (most recent call last):
         ...
     TypeError: Cfg: widths[0] must be an integer, got 8.5
+    >>> check_field_types(Cfg, (), {"widths": 8})
+    Traceback (most recent call last):
+        ...
+    TypeError: Cfg: widths must be a sequence, got 8
     """
     if not is_dataclass(config_class):
         return
-    positional, integer_only = _integer_fields(config_class)
+    positional, hints, integer_only = _typed_fields(config_class)
     given = dict(zip(positional, args, strict=False))  # extras are __init__'s to refuse
     given.update(kwargs)
     for name, value in given.items():
-        if name not in integer_only:
-            continue
-        for where, entry in _non_integers(name, value):
-            raise TypeError(f"{config_class.__name__}: {where} must be an integer, got {entry!r}")
+        if name in integer_only:
+            for where, entry in _non_integers(name, value):
+                raise TypeError(
+                    f"{config_class.__name__}: {where} must be an integer, got {entry!r}"
+                )
+        if name in hints:
+            _check_sequences(config_class.__name__, name, value, hints[name])

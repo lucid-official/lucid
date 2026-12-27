@@ -217,8 +217,6 @@ _STRUCTURAL: list[tuple[type[ModelConfig], dict[str, Any], str]] = [
         {"block_type": ("bottle", "darkk", "bottle", "bottle")},
         r"block_type\[1\] must be one of \('bottle', 'dark'\), got 'darkk'",
     ),
-    # A bare string is a tuple of characters: refused entry by entry, not accepted as "dark".
-    (CSPNetConfig, {"block_type": "dark"}, r"block_type\[0\] must be one of .*got 'd'"),
     (CSPNetConfig, {"depths": (3, -1, 5, 2)}, r"depths\[1\] must be non-negative, got -1"),
     # -- a negative block count builds an empty stack (``range(-1)``) -------
     (ViTConfig, {"depth": -1}, r"depth must be non-negative, got -1"),
