@@ -26,3 +26,9 @@ def test_installed_examples_count_under_their_defining_module() -> None:
     assert attempted > 0
     assert failed == sum(per_module.values())
     assert set(per_module) <= {"lucid._tensor._dunders", "lucid._tensor._to"}
+
+
+def test_the_zoo_is_checked_apart_from_its_factory_modules() -> None:
+    assert not _doctests._left_out("lucid.models.vision.resnet._model")
+    assert not _doctests._left_out("lucid.models.vision.resnet._weights")
+    assert _doctests._left_out("lucid.models.vision.resnet._pretrained")

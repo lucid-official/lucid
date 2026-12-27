@@ -22,6 +22,7 @@ adds it.
 
 import contextlib
 import doctest
+import gc
 import importlib
 import inspect
 import io
@@ -36,10 +37,9 @@ import lucid
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
 
-#: Same exclusions as the sweep's surface walk, and for the same reasons:
-#: the zoo has its own suites, ``lucid.test`` is this tool, ``_C`` is the
-#: compiled engine and ``benchmarks`` are drivers.
-_SKIP = ("lucid.models", "lucid.test", "lucid._C", "lucid.benchmarks")
+#: ``lucid.test`` is this tool, ``_C`` is the compiled engine and
+#: ``benchmarks`` are drivers.
+_SKIP = ("lucid.test", "lucid._C", "lucid.benchmarks")
 
 #: ``NORMALIZE_WHITESPACE`` because a tensor repr wraps differently at
 #: different widths and that is not a claim anyone meant to make.
@@ -66,12 +66,23 @@ class DoctestResult:
         self.ran = ran
 
 
+def _left_out(name: str) -> bool:
+    """Whether the gate leaves the module ``name`` out.
+
+    Besides :data:`_SKIP`, the zoo's ``_pretrained`` modules: each factory's
+    example builds the model at its published size, and together they take
+    about 35 minutes of CPU.  The rest of the zoo's examples are checked.
+    """
+    zoo_factories = name.startswith("lucid.models.") and name.endswith("._pretrained")
+    return zoo_factories or name.startswith(_SKIP)
+
+
 def _modules(scope: Callable[[str], bool] | None = None) -> Iterator[Any]:
     if scope is None or scope("lucid"):
         yield lucid
     for info in pkgutil.walk_packages(lucid.__path__, "lucid."):
         name = info.name
-        if name.startswith(_SKIP):
+        if _left_out(name):
             continue
         if scope is not None and not scope(name):
             continue
@@ -147,6 +158,10 @@ def run(scope: Callable[[str], bool] | None = None) -> DoctestResult:
         attempted += outcome.attempted
         if outcome.failed:
             per_module[module.__name__] = outcome.failed
+        if module.__name__.startswith("lucid.models."):
+            # A model is a cycle of modules, so an example's parameters
+            # stay until a collection: without one the zoo passes 4 GB.
+            gc.collect()
     more_failed, more_attempted = _run_installed(modules, per_module)
     return DoctestResult(failed + more_failed, attempted + more_attempted, per_module, ran=True)
 
