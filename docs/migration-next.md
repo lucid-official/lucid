@@ -29,3 +29,26 @@ A `Transformer` model that 3.17.0 pickled as an object does not load. State dict
 ### Tied embeddings keep the input table
 
 Loading two different values for a tied pair (`load_state_dict`, `from_pretrained`) kept the output head's value in 3.17.0. This version keeps the input embedding's value and warns once. Files that hold the same value twice load as before, without a warning.
+
+### `lucid.compiled_step` refuses `nn.GRU` and `nn.RNN`
+
+3.17.0 traced their time loop, and the compiled call was 20 to 250 times slower than eager in the sizes we measured. This version raises and names `lucid.compile.make_step`, as it already does for `nn.LSTM`. `make_step` and `lucid.compile` run such a model eagerly. `save_compiled` refuses it.
+
+### `nn.GRU` and `nn.RNN` on the CPU refuse more writes between forward and backward
+
+The CPU has a kernel per layer now, as Metal. Writing in place to the input or a weight before the backward raises `VersionMismatch` in cases the time loop allowed. Run the backward first, or write to a copy.
+
+### `load_state_dict(assign=True)` shares the loaded tensors
+
+3.17.0 copied them. This version puts the tensors themselves in place, as the reference does:
+
+- Training changes the state dict that you passed, buffers included. If a value was a view, the tensor it views changes too.
+- A `Parameter` in the state dict becomes the module's own object, and its `requires_grad` takes the module's value. If it belongs to another model, that model is frozen or unfrozen with it.
+- Two models that load the same state dict this way share their weights.
+- Writing in place to a shared tensor between forward and backward raises: on the CPU at the write (`NotImplementedError`), on Metal in the backward (`VersionMismatch`).
+
+For a copy of its own, pass clones: `model.load_state_dict({k: v.clone() for k, v in state.items()}, assign=True)`.
+
+### Prefix tuning on encoder-decoders follows the reference's layer order
+
+A new adapter gives decoder layer `j` the prefix block `2j mod L`, and `num_layers` defaults to the deeper of the two stacks. 3.17.0 gave layer `j` block `j` and used the encoder's depth. Adapter files that 3.17.0 and older versions saved keep their order and their output. A `state_dict` copied by hand into a new adapter carries no order: call `model.set_prefix_layer_order("per_layer")` after the copy.
