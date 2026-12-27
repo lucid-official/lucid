@@ -120,7 +120,8 @@ What to change in your code: `docs/migration-next.md`.
 - A zoo model's tied embeddings stay tied after `load_state_dict(..., assign=True)`; each name used to come out with its own parameter (LCD-1330).
 
 - Loading a checkpoint that holds the same NaN under both keys of a tied weight no longer warns that the two differ (LCD-1321).
-- compare whole complex values in isclose
+
+- `isclose` and `allclose` compare the whole of a complex value; they ignored the imaginary part and the fraction, so `allclose` passed for unrelated complex tensors (LCD-1338).
 
 ---
 
