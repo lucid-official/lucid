@@ -1409,7 +1409,10 @@ def test_log1p_beside_a_negative_zero_real_part_is_not_negative(dtype: str, devi
     # The real part is +y^2/2, which rounds to +0 here; -0 would be its negation.
     if device == "metal" and dtype == "complex128":
         pytest.skip("Metal has no complex128")
+    # Metal reads a subnormal part as zero, and answers as for a zero operand.
     subs = [1e-40] if dtype == "complex64" else [1e-310, 5e-324]
+    if device == "metal":
+        subs = []
     ys = [sign * y for y in [1e-30, *subs] for sign in (1.0, -1.0)]
     z = lucid.tensor([complex(-0.0, y) for y in ys], dtype=getattr(lucid, dtype), device=device)
     for y, got in zip(ys, lucid.log1p(z).tolist()):
