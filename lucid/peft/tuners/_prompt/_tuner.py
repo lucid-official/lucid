@@ -34,7 +34,7 @@ from lucid.peft.tuners._plan import _Placement, _plan_modules_to_save, _set_subm
 from lucid.peft.tuners._files import _FileContext, _FileFormat
 from lucid.peft.tuners._prompt._encoder import _Injection, _PromptEncoder, _shares_decoder_layers
 from lucid.peft.tuners._prompt._geometry import _fill_sizes
-from lucid.peft.tuners._prompt._layout import _input_table, _Layout
+from lucid.peft.tuners._prompt._layout import _input_table, _is_encoder_decoder_layout, _Layout
 from lucid.peft.tuners._prompt._sites import _Applied, _Hook
 from lucid.utils.cache import Cache
 
@@ -346,11 +346,12 @@ class _PromptLearningTuner(_FileFormat, _AdapterHost):
 
     # ── the host's contract ───────────────────────────────────────────────
 
-    def _require_hooked_task(self, adapter_name: str, config: PeftConfig) -> None:
-        """Raise ``ValueError`` unless ``config`` is for the task the model's hooks were placed for.
+    def _require_hooked_layout(self, adapter_name: str, config: PeftConfig) -> None:
+        """Raise ``ValueError`` if ``config``'s task reads a prompt in another layout than the hooks'.
 
-        The one rule of which adapters a tuner takes beside each other: a prompt is read in the
-        layout its task's hooks give it, so an adapter of another task would be read wrongly.
+        The one rule of which adapters a tuner takes beside each other: the hooks are placed for
+        the first adapter's task, on a single stack or on an encoder and a decoder.  Tasks of one
+        layout may differ, as the reference allows.
         """
         if "_hooked_task" in self.__dict__:
             hooked = self._hooked_task
@@ -358,21 +359,21 @@ class _PromptLearningTuner(_FileFormat, _AdapterHost):
             hooked = next(iter(self.peft_config.values())).task_type
         else:
             return
-        if config.task_type != hooked:
+        if _is_encoder_decoder_layout(config.task_type) != _is_encoder_decoder_layout(hooked):
             given, held = (
                 None if task is None else TaskType(task).value
                 for task in (config.task_type, hooked)
             )
             raise ValueError(
                 f"adapter {adapter_name!r} is for task_type={given!r}, but this model's prompt "
-                f"hooks are placed for task_type={held!r}; its prompt adapters share one "
-                "task_type"
+                f"hooks are placed for task_type={held!r}: one reads an encoder-decoder's "
+                "stacks and the other a single stack"
             )
 
     @override
     def _admit(self, adapter_name: str, peft_config: PeftConfig) -> str:
         adapter_name = super()._admit(adapter_name, peft_config)
-        self._require_hooked_task(adapter_name, peft_config)
+        self._require_hooked_layout(adapter_name, peft_config)
         return adapter_name
 
     @override
@@ -382,8 +383,9 @@ class _PromptLearningTuner(_FileFormat, _AdapterHost):
         Raises
         ------
         ValueError
-            The name is taken, the config is another method's, or its ``task_type`` is not the
-            one the model's prompt hooks were placed for.
+            The name is taken, the config is another method's, or its ``task_type`` is an
+            encoder-decoder's where the model's prompt hooks were placed for a single stack, or
+            the other way round.
         """
         self._add_adapter(adapter_name, config)
 
@@ -402,7 +404,7 @@ class _PromptLearningTuner(_FileFormat, _AdapterHost):
         if len(names) != 1:
             raise ValueError(f"prompt learning applies one adapter at a time, got {names}")
         self._require_known(names)
-        self._require_hooked_task(names[0], self.peft_config[names[0]])
+        self._require_hooked_layout(names[0], self.peft_config[names[0]])
         for _, slot in _adapter_slots(self.model):
             slot.set_adapter(names[0], inference_mode)
         self.active_adapter = names[0]

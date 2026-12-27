@@ -103,6 +103,7 @@ What to change in your code: `docs/migration-next.md`.
 - guard a product whose unit axis moved first (LCD-1319)
 - refuse a prompt adapter of another task type (LCD-1328)
 - exit 137 where the group kill is refused (LCD-1335)
+- refuse only a prompt adapter of another layout (LCD-1328)
 
 ---
 

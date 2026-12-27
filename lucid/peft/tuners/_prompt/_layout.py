@@ -154,6 +154,11 @@ class _Seq2SeqLayout(_Layout, task_types=(TaskType.SEQ_2_SEQ_LM,)):
         return [(decoder, _DecoderPrefixSite(tuner))]
 
 
+def _is_encoder_decoder_layout(task_type: TaskType | str | None) -> bool:
+    """Whether ``task_type``'s prompt is read by an encoder-decoder's stacks, not a single one."""
+    return issubclass(_Layout.for_task(task_type), _Seq2SeqLayout)
+
+
 class _TokenLevelLayout(_SingleStackLayout):
     """A model whose output has a row per input position (token tags, answer spans).
 
