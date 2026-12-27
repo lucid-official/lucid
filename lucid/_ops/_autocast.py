@@ -25,7 +25,7 @@ import inspect
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 
-from lucid import _promotion
+from lucid._operands import _promotion
 from lucid._C import engine as _C_engine
 from lucid._dispatch import _wrap
 

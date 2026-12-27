@@ -626,14 +626,14 @@ def _tree_walk(model: object) -> _TreeWalk:
 
     The walk is O(submodules) — a millisecond a call on a 200-module model —
     so it is kept per model and taken again only when the tree version
-    (``lucid/nn/_tree_version.py``) has moved or the closure names other
+    (``lucid/_runtime/_tree_version.py``) has moved or the closure names other
     modules.  The version is read before the walk: a change made while it
     runs moves it past the version stored, and the next call walks again.
     A container changed in place moves no version: the walk holds those, and
     :func:`_module_state` reads them on every call.
     """
     from lucid.autograd._hooks import _tensor_hook_version
-    from lucid._tree_version import _tree_version
+    from lucid._runtime._tree_version import _tree_version
     from lucid.nn.module import Module
 
     version = _tree_version() + _tensor_hook_version()
@@ -1185,7 +1185,7 @@ class ParamFingerprint(_ModuleWrapper):
         tuple of (dtype_str, device_str)
             What :func:`_param_fingerprint` gives for the model now.
         """
-        from lucid._tree_version import _tree_version
+        from lucid._runtime._tree_version import _tree_version
 
         version = _tree_version()
         value = self._value
@@ -1384,7 +1384,7 @@ class ParamFingerprint(_ModuleWrapper):
     @override
     def _tensors_replaced(self) -> None:
         """A module of the tree had its parameters or buffers replaced."""
-        from lucid._tree_version import _tree_version
+        from lucid._runtime._tree_version import _tree_version
 
         self.invalidate()
         on_replaced = self._on_replaced()

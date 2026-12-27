@@ -16,8 +16,8 @@ from collections.abc import Callable
 import lucid
 from lucid._C import engine as _C_engine
 from lucid._ops._reduce import _p_norm, _takes_scaled_kernel
-from lucid._promotion import try_unwrap as _try_unwrap
-from lucid._scalar_args import _as_float
+from lucid._operands._promotion import try_unwrap as _try_unwrap
+from lucid._operands._scalar_args import _as_float
 from lucid._tensor.tensor import Tensor
 
 _Impl = _C_engine.TensorImpl

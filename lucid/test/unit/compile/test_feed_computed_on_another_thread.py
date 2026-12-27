@@ -328,7 +328,7 @@ def test_a_recording_refuses_what_a_thread_made_after_it_opened_only() -> None:
 def test_a_value_the_tracing_thread_made_inside_a_detached_scope_stays_an_input() -> None:
     """A detached scope is still the tracing thread: what it makes is not another thread's."""
     from lucid.compile._core.trace_context import recording
-    from lucid._engine_scope import untraced
+    from lucid._runtime._engine_scope import untraced
 
     with lucid.no_grad(), recording() as tracer:
         with untraced():

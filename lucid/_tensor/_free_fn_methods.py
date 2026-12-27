@@ -24,9 +24,9 @@ from collections.abc import Callable, Sequence
 
 from lucid._C import engine as _C_engine
 
-from lucid._scalar_args import _as_int
+from lucid._operands._scalar_args import _as_int
 from lucid._tensor.tensor import Tensor
-from lucid._scalar_cast import number_arguments
+from lucid._operands._scalar_cast import number_arguments
 
 #: ``x.<name>(...)`` is ``lucid.<name>(x, ...)``: the composites among the
 #: out-of-place twins of the in-place methods, and the free functions whose

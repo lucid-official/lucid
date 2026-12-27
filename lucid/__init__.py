@@ -53,13 +53,13 @@ from lucid._dtype import (
 )
 from lucid._device import device
 from lucid._dtype import finfo, iinfo, layout, strided
-from lucid._globals import (
+from lucid._runtime._defaults import (
     set_default_dtype,
     get_default_dtype,
     set_default_device,
     get_default_device,
 )
-from lucid._threads import (
+from lucid._runtime._threads import (
     set_num_threads,
     get_num_threads,
     set_num_interop_threads,
@@ -130,7 +130,7 @@ __all__ = [
     "set_default_device", "get_default_device",
     # ── dtype info ────────────────────────────────────────────────────────
     "finfo", "iinfo", "layout", "strided",
-    # ── threading (advisory — see lucid/_threads.py) ──────────────────────
+    # ── threading (advisory — see lucid/_runtime/_threads.py) ──────────────────────
     "set_num_threads", "get_num_threads",
     "set_num_interop_threads", "get_num_interop_threads",
     # ── determinism ───────────────────────────────────────────────────────
@@ -540,7 +540,7 @@ def _load_method_aliases() -> dict[str, object]:
 
     from lucid._ops._docs import op_doc
     from lucid._tensor.tensor import Tensor as _T
-    from lucid._tensor_args import require_tensor
+    from lucid._operands._tensor_args import require_tensor
 
     def _make(method_name: str) -> _Callable[..., object]:
         """Build a free-function wrapper that forwards to ``Tensor.<method_name>``."""
@@ -703,12 +703,12 @@ def _bind_annotation_names() -> None:
     at the moment something asks for them, so a name imported only under
     ``TYPE_CHECKING`` makes ``inspect.signature`` raise ``NameError`` —
     what ``help()``, an editor's tooltip and the docs build all call.
-    :mod:`lucid._annotations` binds those names once their
+    :mod:`lucid._surface._annotations` binds those names once their
     sources exist, here for what ``import lucid`` loaded and for every
     ``lucid`` module imported after it.  Called when everything this
     package defines is in place.
     """
-    from lucid._annotations import install
+    from lucid._surface._annotations import install
 
     install()
 

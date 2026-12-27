@@ -4,13 +4,13 @@ import math
 from typing import TYPE_CHECKING
 
 import lucid
-from lucid import _promotion
+from lucid._operands import _promotion
 from lucid._C import engine as _C_engine
 from lucid._dispatch import _unwrap, _wrap
 from lucid._dtype import _ENGINE_TO_DTYPE
 from lucid._factories._build import _fill
 from lucid._ops._bool_refusal import refuse_unless_bool
-from lucid._scalar_cast import cast_scalar
+from lucid._operands._scalar_cast import cast_scalar
 
 if TYPE_CHECKING:
     from lucid._tensor.tensor import Tensor
@@ -124,7 +124,7 @@ def _masked_fill_adapter(x_impl: _Impl, mask: Tensor, value: float | complex | T
     ``ShapeMismatch`` instead.
 
     A number is read by value as ``x``'s element type, as every scalar that is
-    written into a tensor is (:mod:`lucid._scalar_cast`); a 0-d tensor stays
+    written into a tensor is (:mod:`lucid._operands._scalar_cast`); a 0-d tensor stays
     in the graph.
 
     An integer or bool tensor has no infinity and no NaN, and the engine's

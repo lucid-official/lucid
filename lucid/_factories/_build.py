@@ -22,11 +22,12 @@ import math
 import struct
 from collections.abc import Sequence, Set
 
-from lucid import _promotion
+from lucid._operands import _promotion
 from lucid._C import engine as _C_engine
-from lucid._dispatch import _default_dtype_enum_cached, _impl_with_grad, _scalar_impl
+from lucid._dispatch import _impl_with_grad, _scalar_impl
+from lucid._runtime._defaults import DEFAULTS
 from lucid._dtype import _ENGINE_TO_DTYPE
-from lucid._scalar_cast import ScalarRead, cast_scalar
+from lucid._operands._scalar_cast import ScalarRead, cast_scalar
 
 _D = _C_engine.Dtype
 
@@ -141,7 +142,7 @@ def _infer_dtype(flat: Sequence[object]) -> _C_engine.Dtype:
     floats meet at ``float32``, and a ``float64`` beside a complex makes
     it ``complex128``.
     """
-    default_float = _default_dtype_enum_cached()
+    default_float = DEFAULTS.dtype_enum
     if not flat:
         return default_float
     types = {type(v) for v in flat}
@@ -168,7 +169,7 @@ def _coerce(value: object, dtype: _C_engine.Dtype) -> PyScalar:
     Raises at the boundary instead of letting the engine wrap or clamp:
     a complex value into a real dtype is a ``TypeError``, and a number an
     integer dtype cannot hold (NaN, infinity, past its width) is refused by
-    :func:`~lucid._scalar_cast.cast_scalar` as a ``RuntimeError``.  A Python
+    :func:`~lucid._operands._scalar_cast.cast_scalar` as a ``RuntimeError``.  A Python
     int past int64 is the ``ValueError`` of the reference's ingest.  A bool or
     floating dtype takes any int.  A finite float truncates toward zero, as a
     cast does.
@@ -277,7 +278,7 @@ def _fill(
 
     The one way a Python number is written into a new or existing tensor:
     ``value`` is first read as ``dtype`` reads it
-    (:func:`~lucid._scalar_cast.cast_scalar`), so a number the dtype cannot
+    (:func:`~lucid._operands._scalar_cast.cast_scalar`), so a number the dtype cannot
     hold is refused rather than wrapped, saturated or turned into infinity.
     ``read`` says what a half tensor reads it as.
 

@@ -28,7 +28,7 @@ from typing import ClassVar, final, override
 import lucid
 import lucid.nn as nn
 import lucid.nn.functional as F
-from lucid._engine_scope import untraced
+from lucid._runtime._engine_scope import untraced
 from lucid._tensor.tensor import Tensor
 from lucid.models._utils._attention_mask import attention_bias
 from lucid.models._utils._common import init_transformer_trunc_normal

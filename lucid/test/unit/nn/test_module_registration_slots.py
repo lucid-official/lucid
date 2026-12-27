@@ -21,7 +21,7 @@ import pytest
 import lucid
 import lucid.nn as nn
 import lucid.optim as optim
-from lucid.nn._tree_version import _tree_version
+from lucid._runtime._tree_version import _tree_version
 
 _NAMES = ["a", "b", "c"]
 

@@ -15,7 +15,7 @@ import math
 from typing import Callable, Sequence, SupportsIndex, TYPE_CHECKING, TypeIs
 
 from lucid._C import engine as _C_engine
-from lucid import _promotion
+from lucid._operands import _promotion
 from lucid._dispatch import (
     _REAL_FLOATS,
     _binary_operands,
@@ -41,7 +41,7 @@ from lucid._ops._dims import (
     _wrap_dims,
 )
 from lucid._ops._reduce import _ValuesIndices, _logical_not_adapter
-from lucid._scalar_cast import (
+from lucid._operands._scalar_cast import (
     ScalarRead,
     cast_scalar,
     check_alpha,
@@ -50,8 +50,8 @@ from lucid._scalar_cast import (
     scale_factor,
     number_arguments,
 )
-from lucid._scalar_args import _as_int
-from lucid._tensor_args import require_tensor, require_tensors
+from lucid._operands._scalar_args import _as_int
+from lucid._operands._tensor_args import require_tensor, require_tensors
 from lucid._types import Scalar, TensorOrScalar
 
 if TYPE_CHECKING:
@@ -136,8 +136,8 @@ def _scale_by_alpha(
     ``read`` is the type a half ``a`` reads it as and ``subtracts`` marks the
     scaled operand as one that is subtracted.  A float or complex ``alpha`` the
     dtype cannot hold is refused, not cast: a complex one lost its imaginary part
-    (:func:`~lucid._scalar_cast.check_alpha`).  ``alpha`` is a number: the entry that took
-    it read a 0-d tensor (:func:`~lucid._scalar_cast.scale_factor`).
+    (:func:`~lucid._operands._scalar_cast.check_alpha`).  ``alpha`` is a number: the entry that took
+    it read a 0-d tensor (:func:`~lucid._operands._scalar_cast.scale_factor`).
     """
     if isinstance(alpha, bool):
         if a.dtype != _C_engine.Bool:
@@ -202,7 +202,7 @@ def _make_arith_adapter(
     Both operands go through :func:`lucid._dispatch._binary_operands`, the
     path the operators take too, so ``a.add(2)``, ``lucid.add(a, 2)`` and
     ``a + 2`` cannot drift apart: a Python number becomes a 0-d constant, and
-    the pair meets at the dtype :mod:`lucid._promotion` gives it.  Two tensors
+    the pair meets at the dtype :mod:`lucid._operands._promotion` gives it.  Two tensors
     of one dtype pass straight through.
 
     Used by the arithmetic ops (add/sub/mul/pow/maximum/minimum,

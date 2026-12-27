@@ -1002,9 +1002,9 @@
   },
   "counters": {
    "any": {
-    "lucid/_annotations.py": 5,
+    "lucid/_surface/_annotations.py": 5,
     "lucid/_ops/_registry.py": 2,
-    "lucid/_unsupported.py": 3,
+    "lucid/_operands/_unsupported.py": 3,
     "lucid/autograd/function.py": 6,
     "lucid/compile/_entry/decode_step.py": 3,
     "lucid/coreml/_build.py": 8,
@@ -1147,7 +1147,7 @@
     "lucid/weights/_loading.py": 1
    },
    "type-ignore[attr-defined]": {
-    "lucid/_deprecation.py": 1,
+    "lucid/_surface/_deprecation.py": 1,
     "lucid/_factories/converters.py": 1,
     "lucid/_ops/__init__.py": 2,
     "lucid/_ops/_adapters.py": 1,

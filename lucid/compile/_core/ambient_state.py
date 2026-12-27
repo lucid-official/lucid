@@ -5,7 +5,7 @@ being an argument of the call, so
 :class:`~lucid.compile._core.signature.CacheKey` holds them.
 """
 
-from lucid import _globals
+from lucid._runtime._defaults import DEFAULTS
 from lucid._C import engine as _C_engine
 from lucid._dtype import dtype
 
@@ -39,4 +39,4 @@ def _factory_defaults() -> tuple[dtype, str]:
         What a factory in the forward that names neither (``lucid.ones(n)``)
         is built with, and so what a trace records.
     """
-    return (_globals.get_default_dtype(), _globals._default_device_str)
+    return (DEFAULTS.dtype, DEFAULTS.device_type)

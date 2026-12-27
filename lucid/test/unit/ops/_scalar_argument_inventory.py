@@ -207,7 +207,7 @@ OTHER_ANSWERS: dict[str, tuple[str, tuple[str, ...]]] = {
     "scale_factor": (
         (
             "`alpha` / `beta` / `value` scale factors: one owner, "
-            "`lucid._scalar_cast.scale_factor`, held op by op by `test_scale_factor_tensor.py` and "
+            "`lucid._operands._scalar_cast.scale_factor`, held op by op by `test_scale_factor_tensor.py` and "
             "`test_scale_factor_reading.py` (every dtype, every spelling)."
         ),
         (
@@ -231,7 +231,7 @@ OTHER_ANSWERS: dict[str, tuple[str, tuple[str, ...]]] = {
         (
             "the tensor-method and in-place spellings of the scale-factor ops: `x.addmm(...)`, "
             "`x.addr_(...)` read `alpha` / `beta` / `value` through the same "
-            "`lucid._scalar_cast.scale_factors` as the free function, and the sweep above runs "
+            "`lucid._operands._scalar_cast.scale_factors` as the free function, and the sweep above runs "
             "the method and in-place rows (`addmm-method`, `addr_`, `addmv_`, `addbmm_`, "
             "`baddbmm_`, `addcmul-method`, `addcdiv-method`, `index_add_`)."
         ),

@@ -38,7 +38,7 @@ from lucid._tensor.tensor import Tensor
 from lucid.linalg import _Pinv, qr, solve_triangular, svdvals
 from lucid.linalg._ex import _pinv_with_tol, _sv_cutoff
 from lucid.linalg._operand_guard import _check_lstsq_operands, _require_broadcastable
-from lucid._scalar_cast import number_arguments
+from lucid._operands._scalar_cast import number_arguments
 
 
 class _LstsqResult(NamedTuple):

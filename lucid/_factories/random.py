@@ -8,13 +8,13 @@ import os
 import warnings
 from collections.abc import Callable
 from typing import TYPE_CHECKING
-from lucid._ctx import check_random_allowed as _check_random
+from lucid._runtime._transform_scope import check_random_allowed as _check_random
 
 from lucid._C import engine as _C_engine
 from lucid._dispatch import normalize_factory_kwargs, _wrap
 from lucid._ops._bool_refusal import refuse
 from lucid._factories._build import _leaf
-from lucid._scalar_args import _as_int, _read_tensor_scalar
+from lucid._operands._scalar_args import _as_int, _read_tensor_scalar
 from lucid._factories._overloads import (
     Overloads,
     Slot,
@@ -35,10 +35,10 @@ from lucid._factories._generator import (
     _unpack_state,
 )
 import lucid
-from lucid import _promotion
+from lucid._operands import _promotion
 from lucid._dtype import _ENGINE_TO_DTYPE, finfo, iinfo, int64
 from lucid._types import DeviceLike, DTypeLike
-from lucid._scalar_cast import number_arguments
+from lucid._operands._scalar_cast import number_arguments
 
 if TYPE_CHECKING:
     from lucid._tensor.tensor import Tensor
@@ -766,7 +766,7 @@ def bernoulli(
     if not input.is_floating_point():
         raise _C_engine.NotImplementedError(f'"bernoulli_tensor" not implemented for {input.dtype}')
     if input.numel() > 0 and not hasattr(input._impl, "_in_dim"):
-        from lucid._engine_scope import untraced
+        from lucid._runtime._engine_scope import untraced
 
         with untraced():
             ok = bool(((input >= 0.0) & (input <= 1.0)).all().item())
@@ -812,7 +812,7 @@ def _require_non_negative_std(std: Tensor | float) -> None:
     elif hasattr(std._impl, "_in_dim"):  # symbolic under a trace: no value to read
         return
     else:
-        from lucid._engine_scope import untraced
+        from lucid._runtime._engine_scope import untraced
 
         with untraced():
             negative = std.numel() > 0 and bool((std < 0.0).any().item())

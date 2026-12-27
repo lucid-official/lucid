@@ -92,7 +92,7 @@ def test_error_randomness_refuses_a_random_op(device: str, strategy: str) -> Non
 
 
 def test_the_randomness_of_the_enclosing_call_is_restored(device: str) -> None:
-    from lucid._ctx import get_randomness
+    from lucid._runtime._transform_scope import get_randomness
 
     before = get_randomness()
     _draw(device, randomness="same")

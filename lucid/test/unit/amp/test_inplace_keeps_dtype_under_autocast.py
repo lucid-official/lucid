@@ -12,7 +12,7 @@ refused their own result or, while autograd recorded, took its dtype.
 
 Both owners now hold one rule.  The op runs with autocast off on the target's
 device.  A result of another dtype is cast back when the in-place rule allows
-it (``lucid._promotion.can_cast``) and refused otherwise.  The engine holds
+it (``lucid._operands._promotion.can_cast``) and refused otherwise.  The engine holds
 the rule in ``inplace::run`` (``lucid/_C/ops/utils/InplaceGraph.h``), the
 composite ops in ``_write_inplace`` (``lucid/_ops/composite/indexing.py``).
 

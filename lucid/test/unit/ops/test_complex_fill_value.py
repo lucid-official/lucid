@@ -1,6 +1,6 @@
 """A complex Python scalar handed to an op that stores or compares it (LCD-1080).
 
-The reference has three rules for it, all owned by ``lucid/_scalar_cast.py``:
+The reference has three rules for it, all owned by ``lucid/_operands/_scalar_cast.py``:
 
 * **by value** -- ``0j`` is zero, ``1j`` has no value in a real type
   (``value cannot be converted to type <T> without overflow``);

@@ -21,7 +21,7 @@ from contextvars import ContextVar
 from typing import Self, override
 
 import lucid
-from lucid._engine_scope import untraced
+from lucid._runtime._engine_scope import untraced
 from lucid._tensor.tensor import Tensor
 from lucid.distributions.constraints import Constraint, unit_interval
 

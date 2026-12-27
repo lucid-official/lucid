@@ -4,7 +4,7 @@ An integer argument (a dim, a count, a length, a bin or window size, an offset) 
 Python ``int``, a NumPy integer, or a 0-d integer tensor of any width -- ``int8`` included.  An op
 that does Python arithmetic or a bounds check on the raw value runs it in the tensor's own width
 (``200 - int8(1)`` wraps) or fails to iterate it (``len()`` of a 0-d tensor); an op that reads the
-number out first (``lucid._scalar_args._as_int``) cannot.  Every public op that takes such an
+number out first (``lucid._operands._scalar_args._as_int``) cannot.  Every public op that takes such an
 argument is one :class:`Pair`: ``call(side, value)`` builds operands on one side (Lucid or the
 reference, one device) and applies the op with ``value`` in the argument's place.  The operands are
 sized so that a wrapped or misread value changes the answer -- a 200-element operand beside an

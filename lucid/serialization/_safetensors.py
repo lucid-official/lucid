@@ -20,7 +20,7 @@ import struct
 from collections.abc import Mapping
 from dataclasses import dataclass
 
-from lucid import _promotion
+from lucid._operands import _promotion
 from lucid._C import engine as _C_engine
 from lucid._dispatch import _wrap
 from lucid._tensor.tensor import Tensor as _T
@@ -64,7 +64,7 @@ _ST_UNSIGNED: dict[str, tuple[str, str, _C_engine.Dtype]] = {
 def _itemsize(code: str) -> int | None:
     """Bytes per element of the safetensors dtype ``code``, from the one dtype table.
 
-    A dtype Lucid stores reads its width from :mod:`lucid._promotion`; an
+    A dtype Lucid stores reads its width from :mod:`lucid._operands._promotion`; an
     unsigned one from the ``array`` typecode it is stored as.  ``None`` for a
     dtype outside both (the 8-bit floats), which is refused by name when it is
     decoded.

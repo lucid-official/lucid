@@ -16,7 +16,7 @@ a Metal tensor stays on Metal end to end.  A function that silently returned
 CPU state would force a round trip on every step of a training loop.
 """
 
-from lucid._tensor_args import guard_namespace
+from lucid._operands._tensor_args import guard_namespace
 from lucid.nn.functional.activations import (
     relu,
     leaky_relu,

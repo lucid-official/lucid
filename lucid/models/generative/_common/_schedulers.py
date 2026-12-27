@@ -17,7 +17,7 @@ from collections.abc import Callable
 from typing import Self, get_args, override
 
 import lucid
-from lucid._engine_scope import untraced
+from lucid._runtime._engine_scope import untraced
 from lucid._tensor.tensor import Tensor
 from lucid._types import DeviceLike
 from lucid.models._utils._generative import extract_into_tensor, make_beta_schedule

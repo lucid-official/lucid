@@ -8,7 +8,7 @@ the vocabulary is :func:`~lucid.models._utils._common.check_token_ids`'s job.
 import numbers
 
 import lucid
-from lucid import _promotion
+from lucid._operands import _promotion
 
 __all__ = ["one_token_id", "token_id_values"]
 

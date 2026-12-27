@@ -29,8 +29,8 @@ from collections.abc import Callable, Mapping, Sequence
 from typing import SupportsIndex
 
 import lucid
-from lucid import _contraction
-from lucid._tensor_args import guard_namespace
+from lucid._operands import _contraction
+from lucid._operands._tensor_args import guard_namespace
 from lucid._C import engine as _C_engine
 from lucid._C.engine import einops as _C_einops
 from lucid._dispatch import _REAL_FLOATS, _unwrap, _wrap

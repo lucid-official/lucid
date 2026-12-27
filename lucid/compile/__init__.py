@@ -571,7 +571,7 @@ def _host_check() -> Iterator[None]:
     ...             raise ValueError("scale: x must be non-negative")
     ...     return x * 2
     """
-    from lucid._engine_scope import untraced
+    from lucid._runtime._engine_scope import untraced
 
     with untraced():
         yield

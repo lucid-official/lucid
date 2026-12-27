@@ -71,7 +71,7 @@ dependencies = [
 # `lucid.test.audit.__main__`, because `lucid.test*` is excluded from the
 # wheel below — a direct entry point would install a command that dies on
 # ModuleNotFoundError for everyone who did not clone the repo.
-lucid-audit = "lucid._audit_cli:main"
+lucid-audit = "lucid._surface._audit_cli:main"
 
 [project.urls]
 Homepage = "https://github.com/lucid-official/lucid"

@@ -21,7 +21,7 @@ import pytest
 
 import lucid
 import lucid.nn as nn
-from lucid.nn._tree_version import _TrackedDict, _tree_version
+from lucid._runtime._tree_version import _TrackedDict, _tree_version
 from lucid.nn.utils import (
     parametrize,
     prune,

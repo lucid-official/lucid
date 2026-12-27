@@ -4,7 +4,7 @@ Re-exported by :mod:`lucid.nn.functional.activations`.
 """
 
 import lucid as _l
-from lucid import _promotion
+from lucid._operands import _promotion
 from lucid._C import engine as _C_engine
 from lucid._dispatch import _promote_impls, _unwrap, _wrap
 from lucid._ops._autocast import _autocast_entry, _autocast_suspended
@@ -12,7 +12,7 @@ from lucid._ops._reduce import _require_floating
 from lucid._tensor._indexing import broadcast_shapes
 from lucid._tensor.tensor import Tensor
 from lucid.nn.functional.normalization import normalize
-from lucid._scalar_cast import number_arguments
+from lucid._operands._scalar_cast import number_arguments
 
 
 def _require_cosine_operands(x1: _C_engine.TensorImpl, x2: _C_engine.TensorImpl) -> None:

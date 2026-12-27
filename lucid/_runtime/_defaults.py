@@ -1,10 +1,71 @@
-import threading
-from lucid._dtype import dtype, float32 as _f32
-from lucid._device import device as _dev
+"""The dtype and device a factory call falls back on, held by one object.
 
-_lock: threading.Lock = threading.Lock()
-_default_dtype: dtype = _f32
-_default_device_str: str = "cpu"
+A factory call reads the default once per call, in the form the engine takes,
+so :class:`FactoryDefaults` resolves each form when the default changes and
+hands it out as a plain attribute.  Nothing else keeps a copy.
+"""
+
+import threading
+from typing import Final, final
+
+from lucid._C import engine as _C_engine
+from lucid._device import device as _dev
+from lucid._dtype import dtype, float32 as _f32, to_engine_dtype
+
+#: ``dtype`` under a name that the attribute of :class:`FactoryDefaults` does not hide.
+type _DType = dtype
+
+
+@final
+class FactoryDefaults:
+    """The process-wide default dtype and device, in every form a reader needs.
+
+    Attributes
+    ----------
+    dtype : lucid.dtype
+        The default dtype.
+    dtype_enum : engine.Dtype
+        ``dtype`` as the engine takes it.
+    float_is_f32 : bool
+        Whether ``dtype`` is ``float32``, the dtype the engine's unary kernels
+        promote a bool or integer operand to on their own.
+    device_type : str
+        ``"cpu"`` or ``"metal"``.
+    device_enum : engine.Device
+        ``device_type`` as the engine takes it.
+    """
+
+    __slots__ = ("_lock", "device_enum", "device_type", "dtype", "dtype_enum", "float_is_f32")
+
+    dtype: _DType
+    dtype_enum: _C_engine.Dtype
+    float_is_f32: bool
+    device_type: str
+    device_enum: _C_engine.Device
+
+    def __init__(self, default_dtype: _DType, default_device: _dev) -> None:
+        """Start from ``default_dtype`` on ``default_device``."""
+        self._lock = threading.Lock()
+        self.set_dtype(default_dtype)
+        self.set_device(default_device)
+
+    def set_dtype(self, value: _DType) -> None:
+        """Make ``value`` the default dtype, for every thread."""
+        resolved = to_engine_dtype(value)
+        with self._lock:
+            self.dtype = value
+            self.dtype_enum = resolved
+            self.float_is_f32 = resolved == _C_engine.Dtype.F32
+
+    def set_device(self, value: _dev) -> None:
+        """Make ``value`` the default device, for every thread."""
+        with self._lock:
+            self.device_type = value.type
+            self.device_enum = value._engine
+
+
+#: The one instance.  Read its attributes at the call; do not copy them.
+DEFAULTS: Final = FactoryDefaults(_f32, _dev("cpu"))
 
 
 def set_default_dtype(d: dtype, /) -> None:
@@ -12,17 +73,15 @@ def set_default_dtype(d: dtype, /) -> None:
 
     Affects ``lucid.tensor``, ``lucid.zeros``, ``lucid.ones``,
     ``lucid.randn`` and every other constructor that defaults to
-    ``dtype=None``.  Existing tensors are not converted.  Thread-safe
-    (guarded by a module-level lock); the change becomes visible to
-    every thread on the next factory call.
+    ``dtype=None``.  Existing tensors are not converted.  Thread-safe; the
+    change becomes visible to every thread on the next factory call.
 
     Parameters
     ----------
     d : lucid.dtype
         New default — typically :data:`lucid.float32` (the framework
         default) or :data:`lucid.float64` for higher-precision research
-        runs.  Also invalidates the dispatch-side default-dtype cache
-        so subsequent kwargs normalisation re-resolves the engine enum.
+        runs.
 
     Raises
     ------
@@ -35,22 +94,13 @@ def set_default_dtype(d: dtype, /) -> None:
     """
     if not isinstance(d, dtype):
         raise TypeError(f"Default dtype must be a lucid.dtype, got {d!r}")
-    global _default_dtype
-    with _lock:
-        _default_dtype = d
-    # 3.2.2: invalidate the dispatch-side default-dtype cache so that
-    # subsequent ``normalize_factory_kwargs`` calls re-resolve the
-    # engine enum.  Imported lazily to avoid circular dependency at
-    # module load time.
-    from lucid._dispatch import _invalidate_default_dtype_cache
-
-    _invalidate_default_dtype_cache()
+    DEFAULTS.set_dtype(d)
 
 
 def get_default_dtype() -> dtype:
     """Return the dtype currently used by factory functions.
 
-    Reads the same global the dispatch path consults — so a freshly
+    Reads the same object the dispatch path consults — so a freshly
     constructed ``lucid.zeros(3)`` (with no explicit ``dtype``) lands
     on the value returned here.
 
@@ -60,7 +110,7 @@ def get_default_dtype() -> dtype:
         Current default dtype.  Initialised to :data:`lucid.float32`;
         mutated by :func:`set_default_dtype`.
     """
-    return _default_dtype
+    return DEFAULTS.dtype
 
 
 def set_default_device(device: _dev | str) -> None:
@@ -68,10 +118,7 @@ def set_default_device(device: _dev | str) -> None:
 
     Same scope as :func:`set_default_dtype` but for placement.
     Existing tensors are not moved; subsequent factory calls observe
-    the new default on the next invocation.  Thread-safe under a
-    module-level lock.  Invalidates two dispatch-side caches — the
-    converter fast path and the kwargs normaliser — so the next
-    factory call re-resolves placement from scratch.
+    the new default on the next invocation.  Thread-safe.
 
     Parameters
     ----------
@@ -96,23 +143,12 @@ def set_default_device(device: _dev | str) -> None:
     trace of where the value came from.
     """
     if isinstance(device, _dev):
-        resolved = device.type
+        resolved = device
     elif isinstance(device, str):
-        resolved = _dev(device).type  # raises ValueError on an unknown name
+        resolved = _dev(device)  # raises ValueError on an unknown name
     else:
         raise TypeError(f"Default device must be a lucid.device or str, got {device!r}")
-    global _default_device_str
-    with _lock:
-        _default_device_str = resolved
-    # Invalidate BOTH device caches:
-    #   - ``lucid._factories.converters`` for the ndarray-fast-path
-    #   - ``lucid._dispatch`` for ``normalize_factory_kwargs``
-    # Imported lazily to avoid circular dependency at module load time.
-    from lucid._factories.converters import _invalidate_default_device_cache as _c_inv
-    from lucid._dispatch import _invalidate_default_device_cache as _d_inv
-
-    _c_inv()
-    _d_inv()
+    DEFAULTS.set_device(resolved)
 
 
 def get_default_device() -> _dev:
@@ -135,4 +171,4 @@ def get_default_device() -> _dev:
     >>> lucid.get_default_device()
     device('cpu')
     """
-    return _dev(_default_device_str)
+    return _dev(DEFAULTS.device_type)

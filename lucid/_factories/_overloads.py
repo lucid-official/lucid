@@ -23,7 +23,7 @@ from dataclasses import dataclass, field
 from enum import Enum, auto
 from typing import SupportsIndex
 
-from lucid import _promotion
+from lucid._operands import _promotion
 from lucid._C import engine as _C_engine
 
 

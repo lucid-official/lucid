@@ -1,4 +1,4 @@
-"""Every spelling of a binary op takes its dtype from ``lucid._promotion``.
+"""Every spelling of a binary op takes its dtype from ``lucid._operands._promotion``.
 
 ``a + b``, ``lucid.add(a, b)``, ``a.add(b)`` and ``a += b`` used to read
 four hand-synced tables, so ``lucid.add(c128, c64)`` and ``c128 + c64``
@@ -375,7 +375,7 @@ _KEY_CATEGORY = {
     ),
     **dict.fromkeys(["C64", "C128", "complex64", "complex128"], "complex"),
 }
-_OWNER = Path("lucid/_promotion.py")
+_OWNER = Path("lucid/_operands/_promotion.py")
 
 
 def _key_name(node: ast.expr | None) -> str | None:
@@ -423,8 +423,8 @@ def test_no_other_module_holds_a_kind_width_table() -> None:
         tree = ast.parse(path.read_text(encoding="utf-8"))
         found += [f"{rel}:{n.lineno}" for n in ast.walk(tree) if _is_promotion_table(n)]
     assert not found, (
-        "dtype kind/width tables outside lucid/_promotion.py — promote "
-        "through lucid._promotion instead: " + ", ".join(found)
+        "dtype kind/width tables outside lucid/_operands/_promotion.py — promote "
+        "through lucid._operands._promotion instead: " + ", ".join(found)
     )
 
 
@@ -436,7 +436,8 @@ def test_the_owner_still_holds_its_table() -> None:
 
 
 def test_bool_beside_python_bool_skips_astype_copy(device: str) -> None:
-    from lucid import _dispatch, _promotion
+    from lucid import _dispatch
+    from lucid._operands import _promotion
 
     assert not _promotion._lifts(_promotion.BOOL, _promotion.BOOL)
     t = lucid.tensor([True, False], device=device)
@@ -470,7 +471,7 @@ def test_mixed_device_zero_dim_opmath_raises_device_mismatch(device_gpu_only: st
 
 
 def test_try_unwrap_and_unique_models_all() -> None:
-    from lucid import _promotion
+    from lucid._operands import _promotion
     import lucid.models as models
 
     t = lucid.tensor([1.0, 2.0])

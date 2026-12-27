@@ -43,14 +43,14 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING, final, override
 
 import lucid
-from lucid import _promotion
+from lucid._operands import _promotion
 from lucid._dispatch import _cannot_cast_inplace, _unwrap, _wrap
 from lucid._ops._autocast import _autocast_entry
 from lucid._ops._dims import _dim_size, _wrap_dim
 from lucid._ops._bool_refusal import refuse
 from lucid._ops._masked import _in_place_fill_value, _refuse_tracked_integer_fill
-from lucid._scalar_args import _as_int
-from lucid._scalar_cast import cast_scalar, refuse_complex_fill, scale_factors
+from lucid._operands._scalar_args import _as_int
+from lucid._operands._scalar_cast import cast_scalar, refuse_complex_fill, scale_factors
 import lucid._C.engine as _C_engine
 from lucid._tensor._indexing import (
     _INDEX_DTYPES,
@@ -336,7 +336,7 @@ def _in_place_result(
       the write refused the result — or, while autograd recorded, made ``x``
       float16;
     * a result of another dtype is cast to ``input``'s when the in-place rule
-      allows it (:func:`lucid._promotion.can_cast`) and refused otherwise.
+      allows it (:func:`lucid._operands._promotion.can_cast`) and refused otherwise.
     """
     guard = _C_engine.AutocastGuard(_C_engine.Dtype.F32, input._impl.device, False)
     try:
@@ -462,7 +462,7 @@ def _fill_values(input: Tensor, value: Tensor | float | complex, name: str) -> T
 
     Only a dtype that can hold what ``input``'s cannot (a wider one, a complex
     one beside a real ``input``) costs a host read, so that the value is judged
-    by :func:`~lucid._scalar_cast.cast_scalar` as a number would be.
+    by :func:`~lucid._operands._scalar_cast.cast_scalar` as a number would be.
     """
     if not isinstance(value, lucid.Tensor):
         return lucid.full_like(input, value)

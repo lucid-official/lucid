@@ -216,7 +216,7 @@ def _numbered(
     past = cache.get_seq_length() if cache is not None else 0
     self_cache = cache.self_attention_cache if cache is not None else None
     if isinstance(self_cache, StaticCache):
-        from lucid._engine_scope import untraced
+        from lucid._runtime._engine_scope import untraced
         from lucid.compile._entry.decode_step import is_compiled_decode_tracing
 
         if cache_position is None:

@@ -27,7 +27,7 @@ from typing import TYPE_CHECKING, cast, override
 
 import lucid
 import lucid.nn as nn
-from lucid._engine_scope import untraced
+from lucid._runtime._engine_scope import untraced
 from lucid.quantization._qparams import calculate_qparams
 from lucid.quantization._qscheme import (
     QDtype,

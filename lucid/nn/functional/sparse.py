@@ -9,11 +9,11 @@ from lucid._C import engine as _C_engine
 from lucid._dispatch import _unwrap, _wrap
 from lucid._ops._autocast import _autocast_suspended
 from lucid._ops._bool_refusal import refuse as _refuse
-from lucid._scalar_args import _as_int
-from lucid._unsupported import unsupported_if
+from lucid._operands._scalar_args import _as_int
+from lucid._operands._unsupported import unsupported_if
 from lucid.nn.functional._index_checks import _check_indices, _check_table, _padding_index
 from lucid.nn.functional.activations import straight_through
-from lucid._scalar_cast import number_arguments
+from lucid._operands._scalar_cast import number_arguments
 
 if TYPE_CHECKING:
     from lucid._tensor.tensor import Tensor

@@ -28,7 +28,7 @@ to the top level" is ``COMPOSITE_NAMES`` below.  The top-level
 ``lucid/__init__.py`` consumes that set via its lazy-loader registry.
 """
 
-from lucid._tensor_args import guard_functions
+from lucid._operands._tensor_args import guard_functions
 from lucid._ops.composite import (
     constants,
     elementwise,

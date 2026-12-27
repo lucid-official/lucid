@@ -56,7 +56,7 @@ import math
 from collections.abc import Callable
 from typing import NoReturn, override
 
-from lucid import _promotion
+from lucid._operands import _promotion
 from lucid._C import engine as _C_engine
 from lucid._types import Scalar
 

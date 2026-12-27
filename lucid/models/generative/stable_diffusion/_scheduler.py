@@ -50,7 +50,7 @@ from collections.abc import Callable
 from typing import final
 
 import lucid
-from lucid._engine_scope import untraced
+from lucid._runtime._engine_scope import untraced
 from lucid._tensor.tensor import Tensor
 from lucid.models._utils._generative import extract_into_tensor
 from lucid.models.generative.stable_diffusion._config import StableDiffusionConfig

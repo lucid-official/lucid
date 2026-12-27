@@ -225,7 +225,7 @@ inline void overwrite_and_bump(const TensorImplPtr& a) {
 //
 // * the shape does not change — the live views of ``a`` read it;
 // * nor does the dtype.  ``out`` is cast to ``a``'s dtype when the
-//   reference's in-place rule allows it (``lucid._promotion.can_cast``: a
+//   reference's in-place rule allows it (``lucid._operands._promotion.can_cast``: a
 //   write may narrow within a kind but never move down bool < integer <
 //   floating < complex), and the op is refused otherwise, ``a`` untouched.
 //   Taking ``out``'s dtype instead, ``int64.exp_()`` turned the tensor into

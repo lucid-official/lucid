@@ -1,7 +1,7 @@
 """``searchsorted`` and ``bucketize``: the sorted-sequence search adapters.
 
 The sequence and the values are searched at one dtype, the reference's rule for
-a pair of operands (:func:`lucid._promotion.result_type`): a bool beside an
+a pair of operands (:func:`lucid._operands._promotion.result_type`): a bool beside an
 integer, an integer beside a float, an ``int32`` beside an ``int64`` are each
 promoted to their common dtype, where the engine's kernels want the two alike
 and raised ``DtypeMismatch`` (LCD-1021).  A Python number as the values is a
@@ -16,7 +16,7 @@ bool beside another dtype is promoted and answered, not refused.
 
 from typing import TYPE_CHECKING
 
-from lucid import _promotion
+from lucid._operands import _promotion
 from lucid._C import engine as _C_engine
 from lucid._dispatch import _unwrap, _unwrap_or_scalar
 from lucid._ops._bool_refusal import refuse_common

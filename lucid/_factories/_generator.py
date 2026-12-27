@@ -21,7 +21,7 @@ from typing import TYPE_CHECKING, Self, SupportsIndex, override
 from lucid._C import engine as _C_engine
 from lucid._device import device as _device_cls
 from lucid._dtype import int64
-from lucid._engine_scope import untraced
+from lucid._runtime._engine_scope import untraced
 from lucid._factories.converters import tensor
 from lucid._types import DeviceLike
 

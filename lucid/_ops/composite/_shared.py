@@ -18,7 +18,7 @@ Conventions used by every composite:
 from typing import TypeGuard
 
 import lucid
-from lucid import _promotion
+from lucid._operands import _promotion
 from lucid._C import engine as _C_engine
 from lucid._dispatch import _unwrap_or_scalar, _wrap
 from lucid._tensor.tensor import Tensor

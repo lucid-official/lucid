@@ -5,7 +5,7 @@
 than ``float64`` (which derives from ``float``) registers with
 :mod:`numbers` without deriving from a builtin, so the operand checks saw
 neither a tensor nor a number, and ``==`` returned ``NotImplemented`` for
-NumPy to answer.  :func:`lucid._promotion.as_number` now turns it into the
+NumPy to answer.  :func:`lucid._operands._promotion.as_number` now turns it into the
 Python number at the operand boundary, a weak scalar as the reference takes
 it.  The oracle needs no reference framework: every spelling of every
 binary op must give exactly what it gives for ``scalar.item()``.

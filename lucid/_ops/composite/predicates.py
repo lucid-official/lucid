@@ -6,7 +6,7 @@ import lucid
 from lucid._ops._bool_refusal import is_bool, refuse_bool, refuse_complex
 from lucid._ops.composite._shared import _operands_together
 from lucid._types import TensorLike
-from lucid._scalar_cast import number_arguments
+from lucid._operands._scalar_cast import number_arguments
 
 if TYPE_CHECKING:
     from lucid._tensor.tensor import Tensor

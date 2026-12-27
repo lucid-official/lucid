@@ -17,8 +17,8 @@ from lucid._ops._bool_refusal import (
     refuse_integral as _refuse_integral,
 )
 from lucid._ops._reduce import _require_floating
-from lucid._scalar_cast import number_arguments, pad_fill, refuse_complex_argument
-from lucid._scalar_args import _as_int
+from lucid._operands._scalar_cast import number_arguments, pad_fill, refuse_complex_argument
+from lucid._operands._scalar_args import _as_int
 from lucid.nn.functional._inplace import _keep_in_graph
 from lucid.nn.functional._grid_sampling import (
     affine_grid_3d as _affine_grid_3d,

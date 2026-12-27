@@ -7,7 +7,7 @@ tensor of any real dtype.  An op that compares, adds or iterates the raw value d
 tensor's own width (``200 - int8(1)`` wraps; ``len()`` of a 0-d tensor fails), where the reference
 reads the number the tensor holds.  Every such op reads its argument through this module first, so
 the rule -- which values are numbers, which are refused and with what error -- has one owner,
-beside :mod:`lucid._scalar_cast` (the same job for a scale factor).
+beside :mod:`lucid._operands._scalar_cast` (the same job for a scale factor).
 
 Pure Python + the engine: no external imports (H4).
 """
@@ -15,8 +15,8 @@ Pure Python + the engine: no external imports (H4).
 import operator
 from typing import SupportsIndex
 
-from lucid import _promotion
-from lucid._scalar_cast import refuse_tracked_number
+from lucid._operands import _promotion
+from lucid._operands._scalar_cast import refuse_tracked_number
 from lucid._C import engine as _C_engine
 
 _D = _C_engine.Dtype

@@ -30,7 +30,7 @@ from abc import ABC, abstractmethod
 from collections.abc import Callable, Mapping, Sequence
 from typing import override
 
-from lucid import _promotion
+from lucid._operands import _promotion
 
 _MISSING = object()
 

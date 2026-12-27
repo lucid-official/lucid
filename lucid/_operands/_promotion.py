@@ -34,7 +34,7 @@ float64, a float64 default yields float32 / complex64 instead.
 One documented deviation: the reference promotes float16 against a complex
 operand to complex32, which Lucid lacks; Lucid answers complex64.
 
-The module is a leaf — it imports only the engine and ``lucid._globals`` —
+The module is a leaf — it imports only the engine and ``lucid._runtime._defaults`` —
 so the dispatch layer, the dunders and the op adapters
 can all import it without a cycle.  It decides dtypes only; casting the
 operands and building scalar operands is :mod:`lucid._dispatch`'s job.
@@ -45,7 +45,7 @@ import numbers
 from typing import overload
 
 from lucid._C import engine as _C_engine
-from lucid._globals import get_default_dtype
+from lucid._runtime._defaults import get_default_dtype
 
 _D = _C_engine.Dtype
 

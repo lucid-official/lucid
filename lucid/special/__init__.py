@@ -39,7 +39,7 @@ from lucid._ops._bool_refusal import refuse_bool as _refuse_bool
 from lucid._ops.composite import _bessel
 from lucid._ops.composite._bessel import _half_line_split
 from lucid._ops.composite._gamma import _polygamma, gammainc, gammaincc
-from lucid._scalar_args import _as_int
+from lucid._operands._scalar_args import _as_int
 from lucid._ops.composite._opmath import _clamp_keeping_nan, _in_float32, _real
 from lucid._ops.composite._zeta import zeta
 from lucid._ops.composite.elementwise import _x_times_log
@@ -1719,4 +1719,4 @@ __all__ = [
     "modified_bessel_i0",
     "modified_bessel_i1",
 ]
-lucid._tensor_args.guard_namespace(__name__, __all__)
+lucid._operands._tensor_args.guard_namespace(__name__, __all__)

@@ -278,7 +278,7 @@ def test_scoping_matches_the_reference_on_cpu(ref) -> None:
 def test_engine_scope_untraced_and_running_stats_dtype() -> None:
     """LCD-242 / LCD-500-C5: `untraced()` restores thread-local engine state and norm running stats stay float32 under autocast."""
     from lucid._C import engine as _C_engine
-    from lucid._engine_scope import untraced
+    from lucid._runtime._engine_scope import untraced
     import lucid.nn as nn
     import lucid.nn.functional as F
 

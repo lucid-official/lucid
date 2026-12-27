@@ -2,7 +2,7 @@
 
 from typing import TYPE_CHECKING
 
-from lucid import _promotion
+from lucid._operands import _promotion
 from lucid._dtype import _ENGINE_TO_DTYPE, to_engine_dtype
 from lucid._dtype import dtype as _DType
 from lucid._types import Scalar

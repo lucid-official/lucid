@@ -13,12 +13,12 @@ from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, ParamSpec, TypeVar
 
 import lucid as _lucid
-from lucid import _promotion
+from lucid._operands import _promotion
 from lucid._C import engine as _C_engine
 from lucid._factories._build import _fill
 from lucid._ops._bool_refusal import refuse as _refuse
-from lucid._scalar_args import _as_float, _as_int
-from lucid._scalar_cast import number_arguments
+from lucid._operands._scalar_args import _as_float, _as_int
+from lucid._operands._scalar_cast import number_arguments
 
 if TYPE_CHECKING:
     from lucid._tensor.tensor import Tensor

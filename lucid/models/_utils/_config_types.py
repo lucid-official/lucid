@@ -23,7 +23,7 @@ from typing import (
     runtime_checkable,
 )
 
-from lucid._promotion import as_builtin, is_integer, try_unwrap
+from lucid._operands._promotion import as_builtin, is_integer, try_unwrap
 
 if TYPE_CHECKING:
     from _typeshed import DataclassInstance

@@ -32,7 +32,7 @@ from dataclasses import dataclass, field
 from typing import TypeGuard
 
 import lucid
-from lucid import _promotion
+from lucid._operands import _promotion
 import lucid.nn.functional as F
 from lucid._tensor.tensor import Tensor
 from lucid.models._utils._token_ids import one_token_id, token_id_values

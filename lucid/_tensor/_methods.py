@@ -24,13 +24,13 @@ Called once at module import time by ``tensor.py``.
 from collections.abc import Callable, Sequence
 from typing import TYPE_CHECKING, cast
 
-from lucid import _promotion
+from lucid._operands import _promotion
 from lucid._C import engine as _C_engine
 from lucid._dispatch import _REAL_FLOATS, _binary_operands, _cannot_cast_inplace, _unwrap, _wrap
-from lucid._engine_scope import refuse_trace
+from lucid._runtime._engine_scope import refuse_trace
 from lucid._tensor._copy import _tensor_deepcopy
 from lucid._tensor._indexing import _adopt_inplace
-from lucid._tensor_args import guard_methods, require_tensor, slot_name
+from lucid._operands._tensor_args import guard_methods, require_tensor, slot_name
 from lucid._ops._adapters import (
     _clip_adapter,
     _clip_dtype,
@@ -38,7 +38,7 @@ from lucid._ops._adapters import (
     _refuse_complex_bound,
 )
 from lucid._ops._registry import _REGISTRY, OpEntry, _bind_leading
-from lucid._scalar_cast import clamp_bounds, number_arguments, scale_factors
+from lucid._operands._scalar_cast import clamp_bounds, number_arguments, scale_factors
 
 if TYPE_CHECKING:
     from lucid._tensor.tensor import Tensor

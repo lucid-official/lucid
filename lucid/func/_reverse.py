@@ -10,7 +10,7 @@ intermediate of the derivative outside, and has to carry its graph out.
 from collections.abc import Callable
 from typing import ClassVar, override
 
-from lucid._scalar_args import _as_int
+from lucid._operands._scalar_args import _as_int
 from lucid._tensor.tensor import Tensor
 from lucid.autograd._backward import grad as _autograd_grad
 from lucid.autograd._functional import hessian as _hessian, jacobian as _jacobian

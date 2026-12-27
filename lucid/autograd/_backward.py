@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 
 from lucid._C import engine as _C_engine
 from lucid._dispatch import _unwrap, _wrap
-from lucid._engine_scope import refuse_trace
+from lucid._runtime._engine_scope import refuse_trace
 from lucid.autograd._grad_mode import no_grad
 
 if TYPE_CHECKING:

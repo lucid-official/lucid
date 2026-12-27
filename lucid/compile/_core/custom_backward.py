@@ -49,7 +49,7 @@ from typing import final
 
 import lucid
 from lucid._C import engine as _C_engine
-from lucid._engine_scope import untraced
+from lucid._runtime._engine_scope import untraced
 from lucid._tensor.tensor import Tensor
 from lucid.autograd._python_node import _InputMeta, _per_input, _validate
 from lucid.autograd.function import Function, FunctionCtx, _is_exact_derivative

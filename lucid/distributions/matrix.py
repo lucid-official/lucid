@@ -15,7 +15,7 @@ from typing import Self, override
 import lucid
 import lucid.linalg as _la
 import lucid.special as _sp
-from lucid._engine_scope import untraced
+from lucid._runtime._engine_scope import untraced
 from lucid._ops.composite._gamma import _digamma_positive, _lgamma_positive
 from lucid._tensor.tensor import Tensor
 from lucid.distributions._util import (

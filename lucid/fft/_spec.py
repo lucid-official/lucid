@@ -23,7 +23,7 @@ from dataclasses import dataclass, replace
 
 import lucid
 from lucid._C import engine as _C_engine
-from lucid._scalar_args import _as_float, _as_int
+from lucid._operands._scalar_args import _as_float, _as_int
 from lucid._types import DTypeLike
 from lucid._ops._dims import _to_axes, _wrap_dim, _wrap_dims
 from lucid._tensor.tensor import Tensor

@@ -22,7 +22,7 @@ import threading
 import lucid
 import lucid.nn as nn
 import lucid.nn.functional as F
-from lucid._engine_scope import untraced
+from lucid._runtime._engine_scope import untraced
 from lucid._tensor.tensor import Tensor
 from lucid.nn._shadow import is_active as _shadow_active
 from lucid.models._utils._classification import DropPath

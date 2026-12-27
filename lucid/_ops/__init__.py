@@ -29,10 +29,10 @@ import types
 import typing
 from typing import TYPE_CHECKING
 
-from lucid import _promotion
+from lucid._operands import _promotion
 from lucid._C import engine as _C_engine
 from lucid._dispatch import _unwrap, _wrap
-from lucid._tensor_args import require_tensor, require_tensors, slot_name
+from lucid._operands._tensor_args import require_tensor, require_tensors, slot_name
 from lucid._ops._docs import op_doc
 from lucid._ops._registry import OpEntry, _REGISTRY, _bind_leading
 

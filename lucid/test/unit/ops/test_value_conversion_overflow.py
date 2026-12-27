@@ -1,6 +1,6 @@
 """A number an integer dtype cannot hold is refused wherever it is written (LCD-1065).
 
-One rule, owned by ``lucid._scalar_cast``: every entry that stores, fills or clamps
+One rule, owned by ``lucid._operands._scalar_cast``: every entry that stores, fills or clamps
 with a Python number reads it at the destination's width and refuses one outside it,
 instead of saturating or wrapping into a different number.
 """

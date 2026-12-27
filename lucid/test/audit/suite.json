@@ -8,11 +8,11 @@
    "covered": 109,
    "total": 130
   },
-  "lucid/_audit_cli.py": {
+  "lucid/_surface/_audit_cli.py": {
    "covered": 0,
    "total": 9
   },
-  "lucid/_ctx.py": {
+  "lucid/_runtime/_transform_scope.py": {
    "covered": 21,
    "total": 21
   },
@@ -44,7 +44,7 @@
    "covered": 91,
    "total": 95
   },
-  "lucid/_globals.py": {
+  "lucid/_runtime/_defaults.py": {
    "covered": 26,
    "total": 29
   },
@@ -136,7 +136,7 @@
    "covered": 236,
    "total": 329
   },
-  "lucid/_threads.py": {
+  "lucid/_runtime/_threads.py": {
    "covered": 7,
    "total": 15
   },

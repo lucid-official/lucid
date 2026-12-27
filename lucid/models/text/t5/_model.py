@@ -288,7 +288,7 @@ class _T5Stack(nn.Module):
         self, length: int, keys: int, max_len: int, cache_position: Tensor, dtype: lucid.dtype
     ) -> tuple[Tensor, Tensor | None]:
         """Position bias and causal keep-mask at runtime ``cache_position``."""
-        from lucid._engine_scope import untraced
+        from lucid._runtime._engine_scope import untraced
 
         device = self.relative_attention_bias.weight.device.type
         lowest = -(max_len - 1)

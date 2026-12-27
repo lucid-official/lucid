@@ -5,7 +5,7 @@ draw from the one default generator.  Whether those draws are the elements'
 own or one draw they all share is the policy:
 
 * ``"error"`` — a random op inside ``func`` is an error (the check lives in
-  :func:`lucid._ctx.check_random_allowed`);
+  :func:`lucid._runtime._transform_scope.check_random_allowed`);
 * ``"different"`` — every element draws on its own, one after the other;
 * ``"same"`` — every element sees the draw the first one saw.
 
@@ -18,7 +18,7 @@ from collections.abc import Callable
 from types import TracebackType
 from typing import ClassVar, Self, final, override
 
-from lucid._ctx import check_randomness
+from lucid._runtime._transform_scope import check_randomness
 from lucid._factories.random import get_rng_state, set_rng_state
 from lucid._tensor.tensor import Tensor
 

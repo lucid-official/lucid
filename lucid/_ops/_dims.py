@@ -16,7 +16,7 @@ A new Python axis path takes its dims here.  :func:`_kept_sizes` reads the
 from collections.abc import Sequence
 
 from lucid._C import engine as _C_engine
-from lucid._scalar_args import _INT64_MAX, _INT64_MIN, _as_int
+from lucid._operands._scalar_args import _INT64_MAX, _INT64_MIN, _as_int
 
 
 def _to_axes(dim: object, name: str, what: str = "dim") -> list[int]:

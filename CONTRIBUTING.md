@@ -662,7 +662,7 @@ code written a month earlier stopped importing.
   not recorded, since no call site spells them; a changed default is still a
   change of behaviour and goes under `Changed`.
 - **Retire a name, don't delete it.** Keep the old spelling working and mark
-  it with `lucid._deprecation.deprecated(since=, removal=, alternative=)` — a
+  it with `lucid._surface._deprecation.deprecated(since=, removal=, alternative=)` — a
   renamed function becomes a thin wrapper, a renamed class a subclass of its
   replacement. Every use raises `LucidDeprecationWarning`, a `FutureWarning`
   so the person running the code sees it. `removal` is at least two minor
@@ -697,7 +697,7 @@ Before opening a PR, verify every item:
 - [ ] Unit test added for new public API
 - [ ] Parity test added for new public API (via `ref` fixture)
 - [ ] `CHANGELOG.md` updated under `[Unreleased]`
-- [ ] No released call stops binding (`test_released_surface.py`); a name on its way out is marked with `lucid._deprecation.deprecated`
+- [ ] No released call stops binding (`test_released_surface.py`); a name on its way out is marked with `lucid._surface._deprecation.deprecated`
 - [ ] No `torch` / `pytorch` / `cuda` in any new or modified source
 - [ ] No `from __future__ import annotations` introduced
 - [ ] No `*args` / `**kwargs` in any new `.pyi` signatures

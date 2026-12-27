@@ -28,7 +28,7 @@ import lucid.autograd
 import lucid.nn as nn
 import lucid.nn.functional as F
 from lucid._dtype import _float32_or_wider
-from lucid._globals import get_default_device
+from lucid._runtime._defaults import get_default_device
 from lucid._tensor.tensor import Tensor
 from lucid._types import Reduction
 from lucid.diffeq import RightHandSide

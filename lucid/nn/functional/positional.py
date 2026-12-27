@@ -17,7 +17,7 @@ import math
 from typing import TYPE_CHECKING
 
 import lucid
-from lucid._scalar_args import _as_int
+from lucid._operands._scalar_args import _as_int
 
 if TYPE_CHECKING:
     from lucid._tensor.tensor import Tensor

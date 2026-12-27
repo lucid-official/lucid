@@ -25,7 +25,7 @@ rule gives.
 from collections.abc import Callable
 
 import lucid
-from lucid import _promotion
+from lucid._operands import _promotion
 from lucid._C import engine as _C_engine
 from lucid._dispatch import _binary_operands, _float_input, _unwrap, _wrap
 from lucid._dtype import _ENGINE_TO_DTYPE
@@ -146,7 +146,7 @@ def _in_float32_as(common: _C_engine.Dtype, fn: Callable[..., Tensor], *operands
 def _in_float32(fn: Callable[..., Tensor], *operands: Tensor) -> Tensor:
     """``fn(*operands)``, evaluated in float32 when the answer is 16-bit.
 
-    The answer's dtype is the operands' common one (:func:`~lucid._promotion.result_type`);
+    The answer's dtype is the operands' common one (:func:`~lucid._operands._promotion.result_type`);
     when that is float16 or bfloat16 every operand is widened to float32 first and the result
     rounded back, so only the answer carries 16-bit precision (:func:`_in_float32_as`).  Any
     other dtype is passed through untouched.

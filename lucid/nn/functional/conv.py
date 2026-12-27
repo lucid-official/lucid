@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, NamedTuple
 from lucid._C import engine as _C_engine
 from lucid._dispatch import _unwrap, _wrap
 from lucid._ops._real_lanes import _COMPLEX, _gauss_product
-from lucid._scalar_args import _as_int
+from lucid._operands._scalar_args import _as_int
 from lucid.nn.functional._spatial_args import (
     _add_batch_axis,
     _conv_padding,

@@ -19,7 +19,7 @@ import pytest
 import lucid
 import lucid.func as func
 from lucid import Tensor
-from lucid._ctx import transform_depth
+from lucid._runtime._transform_scope import transform_depth
 
 Fn = Callable[[Tensor], Tensor]
 Lift = Callable[[ModuleType, Fn], Fn]

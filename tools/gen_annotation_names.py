@@ -1,15 +1,15 @@
-"""Write the ``NAMES`` table in ``lucid/_annotations.py``.
+"""Write the ``NAMES`` table in ``lucid/_surface/_annotations.py``.
 
 That table holds every name a module imports for type checkers only.  Under
 PEP 649 a function's annotations are evaluated in its own module globals
 when something asks for them — ``inspect.signature``, ``help()``, an
 editor's tooltip, ``typing.get_type_hints``.  A name imported only inside
 ``if TYPE_CHECKING:`` is absent then, and the asking fails with
-``NameError``.  :mod:`lucid._annotations` binds those names at run time,
+``NameError``.  :mod:`lucid._surface._annotations` binds those names at run time,
 once their sources exist; this tool records which they are, so that nothing
 has to parse source at import time.
 
-The table sits at the foot of ``lucid/_annotations.py``, between the
+The table sits at the foot of ``lucid/_surface/_annotations.py``, between the
 ``BEGIN`` and ``END`` marker lines below.  Only that region is rewritten and
 only that region is checked; the resolver above it is hand-written.  Each
 marker must appear exactly once, in order, or the tool refuses to touch the
@@ -32,7 +32,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGE = ROOT / "lucid"
-OUT = PACKAGE / "_annotations.py"
+OUT = PACKAGE / "_surface" / "_annotations.py"
 
 # The formatter's width, so the rendered table is what black leaves alone.
 LINE_LENGTH: int = tomllib.loads((ROOT / "pyproject.toml").read_text())["tool"]["black"][

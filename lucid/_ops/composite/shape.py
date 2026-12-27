@@ -6,13 +6,13 @@ import itertools
 from typing import Sequence, SupportsIndex, TYPE_CHECKING
 
 import lucid
-from lucid import _promotion
+from lucid._operands import _promotion
 from lucid._C import engine as _C_engine
-from lucid._globals import get_default_device
+from lucid._runtime._defaults import get_default_device
 from lucid._types import DTypeLike, DeviceLike, Scalar
 from lucid._ops._bool_refusal import refuse
 from lucid._ops._dims import _dim_size, _require_real_axis, _to_axes, _wrap_dim
-from lucid._scalar_args import _as_int
+from lucid._operands._scalar_args import _as_int
 from lucid._ops.composite._shared import _swap_dims
 from lucid._tensor._indexing import _broadcast_shape, broadcast_shapes, broadcast_tensors
 

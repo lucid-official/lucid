@@ -6,7 +6,7 @@ All computation goes through the C++ engine — no numpy.
 from abc import ABC, abstractmethod
 from typing import Iterable, override
 import math
-from lucid import _promotion
+from lucid._operands import _promotion
 from lucid._C import engine as _C_engine
 from lucid._dispatch import _unwrap, _wrap
 from lucid._factories.creation import zeros

@@ -4,7 +4,7 @@ Injected into Tensor by _inject_to() after class definition.
 """
 
 from typing import TYPE_CHECKING, cast
-from lucid import _promotion
+from lucid._operands import _promotion
 from lucid._C import engine as _C_engine
 from lucid._dtype import dtype as _dtype_cls, to_engine_dtype
 from lucid._dtype import bfloat16, bool_, complex64, complex128

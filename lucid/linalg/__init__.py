@@ -13,8 +13,8 @@ from lucid._ops._autocast import _autocast_entry
 from lucid._ops._bool_refusal import refuse as _refuse, refuse_bool as _refuse_bool, refuse_declared
 from lucid._ops._products import _dot_adapter, _inner_adapter, _outer_adapter
 from lucid._ops._reduce import _reduction_axes, _require_normable, _truth_mask
-from lucid._promotion import try_unwrap as _try_unwrap
-from lucid._scalar_args import _as_int
+from lucid._operands._promotion import try_unwrap as _try_unwrap
+from lucid._operands._scalar_args import _as_int
 from lucid._tensor._indexing import broadcast_shapes as _broadcast_batch
 from lucid._tensor.tensor import Tensor
 from lucid.linalg._dtype_guard import _check_solve_operands, _inv_operand
@@ -289,7 +289,7 @@ def cholesky(input: Tensor, *, upper: bool = False) -> Tensor:
         return cast(Tensor, _CholeskyAutograd.apply(_wrap(x_impl), upper))
 
 
-from lucid._unsupported import unsupported_if
+from lucid._operands._unsupported import unsupported_if
 from lucid.autograd.function import Function as _AutogradFunction
 from lucid.autograd.function import FunctionCtx
 
@@ -2624,4 +2624,4 @@ __all__ = [
     "matrix_exp",
     "diagonal",
 ]
-lucid._tensor_args.guard_namespace(__name__, __all__)
+lucid._operands._tensor_args.guard_namespace(__name__, __all__)

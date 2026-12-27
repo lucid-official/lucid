@@ -4,7 +4,7 @@ from functools import partial
 from typing import TYPE_CHECKING
 
 import lucid
-from lucid import _contraction, _promotion
+from lucid._operands import _contraction, _promotion
 from lucid._C import engine as _C_engine
 from lucid._dispatch import _promote_impls, _unwrap, _wrap
 from lucid._dtype import _ENGINE_TO_DTYPE
@@ -13,7 +13,7 @@ from lucid._ops._autocast import _amp_op, _autocast_entry, _autocast_suspended
 from lucid._ops._products import _require_vector
 from lucid._ops.composite._lerp import _apply_lerp
 from lucid._ops.composite._opmath import _in_float32_as
-from lucid._scalar_cast import ScalarRead, cast_scalar, scale_factor, scale_factors
+from lucid._operands._scalar_cast import ScalarRead, cast_scalar, scale_factor, scale_factors
 import lucid.linalg as _la
 
 if TYPE_CHECKING:
@@ -47,7 +47,7 @@ def _scaled_add(
 
     ``read`` is the type a half tensor's scalars are read as and ``by_type`` marks an op
     (``addr``) that judges a bool or an integral tensor's scalar by its type instead of
-    casting it (:func:`~lucid._scalar_cast.cast_scalar`).
+    casting it (:func:`~lucid._operands._scalar_cast.cast_scalar`).
     """
     if op is not None and input.dtype != prod.dtype:
         raise _C_engine.DtypeMismatch(
@@ -530,7 +530,7 @@ def _lerp(input: Tensor, end: Tensor, weight: float | complex | Tensor) -> Tenso
     tensor with a dimension.  A 0-d ``weight`` ranks below them as in
     ``input * weight``: it may differ, and the three compute at the dtype they
     promote to (``lerp(f16[2], f16[2], f32_0d)`` is float16).  A weight that is not a
-    tensor is a number (:func:`~lucid._scalar_cast.scale_factor`), and the tensor weight
+    tensor is a number (:func:`~lucid._operands._scalar_cast.scale_factor`), and the tensor weight
     is an operand, not a scale factor: it is never read as a number.
 
     The value takes one of two forms by ``|weight| < 0.5`` and the gradient is the one

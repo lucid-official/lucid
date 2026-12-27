@@ -94,7 +94,7 @@ def _mha_causal_mask(
         and isinstance(self_cache, StaticCache)
         and cache_position is not None
     ):
-        from lucid._engine_scope import untraced
+        from lucid._runtime._engine_scope import untraced
 
         with untraced():
             full_causal = _causal_additive_mask(

@@ -16,7 +16,7 @@ import math
 from collections.abc import Mapping, Sequence, Sized
 
 import lucid
-from lucid import _promotion
+from lucid._operands import _promotion
 from lucid._tensor.tensor import Tensor
 from lucid.models._utils._common import host_floats, host_rows
 from lucid.models._utils._detection_results import check_per_image

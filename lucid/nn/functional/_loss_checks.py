@@ -60,12 +60,12 @@ from collections.abc import Callable, Mapping, Sequence
 from typing import Literal, SupportsIndex, TYPE_CHECKING, override, overload
 
 import lucid as _lucid
-from lucid._tensor_args import GUARD_FRAMES
-from lucid import _promotion
+from lucid._operands._tensor_args import GUARD_FRAMES
+from lucid._operands import _promotion
 from lucid._C import engine as _C_engine
 from lucid._ops._real_lanes import _COMPLEX
 from lucid._dispatch import _unwrap
-from lucid._scalar_args import _as_int, _read_tensor_scalar
+from lucid._operands._scalar_args import _as_int, _read_tensor_scalar
 from lucid._ops._bool_refusal import bool_refusal, refusal
 from lucid._tensor._indexing import broadcast_shapes
 from lucid._types import Reduction, ReductionKL

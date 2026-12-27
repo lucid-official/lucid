@@ -11,7 +11,7 @@ from lucid._factories.creation import zeros
 import lucid as _lucid
 from lucid._C import engine as _C_engine
 from lucid._dispatch import _unwrap, _wrap
-from lucid._engine_scope import refuse_trace
+from lucid._runtime._engine_scope import refuse_trace
 from lucid.nn.functional.linear import linear
 from lucid.nn.utils.rnn import PackedSequence
 from lucid.nn.modules.recurrent_base import RNNBase, RNNCellBase

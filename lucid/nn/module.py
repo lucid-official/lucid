@@ -19,7 +19,7 @@ from typing import (
 )
 
 from lucid._C import engine as _C_engine
-from lucid import _promotion
+from lucid._operands import _promotion
 from lucid._dtype import _ENGINE_TO_DTYPE, dtype as _dtype_cls
 from lucid._tensor.tensor import Tensor
 from lucid._tensor._to import _to_engine_target, _type_target
@@ -38,7 +38,7 @@ from lucid.nn.hooks import (
 from lucid.nn._incompatible_keys import _IncompatibleKeys
 from lucid.nn._state_dict_hooks import _StateDictHookMixin
 from lucid.nn._module_backward_state import _ModuleBackwardState
-from lucid._tree_version import _TrackedDict, _tree_changed
+from lucid._runtime._tree_version import _TrackedDict, _tree_changed
 from lucid._types import (
     _ModuleOutput,
     _ForwardPreHook,
@@ -78,7 +78,7 @@ _STATE_DICT_HOOK_REGISTRIES = (
 
 # The registries ``lucid.compile`` keys an executable on, held as
 # ``_TrackedDict``s so every write to one moves the tree version
-# (``nn/_tree_version.py``) — they are written directly, not set as attributes.
+# (``lucid/_runtime/_tree_version.py``) — they are written directly, not set as attributes.
 # The tensor registries are among them: an executable reads the tensors it was
 # traced with, and ``register_parameter``, an ``assign=True`` load or a
 # ``ParameterList.append`` put new ones there without a ``setattr`` (LCD-560).

@@ -5,7 +5,7 @@
 a kernel converts to the tensor's element type.  Lucid read them its own way: a complex number lost
 its imaginary part, a bool was refused where the reference counts it as 0 or 1, and a number the
 element type cannot hold either wrapped (``300.7`` on an ``int8`` tensor was 46) or leaked Python's
-own ``OverflowError`` / ``ValueError`` (infinity, NaN).  ``lucid/_scalar_cast.py`` now owns the two
+own ``OverflowError`` / ``ValueError`` (infinity, NaN).  ``lucid/_operands/_scalar_cast.py`` now owns the two
 rules the reference has, and this sweep holds every spelling of every op to them:
 
 * ``add``, ``sub``, ``rsub`` (and ``addr`` on an integral tensor) judge the scalar by its *type*:

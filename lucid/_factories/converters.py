@@ -19,41 +19,12 @@ from typing import TYPE_CHECKING, TypeGuard
 from lucid._C import engine as _C_engine
 from lucid._dispatch import _impl_with_grad, normalize_factory_kwargs
 from lucid._factories._build import _from_values, _infer_dtype, _is_scalar_leaf, _leaf
+from lucid._runtime._defaults import DEFAULTS
 from lucid._types import DeviceLike, DTypeLike, _NumpyArray
 
 if TYPE_CHECKING:
     import numpy as np
     from lucid._tensor.tensor import Tensor
-
-
-# Cached default-device engine enum for the ndarray fast path.
-# Default device is stable per process (set once by user or defaults to CPU);
-# resolving it on every ``lucid.tensor(np_array)`` call cost ~50 ns × 120 k
-# calls = 6 ms / epoch — small but eliminable.
-_CACHED_DEFAULT_DEVICE_ENUM: _C_engine.Device | None = None
-
-
-def _default_device_enum_cached() -> _C_engine.Device:
-    """Return the resolved default-device engine enum from a per-process cache.
-
-    Invalidation: cleared by :func:`lucid._globals.set_default_device` —
-    user explicitly switching the global default is rare.  Code that
-    passes an explicit ``device=`` kwarg bypasses this helper and goes
-    through ``_parse_device`` as before.
-    """
-    global _CACHED_DEFAULT_DEVICE_ENUM
-    if _CACHED_DEFAULT_DEVICE_ENUM is None:
-        from lucid._dispatch import _parse_device
-        from lucid._globals import get_default_device
-
-        _CACHED_DEFAULT_DEVICE_ENUM = _parse_device(get_default_device())
-    return _CACHED_DEFAULT_DEVICE_ENUM
-
-
-def _invalidate_default_device_cache() -> None:
-    """Called by ``lucid._globals.set_default_device`` after a change."""
-    global _CACHED_DEFAULT_DEVICE_ENUM
-    _CACHED_DEFAULT_DEVICE_ENUM = None
 
 
 def _flatten_with_shape(data: object) -> tuple[list[int], list[object]] | None:
@@ -195,7 +166,7 @@ def _to_impl(
     if dtype is None and device is None and not requires_grad and _is_ndarray(data):
         if data.dtype.kind == "u":
             data = _widen_unsigned(data)
-        return _ndarray_impl(data, _default_device_enum_cached())
+        return _ndarray_impl(data, DEFAULTS.device_enum)
 
     _dtype_eng, _device_eng, _rg = normalize_factory_kwargs(dtype, device, requires_grad)
 
@@ -666,7 +637,7 @@ def from_dlpack(
         when a copy is required.
     """
     from lucid._dispatch import _parse_device, _wrap
-    from lucid._engine_scope import untraced
+    from lucid._runtime._engine_scope import untraced
     from lucid._tensor.tensor import Tensor
 
     if _dlpack_device_kind(ext_tensor) == _DLPACK_METAL:
@@ -712,7 +683,7 @@ def _asarray_tensor(
     obj: Tensor, dtype: DTypeLike, device: DeviceLike, copy: bool | None, rg: bool
 ) -> Tensor:
     from lucid._dispatch import _wrap
-    from lucid._engine_scope import untraced
+    from lucid._runtime._engine_scope import untraced
     from lucid._tensor.tensor import Tensor
 
     if copy is True:
@@ -782,7 +753,7 @@ def scalar_tensor(
     requires_grad: bool = False,
 ) -> Tensor:
     """Construct a 0-dimensional scalar `Tensor` initialized with the numeric value `s` on `device`."""
-    from lucid._globals import get_default_dtype
+    from lucid._runtime._defaults import get_default_dtype
     from lucid._tensor.tensor import Tensor
 
     del layout

@@ -4,7 +4,7 @@ import warnings
 
 import pytest
 
-from lucid._deprecation import LucidDeprecationWarning, deprecated
+from lucid._surface._deprecation import LucidDeprecationWarning, deprecated
 from lucid.test.audit import _released
 
 

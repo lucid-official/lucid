@@ -3,7 +3,7 @@
 import pytest
 
 import lucid
-import lucid.nn._tree_version as tree_version
+import lucid._runtime._tree_version as tree_version
 from lucid._C import engine as _C_engine
 from lucid.compile._core import signature as sig
 from lucid.test.perf.compile._timing import assert_ratio_within

@@ -4,7 +4,7 @@ Every compiled call keys its executable on each submodule's ``training``
 flag, state attributes (``_StateContract``: public or private scalars and
 short containers of them) and hooks.  Walking the tree for that cost about a
 millisecond a call on a 200-module model, so the walk is kept per model
-against the tree version (``lucid/nn/_tree_version.py``), which moves after an
+against the tree version (``lucid/_runtime/_tree_version.py``), which moves after an
 attribute set or deleted through ``Module.__setattr__`` / ``__delattr__`` and
 after any write to a submodule or hook registry.  A list, set or dict changed
 in place moves nothing, so the walk holds those and the key reads them on
@@ -28,7 +28,7 @@ import lucid
 import lucid.nn as nn
 from lucid.compile._core import signature as sig
 from lucid.compile._core.module_state import StateContract
-from lucid.nn._tree_version import _TrackedDict
+from lucid._runtime._tree_version import _TrackedDict
 from lucid.nn.utils import parametrize
 from lucid.test.unit.compile._helpers import COMPILE_DEVICE, metal_tensor
 from lucid.test.unit.compile._runtime_cases import _deep_model

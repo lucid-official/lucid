@@ -8,7 +8,7 @@ import math
 from lucid._C import engine as _C_engine
 from lucid._dispatch import _float_operand, _unwrap, _wrap
 from lucid._ops._bool_refusal import refuse, refuse_bool
-from lucid._scalar_cast import ScalarRead, double_scalar, kernel_scalar, number_arguments
+from lucid._operands._scalar_cast import ScalarRead, double_scalar, kernel_scalar, number_arguments
 from lucid._tensor.tensor import Tensor
 from lucid.nn.functional._inplace import _dead_zone_zero, _keep_in_graph
 

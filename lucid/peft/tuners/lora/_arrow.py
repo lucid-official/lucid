@@ -56,7 +56,7 @@ import lucid
 import lucid.linalg as linalg
 import lucid.nn as nn
 import lucid.nn.functional as F
-from lucid._engine_scope import refuse_trace
+from lucid._runtime._engine_scope import refuse_trace
 from lucid._tensor.tensor import Tensor
 from lucid.nn.parameter import Parameter
 from lucid.peft.tuners.lora._subconfigs import ArrowConfig

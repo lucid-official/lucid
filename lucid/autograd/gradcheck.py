@@ -9,11 +9,11 @@ analytical gradients from backward() with the numerical Jacobian columns.
 from typing import Callable, Sequence, cast
 
 import lucid
-from lucid import _promotion
+from lucid._operands import _promotion
 from lucid._C import engine as _C_engine
 from lucid._dispatch import _impl_with_grad, _wrap, _unwrap
 from lucid._tensor.tensor import Tensor
-from lucid._scalar_cast import number_arguments
+from lucid._operands._scalar_cast import number_arguments
 
 _Func = Callable[..., Tensor | tuple[Tensor, ...]]
 

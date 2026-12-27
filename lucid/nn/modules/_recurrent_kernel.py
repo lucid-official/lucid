@@ -12,7 +12,8 @@ from collections.abc import Callable
 from typing import override
 
 import lucid as _lucid
-from lucid import _promotion, stack
+from lucid import stack
+from lucid._operands import _promotion
 from lucid._C import engine as _C_engine
 from lucid._dispatch import _unwrap, _wrap
 from lucid._dtype import _ENGINE_TO_DTYPE, to_engine_dtype

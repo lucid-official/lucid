@@ -17,12 +17,12 @@ from contextlib import contextmanager
 from typing import Literal, SupportsIndex, overload
 
 import lucid as _lucid
-from lucid import _promotion
+from lucid._operands import _promotion
 from lucid._C import engine as _C_engine
 from lucid._dispatch import _unwrap, _wrap
 from lucid._ops._autocast import _autocast_entry, _autocast_suspended
 from lucid._ops._bool_refusal import engine_declines_integer, refuse
-from lucid._scalar_args import _as_int
+from lucid._operands._scalar_args import _as_int
 from lucid._tensor.tensor import Tensor
 from lucid.nn.functional._spatial_args import (
     _PoolGeometry,

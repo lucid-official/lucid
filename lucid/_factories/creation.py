@@ -6,12 +6,13 @@ import math
 import struct
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, SupportsFloat
-from lucid import _promotion
+from lucid._operands import _promotion
 from lucid._C import engine as _C_engine
-from lucid._dispatch import _default_dtype_enum_cached, normalize_factory_kwargs, _unwrap, _wrap
+from lucid._dispatch import normalize_factory_kwargs, _unwrap, _wrap
+from lucid._runtime._defaults import DEFAULTS
 from lucid._factories._build import _fill, _leaf, _python_scalar, _scalar_dtype
-from lucid._scalar_args import _as_int
-from lucid._scalar_cast import (
+from lucid._operands._scalar_args import _as_int
+from lucid._operands._scalar_cast import (
     ScalarRead,
     cast_scalar,
     refuse_conversion,
@@ -405,7 +406,7 @@ def full(
     instead).
     """
     val = _python_scalar(fill_value)
-    _dt_arg = _scalar_dtype(val, _default_dtype_enum_cached()) if dtype is None else dtype
+    _dt_arg = _scalar_dtype(val, DEFAULTS.dtype_enum) if dtype is None else dtype
     _dt, _dev, _rg = normalize_factory_kwargs(_dt_arg, device, requires_grad)
     shape = _size_to_list("full", size)
     return _wrap(_leaf(_fill(shape, val, _dt, _dev), _rg))

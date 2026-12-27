@@ -49,7 +49,7 @@ from collections.abc import Callable
 from typing import final, override
 
 import lucid
-from lucid import _promotion
+from lucid._operands import _promotion
 from lucid._dispatch import _unwrap
 from lucid._dtype import _ENGINE_TO_DTYPE
 from lucid._ops._bool_refusal import refuse_common

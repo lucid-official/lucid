@@ -3,12 +3,12 @@
 from typing import NoReturn, Sequence, TYPE_CHECKING
 
 import lucid
-from lucid import _promotion
+from lucid._operands import _promotion
 from lucid._C import engine as _C_engine
 from lucid._dispatch import _wrap
 from lucid._ops._bool_refusal import refuse, refuse_bool
 from lucid._ops._dims import _to_axes, _wrap_dim
-from lucid._scalar_args import _as_float, _as_int
+from lucid._operands._scalar_args import _as_float, _as_int
 from lucid._ops._reduce import (
     _MinMax,
     _ValuesIndices,
@@ -17,7 +17,7 @@ from lucid._ops._reduce import (
     _truth_count,
 )
 from lucid._types import DTypeLike
-from lucid._scalar_cast import number_arguments
+from lucid._operands._scalar_cast import number_arguments
 
 if TYPE_CHECKING:
     from lucid._tensor.tensor import Tensor

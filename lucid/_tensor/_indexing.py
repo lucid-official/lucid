@@ -47,12 +47,12 @@ import operator
 from bisect import bisect_left
 from typing import Sequence, SupportsIndex, TYPE_CHECKING, cast
 
-from lucid import _promotion
+from lucid._operands import _promotion
 from lucid._C import engine as _C_engine
 from lucid._dispatch import _wrap
 from lucid._dtype import _ENGINE_TO_DTYPE
 from lucid._factories._build import _fill
-from lucid._scalar_cast import ScalarRead
+from lucid._operands._scalar_cast import ScalarRead
 from lucid._factories.converters import _to_impl
 
 if TYPE_CHECKING:

@@ -10,7 +10,7 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 import lucid
-from lucid import _promotion
+from lucid._operands import _promotion
 from lucid._C import engine as _C_engine
 from lucid._ops.composite._opmath import _promote_pair
 from lucid._ops.composite._shared import _binary_device, _is_tensor

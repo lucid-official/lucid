@@ -265,7 +265,7 @@ def _collect_source_symbols() -> set[str]:
     """Every public class / function name defined anywhere under lucid/.
 
     Used as a fallback for refs that point to internal symbols the docs
-    site doesn't expose (e.g. ``lucid._globals`` private helpers that
+    site doesn't expose (e.g. ``lucid._runtime._defaults`` private helpers that
     are still real Python objects).  Walks the AST once per file —
     cheap given lucid is ~500 files.
 
@@ -354,7 +354,7 @@ def _collect_source_symbols() -> set[str]:
             tree = ast.parse(src.read_text())
         except Exception:
             continue
-        # Module dotted path (``lucid._globals``).  Source files inside
+        # Module dotted path (``lucid._runtime._defaults``).  Source files inside
         # the package mirror import paths 1-to-1.
         rel = src.relative_to(LUCID_SRC.parent).with_suffix("")
         mod_path = ".".join(rel.parts)

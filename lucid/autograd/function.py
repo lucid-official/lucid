@@ -6,10 +6,10 @@ import functools
 import inspect
 from collections.abc import Callable
 from typing import Any, ClassVar, NamedTuple, Protocol, cast, override
-from lucid import _promotion
+from lucid._operands import _promotion
 from lucid._C import engine as _C_engine
 from lucid._dispatch import _wrap
-from lucid._engine_scope import untraced
+from lucid._runtime._engine_scope import untraced
 from lucid._tensor.tensor import Tensor
 from lucid.autograd._python_node import _register
 from lucid.autograd.graph import _current_saved_hooks, _Packed

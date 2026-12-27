@@ -123,7 +123,7 @@ def test_square_of_bool_is_an_int64_power(ref: ModuleType, device: str) -> None:
 #
 # A product summed over a shared axis keeps its operands' dtype; a sum inside
 # one operand widens to int64; bool takes no contraction.  ``einsum`` and the
-# BLAS composites decide this through ``lucid._contraction``.
+# BLAS composites decide this through ``lucid._operands._contraction``.
 
 
 def _operands(mod: ModuleType, dtype: object, device: str | None = None) -> dict[str, Any]:

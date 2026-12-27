@@ -13,7 +13,7 @@ from typing import override
 
 import lucid
 from lucid._C import engine as _C_engine
-from lucid._ctx import _RandomnessGuard, check_randomness
+from lucid._runtime._transform_scope import _RandomnessGuard, check_randomness
 from lucid._factories.random import get_rng_state, set_rng_state
 from lucid._tensor.tensor import Tensor
 from lucid.autograd._functional import jvp as _jvp_by_double_backward

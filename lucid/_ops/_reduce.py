@@ -24,16 +24,16 @@ import math
 import warnings
 from collections.abc import Callable, Sequence
 
-from lucid import _promotion
+from lucid._operands import _promotion
 from lucid._C import engine as _C_engine
-from lucid._deprecation import _PACKAGE_DIR
+from lucid._surface._deprecation import _PACKAGE_DIR
 from lucid._dtype import _ENGINE_TO_DTYPE, to_engine_dtype
 from lucid._ops._autocast import _autocast_suspended
 from lucid._ops._complex_reductions import _complex_logsumexp, _complex_variance
 from lucid._ops._dims import _to_axes, _wrap_dims
 from lucid._ops._real_lanes import _COMPLEX
-from lucid._scalar_args import _as_int
-from lucid._tensor_args import require_tensor
+from lucid._operands._scalar_args import _as_int
+from lucid._operands._tensor_args import require_tensor
 from lucid._types import DTypeLike, Scalar
 
 _Impl = _C_engine.TensorImpl

@@ -16,7 +16,7 @@ signature.
 That rule once covered ``lucid.__all__`` alone, by binding ``Tensor`` at the
 foot of each file; 297 callables across ``nn``, ``compile``,
 ``quantization``, ``models`` and the rest still raised.  Now
-:mod:`lucid._annotations` binds every name a module imports under
+:mod:`lucid._surface._annotations` binds every name a module imports under
 ``TYPE_CHECKING`` once the module has finished executing, from the table
 at that file's foot which ``tools/gen_annotation_names.py`` writes — and the
 whole surface is held here, not only the top level: every public class's
@@ -47,7 +47,7 @@ from pathlib import Path
 import pytest
 
 import lucid
-from lucid._annotations import NAMES
+from lucid._surface._annotations import NAMES
 
 
 def _public_callables() -> list[str]:
@@ -235,7 +235,7 @@ def _remedy(name: str, module: str, *, listed: bool, imported: bool) -> str:
     if imported and not listed:
         return (
             f"{module} imports {name} under TYPE_CHECKING and the table in "
-            f"lucid/_annotations.py does not list it yet: run `{regenerate}`"
+            f"lucid/_surface/_annotations.py does not list it yet: run `{regenerate}`"
         )
     if listed:
         return (
@@ -429,7 +429,7 @@ def test_from_numpy_reads_without_numpy() -> None:
 
 
 def test_the_annotation_table_is_fresh() -> None:
-    """``NAMES`` in ``lucid/_annotations.py`` matches the ``TYPE_CHECKING`` blocks."""
+    """``NAMES`` in ``lucid/_surface/_annotations.py`` matches the ``TYPE_CHECKING`` blocks."""
     result = subprocess.run(
         [sys.executable, "-m", "tools.gen_annotation_names", "--check"],
         capture_output=True,
@@ -442,7 +442,7 @@ def test_the_annotation_table_is_fresh() -> None:
 def test_the_annotation_table_check_reads_only_the_generated_region() -> None:
     """A stale table is caught; an edit to the hand-written resolver is not.
 
-    The table shares ``lucid/_annotations.py`` with the resolver, so the
+    The table shares ``lucid/_surface/_annotations.py`` with the resolver, so the
     check must compare the region between the markers and nothing else —
     and must refuse a file whose markers are missing or doubled rather than
     rewrite the wrong lines.

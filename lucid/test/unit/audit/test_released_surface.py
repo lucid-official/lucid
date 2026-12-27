@@ -5,7 +5,7 @@ minor releases, so code that ran on one 3.x release stopped importing on
 the next.  ``lucid/test/audit/released_surface.json`` holds the last
 release's surface — every public name and what a caller could pass it —
 and this holds the tree to it.  See :mod:`lucid.test.audit._released` for
-what counts as a break and :mod:`lucid._deprecation` for how a name leaves.
+what counts as a break and :mod:`lucid._surface._deprecation` for how a name leaves.
 """
 
 import types
@@ -32,7 +32,7 @@ def test_every_released_call_still_binds() -> None:
     problems = _released.breaks(released, _released.collect(released=released), lucid.__version__)
     assert not problems, (
         f"{len(problems)} released call(s) no longer bind — keep the old "
-        "spelling working and mark it with lucid._deprecation.deprecated:\n  "
+        "spelling working and mark it with lucid._surface._deprecation.deprecated:\n  "
         + "\n  ".join(problems[:40])
     )
 

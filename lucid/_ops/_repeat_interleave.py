@@ -4,12 +4,12 @@ import annotationlib
 import inspect
 from typing import TYPE_CHECKING
 
-from lucid import _promotion
+from lucid._operands import _promotion
 from lucid._C import engine as _C_engine
 from lucid._dispatch import _unwrap
 from lucid._ops._dims import _wrap_dim
-from lucid._scalar_args import _as_int
-from lucid._tensor_args import require_tensor
+from lucid._operands._scalar_args import _as_int
+from lucid._operands._tensor_args import require_tensor
 
 if TYPE_CHECKING:
     from lucid._tensor.tensor import Tensor

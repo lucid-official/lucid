@@ -8,7 +8,7 @@ none of it; everything else must still take it.
 import pytest
 
 import lucid
-from lucid import _promotion
+from lucid._operands import _promotion
 
 
 @pytest.fixture

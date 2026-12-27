@@ -188,7 +188,7 @@ class FakeQuantize(nn.Module):
             # differentiate: the gradient reaches ``x`` through the
             # straight-through estimator below, never through them.
             with lucid.no_grad():
-                from lucid._engine_scope import untraced
+                from lucid._runtime._engine_scope import untraced
 
                 with untraced():
                     ch = x.shape[self.ch_axis] if self.ch_axis is not None and x.ndim > 0 else None

@@ -8,11 +8,11 @@ Re-exported by :mod:`lucid.nn.functional.activations`.
 import warnings
 
 import lucid as _l
-from lucid._tensor_args import GUARD_FRAMES
+from lucid._operands._tensor_args import GUARD_FRAMES
 from lucid._dispatch import _unwrap, _wrap
 from lucid._ops._bool_refusal import refuse
 from lucid._ops._reduce import _log_softmax_adapter, _softmax_adapter, _softmin_adapter
-from lucid._scalar_args import _as_int
+from lucid._operands._scalar_args import _as_int
 from lucid._tensor.tensor import Tensor
 from lucid._types import DTypeLike
 

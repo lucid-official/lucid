@@ -22,7 +22,7 @@ from collections.abc import Sequence
 from typing import NamedTuple, SupportsIndex
 
 from lucid._C import engine as _C_engine
-from lucid._scalar_args import _as_int
+from lucid._operands._scalar_args import _as_int
 from lucid._tensor.tensor import Tensor
 
 

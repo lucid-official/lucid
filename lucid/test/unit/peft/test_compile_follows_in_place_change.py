@@ -89,7 +89,7 @@ def test_a_compiled_call_follows_an_in_place_change_of_every_tensor(
     assert span(got, want) <= _allowed(want), (
         f"{peft_type.name}: the compiled call answers from the tensors of its trace "
         f"(off eager by {span(got, want):.3g}); refuse the trace "
-        "(lucid._engine_scope.refuse_trace) or compute it inside the graph"
+        "(lucid._runtime._engine_scope.refuse_trace) or compute it inside the graph"
     )
 
 

@@ -439,8 +439,8 @@ _SUBCATEGORY_RULES: list[tuple[str, str]] = [
     ("lucid/_dtype.py",      "dtypes"),
     ("lucid/dtypes.py",      "dtypes"),
     ("lucid/_device.py",     "device"),
-    ("lucid/_globals.py",    "globals"),
-    ("lucid/_threads.py",    "threads"),
+    ("lucid/_runtime/_defaults.py",    "globals"),
+    ("lucid/_runtime/_threads.py",    "threads"),
     ("lucid/_dispatch.py",   "dispatch"),
     ("lucid/_vmap_ctx.py",   "vmap"),
 ]

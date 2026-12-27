@@ -21,7 +21,7 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING, cast
 
 import lucid
-from lucid import _promotion
+from lucid._operands import _promotion
 from lucid._C import engine as _C_engine
 from lucid._dispatch import _binary_operands, _float_input, _refuse_bool_subtraction, _wrap
 from lucid._ops._adapters import _scale_by_alpha
@@ -36,7 +36,7 @@ from lucid._ops.composite._opmath import _nan_quiet_pick, _promote_pair, _real
 from lucid._ops.composite._pow2 import _copysign, _frexp, _ldexp_dtype, _ldexp_to, _signbit
 from lucid._ops.composite._shared import _is_tensor
 from lucid._ops.composite._sinc import _sin_over
-from lucid._scalar_cast import scale_factors
+from lucid._operands._scalar_cast import scale_factors
 from lucid._types import Scalar, TensorOrScalar
 
 if TYPE_CHECKING:

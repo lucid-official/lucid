@@ -627,7 +627,7 @@ void keep_in_graph(const TensorImplPtr& a) {
 namespace {
 
 // A dtype's rung on the ladder an in-place write may not move down — the
-// kinds ``lucid._promotion`` ranks the Python operands by.
+// kinds ``lucid._operands._promotion`` ranks the Python operands by.
 int kind_rank(Dtype dt) {
     if (dt == Dtype::Bool)
         return 0;

@@ -86,7 +86,7 @@ from typing import TYPE_CHECKING, NamedTuple, cast, overload
 import lucid as _lucid
 from lucid._C import engine as _C_engine
 from lucid._dtype import dtype as _dtype
-from lucid._scalar_args import _as_int
+from lucid._operands._scalar_args import _as_int
 from lucid.nn.functional._spatial_args import _spatial_extent
 
 if TYPE_CHECKING:

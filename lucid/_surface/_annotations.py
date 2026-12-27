@@ -215,7 +215,6 @@ def install() -> None:
 #: Every name a module imports only under ``if TYPE_CHECKING:``, as
 #: ``module -> ((bound name, source module, attribute or None), ...)``.
 NAMES: dict[str, tuple[tuple[str, str, str | None], ...]] = {
-    "lucid._audit_cli": (("Sequence", "collections.abc", "Sequence"),),
     "lucid._dispatch": (("Tensor", "lucid._tensor.tensor", "Tensor"),),
     "lucid._factories._generator": (("Tensor", "lucid._tensor.tensor", "Tensor"),),
     "lucid._factories.converters": (
@@ -244,6 +243,7 @@ NAMES: dict[str, tuple[tuple[str, str, str | None], ...]] = {
     "lucid._ops.composite.reductions": (("Tensor", "lucid._tensor.tensor", "Tensor"),),
     "lucid._ops.composite.shape": (("Tensor", "lucid._tensor.tensor", "Tensor"),),
     "lucid._ops.composite.statistics": (("Tensor", "lucid._tensor.tensor", "Tensor"),),
+    "lucid._surface._audit_cli": (("Sequence", "collections.abc", "Sequence"),),
     "lucid._tensor._copy": (("Tensor", "lucid._tensor.tensor", "Tensor"),),
     "lucid._tensor._dunders": (
         ("Tensor", "lucid._tensor.tensor", "Tensor"),

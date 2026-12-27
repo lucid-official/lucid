@@ -7,7 +7,7 @@ parameter (an optimizer step) the compiled call kept answering from the cache th
 saw: 4.15 to 10.26 off eager on the toys here.
 
 The owner is the ``Tensor._version`` property: a read while a trace is active marks it
-unsupported (:func:`lucid._engine_scope.refuse_trace`, the one place that verdict is
+unsupported (:func:`lucid._runtime._engine_scope.refuse_trace`, the one place that verdict is
 given), every compile entry point refuses it, and the call runs eagerly.  The engine's own
 readers (``compile._core.buffer_writes``, ``autograd.function``) read ``TensorImpl.version``
 directly and are not refused.
@@ -287,7 +287,7 @@ def test_a_batch_norm_in_training_still_compiles() -> None:
 
 
 def test_refuse_trace_does_nothing_outside_a_trace_and_says_why_inside_one() -> None:
-    from lucid._engine_scope import refuse_trace
+    from lucid._runtime._engine_scope import refuse_trace
 
     refuse_trace("outside")
     with recording() as tracer:
@@ -305,7 +305,7 @@ def test_no_function_asks_for_the_tracer_to_mark_it_but_refuse_trace() -> None:
     copies: list[str] = []
     for path in sorted(root.rglob("*.py")):
         rel = path.relative_to(root)
-        if rel.parts[0] == "test" or rel.as_posix() == "_engine_scope.py":
+        if rel.parts[0] == "test" or rel.as_posix() == "_runtime/_engine_scope.py":
             continue
         source = path.read_text(encoding="utf-8")
         if "current_tracer" not in source or "mark_unsupported" not in source:

@@ -6,7 +6,8 @@ from typing import ClassVar, override
 
 from lucid._tensor.tensor import Tensor
 from lucid._C import engine as _C_engine
-from lucid._dispatch import _default_device_enum_cached, _default_dtype_enum_cached, _impl_with_grad
+from lucid._dispatch import _impl_with_grad
+from lucid._runtime._defaults import DEFAULTS
 from lucid._factories.converters import _to_impl
 
 
@@ -95,7 +96,7 @@ class Parameter(Tensor):
             Fresh instance ready to be bound as a Module attribute.
         """
         if data is None:
-            impl = _C_engine.zeros([0], _default_dtype_enum_cached(), _default_device_enum_cached())
+            impl = _C_engine.zeros([0], DEFAULTS.dtype_enum, DEFAULTS.device_enum)
             impl = _impl_with_grad(impl, requires_grad)
         elif isinstance(data, Tensor):
             impl = _impl_with_grad(data._impl, requires_grad)
@@ -169,7 +170,7 @@ class Buffer(Tensor):
     def __new__(cls, data: Tensor | None = None, *, persistent: bool = True) -> Buffer:
         """Allocate a new :class:`Buffer` aliasing ``data``'s storage."""
         if data is None:
-            impl = _C_engine.zeros([0], _default_dtype_enum_cached(), _default_device_enum_cached())
+            impl = _C_engine.zeros([0], DEFAULTS.dtype_enum, DEFAULTS.device_enum)
         else:
             impl = _impl_with_grad(data._impl, data.requires_grad)
         obj = object.__new__(cls)

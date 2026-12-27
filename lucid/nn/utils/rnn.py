@@ -13,7 +13,7 @@ from lucid._tensor.tensor import Tensor as _Tensor
 from lucid._tensor.tensor import Tensor  # public alias for NamedTuple field annotations
 from lucid._types import DeviceLike, DTypeLike
 from lucid._factories._build import _fill
-from lucid._scalar_cast import number_arguments, refuse_complex_argument
+from lucid._operands._scalar_cast import number_arguments, refuse_complex_argument
 from lucid._C import engine as _C_engine
 
 # Integer-dtype → struct format-code map, used by _int_tensor_to_list to

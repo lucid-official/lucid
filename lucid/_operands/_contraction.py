@@ -20,7 +20,7 @@ boolean meaning, and the reference's contraction kernels reject it.
 import functools
 from collections.abc import Sequence
 
-from lucid import _promotion
+from lucid._operands import _promotion
 from lucid._C import engine as _C_engine
 
 _Impl = _C_engine.TensorImpl

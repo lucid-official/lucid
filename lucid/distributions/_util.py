@@ -7,7 +7,7 @@ from typing import Protocol, Self, overload, override
 import lucid
 from lucid._C import engine as _C_engine
 from lucid._dtype import finfo
-from lucid._engine_scope import untraced
+from lucid._runtime._engine_scope import untraced
 from lucid._tensor._indexing import broadcast_shapes
 from lucid._tensor.tensor import Tensor
 

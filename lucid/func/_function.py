@@ -14,7 +14,7 @@ from contextlib import AbstractContextManager, nullcontext
 from typing import override
 
 import lucid
-from lucid._ctx import _TransformLevel, transform_depth
+from lucid._runtime._transform_scope import _TransformLevel, transform_depth
 from lucid._tensor.tensor import Tensor
 from lucid.func._pytree import TreeSpec, tree_flatten, tree_map
 
@@ -65,7 +65,7 @@ def keeps_graph(leaves: Sequence[Tensor]) -> bool:
     It must when something outside can still differentiate through it: a
     leaf requires grad, so the caller's own graph runs through the result,
     or the transform sits inside another transform's function
-    (:func:`~lucid._ctx.transform_depth`), whose derivative is taken of
+    (:func:`~lucid._runtime._transform_scope.transform_depth`), whose derivative is taken of
     this result.  Otherwise nothing will ask for a second derivative, and
     the graph of the first is dropped as soon as it is computed.  Under
     ``no_grad`` nothing is kept.

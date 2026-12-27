@@ -15,7 +15,7 @@ from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
 import lucid as _lucid
-from lucid import _promotion
+from lucid._operands import _promotion
 from lucid._C import engine as _C_engine
 from lucid._dispatch import _unwrap, _wrap
 from lucid._ops._autocast import _autocast_entry, _amp_op
@@ -65,7 +65,7 @@ from lucid.nn.functional._index_checks import (
 )
 from lucid.nn.functional._inplace import _keep_in_graph
 from lucid.nn.functional._kinks import _positive_part
-from lucid._scalar_cast import number_arguments
+from lucid._operands._scalar_cast import number_arguments
 
 if TYPE_CHECKING:
     from lucid._tensor.tensor import Tensor

@@ -7,7 +7,7 @@ the reference ranks the lifted tensors, none of them 0-d, and answers
 ``int16``.  ``block_diag`` is the other way round: it settles the dtype on the
 operands as given.  ``kron`` and ``hstack`` / ``vstack`` once used the
 ``a * b`` rule and cast the 0-d tensor down.  The owner is
-:class:`lucid._promotion.Tiers`; each op names the ranking it follows.
+:class:`lucid._operands._promotion.Tiers`; each op names the ranking it follows.
 
 This pins the class, not one op: every op that meets a 0-d tensor with a
 dimensioned one, over the 11 x 11 dtype lattice, on both devices, against the
@@ -25,7 +25,7 @@ from typing import Any
 import pytest
 
 import lucid
-from lucid import _promotion
+from lucid._operands import _promotion
 from lucid._C import engine as _C_engine
 from lucid.test._fixtures.devices import device_supports
 

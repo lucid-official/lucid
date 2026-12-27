@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING
 from lucid._C import engine as _C_engine
 from lucid._dispatch import _unwrap, _wrap
 from lucid._ops._real_lanes import _COMPLEX, _gauss_product
-from lucid._promotion import can_cast
+from lucid._operands._promotion import can_cast
 from lucid._types import GeluApproximate
 
 if TYPE_CHECKING:

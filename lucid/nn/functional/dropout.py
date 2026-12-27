@@ -10,7 +10,7 @@ from lucid._dispatch import _unwrap, _wrap
 from lucid._ops._bool_refusal import refuse as _refuse
 from lucid._types import DeviceLike
 from lucid.nn.functional._inplace import _in_place
-from lucid._scalar_cast import number_arguments
+from lucid._operands._scalar_cast import number_arguments
 
 if TYPE_CHECKING:
     from lucid._tensor.tensor import Tensor
@@ -77,7 +77,7 @@ def _alloc_philox_state(device: DeviceLike) -> Tensor:
     tracer mints a fresh feed id and the variable promotion works.
     """
     import lucid as _lucid
-    from lucid._engine_scope import untraced
+    from lucid._runtime._engine_scope import untraced
 
     with untraced():
         # int32 max is 2**31 - 1.  Sample over the full positive range.

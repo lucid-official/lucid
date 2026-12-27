@@ -8,7 +8,7 @@ the call with that Python number.  ``add(int32, int32, alpha=tensor(2.5))`` is r
 ``index_add(int32, ..., alpha=tensor(2.0))`` answers.  Lucid multiplied by the tensor as by an
 operand, which promoted, ignored the by-type rules and mismatched dtypes.
 
-``lucid/_scalar_cast.py`` owns the reading (``scale_factor``, applied at the entry of every op that
+``lucid/_operands/_scalar_cast.py`` owns the reading (``scale_factor``, applied at the entry of every op that
 takes a scale factor), and this sweep holds every op x spelling x tensor dtype x scalar dtype x
 device to the reference, class, message, dtype and value, on the op table of
 ``_scale_factor_sweep.py`` that ``test_scale_factor_reading.py`` uses for Python numbers.  Beside

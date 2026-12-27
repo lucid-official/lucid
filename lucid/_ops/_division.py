@@ -18,12 +18,12 @@ and its integer quotient differs between int32 and int64.
 import inspect
 from collections.abc import Callable
 
-from lucid import _promotion
+from lucid._operands import _promotion
 from lucid._C import engine as _C_engine
 from lucid._dispatch import _REAL_FLOATS, _binary_operands, _reflected_true_divide
 from lucid._dtype import _ENGINE_TO_DTYPE
 from lucid._ops._adapters import _BINARY_SIGNATURE
-from lucid._scalar_args import _as_int
+from lucid._operands._scalar_args import _as_int
 
 _Impl = _C_engine.TensorImpl
 

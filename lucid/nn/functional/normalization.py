@@ -5,17 +5,17 @@ nn.functional normalization operations.
 import math
 from typing import TYPE_CHECKING
 
-from lucid import _promotion
+from lucid._operands import _promotion
 from lucid._C import engine as _C_engine
 from lucid._dispatch import _unwrap, _wrap
 from lucid._ops._autocast import _autocast_entry, _autocast_suspended
 from lucid._ops._bool_refusal import refuse as _refuse, refuse_integral as _refuse_integral
 from lucid._ops._dims import _to_axes
-from lucid._scalar_args import _as_int
+from lucid._operands._scalar_args import _as_int
 from lucid._ops._reduce import _require_normable
 from lucid._types import DimLike, DTypeLike
 from lucid.linalg import vector_norm
-from lucid._scalar_cast import number_arguments
+from lucid._operands._scalar_cast import number_arguments
 
 if TYPE_CHECKING:
     from lucid._tensor.tensor import Tensor

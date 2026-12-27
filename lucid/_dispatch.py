@@ -3,63 +3,15 @@ from typing import TYPE_CHECKING
 import weakref
 
 from lucid._C import engine as _C_engine
-from lucid import _promotion
+from lucid._operands import _promotion
 from lucid._dtype import dtype, to_engine_dtype, _ENGINE_TO_DTYPE
 from lucid._device import device, _device_from_engine  # noqa: F401
-from lucid._globals import get_default_dtype, get_default_device
-from lucid._scalar_cast import check_pow_scalar
-from lucid._tree_version import _tree_changed
+from lucid._runtime._defaults import DEFAULTS
+from lucid._operands._scalar_cast import check_pow_scalar
+from lucid._runtime._tree_version import _tree_changed
 
 if TYPE_CHECKING:
     from lucid._tensor.tensor import Tensor
-
-
-# 3.2.2: cache the resolved default-dtype/device engine enums so that
-# ``normalize_factory_kwargs`` — called once per op invocation (~200–300
-# ops per ResNet-18 forward, ~65 k calls per LeNet-5/MNIST epoch) —
-# doesn't re-do the lookup + dtype/device parsing on every call.
-# Invalidated by ``lucid._globals.set_default_dtype/device``.
-_CACHED_DEFAULT_DTYPE_ENUM: _C_engine.Dtype | None = None
-_CACHED_DEFAULT_DEVICE_ENUM: _C_engine.Device | None = None
-
-
-def _default_dtype_enum_cached() -> _C_engine.Dtype:
-    global _CACHED_DEFAULT_DTYPE_ENUM
-    if _CACHED_DEFAULT_DTYPE_ENUM is None:
-        _CACHED_DEFAULT_DTYPE_ENUM = to_engine_dtype(get_default_dtype())
-    return _CACHED_DEFAULT_DTYPE_ENUM
-
-
-def _default_device_enum_cached() -> _C_engine.Device:
-    global _CACHED_DEFAULT_DEVICE_ENUM
-    if _CACHED_DEFAULT_DEVICE_ENUM is None:
-        _CACHED_DEFAULT_DEVICE_ENUM = _parse_device(get_default_device())
-    return _CACHED_DEFAULT_DEVICE_ENUM
-
-
-#: Whether the default floating dtype is float32, the dtype the engine's
-#: unary kernels promote a bool or integer operand to on their own.  Kept by
-#: :func:`_invalidate_default_dtype_cache`; read by the float-valued unary
-#: ops' fast path (see :func:`_float_operand`).
-_DEFAULT_FLOAT_IS_F32: bool = True
-
-
-def _invalidate_default_dtype_cache() -> None:
-    """Called by ``lucid._globals.set_default_dtype`` after a change."""
-    global _CACHED_DEFAULT_DTYPE_ENUM, _DEFAULT_FLOAT_IS_F32
-    _CACHED_DEFAULT_DTYPE_ENUM = None
-    _DEFAULT_FLOAT_IS_F32 = to_engine_dtype(get_default_dtype()) == _C_engine.Dtype.F32
-
-
-def _invalidate_default_device_cache() -> None:
-    """Called by ``lucid._globals.set_default_device`` after a change.
-
-    Note: ``lucid._factories.converters`` keeps a *separate* device cache
-    for the ndarray-fast-path hot loop; ``set_default_device`` invalidates
-    both via the hook installed in ``lucid._globals``.
-    """
-    global _CACHED_DEFAULT_DEVICE_ENUM
-    _CACHED_DEFAULT_DEVICE_ENUM = None
 
 
 _IMPL = _C_engine.TensorImpl
@@ -294,7 +246,7 @@ def _unwrap_or_scalar(
         Operand to normalise.
     ref_impl : TensorImpl or None, default=None
         Tensor the scalar is being combined with; supplies the device, and
-        the dtype the pair promotes to (see :mod:`lucid._promotion`).
+        the dtype the pair promotes to (see :mod:`lucid._operands._promotion`).
         Without one the scalar takes its own dtype on the CPU.
 
     Returns
@@ -359,7 +311,7 @@ def _float_operand(impl: _C_engine.TensorImpl) -> _C_engine.TensorImpl:
     The one rule for an op whose answer is floating whatever its input —
     ``exp``, ``sin``, ``sqrt``, ``sigmoid``, ``erf``, ``lgamma`` and the
     rest: a bool or integer operand is cast to the default floating dtype
-    (narrowed to what its device holds, :func:`lucid._promotion.default_float`),
+    (narrowed to what its device holds, :func:`lucid._operands._promotion.default_float`),
     as true division does; a floating or complex one comes back as it is.
     So ``exp2(int64)`` is ``exp2`` of the float, not of an integer the
     composite multiplied by a truncated ``log 2``, and the answer follows
@@ -484,7 +436,7 @@ def _binary_operands(
 
     The single promotion path behind every spelling of a binary op — the
     operator, its reflected and in-place forms, ``Tensor.<op>`` and
-    ``lucid.<op>``.  The dtype comes from :mod:`lucid._promotion`; each
+    ``lucid.<op>``.  The dtype comes from :mod:`lucid._operands._promotion`; each
     tensor is cast to it and each Python number built at it.
 
     Parameters
@@ -502,7 +454,7 @@ def _binary_operands(
         the half dtype first.
     inplace : bool, default=False
         Whether ``a`` is written in place: the promoted result dtype must be
-        castable to ``a``'s dtype (:func:`lucid._promotion.can_cast`).
+        castable to ``a``'s dtype (:func:`lucid._operands._promotion.can_cast`).
 
     Returns
     -------
@@ -632,11 +584,11 @@ def normalize_factory_kwargs(
         are C++ enum values consumable by ``_C_engine`` factories.
     """
     if dt is None:
-        _dtype = _default_dtype_enum_cached()
+        _dtype = DEFAULTS.dtype_enum
     else:
         _dtype = to_engine_dtype(dt)
     if dev is None:
-        _device = _default_device_enum_cached()
+        _device = DEFAULTS.device_enum
     else:
         _device = _parse_device(dev)
     return _dtype, _device, requires_grad

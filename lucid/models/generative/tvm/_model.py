@@ -36,7 +36,7 @@ import lucid.nn as nn
 import lucid.nn.functional as F
 import lucid.special
 from lucid import Tensor
-from lucid._engine_scope import untraced
+from lucid._runtime._engine_scope import untraced
 from lucid.models._base import PretrainedModel
 from lucid.models._output import DiffusionModelOutput, GenerationOutput, ModelOutput
 from lucid.models._tasks import ImageGenerationModel

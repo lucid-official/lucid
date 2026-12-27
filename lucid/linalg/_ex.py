@@ -13,11 +13,11 @@ from collections.abc import Callable
 from typing import NamedTuple, final, override
 
 import lucid
-from lucid._scalar_cast import refuse_tracked_number
+from lucid._operands._scalar_cast import refuse_tracked_number
 from lucid._C import engine as _C_engine
 from lucid._dispatch import _unwrap, _wrap
 from lucid._dtype import finfo as _finfo
-from lucid._engine_scope import untraced
+from lucid._runtime._engine_scope import untraced
 from lucid._ops._autocast import _autocast_entry, _autocast_suspended
 from lucid._ops._bool_refusal import refuse, refuse_half, refuse_unlike
 from lucid._ops._dims import _wrap_dim

@@ -4,7 +4,7 @@
 reference publishes both names and every caller expects them to take the same
 calls.  They did not — each alias was a function of its own, re-annotated by
 hand, and the annotation is what the tensor-argument guard reads
-(:mod:`lucid._tensor_args`).  ``multiply(input: Tensor, ...)`` therefore
+(:mod:`lucid._operands._tensor_args`).  ``multiply(input: Tensor, ...)`` therefore
 refused ``multiply(2.0, t)`` while ``mul(2.0, t)`` took it.
 
 This table is the one place an alias is declared.  An entry is one of three

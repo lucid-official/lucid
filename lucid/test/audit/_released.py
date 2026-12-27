@@ -13,7 +13,7 @@ A later tree breaks a caller when one of those calls stops binding — the
 name gone, a parameter renamed, moved, made keyword-only or made required.
 Adding a name or an optional parameter breaks nobody and passes; so does
 changing a default or an annotation, which no call site spells.  A name
-marked with :func:`lucid._deprecation.deprecated` may leave once the release
+marked with :func:`lucid._surface._deprecation.deprecated` may leave once the release
 it was marked to leave in has come — and so may everything under it.
 
 A name is a spelling, and the snapshot holds one per object: the walk lists
@@ -48,7 +48,7 @@ from pathlib import Path
 from typing import Any
 
 import lucid
-from lucid._deprecation import _version
+from lucid._surface._deprecation import _version
 from lucid.test.audit import _surface
 
 #: The surface as the last release shipped it.

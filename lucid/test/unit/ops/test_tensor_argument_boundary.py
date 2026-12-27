@@ -38,7 +38,7 @@ import lucid.einops
 import lucid.nn
 from lucid import Tensor
 from lucid._dispatch import _unwrap_or_scalar
-from lucid._tensor_args import _slots_of, guard_functions
+from lucid._operands._tensor_args import _slots_of, guard_functions
 from lucid._types import TensorLike
 
 #: A bad value for a tensor slot: the one that crashes, and one wrong type.
@@ -299,7 +299,7 @@ def _batch_guarded(out: object) -> None:
     import importlib
 
     import lucid
-    from lucid import _tensor_args as guard
+    from lucid._operands import _tensor_args as guard
 
     namespaces = ("lucid", "lucid.nn.functional", "lucid.linalg", "lucid.special", "lucid.einops")
     for ns_name in namespaces:
@@ -400,7 +400,7 @@ def _guarded_functions() -> list[types.FunctionType]:
     import importlib
 
     import lucid
-    from lucid import _tensor_args as guard
+    from lucid._operands import _tensor_args as guard
 
     found: dict[int, types.FunctionType] = {}
     for ns_name in (

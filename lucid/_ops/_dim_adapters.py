@@ -3,7 +3,7 @@
 ``cat`` / ``stack`` (a join), ``unsqueeze``, ``expand_dims``, ``unbind`` and ``diagonal`` used to
 hand their integer arguments to the engine binding as they came: a bool was read as ``1``, and a
 float was refused with the binding's own message.  Each now reads them through
-:func:`lucid._scalar_args._as_int` first, so the rule -- an integer, a NumPy integer or a 0-d
+:func:`lucid._operands._scalar_args._as_int` first, so the rule -- an integer, a NumPy integer or a 0-d
 integer tensor; nothing else -- has the one owner every other dim has.  The adapters keep their
 engine op's signature (``_keep_engine_signature``), so the public signature and stub do not move.
 """
@@ -11,10 +11,10 @@ engine op's signature (``_keep_engine_signature``), so the public signature and 
 from collections.abc import Callable, Sequence
 
 from lucid._C import engine as _C_engine
-from lucid import _promotion
+from lucid._operands import _promotion
 from lucid._dispatch import _promote_impls
 from lucid._ops._adapters import _keep_engine_signature
-from lucid._scalar_args import _as_int
+from lucid._operands._scalar_args import _as_int
 
 _Impl = _C_engine.TensorImpl
 

@@ -18,8 +18,8 @@ from functools import partial
 from typing import ClassVar, Final, final, override
 
 import lucid
-from lucid._ctx import _RandomnessGuard
-from lucid._scalar_args import _as_int
+from lucid._runtime._transform_scope import _RandomnessGuard
+from lucid._operands._scalar_args import _as_int
 from lucid._tensor.tensor import Tensor
 from lucid.func._pytree import Node, StructureError, TreeSpec, tree_flatten
 from lucid.func._randomness import Draws, Randomness

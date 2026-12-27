@@ -49,7 +49,7 @@ import math
 from typing import final, override
 
 import lucid
-from lucid import _promotion
+from lucid._operands import _promotion
 from lucid._C import engine as _C_engine
 from lucid._dispatch import _wrap
 from lucid._ops.composite._shared import _is_tensor

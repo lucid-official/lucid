@@ -14,7 +14,7 @@ a float16 vector came back float16.  Three more rank a 0-d operand too early:
   tensor of that dtype), and ``binary_cross_entropy`` refuses a target of another dtype.
 
 The owner is :func:`lucid.nn.functional._loss_checks._loss_dtype` with the ``Tiers`` of
-:mod:`lucid._promotion`, chosen per loss (``_RANKED_AFTER_BROADCAST``), and
+:mod:`lucid._operands._promotion`, chosen per loss (``_RANKED_AFTER_BROADCAST``), and
 ``cosine_similarity`` broadcasts before it normalises.
 
 The table sweeps every loss that has two or three tensor operands beside each other, plus the

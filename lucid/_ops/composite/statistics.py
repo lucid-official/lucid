@@ -6,10 +6,10 @@ import struct
 from typing import Sequence, TYPE_CHECKING
 
 import lucid
-from lucid import _promotion
+from lucid._operands import _promotion
 from lucid._C import engine as _C_engine
 from lucid._dispatch import _unwrap, _wrap
-from lucid._scalar_args import _as_float, _as_int
+from lucid._operands._scalar_args import _as_float, _as_int
 from lucid._ops._autocast import _autocast_entry
 from lucid._ops._bool_refusal import refuse, refuse_bool, refuse_complex, refuse_half, refuse_unlike
 from lucid._types import DeviceLike, DTypeLike
@@ -34,7 +34,7 @@ from lucid._ops._reduce import (
     _variance_operands,
     _zero_safe_root,
 )
-from lucid._scalar_cast import number_arguments
+from lucid._operands._scalar_cast import number_arguments
 
 if TYPE_CHECKING:
     from lucid._tensor.tensor import Tensor

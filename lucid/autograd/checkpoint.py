@@ -51,7 +51,7 @@ from dataclasses import dataclass
 from types import TracebackType
 from typing import Callable, Self, cast, final, override
 
-from lucid._engine_scope import untraced
+from lucid._runtime._engine_scope import untraced
 from lucid._factories.creation import zeros
 from lucid._factories.random import get_rng_state, set_rng_state
 from lucid._tensor.tensor import Tensor

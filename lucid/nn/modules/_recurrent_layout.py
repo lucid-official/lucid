@@ -20,7 +20,8 @@ from collections.abc import Callable, Sequence
 from typing import NamedTuple
 
 import lucid as _lucid
-from lucid import _promotion, stack
+from lucid import stack
+from lucid._operands import _promotion
 from lucid._dispatch import _unwrap, _wrap
 from lucid._factories.creation import zeros
 from lucid._ops._autocast import _autocast_entry

@@ -17,7 +17,7 @@ from lucid._C import engine as _C_engine
 import lucid.nn as nn
 import lucid.nn.functional as F
 
-from lucid._scalar_args import _as_int
+from lucid._operands._scalar_args import _as_int
 from lucid._tensor.tensor import Tensor
 from lucid.utils.cache import Cache, DynamicCache, StaticCache
 from lucid.models._base import PretrainedModel

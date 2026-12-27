@@ -113,7 +113,7 @@ if have "${REPO_ROOT}/${RULES_MAIN}" && ! (cd "${REPO_ROOT}" && "${PY}" -m tools
 fi
 
 # ── 1a. Annotation table is fresh ───────────────────────────────────────────
-# Hard-fail, under a second.  ``lucid/_annotations.py`` lists every name a
+# Hard-fail, under a second.  ``lucid/_surface/_annotations.py`` lists every name a
 # module imports under ``TYPE_CHECKING``; a commit that adds one without
 # regenerating the table leaves ``inspect.signature`` raising ``NameError``
 # for that module.  Only a pytest checked it, so it landed stale twice in a
@@ -123,7 +123,7 @@ ANN_SCRIPT="${REPO_ROOT}/tools/gen_annotation_names.py"
 if have "${ANN_SCRIPT}"; then
     if git diff --cached --name-only --diff-filter=ACMRD | grep -qE '^lucid/.*\.py$'; then
         if ! (cd "${REPO_ROOT}" && "${PY}" -m tools.gen_annotation_names --check >&2); then
-            echo "  ❌  Pre-commit blocked: run python -m tools.gen_annotation_names and stage lucid/_annotations.py." >&2
+            echo "  ❌  Pre-commit blocked: run python -m tools.gen_annotation_names and stage lucid/_surface/_annotations.py." >&2
             exit 1
         fi
     fi

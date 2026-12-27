@@ -6,7 +6,7 @@ wraps to ``-56`` -- and answered 199x too large.  The same shape recurs wherever
 arithmetic, a comparison or an iteration on a count, length, dim, bin, window size or offset it was
 handed: ``bincount(minlength=)``, ``histogramdd(bins=)``, ``slice_scatter``, ``diag_embed``, the
 windows and ``stft``, the pooling and convolution arguments, ``local_response_norm``, ``ctc_loss``,
-``embedding(padding_idx=)``.  ``lucid._scalar_args._as_int`` reads the number out first and is
+``embedding(padding_idx=)``.  ``lucid._operands._scalar_args._as_int`` reads the number out first and is
 the one owner of the rule (an integer, a NumPy integer or a one-element integer tensor passes; a
 bool, a float, a float tensor and a many-element tensor are refused); the shared owners
 (``_dims._wrap_dim``, ``_spatial_args._ntuple``, ``_index_checks._padding_row``) apply it for the

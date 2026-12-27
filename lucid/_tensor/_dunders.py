@@ -8,7 +8,7 @@ the Tensor class by _inject_dunders() at module import time.
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 from lucid._C import engine as _C_engine
-from lucid import _promotion
+from lucid._operands import _promotion
 from lucid._dispatch import (
     _binary_operands,
     _reflected_true_divide,

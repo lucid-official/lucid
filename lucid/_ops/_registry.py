@@ -14,6 +14,7 @@ from dataclasses import dataclass, field, replace
 from typing import Any, Callable
 
 from lucid import _dispatch
+from lucid._runtime._defaults import DEFAULTS
 from lucid._C import engine as _C_engine
 from lucid._ops import _adapters as A  # accessor for every signature-normaliser
 from lucid._ops import _dim_adapters as DA  # the adapters that only read a dim
@@ -149,7 +150,7 @@ def _float_valued(engine_fn: _Unary, *, engine_promotes: bool = True) -> _Unary:
     if engine_promotes:
 
         def _op(input: _C_engine.TensorImpl, /) -> _C_engine.TensorImpl:
-            if _dispatch._DEFAULT_FLOAT_IS_F32:
+            if DEFAULTS.float_is_f32:
                 return engine_fn(input)
             return engine_fn(_dispatch._float_operand(input))
 

@@ -38,8 +38,8 @@ from typing import final, override
 
 from lucid._C import engine as _C_engine
 from lucid._dispatch import _unwrap, _wrap
-from lucid._promotion import is_complex
-from lucid._scalar_cast import ScalarRead, cast_scalar
+from lucid._operands._promotion import is_complex
+from lucid._operands._scalar_cast import ScalarRead, cast_scalar
 from lucid._tensor.tensor import Tensor
 from lucid.autograd.function import Function, FunctionCtx
 

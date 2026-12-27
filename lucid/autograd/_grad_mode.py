@@ -9,7 +9,7 @@ from contextlib import AbstractContextManager, contextmanager
 from typing import Callable, Self, overload, override
 
 from lucid._C import engine as _C_engine
-from lucid._engine_scope import refuse_trace
+from lucid._runtime._engine_scope import refuse_trace
 
 
 def _scoped[F: Callable[..., object]](

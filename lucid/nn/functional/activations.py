@@ -9,7 +9,7 @@ import math
 from typing import TYPE_CHECKING
 
 import lucid as _l
-from lucid import _promotion
+from lucid._operands import _promotion
 from lucid._C import engine as _C_engine
 from lucid._dispatch import _float_operand, _unwrap, _wrap
 from lucid._ops._autocast import _autocast_entry, _autocast_suspended
@@ -20,7 +20,7 @@ from lucid._ops._bool_refusal import (
     refuse_mixed as _refuse_mixed,
 )
 from lucid._ops._dims import _dim_size, _wrap_dim
-from lucid._scalar_cast import (
+from lucid._operands._scalar_cast import (
     ScalarRead,
     cast_scalar,
     double_scalar,
