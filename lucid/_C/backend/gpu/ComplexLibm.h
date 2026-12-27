@@ -342,8 +342,10 @@ inline complex64_t lucid_clog_near_one(complex64_t z) {
     const float m = metal::max(metal::fabs(z.real), metal::fabs(z.imag));
     const float n = metal::min(metal::fabs(z.real), metal::fabs(z.imag));
     const float s = (m - 1.0f) * (m + 1.0f) + n * n;
-    const float re = metal::fabs(s) < 0.5f
-                         ? 0.5f * lucid_log1p(s)
+    // ``max`` and ``min`` drop a NaN part, so both parts are asked for one.
+    const bool near_one =
+        metal::fabs(s) < 0.5f && !lucid_is_nan(z.real) && !lucid_is_nan(z.imag);
+    const float re = near_one ? 0.5f * lucid_log1p(s)
                          : metal::precise::log(lucid_cdiv_hypot(z.real, z.imag));
     return complex64_t(re, lucid_catan2(z.imag, z.real));
 }

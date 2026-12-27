@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - take complex log by log1p near the unit circle (LCD-1284)
+- keep a NaN part NaN in complex log (LCD-1284)
 
 ---
 

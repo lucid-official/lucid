@@ -73,8 +73,9 @@ void vzlog(const Scalar* in, Scalar* out, std::size_t n) {
                 vlog1p_f32(s, near_one, count);
             else
                 vlog1p_f64(s, near_one, count);
+            // ``max`` and ``min`` drop a NaN part; the hypot's logarithm keeps it.
             for (std::size_t i = 0; i < count; ++i)
-                if (std::abs(s[i]) < Scalar(0.5))
+                if (std::abs(s[i]) < Scalar(0.5) && !std::isnan(magnitude[i]))
                     magnitude[i] = Scalar(0.5) * near_one[i];
             for (std::size_t i = 0; i < count; ++i)
                 dst[start + i] = std::complex<Scalar>(magnitude[i], std::arg(src[start + i]));

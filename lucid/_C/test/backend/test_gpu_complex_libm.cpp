@@ -229,6 +229,19 @@ TEST(GpuComplexLibm, Log2) {
     });
 }
 
+TEST(GpuComplexLibm, Log) {
+    const auto ln = [](Z z) { return std::log(z); };
+    expect_matches(ComplexLibmOp::Log, "log", ln);
+    // A NaN part beside one whose square is near 1: the near-circle form must not take it.
+    constexpr float kQuietNan = std::numeric_limits<float>::quiet_NaN();
+    std::vector<Z> pool;
+    for (const float other : {0.6f, -0.6f, 0.8f, -0.8f, 0.1f, 2.0f}) {
+        pool.emplace_back(other, kQuietNan);
+        pool.emplace_back(kQuietNan, other);
+    }
+    expect_matches(ComplexLibmOp::Log, "log", ln, pool);
+}
+
 TEST(GpuComplexLibm, Trigonometric) {
     expect_matches(ComplexLibmOp::Sin, "sin", [](Z z) { return std::sin(z); });
     expect_matches(ComplexLibmOp::Cos, "cos", [](Z z) { return std::cos(z); });
