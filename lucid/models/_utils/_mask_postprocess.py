@@ -97,13 +97,13 @@ def _instances(
 
     prob = F.sigmoid(mask_logits[query])  # (K, h, w)
     binary = (prob > mask_thresh).to(prob.dtype)
-    k = int(binary.shape[0])
-    flat = binary.reshape(k, -1)
-    quality = (prob.reshape(k, -1) * flat).sum(dim=1) / (flat.sum(dim=1) + 1e-6)
+    k, pixels = int(binary.shape[0]), int(binary.shape[1]) * int(binary.shape[2])
+    flat = binary.reshape(k, pixels)  # not -1: k is 0 under max_detections=0
+    quality = (prob.reshape(k, pixels) * flat).sum(dim=1) / (flat.sum(dim=1) + 1e-6)
     scores = top_scores * quality
     masks = (_resize(binary, size, "nearest") > 0.5).to(prob.dtype)
 
-    areas = host_floats(masks.reshape(k, -1).sum(dim=1))
+    areas = host_floats(masks.reshape(k, size[0] * size[1]).sum(dim=1))
     values = host_floats(scores)
     kept = [i for i in range(k) if areas[i] > 0 and values[i] >= score_thresh]
     kept.sort(key=lambda i: -values[i])

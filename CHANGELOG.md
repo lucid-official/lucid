@@ -118,6 +118,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - keep a centered RMSprop step bounded (LCD-1313)
 
+- return nothing at max_detections=0 (LCD-1321)
+
 ### Performance
 
 - pick the complex matmul form by shape on Metal (LCD-1287)

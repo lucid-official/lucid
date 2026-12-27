@@ -153,3 +153,11 @@ def test_instance_takes_one_pair_per_query(cap: int | None, expected: int) -> No
     out.class_queries_logits[:, :, 1] = 9.0  # both classes of both queries are confident
     results = model.postprocess(out, _SIZES, mode="instance", max_detections=cap)
     assert [int(r["scores"].shape[0]) for r in results] == [expected, expected]
+
+
+@pytest.mark.parametrize("family", ["maskformer", "mask2former"])
+def test_instance_with_a_cap_of_zero_returns_nothing(family: str) -> None:
+    results = _build(family).postprocess(_output(0), _SIZES, mode="instance", max_detections=0)
+    for (h, w), result in zip(_SIZES, results, strict=True):
+        assert result["masks"].shape == (0, 1, h, w) and result["boxes"].shape == (0, 4)
+        assert result["scores"].shape == (0,) and result["labels"].shape == (0,)
