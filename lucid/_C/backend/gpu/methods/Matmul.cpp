@@ -24,7 +24,7 @@ Storage GpuBackend::matmul(const Storage& a, const Storage& b, const MatmulOpts&
         return Storage{gpu::wrap_mlx_array(gpu::int_matmul(a_arr, b_arr), dt)};
     if (dt == Dtype::Bool)
         ErrorBuilder("gpu_backend::matmul").not_implemented("dtype not supported");
-    auto result = ::mlx::core::matmul(a_arr, b_arr);
+    auto result = gpu_matmul(a_arr, b_arr);
     // PERF: matmul produces a fresh contiguous buffer; the defensive
     // wrap-in-contiguous was forcing a redundant memcpy and breaking
     // MLX's fusion chain.  Same anti-pattern that 3.0.3 fixed for
@@ -57,7 +57,7 @@ Storage GpuBackend::linear(const Storage& x,
         return Storage{
             gpu::wrap_mlx_array(::mlx::core::reshape(sum, gpu::to_mlx_shape(out_shape)), dt)};
     }
-    auto out = ::mlx::core::add(::mlx::core::matmul(*gx.arr, w_t), *gb.arr);
+    auto out = ::mlx::core::add(gpu_matmul(*gx.arr, w_t), *gb.arr);
     // PERF: add(matmul(...), bias) produces a fresh contiguous buffer.
     // Dropping the defensive contiguous() unlocks fusion with downstream
     // relu / next linear / etc.  Same fix as 3.0.3 Conv2d.
@@ -87,7 +87,7 @@ std::vector<Storage> GpuBackend::linear_backward(const Storage& grad,
     return {grad_mask.make(0,
                            [&] {
                                const auto& gw = std::get<GpuStorage>(weight);
-                               auto dx_flat = ::mlx::core::matmul(g_2d, *gw.arr);
+                               auto dx_flat = gpu_matmul(g_2d, *gw.arr);
                                return grad_storage(
                                    ::mlx::core::reshape(dx_flat, gpu::to_mlx_shape(x_shape)), dt);
                            }),
@@ -96,8 +96,8 @@ std::vector<Storage> GpuBackend::linear_backward(const Storage& grad,
                                const auto& gx = std::get<GpuStorage>(x);
                                ::mlx::core::Shape flat_x{static_cast<int>(M), static_cast<int>(K)};
                                auto x_2d = ::mlx::core::reshape(*gx.arr, flat_x);
-                               return grad_storage(
-                                   ::mlx::core::matmul(::mlx::core::transpose(g_2d), x_2d), dt);
+                               return grad_storage(gpu_matmul(::mlx::core::transpose(g_2d), x_2d),
+                                                   dt);
                            }),
             grad_mask.make(2, [&] {
                 return grad_storage(sum_widened(g_2d, std::vector<int>{0}, false), dt);
@@ -232,7 +232,8 @@ Storage GpuBackend::inner(
     const Storage& a, const Storage& b, const Shape&, const Shape&, const Shape&, Dtype dt) {
     const auto& ga = std::get<GpuStorage>(a);
     const auto& gb = std::get<GpuStorage>(b);
-    auto out = ::mlx::core::inner(*ga.arr, *gb.arr);
+    auto large = gpu_complex_contraction(*ga.arr, *gb.arr, {-1}, {-1});
+    auto out = large ? *large : ::mlx::core::inner(*ga.arr, *gb.arr);
     return Storage{gpu::wrap_mlx_array(std::move(out), dt)};
 }
 
@@ -252,7 +253,8 @@ Storage GpuBackend::tensordot(const Storage& a,
             gpu::wrap_mlx_array(gpu::int_tensordot(*ga.arr, *gb.arr, axes_a, axes_b), dt)};
     if (dt == Dtype::Bool)
         ErrorBuilder("gpu_backend::tensordot").not_implemented("dtype not supported");
-    auto out = ::mlx::core::tensordot(*ga.arr, *gb.arr, axes_a, axes_b);
+    auto large = gpu_complex_contraction(*ga.arr, *gb.arr, axes_a, axes_b);
+    auto out = large ? *large : ::mlx::core::tensordot(*ga.arr, *gb.arr, axes_a, axes_b);
     return Storage{gpu::wrap_mlx_array(std::move(out), dt)};
 }
 

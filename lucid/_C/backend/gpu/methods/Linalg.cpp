@@ -114,7 +114,7 @@ Storage GpuBackend::linalg_matrix_power(const Storage& a, const Shape& shape, in
     auto base = (power < 0) ? gpu_lu_inverse(*ga.arr, "matrix_power") : *ga.arr;
     ::mlx::core::array result = base;
     for (int i = 1; i < reps; ++i)
-        result = ::mlx::core::matmul(result, base);
+        result = gpu_matmul(result, base);
     return Storage{gpu::wrap_mlx_array(::mlx::core::contiguous(result), dt)};
 }
 

@@ -4478,10 +4478,17 @@ def matmul(input: Tensor, other: Tensor | Scalar) -> Tensor:
     dimensions handled via broadcasting and reduction.
 
     Complex operands that meet an infinity or a NaN have no single value across the
-    two devices: Metal forms a complex product from three real products (by another
-    formula when the result is a vector), and the CPU's BLAS by kernels that depend
-    on the shape.  ``[[1, inf]] @ [[1], [2]]`` is ``nan+nanj`` on the CPU and
-    ``inf+nanj`` on Metal.  A program compiled for Metal gives Metal's value.
+    two devices: the CPU's BLAS takes kernels that depend on the shape, and Metal
+    takes the form that is fastest for the shape.  Metal's is three real products
+    (another formula when the result is a vector), except for a batch of at least 32
+    products of matrices with no side above 32 (and no side of the result 1), and
+    for matrices whose sides are all 768 or more; those two are the textbook sum
+    of four products, which is what the CPU gives for most matrix shapes.
+    ``[[1, inf]] @ [[1], [2]]`` is ``nan+nanj`` on the CPU and ``inf+nanj`` on Metal.
+    A program compiled for Metal takes the three products at every shape.
+
+    On Metal, sides of 768 or more take about 2.5 times less time than three
+    products and about twice the working memory.
 
     Examples
     --------
