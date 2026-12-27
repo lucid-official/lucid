@@ -653,18 +653,18 @@ class LBFGS(Optimizer):
             )
         own = st.prev_flat_grad.dtype
         # The pair as it will be read back, so a resumed run computes the same.
-        y = _wide(_stored(flat_grad - _wide(st.prev_flat_grad), own))
-        s = _wide(_stored(_wide(st.d) * st.t, own))
+        y = _wide((flat_grad - _wide(st.prev_flat_grad)).to(dtype=own))
+        s = _wide((_wide(st.d) * st.t).to(dtype=own))
         ys = lucid.linalg.dot(y, s)
         if ys > _CURVATURE_EPS:
             while len(st.old_dirs) >= history_size:
                 st.old_dirs.pop(0)
                 st.old_stps.pop(0)
                 st.ro.pop(0)
-            st.old_dirs.append(_stored(y, own))
-            st.old_stps.append(_stored(s, own))
-            st.ro.append(_stored(1.0 / ys, own))
-            st.H_diag = _stored(ys / lucid.linalg.dot(y, y), own)
+            st.old_dirs.append(y.to(dtype=own))
+            st.old_stps.append(s.to(dtype=own))
+            st.ro.append((1.0 / ys).to(dtype=own))
+            st.H_diag = (ys / lucid.linalg.dot(y, y)).to(dtype=own)
         if own == flat_grad.dtype:
             return _two_loop(flat_grad, st.old_dirs, st.old_stps, st.ro, st.H_diag)
         # ``ro`` and ``H_diag`` of a half history can overflow in its dtype;
