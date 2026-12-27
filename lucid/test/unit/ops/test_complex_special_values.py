@@ -65,6 +65,7 @@ the reference reads ``asinh`` / ``acosh``'s slope on the wrong lip of a cut; ``e
 """
 
 import cmath
+import math
 import operator
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -1363,3 +1364,57 @@ def test_complex_matmul_at_an_infinity_is_the_documented_limit(
     finite = np.isfinite(on_cpu) & np.isfinite(on_metal)
     np.testing.assert_array_equal(on_metal[finite], on_cpu[finite])
     assert "``[[1, inf]] @ [[1], [2]]``" in str(lucid.matmul.__doc__)
+
+
+# LCD-1293: subnormal parts.  ``1e-40`` is subnormal in float32 and normal in
+# float64, so each operand is asked for in both.
+_SUB = 1e-40
+_SMALL_LOG1P = [
+    complex(1e-20, _SUB),
+    complex(0.0, _SUB),
+    complex(-0.0, -_SUB),
+    complex(_SUB, _SUB),
+    complex(1e-20, -1e-20),
+]
+
+
+@pytest.mark.parametrize("dtype", ["complex64", "complex128"])
+def test_log1p_of_a_tiny_complex_operand_is_the_operand(dtype: str, device: str) -> None:
+    if device == "metal" and dtype == "complex128":
+        pytest.skip("Metal has no complex128")
+    z = lucid.tensor(_SMALL_LOG1P, dtype=getattr(lucid, dtype), device=device)
+    z.requires_grad = True
+    out = lucid.log1p(z)
+    out.real.sum().backward()
+    # Metal flushes a subnormal result.
+    for got, want, grad in zip(out.tolist(), _SMALL_LOG1P, z.grad.tolist()):
+        assert got.real == pytest.approx(want.real, rel=1e-6, abs=1e-37), want
+        assert got.imag == pytest.approx(want.imag, rel=1e-6, abs=1e-37), want
+        assert grad == pytest.approx(1.0, abs=1e-6), want
+
+
+@pytest.mark.parametrize("dtype", ["complex64", "complex128"])
+def test_log1p_of_a_huge_imaginary_part_keeps_the_real_part(dtype: str, device: str) -> None:
+    if device == "metal" and dtype == "complex128":
+        pytest.skip("Metal has no complex128")
+    z = lucid.tensor([complex(0.0, 3e38)], dtype=getattr(lucid, dtype), device=device)
+    (got,) = lucid.log1p(z).tolist()
+    assert got.real == pytest.approx(math.log(3e38), rel=1e-6)
+    assert got.imag == pytest.approx(math.pi / 2, rel=1e-6)
+
+
+@pytest.mark.parametrize("dtype", ["complex64", "complex128"])
+@pytest.mark.parametrize("sign", [1.0, -1.0])
+def test_atan_and_atanh_beside_their_poles_stay_finite(dtype: str, sign: float) -> None:
+    # CPU: the Metal kernels are ``ComplexLibm.h``'s.  The last two offsets are
+    # sqrt(min), from where 4 / y^2 overflows.
+    offsets = [_SUB, 2.0**-149, 2.0**-63 if dtype == "complex64" else 2.0**-511]
+    of = getattr(lucid, dtype)
+    for offset in offsets:
+        big = 0.5 * (math.log(2.0) - math.log(offset))
+        (got,) = lucid.atan(lucid.tensor([complex(sign * offset, 1.0)], dtype=of)).tolist()
+        assert got.real == pytest.approx(sign * math.pi / 4, rel=1e-6), offset
+        assert got.imag == pytest.approx(big, rel=1e-6), offset
+        (got,) = lucid.atanh(lucid.tensor([complex(sign, offset)], dtype=of)).tolist()
+        assert got.real == pytest.approx(sign * big, rel=1e-6), offset
+        assert got.imag == pytest.approx(math.pi / 4, rel=1e-6), offset

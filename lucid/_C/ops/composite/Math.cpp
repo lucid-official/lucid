@@ -140,11 +140,24 @@ TensorImplPtr log1p_lanes(const TensorImplPtr& a) {
     {
         NoGradGuard no_grad;
         auto increment = sub_op(u, ones);
-        auto vanished = equal_op(increment, zero);
-        // ``x / 0`` in the lanes ``vanished`` selects away is inf or NaN, and
-        // never read.
-        auto accurate = where_op(vanished, a, mul_op(plain, div_op(a, increment)));
-        correction = where_op(isfinite_op(plain), sub_op(accurate, plain), zero);
+        TensorImplPtr change, usable;
+        if (is_complex(dtype)) {
+            // ``log(u + d) = log(u) + d / u`` for the ``d`` the addition lost.
+            // The quotient above is NaN for a subnormal complex increment.  A
+            // ``d`` of zero is added as it is: it has the sign the real part of
+            // ``log1p(-0)`` needs, and ``0 / u`` is NaN at a subnormal ``u``.
+            auto lost = sub_op(a, increment);
+            change = where_op(equal_op(lost, zero), lost, div_op(lost, u));
+            usable = isfinite_op(change);
+        } else {
+            auto vanished = equal_op(increment, zero);
+            // ``x / 0`` in the lanes ``vanished`` selects away is inf or NaN,
+            // and never read.
+            auto accurate = where_op(vanished, a, mul_op(plain, div_op(a, increment)));
+            change = sub_op(accurate, plain);
+            usable = isfinite_op(plain);
+        }
+        correction = where_op(usable, change, zero);
     }
     return sub_op(correction, sub_op(zero, plain));
 }

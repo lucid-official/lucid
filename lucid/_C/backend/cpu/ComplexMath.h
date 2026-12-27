@@ -188,9 +188,11 @@ template <typename T>
         return {rx / (rx * rx + ry * ry) / big, std::copysign(half_pi, y)};
     }
     const T gap = T(1) - ax;
-    // At the poles y^2 underflows
-    const T re = gap == T(0) && std::abs(y) < std::sqrt(std::numeric_limits<T>::min())
-                     ? T(0.5) * std::asinh(T(1) / std::abs(y))  // log(2 / |y|) / 2
+    // At the poles 4 / y^2 overflows from |y| = sqrt(min) down, and 2 / |y| for
+    // a subnormal y, so log(2 / |y|) is taken of y scaled by 1 / eps
+    constexpr T kShift = T(std::numeric_limits<T>::digits - 1) * std::numbers::ln2_v<T>;
+    const T re = gap == T(0) && std::abs(y) <= std::sqrt(std::numeric_limits<T>::min())
+                     ? T(0.5) * (std::asinh(T(1) / (std::abs(y) * kArcLarge<T>)) + kShift)
                      : T(0.25) * std::log1p(T(4) * ax / (gap * gap + y * y));
     const T im = T(0.5) * std::atan2(T(2) * y, gap * (T(1) + ax) - y * y);
     return {std::copysign(re, x), im};
