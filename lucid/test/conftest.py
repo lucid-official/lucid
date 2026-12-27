@@ -14,7 +14,7 @@ What you get for free in any test:
 * ``device`` together with a dtype fixture — swept as pairs, leaving out
   the ones the device cannot hold (Metal has no float64), so no test has
   to skip them.  See ``_fixtures/devices.py``.
-* ``ref`` — lazy reference framework module (skips test if missing).
+* ``ref`` / ``ref_vision`` — lazy reference framework modules (skip the test if missing).
 * ``tensor_factory`` — device-aware ``make_tensor`` shorthand.
 * ``bench`` — ``pytest-benchmark``-compatible benchmark callable
   (degrades gracefully when the dep is missing).
@@ -56,7 +56,7 @@ from lucid.test._fixtures.deadline import (  # noqa: F401
 )
 from lucid.test._fixtures.dtypes import float_dtype, float_dtype_extended, int_dtype  # noqa: F401
 from lucid.test._fixtures.gc_heap import frozen_gc_heap  # noqa: F401
-from lucid.test._fixtures.ref_framework import ref  # noqa: F401
+from lucid.test._fixtures.ref_framework import ref, ref_vision  # noqa: F401
 from lucid.test._fixtures.tensors import tensor_factory  # noqa: F401
 from lucid.test._fixtures.perf import bench  # noqa: F401
 from lucid.test._fixtures import sanitizer as _sanitizer
