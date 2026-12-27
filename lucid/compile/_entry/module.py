@@ -31,7 +31,7 @@ from typing import TYPE_CHECKING, Callable, Iterator, Self, Sequence, cast, fina
 
 from lucid._C import engine as _C_engine
 
-from lucid.compile._core.batch_axis import batch_carriers, batch_of
+from lucid.compile._core.batch_axis import batch_carriers, kept_call, shared_batch
 from lucid.compile._core.buffer_writes import CarriedWrites, HeldWrites, TraceAnswer
 from lucid.compile._core.fallback import (
     EagerFallbackSet,
@@ -170,6 +170,10 @@ class _CacheEntry:
     # other than 1.  Filed under the wildcarded key, and ``save_compiled``'s first
     # choice.
     any_batch: bool = False
+    # The call of a symbolic executable traced at batch 1 (``kept_call``): its
+    # graph proves nothing about other sizes, so ``save_compiled`` traces it
+    # again at another one (``_entry/save_batch``).
+    batch_one_call: tuple[tuple[object, ...], dict[str, object]] | None = None
 
     def reads_grad(self) -> bool:
         """Whether, besides its arguments, the call reads or makes a tensor
@@ -193,7 +197,6 @@ class CompiledModule[**P, R](_ModuleWrapper):
     _model: Module
     _dynamic: bool
     _symbolic: bool
-    _symbolic_resolved: bool | None
     _cache: SignatureCache[CacheKey, _CacheEntry]
     _eager_only: EagerFallbackSet
     _call_counter: dict[CacheKey, int]
@@ -409,10 +412,6 @@ class CompiledModule[**P, R](_ModuleWrapper):
         object.__setattr__(self, "_model", model)
         object.__setattr__(self, "_dynamic", bool(dynamic))  # requested (intent / repr)
         object.__setattr__(self, "_symbolic", _symbolic)  # attempt symbolic?
-        # Whether a symbolic executable was ever made: ``None`` until a trace
-        # decides (and forever for non-dynamic modules).  It steers nothing: a
-        # call whose graph declines gets an entry of its own shapes.
-        object.__setattr__(self, "_symbolic_resolved", None)
         object.__setattr__(self, "_cache", SignatureCache())
         object.__setattr__(self, "_eager_only", EagerFallbackSet())
         object.__setattr__(self, "_call_counter", {})
@@ -663,7 +662,6 @@ class CompiledModule[**P, R](_ModuleWrapper):
         self._cache.clear()
         self._eager_only.clear()
         self._call_counter.clear()
-        self._symbolic_resolved = None
         # Invalidate the param fingerprint cache so the next call
         # recomputes it (param dtype/device may have changed).
         self._param_fp.invalidate()
@@ -917,9 +915,9 @@ class CompiledModule[**P, R](_ModuleWrapper):
         self, key: CacheKey, args: tuple[object, ...], kwargs: dict[str, object]
     ) -> CacheKey:
         """The key a dynamic call's entry sits under: ``key``, the wildcarded one,
-        unless only the call's own shapes have one (its graph declined the
-        symbolic batch there)."""
-        if key in self._cache or key in self._eager_only:
+        unless the call's own shapes have an entry or a verdict (its graph
+        declined the symbolic batch there, or did not compile)."""
+        if key in self._cache:
             return key
         shaped = self._param_fp.key_of(args, kwargs, dynamic=False)
         return shaped if shaped in self._cache or shaped in self._eager_only else key
@@ -929,9 +927,9 @@ class CompiledModule[**P, R](_ModuleWrapper):
     ) -> tuple[CacheKey, _CacheEntry | TraceAnswer[object] | None, CompileAttempt]:
         """Trace and compile a signature not cached yet; ``None`` if it cannot be.
 
-        Returns the key the entry is cached under: the call's own shapes when
-        the graph does not take a symbolic batch, so that a decline at one size
-        costs the other sizes nothing.  A signature that does not compile is
+        Returns the key the entry is cached under: the call's own shapes unless
+        the executable serves every batch size, so that a decline or a failure
+        at one size costs the other sizes nothing.  A signature that does not compile is
         remembered as eager-only.  The attempt comes back too: what its
         trace-time call left in Python can be put back, should the entry it
         made not run (:meth:`CompileAttempt.undo`).
@@ -945,7 +943,7 @@ class CompiledModule[**P, R](_ModuleWrapper):
             entry = self._compile_for(args, kwargs)
             attempt.concluded(entry)
             self._param_fp.settle(entry.reads.fed if isinstance(entry, _CacheEntry) else (), before)
-        if isinstance(entry, _CacheEntry) and not entry.any_batch:
+        if not (isinstance(entry, _CacheEntry) and entry.any_batch):
             key = shaped
         # An argument that is a tensor attribute the trace read shares its feed.
         key = self._param_fp.rekey(key, args, kwargs)
@@ -1184,7 +1182,7 @@ class CompiledModule[**P, R](_ModuleWrapper):
         return tracer, return_spec, explicit_outputs, unread, held
 
     def _compile_for(
-        self, args: tuple[object, ...], kwargs: dict[str, object]
+        self, args: tuple[object, ...], kwargs: dict[str, object], *, shared: bool = True
     ) -> _CacheEntry | TraceAnswer[object] | None:
         """Trace + compile + wrap one signature into a :class:`_CacheEntry`.
 
@@ -1192,6 +1190,8 @@ class CompiledModule[**P, R](_ModuleWrapper):
         ----------
         args, kwargs : tuple, dict
             The user's call arguments to feed through the trace.
+        shared : bool, optional
+            ``False`` lowers for the call's own shapes even under ``dynamic=True``.
 
         Returns
         -------
@@ -1253,10 +1253,11 @@ class CompiledModule[**P, R](_ModuleWrapper):
 
         explicit_outputs = explicit_outputs + carried.out_ids
 
-        lowered = self._lower(tracer, ext, args, kwargs, explicit_outputs)
+        lowered = self._lower(tracer, ext, args, kwargs, explicit_outputs, shared=shared)
         if lowered is None:
             return None
-        exe, any_batch = lowered
+        exe, symbolic = lowered
+        any_batch = symbolic and shared_batch(args) is not None
 
         input_source = _feed_sources(exe, ext, args, kwargs)
         if input_source is None:
@@ -1267,6 +1268,7 @@ class CompiledModule[**P, R](_ModuleWrapper):
         return _CacheEntry(
             exe=exe,
             any_batch=any_batch,
+            batch_one_call=kept_call(args, kwargs) if symbolic and not any_batch else None,
             external_feeds=dict(ext),
             input_source=tuple(input_source),
             return_spec=return_spec,
@@ -1284,26 +1286,44 @@ class CompiledModule[**P, R](_ModuleWrapper):
         args: tuple[object, ...],
         kwargs: dict[str, object],
         explicit_outputs: list[int],
+        *,
+        shared: bool,
     ) -> tuple[_C_engine.compile.CompiledExecutable, bool] | None:
-        """The executable for one trace, and whether it serves every batch size.
+        """The executable for one trace, and whether its batch is symbolic.
 
         ``dynamic=True`` attempts a symbolic batch, but only for graphs the gate
         proves safe (:meth:`_want_symbolic`); one that passes and still cannot
         lower that way (an off-dim-0 view, say) is built for its own shapes.
-        One traced at batch 1 is symbolic too, yet keyed by its shapes.
+        One traced at batch 1 is symbolic too, yet serves only that size
+        (:func:`~lucid.compile._core.batch_axis.shared_batch`).
         """
         graph = tracer.graph
-        symbolic = self._want_symbolic(graph, args, tracer, kwargs)
+        symbolic = shared and self._want_symbolic(graph, args, tracer, kwargs)
         exe = self._emit(graph, ext, symbolic, explicit_outputs, batch_carriers(args, kwargs))
         if exe is None and symbolic:
             symbolic = False  # symbolic lowering failed → per-shape static
             exe = self._emit(graph, ext, False, explicit_outputs)
-        if exe is None:
-            return None
-        if self._symbolic:
-            made = symbolic or bool(self._symbolic_resolved)
-            object.__setattr__(self, "_symbolic_resolved", made)
-        return exe, symbolic and batch_of(args) != 1
+        return None if exe is None else (exe, symbolic)
+
+    def _bound_feeds(
+        self, entry: _CacheEntry, args: tuple[object, ...], kwargs: dict[str, object]
+    ) -> list[_C_engine.TensorImpl] | None:
+        """``entry``'s feeds in ``exe.input_ids`` order, ``None`` if the call
+        no longer has a tensor where the trace found one."""
+        from lucid._dispatch import _unwrap
+
+        # ``src`` is an index into the call's tensors (``leaf_tensors`` order) or
+        # None (a pinned parameter / constant).
+        feed_impls: list[_C_engine.TensorImpl] = []
+        leaves = leaf_tensors(args, kwargs)
+        for tid, src in zip(entry.exe.input_ids, entry.input_source, strict=True):
+            if src is None:
+                feed_impls.append(entry.external_feeds[tid])
+            elif src >= len(leaves):
+                return None
+            else:
+                feed_impls.append(_unwrap(leaves[src]))
+        return feed_impls
 
     def _run(
         self, entry: _CacheEntry, args: tuple[object, ...], kwargs: dict[str, object]
@@ -1328,25 +1348,11 @@ class CompiledModule[**P, R](_ModuleWrapper):
             Falls back to :func:`run_eager` if any positional slot
             isn't a Tensor at this call site.
         """
-        from lucid._dispatch import _unwrap, _wrap
+        from lucid._dispatch import _wrap
 
-        # Build the feed list in exe.input_ids order.  ``src`` is an index
-        # into the call's tensors (``leaf_tensors`` order) or None (a pinned
-        # parameter / constant).
-        feed_impls: list[_C_engine.TensorImpl] = []
-        exe = entry.exe
-        leaves = leaf_tensors(args, kwargs)
-        for tid, src in zip(exe.input_ids, entry.input_source, strict=True):
-            if src is None:
-                # Pinned parameter / constant — use the trace-time impl.
-                feed_impls.append(entry.external_feeds[tid])
-                continue
-            # Fresh input tensor at this call site, found where the trace
-            # found it.  The key pins the structure, so a missing one means
-            # the call no longer matches — run it eager.
-            if src >= len(leaves):
-                return run_eager(self._model, args, kwargs)
-            feed_impls.append(_unwrap(leaves[src]))
+        feed_impls = self._bound_feeds(entry, args, kwargs)
+        if feed_impls is None:
+            return run_eager(self._model, args, kwargs)
 
         t0 = time.perf_counter()
         outs = _C_engine.compile.run_executable(entry.exe, feed_impls)

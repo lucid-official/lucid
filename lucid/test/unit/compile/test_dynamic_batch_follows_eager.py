@@ -219,15 +219,16 @@ _SYMBOLIC = ("linear", "sort1", "cumsum1", "softmax0", "slice1", "cat1", "mha", 
 def test_an_op_that_keeps_the_batch_stays_symbolic(name: str) -> None:
     shape, fn = _CASES[name]
     compiled = lc.compile(fn, dynamic=True)
-    compiled(_batch(2, shape))
-    assert compiled._symbolic_resolved is True
+    for n in (2, 5):
+        compiled(_batch(n, shape))
+    assert compiled.cache_info()["entries"] == 1
 
 
 def test_a_batch_of_one_first_does_not_settle_the_other_sizes() -> None:
     compiled = lc.compile(lambda t: t * 2.0, dynamic=True)
     for n in (1, 3, 5):
         compiled(_batch(n, (3, 4)))
-    assert compiled._symbolic_resolved is True
+    assert compiled.cache_info()["entries"] == 2  # batch 1, and every other size
     assert compiled.cache_info()["entries"] == 2
 
 
@@ -305,7 +306,6 @@ def test_a_buffer_keeps_its_own_size(name: str, order: tuple[int, ...]) -> None:
         x = _batch(n, shape)
         _same(compiled(x), model(x), f"{name}: batch {n}")
     if one_executable and 1 not in order:
-        assert compiled._symbolic_resolved is True
         assert compiled.cache_info()["entries"] == 1
 
 

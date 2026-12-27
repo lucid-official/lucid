@@ -45,7 +45,6 @@ class TestSymbolicByDefault:
         for bs in (8, 16, 32):
             x = metal_tensor(bs, 16)
             assert _maxdiff(cm(x), m(x)) < 1e-4
-        assert cm._symbolic_resolved is True
         assert_cache_hit(cm, 1)  # SHARED across every batch size, no env opt-in
 
     def test_transformer_one_shared_executable(self) -> None:
@@ -54,7 +53,6 @@ class TestSymbolicByDefault:
         for bs in (2, 4, 8):
             x = metal_tensor(bs, 7, 32)
             assert _maxdiff(cm(x), m(x)) < 1e-3
-        assert cm._symbolic_resolved is True
         assert_cache_hit(cm, 1)
 
     def test_cnn_one_shared_executable(self) -> None:
@@ -71,7 +69,6 @@ class TestSymbolicByDefault:
         for bs in (2, 4):
             x = metal_tensor(bs, 3, 8, 8)
             assert _maxdiff(cm(x), m(x)) < 1e-4
-        assert cm._symbolic_resolved is True
         assert_cache_hit(cm, 1)
 
     def test_scalar_arithmetic_symbolic(self) -> None:
@@ -88,7 +85,6 @@ class TestSymbolicByDefault:
         for bs in (2, 4, 8):
             x = metal_tensor(bs, 6, 16)
             assert _maxdiff(cm(x), m(x)) < 1e-4
-        assert cm._symbolic_resolved is True
         assert_cache_hit(cm, 1)
 
     def test_feature_axis_concat_symbolic(self) -> None:
@@ -107,7 +103,6 @@ class TestSymbolicByDefault:
         for bs in (2, 4):
             x = metal_tensor(bs, 16)
             assert _maxdiff(cm(x), m(x)) < 1e-4
-        assert cm._symbolic_resolved is True
         assert_cache_hit(cm, 1)
 
 
@@ -127,7 +122,6 @@ class TestGateFallsBackToStatic:
         for bs in (2, 4):
             x = metal_tensor(bs, 8)
             assert _maxdiff(cm(x), m(x)) < 1e-5
-        assert cm._symbolic_resolved is False
         assert_cache_hit(cm, 2)  # per-shape
 
     def test_rnn_zero_hidden_init_falls_back(self) -> None:
@@ -140,7 +134,7 @@ class TestGateFallsBackToStatic:
             out_c, _ = cm(x)
             out_e, _ = m(x)
             assert _maxdiff(out_c, out_e) < 1e-4
-        assert cm._symbolic_resolved is False
+        assert_cache_hit(cm, 2)
 
     def test_off_dim0_view_falls_back_not_corrupts(self) -> None:
         # A view that moves the batch off dim 0 (unsqueeze-at-front) clears the
@@ -157,7 +151,7 @@ class TestGateFallsBackToStatic:
         for bs in (2, 4, 8):
             x = metal_tensor(bs, 5)
             assert _maxdiff(cm(x), m(x)) < 1e-5
-        assert cm._symbolic_resolved is False
+        assert_cache_hit(cm, 3)
 
 
 @pytest.mark.usefixtures("inference")

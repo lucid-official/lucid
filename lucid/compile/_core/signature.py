@@ -44,7 +44,7 @@ from typing import TYPE_CHECKING, final, override
 
 from lucid._C import engine as _C_engine
 from lucid.compile._core.ambient_state import _autocast_state, _factory_defaults
-from lucid.compile._core.batch_axis import batch_of, carries
+from lucid.compile._core.batch_axis import carries, shared_batch
 from lucid.compile._core.callable_slots import callable_slots, cell_value, global_names, read_slot
 from lucid.compile._core.fallback import _fallback_notice
 from lucid.compile._core.hook_contract import HookContract, HookSite
@@ -80,7 +80,7 @@ class TensorSig:
     shape : tuple of int
         Per-axis sizes.  When ``dynamic_batch`` was active during
         construction, ``shape[0]`` is ``-1`` to wildcard the batch
-        dim, except for a batch of one (see :meth:`of`).
+        dim, except for a batch of one (:func:`~.batch_axis.shared_batch`).
     dtype : str
         Stringified dtype (``"lucid.float32"``, ``"lucid.int64"``, …).
     device : str
@@ -1410,7 +1410,7 @@ def signature_of(
 
     ``dynamic=True`` opts into Phase 1.6's symbolic batch axis: the
     leading dim of every input tensor as long as the call's batch is
-    wildcarded to ``-1`` (:func:`~.batch_axis.batch_of`), so a call sequence
+    wildcarded to ``-1`` (:func:`~.batch_axis.shared_batch`), so a call sequence
     like ``compiled(x_bs8); compiled(x_bs32)`` shares a single cache entry.
     ``dynamic`` is itself recorded in :attr:`CacheKey.dynamic` so the
     same model can co-exist as static + dynamic.
@@ -1474,10 +1474,7 @@ def signature_of(
 
     arg_list = tuple(args)
     leaves = leaf_tensors(arg_list, kwargs)
-    # A batch of one is keyed by its size: its views are contiguous where another
-    # batch's are not (``x[:, :2]``), and ``squeeze`` drops its axis.
-    batch = batch_of(arg_list) if dynamic else None
-    batch = None if batch == 1 else batch
+    batch = shared_batch(arg_list) if dynamic else None
     arg_sigs = tuple(_arg_sig(a, batch=batch) for a in arg_list)
     kwarg_sigs = tuple(sorted((str(k), _arg_sig(v, batch=batch)) for k, v in kwargs.items()))
     fp = param_fingerprint if param_fingerprint is not None else _param_fingerprint(model)

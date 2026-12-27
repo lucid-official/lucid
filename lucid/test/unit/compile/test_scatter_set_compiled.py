@@ -151,4 +151,4 @@ class TestTheSymbolicGateSeesTheOverwrite:
         for bs in (2, 4):
             x = metal_tensor(bs, 5)
             assert float((cm(x) - m(x)).abs().max().item()) == 0.0
-        assert cm._symbolic_resolved is False  # type: ignore[attr-defined]
+        assert cm.cache_info()["entries"] == 2  # type: ignore[attr-defined]

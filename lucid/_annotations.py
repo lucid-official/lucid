@@ -355,6 +355,11 @@ NAMES: dict[str, tuple[tuple[str, str, str | None], ...]] = {
         ("Module", "lucid.nn.module", "Module"),
         ("Tensor", "lucid._tensor.tensor", "Tensor"),
     ),
+    "lucid.compile._entry.save_batch": (
+        ("CacheKey", "lucid.compile._core.signature", "CacheKey"),
+        ("CompiledModule", "lucid.compile._entry.module", "CompiledModule"),
+        ("_CacheEntry", "lucid.compile._entry.module", "_CacheEntry"),
+    ),
     "lucid.compile._entry.segmented_step": (
         ("Module", "lucid.nn.module", "Module"),
         ("ParamFingerprint", "lucid.compile._core.signature", "ParamFingerprint"),

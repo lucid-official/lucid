@@ -197,11 +197,12 @@ def save_compiled(cm: object, path: str) -> bool:
     :class:`CompiledModule` — the wrapper holding the cache being saved.
     """
     from lucid._C import engine as _C_engine
+    from lucid.compile._entry.save_batch import executable_to_save
 
     # An entry is cached before its first run, which MPSGraph may still
     # refuse; one that has run is known to work.  Newest first.
     cache = getattr(cm, "_cache", None) or {}
-    ran = [entry for entry in reversed(list(cache.values())) if entry.n_hits]
+    ran = [(key, entry) for key, entry in reversed(list(cache.items())) if entry.n_hits]
     if not ran:
         raise RuntimeError(
             "save_compiled: no executable of this CompiledModule has run yet. "
@@ -212,8 +213,9 @@ def save_compiled(cm: object, path: str) -> bool:
             "nothing."
         )
     # One that takes any batch size before a per-shape one (``dynamic=True``).
-    chosen = next((entry for entry in ran if entry.any_batch), ran[0])
-    return bool(_C_engine.compile.save_executable(chosen.exe, path))
+    key, chosen = next((pair for pair in ran if pair[1].any_batch), ran[0])
+    exe = executable_to_save(cm, key, chosen)
+    return bool(_C_engine.compile.save_executable(exe, path))
 
 
 def load_compiled(path: str) -> object:

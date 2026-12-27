@@ -24,6 +24,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - bound the batched complex matmul and pow subnormals (LCD-1287)
 
+- prove a batch-1 executable before saving it (LCD-1286)
+
 ### Performance
 
 - pick the complex matmul form by shape on Metal (LCD-1287)

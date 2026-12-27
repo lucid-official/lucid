@@ -190,6 +190,38 @@ public:
     }
 };
 
+// ``gamma * (x - mean) / sqrt(var + eps) + beta`` op by op, in float32.  For a symbolic
+// batch: MPSGraph's normalization does not carry one through (every batch size came back
+// the traced one, (4, 3, 5) for a batch of 6).
+MPSGraphTensor* normalize_by_arithmetic(MPSGraph* g,
+                                        MPSGraphTensor* x,
+                                        MPSGraphTensor* mean,
+                                        MPSGraphTensor* var,
+                                        MPSGraphTensor* gamma,
+                                        MPSGraphTensor* beta,
+                                        double eps) {
+    const MPSDataType f32 = MPSDataTypeFloat32;
+    const auto wide = [&](MPSGraphTensor* t) {
+        return t.dataType == f32 ? t : [g castTensor:t toType:f32 name:nil];
+    };
+    MPSGraphTensor* shifted = [g subtractionWithPrimaryTensor:wide(x)
+                                              secondaryTensor:wide(mean)
+                                                         name:nil];
+    MPSGraphTensor* floor = [g constantWithScalar:eps dataType:f32];
+    MPSGraphTensor* inv_std = [g
+        reverseSquareRootWithTensor:[g additionWithPrimaryTensor:wide(var)
+                                                 secondaryTensor:floor
+                                                            name:nil]
+                               name:nil];
+    // The per-channel factors first: constant over the call, folded by MPSGraph.
+    MPSGraphTensor* scale = [g multiplicationWithPrimaryTensor:wide(gamma)
+                                               secondaryTensor:inv_std
+                                                          name:nil];
+    MPSGraphTensor* y = [g multiplicationWithPrimaryTensor:shifted secondaryTensor:scale name:nil];
+    y = [g additionWithPrimaryTensor:y secondaryTensor:wide(beta) name:nil];
+    return x.dataType == f32 ? y : [g castTensor:y toType:x.dataType name:@"batch_norm_eval"];
+}
+
 // BatchNormEval — inference-mode BN (no running-stats update).
 // Inputs: x (N, C, H, W), running_mean (C,), running_var (C,), gamma (C,), beta (C,).
 // Reduction axes: implicit on the channel dim.
@@ -225,11 +257,6 @@ public:
         NSUInteger rank = x_t.shape.count;
         if (rank < 2)
             return false;
-        // MPSGraph's normalization does not carry a symbolic batch through:
-        // every batch size came back the traced one, (4, 3, 5) for a batch
-        // of 6.  Declined, the compile retries per-shape static.
-        if (symbolic_batch_at_dim0(x_t))
-            return false;
         NSMutableArray<NSNumber*>* affine_shape = [NSMutableArray arrayWithCapacity:rank];
         for (NSUInteger i = 0; i < rank; ++i)
             [affine_shape addObject:[NSNumber numberWithLongLong:1]];
@@ -241,13 +268,15 @@ public:
         MPSGraphTensor* beta = [graph reshapeTensor:b_t withShape:affine_shape name:nil];
 
         MPSGraphTensor* y =
-            [graph normalizationWithTensor:x_t
-                                meanTensor:mean
-                            varianceTensor:var
-                               gammaTensor:gamma
-                                betaTensor:beta
-                                   epsilon:static_cast<float>(eps)
-                                      name:@"batch_norm_eval"];
+            symbolic_batch_at_dim0(x_t)
+                ? normalize_by_arithmetic(graph, x_t, mean, var, gamma, beta, eps)
+                : [graph normalizationWithTensor:x_t
+                                      meanTensor:mean
+                                  varianceTensor:var
+                                     gammaTensor:gamma
+                                      betaTensor:beta
+                                         epsilon:static_cast<float>(eps)
+                                            name:@"batch_norm_eval"];
         ctx.bind(node.outputs[0].id, (__bridge void*)(y));
         return true;
     }
