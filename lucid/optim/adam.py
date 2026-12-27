@@ -90,6 +90,12 @@ class Adam(Optimizer):
     :math:`\alpha / (\sqrt{\hat{v}_t} + \varepsilon)` — small for
     high-variance gradients, large for stable ones.
 
+    A ``float16`` or ``bfloat16`` parameter is stepped in ``float32`` and
+    rounded back; the moments stay in the parameter's dtype, here and in the
+    rest of the family.  A ``float16`` :math:`v_t` cannot hold the square of a
+    gradient below about ``5e-3``, so the steps for such gradients are too
+    large.  Prefer ``float32`` parameters under autocast, or ``bfloat16``.
+
     Examples
     --------
     >>> import lucid.nn as nn

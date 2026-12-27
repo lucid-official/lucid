@@ -9,6 +9,7 @@
 
 #include <cstdint>
 #include <cstring>
+#include <utility>
 #include <variant>
 
 #include <mlx/array.h>
@@ -20,6 +21,7 @@
 #include "../core/Allocator.h"
 #include "../core/ElementWrite.h"
 #include "../core/ErrorBuilder.h"
+#include "../core/Helpers.h"
 #include "../core/PhantomMode.h"
 #include "../core/Storage.h"
 #include "../core/StridedCopy.h"
@@ -422,6 +424,75 @@ void Optimizer::set_step_count(std::int64_t count) {
     }
 }
 
+namespace {
+
+// A half-precision parameter's update is computed in float32.
+//
+// In float16 itself the usual ``eps`` of ``1e-8`` and the square of a small
+// gradient are zero, so an adaptive step divides zero by zero.  The CPU
+// kernels widen inside ``dispatch_cpu_step``; this does it for every Metal
+// kernel at once: the parameter, the gradient and each state buffer the slot
+// holds are float32 while ``update`` runs, and are rounded back to their own
+// dtype once, afterwards.  A buffer ``update`` makes (SGD's momentum at its
+// first step) gets the parameter's dtype.  The rounded state arrays are added
+// to ``to_flush``: the new parameter does not depend on them.
+template <typename Slots, typename Update>
+void step_in_float32(const Slots& slots,
+                     std::size_t i,
+                     std::shared_ptr<TensorImpl>& param,
+                     const Storage& grad,
+                     std::vector<::mlx::core::array>& to_flush,
+                     Update&& update) {
+    const Dtype half = param->dtype();
+    const auto to_dtype = [](const Storage& s, Dtype dt) {
+        const auto& g = std::get<GpuStorage>(s);
+        return gpu::wrap_mlx_array(::mlx::core::astype(*g.arr, gpu::to_mlx_dtype(dt)), dt);
+    };
+    const auto for_each_held = [&slots, i](auto&& visit) {
+        for (const auto& slot : slots) {
+            if (slot.buffers == nullptr || i >= slot.buffers->size())
+                continue;
+            Storage& buf = (*slot.buffers)[i];
+            if (optim_detail::holds_buffer(buf))
+                visit(buf);
+        }
+    };
+
+    // Each state buffer the slot holds, as it was.
+    std::vector<std::pair<Storage*, GpuStorage>> held;
+    for_each_held([&](Storage& buf) {
+        held.emplace_back(&buf, std::get<GpuStorage>(buf));
+        buf = to_dtype(buf, Dtype::F32);
+    });
+
+    auto wide = helpers::fresh(Storage{to_dtype(param->storage(), Dtype::F32)}, param->shape(),
+                               Dtype::F32, Device::GPU);
+    try {
+        update(wide, Storage{to_dtype(grad, Dtype::F32)});
+    } catch (...) {
+        for (auto& [buf, before] : held)
+            *buf = before;
+        throw;
+    }
+
+    for_each_held([&](Storage& buf) {
+        Dtype own = half;
+        for (const auto& [was, before] : held) {
+            if (was == &buf)
+                own = before.dtype;
+        }
+        auto rounded = to_dtype(buf, own);
+        to_flush.push_back(*rounded.arr);
+        buf = std::move(rounded);
+    });
+
+    auto& pg = std::get<GpuStorage>(param->mutable_storage());
+    pg.arr = to_dtype(wide->storage(), half).arr;
+    pg.bump_version();
+}
+
+}  // namespace
+
 // Drives one optimizer update across all registered parameters.
 //
 // The per-slot vectors are grown lazily to match params_ on the first
@@ -457,7 +528,15 @@ void Optimizer::step() {
         }
         ++steps_[i];
         write_elements(p, grad, "optimizer step", [&](std::shared_ptr<TensorImpl>& elems) {
-            update_one(i, elems, grad);
+            const Dtype dt = elems->dtype();
+            if (elems->device() == Device::GPU && (dt == Dtype::F16 || dt == Dtype::BF16)) {
+                step_in_float32(state_slots(), i, elems, grad, to_flush,
+                                [&](std::shared_ptr<TensorImpl>& wide, const Storage& wide_grad) {
+                                    update_one(i, wide, wide_grad);
+                                });
+            } else {
+                update_one(i, elems, grad);
+            }
             // So an autograd node that saved the parameter before the update
             // notices.
             elems->bump_version();
