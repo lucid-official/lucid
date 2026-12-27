@@ -129,11 +129,7 @@ def test_the_loader_applies_the_rule() -> None:
     model = create_model("gpt_lm", **_config("gpt_lm"))
     with pytest.warns(UserWarning, match="'lm_head.weight'"):
         load_state_dict_checked(
-            model,
-            saved.state_dict(),
-            strict=True,
-            ignore_mismatched_sizes=False,
-            source="probe",
+            model, saved.state_dict(), strict=True, ignore_mismatched_sizes=False, source="probe"
         )
     assert _same(_input(model), _input(saved))
 
@@ -158,7 +154,9 @@ def published_untied() -> Iterator[PretrainedModel]:
         _REGISTRY.pop(_PROBE, None)
 
 
-@pytest.mark.parametrize("cls", [GPTLMHeadModel, AutoModelForLanguageModeling], ids=["class", "auto"])
+@pytest.mark.parametrize(
+    "cls", [GPTLMHeadModel, AutoModelForLanguageModeling], ids=["class", "auto"]
+)
 def test_a_registered_name_follows_the_rule(published_untied: PretrainedModel, cls: type) -> None:
     with pytest.warns(UserWarning, match="ties weights"):
         model = cls.from_pretrained(_PROBE, tie_word_embeddings=True)
@@ -166,7 +164,9 @@ def test_a_registered_name_follows_the_rule(published_untied: PretrainedModel, c
 
 
 @pytest.mark.parametrize("keyword", ["weights", "pretrained"])
-@pytest.mark.parametrize("cls", [GPTLMHeadModel, AutoModelForLanguageModeling], ids=["class", "auto"])
+@pytest.mark.parametrize(
+    "cls", [GPTLMHeadModel, AutoModelForLanguageModeling], ids=["class", "auto"]
+)
 def test_a_keyword_that_is_no_field_is_refused_before_a_download(
     cls: type, keyword: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -269,9 +269,7 @@ def test_a_missing_tied_key_leaves_the_value_that_is_there(name: str, load_by: _
 
 @pytest.mark.parametrize("which", ["input", "head"])
 @pytest.mark.parametrize("name", sorted(_FAMILIES))
-def test_a_wrong_shape_is_still_an_error_when_strict(
-    name: str, which: str, load_by: _Load
-) -> None:
+def test_a_wrong_shape_is_still_an_error_when_strict(name: str, which: str, load_by: _Load) -> None:
     model, state, first, rest = _pair(name)
     key = first if which == "input" else rest[-1]
     state[key] = lucid.zeros(state[key].shape[0] + 1, state[key].shape[1])
