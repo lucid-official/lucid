@@ -15,128 +15,69 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-
-### Fixed
-
-- take complex log by log1p near the unit circle (LCD-1284)
-- keep a NaN part NaN in complex log (LCD-1284)
-- read subnormal complex parts on Metal (LCD-1287)
-
-- bound the batched complex matmul and pow subnormals (LCD-1287)
-
-- prove a batch-1 executable before saving it (LCD-1286)
-
-- norm by arithmetic without a deprecated call (LCD-1286)
-
-- name what a batch-1 save does (LCD-1286)
-
-- prove a batch axis with a second size (LCD-1286, LCD-1288)
-
-- prove a batch axis only over the same tensors (LCD-1286)
-
-- size the LSTM kernel grid by rows times units (LCD-1301)
-
-- keep h_n out of the output's gradient on Metal (LCD-1305)
-
-- bind the last layer's outputs before the loop (LCD-1305)
-
-- warn of an exclude_modules or target_modules that reaches nothing (LCD-1298)
-
-- add Transformer stack getters, refuse its prompts early
-
-- reset wrapped heads, check config kinds, run examples
-
-- read a saved stack's signature from the module it wraps
-
-- take integer tensors in config fields again
-
-- keep a prompt on the stack that runs after a save (LCD-1306)
-
-- name a string in an integer field, save tensor sizes (LCD-1304)
-
-- floor PlaNet's divergence per step, as released (LCD-1302)
-
-- let a copied hook handle follow its copied module
-
-- leave prompt hooks in place when an adapter is added
-
-- cover every row of a search with adapter names and task ids
-
-- refuse a name or task list that is not one per prompt (LCD-1318)
-
-- average PlaNet's overshooting as released, off by default
-
-- keep X-LoRA's hooks bound when a hooked module is copied
-
-- keep the Transformer stacks callable by src and tgt (LCD-1303)
-
-- leave out weights of parts an override turns off (LCD-1292)
-
-- ignore in-between proposals, keep loss dtype (LCD-1294)
-
-- run detector heads over zero RoIs (LCD-1294)
-
-- drop turned-off parts from a saved folder too (LCD-1292)
-
-- leave an unsupervised mask head alone (LCD-1294)
-
-- keep the input table when a load ties two weights (LCD-1315)
-
-- refuse a non-field keyword before any download (LCD-1315)
-
-- take host_time in odeint_dense (LCD-1316)
-
-- one instance pair per query by default (LCD-1316)
-
-- form compiled complex inner as matmul does (LCD-1295)
-
-- keep the attention mark through folded ops (LCD-1295)
-
-- mark only weights still in softmax's axis order (LCD-1295)
-
-- guard every fused product of attention weights (LCD-1295)
-
-- keep the attention mark through weight views (LCD-1295)
-
-- keep a guarded attention product from aborting (LCD-1295)
-
-- step a half parameter in float32 on Metal (LCD-1311)
-
-- update half SparseAdam rows in float32 (LCD-1311)
-
-- step a half parameter in float32, as eager does (LCD-1311)
-
-- floor the centered RMSprop variance (LCD-1313)
-
-- step a half LBFGS in float32 (LCD-1313)
-
-- round a half weight average once (LCD-1313)
-
-- recompile when a parameter is converted (LCD-1317)
-
-- keep buffers intact if a half step raises (LCD-1311)
-
-- keep a centered RMSprop step bounded (LCD-1313)
-
-- return nothing at max_detections=0 (LCD-1321)
-
-- apply the tied-weight rule on every load (LCD-1321)
-
-### Performance
-
-- pick the complex matmul form by shape on Metal (LCD-1287)
-- use 32-bit indices in the batched complex matmul (LCD-1287)
-- one Metal kernel per LSTM step, products over all steps (LCD-1301)
-- add the LSTM bias into the input product (LCD-1301)
-- make the LSTM input product a chunk of steps at a time (LCD-1301)
-- run the Metal GRU and RNN as one op per layer (LCD-1305)
+What to change in your code: `docs/migration-next.md`.
 
 ### Added
 
-- differentiate nn.LSTM twice through a recorded recurrence (LCD-1307)
-- beam search and minimum length in CausalLMMixin.generate
-- beam search and minimum length for encoder-decoders
-- prompt, prefix and p-tuning for the plain Transformer
+- Second derivatives through `nn.LSTM` (`create_graph=True`), and forward-mode tangents through it, on both devices (LCD-1307).
+
+- Beam search in `generate`, for causal language models and for T5 and the Transformer: `num_beams`, `num_return_sequences`, `length_penalty`, `early_stopping`, `min_length` and `min_new_tokens` (LCD-1299, LCD-1318).
+
+- Prompt tuning, prefix tuning and p-tuning for the plain Transformer, with `get_encoder` and `get_decoder` on it (LCD-1296, LCD-1303).
+
+### Changed
+
+- **Behaviour change:** `lucid.compile(dynamic=True)` shares one executable between batch sizes only after two sizes recorded the same computation. `save_compiled` raises `ValueError` for a dynamic executable that has answered one size only: call it at a second size first (LCD-1286, LCD-1288).
+
+- **Behaviour change:** on Metal, a write into the input of an `nn.GRU` or `nn.RNN` whose weights are frozen, or into a weight whose input needs no gradient, between the forward and the backward pass now raises `VersionMismatch` (LCD-1305).
+
+- **Behaviour change:** PlaNet's loss follows the released code: the divergence is floored at the free nats per step before it is averaged, and latent overshooting takes one average over the padded steps and is off by default (`overshoot_weight` and `overshoot_reward_weight` default to 0.0) (LCD-1302, LCD-1309).
+
+- **Behaviour change:** instance segmentation with MaskFormer and Mask2Former returns one pair per query by default, as the released processors do, in place of up to 100. `max_detections` is a cap and defaults to `None` (LCD-1316).
+
+- **Behaviour change:** `load_state_dict` on a model with tied embeddings keeps the input table when the state holds two different tables, on every path that loads, and warns once (LCD-1321).
+
+### Performance
+
+- `nn.LSTM`, `nn.GRU` and `nn.RNN` on Metal run as one operation per layer in place of a graph per time step. Inference with an LSTM can use up to about twice the peak memory, and a GRU or RNN call of one or two steps can be slower than before (LCD-1301, LCD-1305).
+
+### Fixed
+
+- Complex `log`, `log10` and `log1p` keep the real part near the unit circle on both devices: `log(1 + 1e-4j).real` was 0 (LCD-1284).
+
+- Complex functions on Metal read operands with subnormal parts: `log`, `sqrt`, `rsqrt`, `reciprocal`, division and the inverse functions answered infinity, 0 or NaN where the CPU does not (LCD-1287).
+
+- `lucid.compile(dynamic=True)` no longer answers wrongly at a new batch size (`x / x.shape[0]`, `x * len(x)`, `x[:2]`, `reshape(2, -1)`), and sizes that read or write different tensors of equal value no longer share an executable (LCD-1286, LCD-1288).
+
+- Compiled products of attention weights (`linear`, `inner`, `tensordot`, and weights that went through a view, a permutation or a one-input `cat`) no longer return wrong values (LCD-1295).
+
+- `Adam` and the other optimizers step a `float16` or `bfloat16` parameter on Metal in `float32`, as on the CPU: a `float16` step gave NaN where `eps` rounded to 0. The compiled optimizers and `SparseAdam` follow. The stored state keeps the parameter's dtype, and results in half precision differ in their rounding (LCD-1311).
+
+- A centered `RMSprop` and `LBFGS` on `float16` parameters no longer give NaN, and the averaged weights of EMA and SWA are rounded once (LCD-1313).
+
+- A compiled optimizer step follows a parameter that was converted to another dtype or device (LCD-1317).
+
+- `lucid.peft` warns when `exclude_modules` leaves no module out, and when `target_modules` matches nothing while `target_parameters` do. The convolution docs state which integer operands they take (LCD-1298).
+
+- `PeftModel.generate` repeats `adapter_names` and `task_ids` for every row of a search, and refuses a list that does not hold one entry per prompt (LCD-1318).
+
+- `reset_classifier` replaces every copy of a head saved with `modules_to_save` and refuses an adapted one. A model config names the field when a tuple field gets a single value or an integer field gets a string or a float tensor (LCD-1296, LCD-1304).
+
+- `ModelConfig.to_dict` writes integer tensors and arrays as plain integers, so `save_pretrained` works on a model that was built from them (LCD-1304).
+
+- A prompt keeps its gradient when a later adapter saves the module that it is attached to, a copied hook handle removes the hook of the copied module, and adding an adapter leaves the order of the hooks alone (LCD-1306).
+
+- X-LoRA hooks stay bound when a hooked module is copied (LCD-1309).
+
+- `from_pretrained` leaves out the published weights of a part that an override turns off, such as `aux_logits=False`, for a registered name, a hub repository and a saved folder (LCD-1292).
+
+- Detection training leaves a proposal between the background and foreground thresholds out of the sample in place of labelling it background, and an image or batch without proposals keeps the dtype and the graph of its loss (LCD-1294).
+
+- A load into a model with tied embeddings keeps the input table when a file holds two different tables, and warns once (LCD-1315).
+
+- `from_pretrained` refuses a keyword that is no config field before it downloads anything (LCD-1315).
+
+- `lucid.diffeq.odeint_dense` takes `host_time`, as `odeint` does (LCD-1316).
 
 ---
 
