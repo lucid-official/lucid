@@ -27,8 +27,8 @@ from lucid.models._sampling import (
     _check_attention_mask,
     _check_prompt_ids,
     _generation_vocab_size,
-    _select_next_ondevice,
 )
+from lucid.models._search import _SearchParams
 from lucid.models._utils._classification import classification_loss
 from lucid.models._utils._text import resolve_generation_length
 
@@ -206,7 +206,9 @@ def _head_copies(module: nn.Module, path: str) -> list[tuple[nn.Module, str]]:
     if isinstance(module, WrappedProjection) and "base_layer" not in module._modules:
         return [(holder, name) for holder, name, _ in module._lucid_vocab_linears()]
     kind = type(module)
-    layer = f"{kind.__module__.removeprefix('lucid.peft.tuners.').partition('.')[0]}.{kind.__name__}"
+    layer = (
+        f"{kind.__module__.removeprefix('lucid.peft.tuners.').partition('.')[0]}.{kind.__name__}"
+    )
     raise NotImplementedError(
         f"reset_classifier: the head at {path!r} carries adapter weights "
         f"({layer}), which a new head would drop; call merge_and_unload() "
@@ -661,6 +663,11 @@ class _GenerationMask:
         self._mask = (attention_mask.float() > 0.5).long()
         self._with_positions = _forward_takes(host.forward, "position_ids")
 
+    def repeat_rows(self, times: int) -> None:
+        """Repeat each row of the mask ``times`` over, as the prompts were."""
+        if self._mask is not None and times > 1:
+            self._mask = lucid.repeat_interleave(self._mask, times, dim=0)
+
     def forward_kwargs(self, new_tokens: int | None = None) -> dict[str, Tensor]:
         """The mask (and positions) for a forward over the last ``new_tokens`` columns, all when ``None``.
 
@@ -803,22 +810,26 @@ class _CausalDecoder:
         #: Positions taken before the first new token: the adapter's rows and the prompt.
         self._prefill_length = _added_cache_rows(model) + prompt_length
 
-    def next_logits(self, step: int, model_input: Tensor, out_tokens: list[Tensor]) -> Tensor:
-        """``(B, vocab)`` logits for the token after ``out_tokens``.
+    def reorder(self, parents: Tensor) -> None:
+        """Make row ``i`` of the cache the row ``parents[i]`` was (beam search)."""
+        if self._past is not None:
+            self._past.reorder_cache(parents)
+
+    def next_logits(self, step: int, model_input: Tensor, prefix: Callable[[], Tensor]) -> Tensor:
+        """``(B, vocab)`` logits for the token after the ``prefix()`` sequences.
 
         ``model_input`` is the prompt at step 0 and the one new token after; a
         host with no cache is shown the whole prefix every time instead.
         """
         if step > 0:
-            self._padding.append_kept()  # the last step's token is in ``out_tokens`` now
+            self._padding.append_kept()  # the last step's token is in ``prefix()`` now
         if self._compiled is not None and step > 0:
             position = lucid.tensor(
                 [self._prefill_length + step - 1], device=model_input.device.type
             ).long()
             return self._compiled(model_input, position)
         if self._past is None:
-            prefix = lucid.stack(out_tokens, dim=1)
-            return _extract_last_logits(self._model(prefix, **self._padding.forward_kwargs()))
+            return _extract_last_logits(self._model(prefix(), **self._padding.forward_kwargs()))
         try:
             outputs = self._model(
                 model_input,
@@ -830,8 +841,7 @@ class _CausalDecoder:
             if isinstance(exc, _C_engine.LucidError):
                 raise
             self._past = self._compiled = None
-            prefix = lucid.stack(out_tokens, dim=1)
-            outputs = self._model(prefix, **self._padding.forward_kwargs())
+            outputs = self._model(prefix(), **self._padding.forward_kwargs())
         return _extract_last_logits(outputs)
 
 
@@ -848,8 +858,8 @@ class CausalLMMixin:
     text generation — distinct from :class:`DiffusionMixin`, which runs an
     iterative denoising loop for image-generation models.
 
-    Provides :meth:`generate` — greedy or stochastic next-token sampling
-    with temperature, top-k, top-p (nucleus), and repetition-penalty
+    Provides :meth:`generate` — greedy, sampled or beam-search decoding
+    with temperature, top-k, top-p (nucleus), repetition-penalty and length
     knobs.  Per-sequence stopping at ``eos_token_id`` is honoured.
 
     Concrete subclasses must:
@@ -901,7 +911,13 @@ class CausalLMMixin:
         attention_mask: Tensor | None = None,
         max_length: int = 20,
         max_new_tokens: int | None = None,
+        min_length: int = 0,
+        min_new_tokens: int | None = None,
         do_sample: bool = False,
+        num_beams: int = 1,
+        num_return_sequences: int = 1,
+        length_penalty: float = 1.0,
+        early_stopping: bool | str = False,
         temperature: float = 1.0,
         top_k: int | None = None,
         top_p: float | None = None,
@@ -919,100 +935,79 @@ class CausalLMMixin:
         input_ids : Tensor
             ``(B, T_prompt)`` int prompt tokens.
         attention_mask : Tensor or None, optional, keyword-only
-            ``(B, T_prompt)`` mask, a value above 0.5 for a real token and below it
-            for padding, for a left-padded batch of unequal prompts.  It grows a kept
-            column per generated token; a host whose ``forward`` takes ``position_ids``
-            positions each row by ``cumsum(mask) - 1`` (a pad slot at 0).  Not
+            ``(B, T_prompt)``, above 0.5 for a real token, for a left-padded batch.  A
+            ``forward`` with ``position_ids`` gets ``cumsum(mask) - 1``.  Not
             supported with ``cache_implementation="compiled"``.
         max_length : int, optional, keyword-only, default=20
-            Total sequence length cap (prompt + generated).  Ignored when
-            ``max_new_tokens`` is supplied.
+            Total sequence length cap (prompt + generated).
         max_new_tokens : int or None, optional, keyword-only
-            Cap on the number of *new* tokens to generate, additive over
-            the prompt length.  Takes precedence over ``max_length``.
+            Cap on the *new* tokens; takes precedence over ``max_length``.
+        min_length : int, optional, keyword-only, default=0
+            No sequence ends while shorter than this, prompt included.
+        min_new_tokens : int or None, optional, keyword-only
+            The same floor counted without the prompt; takes precedence over ``min_length``.
         do_sample : bool, optional, keyword-only, default=False
-            ``False`` → greedy argmax decoding; ``True`` → stochastic
-            sampling honouring ``temperature`` / ``top_k`` / ``top_p``.
+            Sample instead of taking the most likely token (or beams).
+        num_beams : int, optional, keyword-only, default=1
+            Beam width; ``1`` is no beam search.
+        num_return_sequences : int, optional, keyword-only, default=1
+            Sequences per prompt, best first under beams (at most ``num_beams``); more
+            than one without beams needs ``do_sample``.
+        length_penalty : float, optional, keyword-only, default=1.0
+            Beams only: a finished sequence scores its summed log-probability over
+            ``new_tokens ** length_penalty``; above 0 favours longer, below shorter.
+        early_stopping : bool or "never", optional, keyword-only, default=False
+            Beams only.  ``True`` stops once ``num_beams`` sequences are finished,
+            ``False`` once a running beam is unlikely to beat them, ``"never"`` only
+            once none can.
         temperature : float, optional, keyword-only, default=1.0
-            Logit divisor before softmax, strictly positive.  ``< 1`` sharpens, ``> 1``
-            flattens.  Ignored (and not checked) under greedy decoding.
+            Logit divisor before softmax, strictly positive; read under ``do_sample``.
         top_k : int or None, optional, keyword-only
-            Keep only the K highest-probability tokens before sampling.
-            ``None`` or ``0`` disables, otherwise a positive integer.
+            Sample from the K likeliest tokens; ``None`` or ``0`` disables.
         top_p : float or None, optional, keyword-only
-            Nucleus sampling — keep the smallest token set whose cumulative
-            probability ≥ ``top_p``, in ``[0, 1]``.  ``None`` or ``1.0`` disables.
+            Sample from the smallest set of tokens with cumulative probability
+            ``>= top_p``, in ``[0, 1]``; ``None`` or ``1.0`` disables.
         repetition_penalty : float, optional, keyword-only, default=1.0
-            Multiply the logit of every previously generated token by ``1 / penalty`` (and by
-            ``penalty`` if the logit is negative); strictly positive.  ``1.0`` → no effect;
-            ``> 1`` discourages repetition.  Pad ids of a left-padded prompt count as generated
-            tokens (``attention_mask`` is not consulted), as in the reference.
+            Divides the positive (multiplies the negative) scores of tokens already in
+            the sequence, pad ids of the prompt included; strictly positive.
         pad_token_id : int or None, optional, keyword-only
             Pads finished sequences.  Defaults to ``config.pad_token_id``, then the
             first end token (warned for a batch with no ``attention_mask``), then ``0``.
         eos_token_id : int, collection of int, Tensor or None, optional, keyword-only
-            A row stops once it emits this id, or any of a list, tuple, set or 1-D
-            integer tensor.  Defaults to ``config.eos_token_id``.
+            A sequence stops once it emits one of these.  Defaults to
+            ``config.eos_token_id``.
         use_cache : bool, optional, keyword-only, default=True
-            Use a KV cache so each step only encodes the new token (O(T²)
-            generation) instead of re-running the whole prefix (O(T³)).  Falls
-            back to re-encoding automatically when the host model has no cache.
+            Use a KV cache so each step only encodes the new token; a host without
+            one re-encodes the prefix.
         cache_implementation : str, optional, keyword-only, default="dynamic"
-            ``"dynamic"`` → :class:`~lucid.utils.cache.DynamicCache` (grows by
-            concatenation); ``"static"`` →
-            :class:`~lucid.utils.cache.StaticCache` (fixed pre-allocated buffer
-            written in place at ``cache_position``, attending over only the filled
-            prefix); ``"compiled"`` → :class:`~lucid.utils.cache.StaticCache`
-            driven by
-            :func:`~lucid.compile._entry.decode_step.compiled_decode_step`
-            (prefills the prompt eagerly, then compiles the single-token decode
-            step once into a reused :class:`MPSGraphExecutable`).
+            ``"dynamic"``, ``"static"`` or ``"compiled"`` (see the class notes).
         max_cache_len : int or None, optional, keyword-only
-            Buffer capacity for ``cache_implementation="static"`` or
-            ``"compiled"``; defaults to the total target length (prompt +
-            generated).  An over-sized buffer is free in eager ``"static"``
-            mode — attention narrows to the filled prefix regardless.  It counts
-            the sequence only: a prompt adapter's virtual tokens get slots on top
-            (they still count against the model's positions).
+            Sequence capacity of a static or compiled cache; a prompt adapter's
+            virtual tokens get slots on top.
 
         Returns
         -------
         Tensor
-            ``(B, T_final)`` int tensor where ``T_final`` ≤ ``max_length``
-            (or ``T_prompt + max_new_tokens``).  Sequences that hit
-            ``eos_token_id`` early are right-padded with ``pad_token_id``.
+            ``(B * num_return_sequences, T_final)`` ints, the sequences of a prompt
+            next to each other, right-padded with ``pad_token_id`` after their ends.
 
         Raises
         ------
         ValueError
             ``input_ids`` not ``(B, T >= 1)``, a mask of another shape or device, a
             prompt that fills ``max_length``, a negative ``max_new_tokens``, an empty
-            or out-of-vocabulary token id, a static cache too small, a sampling argument
-            out of range or an unknown ``cache_implementation`` -- before any work.
+            or out-of-vocabulary token id, a static cache too small, or an argument out
+            of range or at odds with another -- before any forward.
         TypeError
             Non-integer ``input_ids`` or token ids, or ``forward`` takes no ``attention_mask``.
         NotImplementedError
             If ``attention_mask`` is given with ``cache_implementation="compiled"``.
 
-        Notes
-        -----
-        Decorated with :func:`lucid.no_grad` — generation never builds an
-        autograd graph.  Each step:
-
-        1. Materialise the current prefix as ``(B, T_cur)``.
-        2. Run a forward pass; take logits at the last position.
-        3. Apply repetition penalty.
-        4. Greedy argmax, or apply temperature / top-k / top-p and
-           inverse-CDF sample one token per row.
-        5. Replace finished rows' tokens with ``pad_token_id``.
-
-        Loop breaks early when every row has emitted EOS.
-
         Examples
         --------
         >>> model = AutoModelForCausalLM.from_pretrained("gpt")  # doctest: +SKIP
         >>> tokens = lucid.tensor([[1, 2, 3]]).long()
-        >>> out = model.generate(tokens, max_new_tokens=5)  # doctest: +SKIP
+        >>> out = model.generate(tokens, max_new_tokens=5, num_beams=4)  # doctest: +SKIP
         >>> out.shape  # doctest: +SKIP
         (1, 8)
         """
@@ -1023,12 +1018,17 @@ class CausalLMMixin:
         B, T_prompt = (int(d) for d in input_ids.shape)
 
         # Built first: a bad argument is refused even when nothing is generated.
-        dev = input_ids.device.type
+        search = _SearchParams(
+            do_sample=do_sample, num_beams=num_beams, num_return_sequences=num_return_sequences,
+            length_penalty=length_penalty, early_stopping=early_stopping,
+            min_length=min_length, min_new_tokens=min_new_tokens,
+        )  # fmt: skip
         sampling = _SamplingParams(
-            do_sample=do_sample, temperature=temperature, top_k=top_k, top_p=top_p, dev=dev,
+            do_sample=do_sample, temperature=temperature, top_k=top_k, top_p=top_p,
             repetition_penalty=repetition_penalty, eos_token_id=eos_token_id,
             pad_token_id=pad_token_id, cache_implementation=cache_implementation,
-            vocab_size=_generation_vocab_size(cfg),
+            dev=input_ids.device.type, vocab_size=_generation_vocab_size(cfg),
+            min_length=search.min_length_floor(T_prompt), beams=num_beams > 1,
             pad_warning_depth=6 if B > 1 and attention_mask is None else None,  # to the caller
         )  # fmt: skip
 
@@ -1042,25 +1042,14 @@ class CausalLMMixin:
 
         stop_len = resolve_generation_length(max_length, max_new_tokens, T_prompt)
         if stop_len <= T_prompt:
-            return input_ids
+            return search.repeat_rows(input_ids, num_return_sequences)
 
-        finished: Tensor = lucid.zeros((B,), device=dev).bool()
-        out_tokens: list[Tensor] = [input_ids[:, t] for t in range(T_prompt)]
-
+        padding.repeat_rows(search.rows_per_prompt)
         past, compiled_step = _setup_causal_cache(
             model, use_cache, cache_implementation, max_cache_len, stop_len, cfg
         )
         decoder = _CausalDecoder(model, padding, past, compiled_step, T_prompt)
-        model_input = input_ids
-
-        for step in range(stop_len - T_prompt):
-            last_logits = decoder.next_logits(step, model_input, out_tokens)
-            finished = _select_next_ondevice(last_logits, out_tokens, finished, sampling)
-            if sampling.stops_early(finished):
-                break
-            model_input = out_tokens[-1].reshape(B, 1)
-
-        return lucid.stack(out_tokens, dim=1).long()
+        return search.strategy(sampling).run(decoder, search.repeat_rows(input_ids), stop_len)
 
 
 # ─────────────────────────────────────────────────────────────────────────────

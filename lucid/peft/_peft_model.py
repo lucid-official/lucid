@@ -619,9 +619,10 @@ class PeftModel(_AdaptedModel):
 
             ``adapter_names`` (sequence of str)
                 One adapter per prompt, as for :meth:`forward`: every step of prompt ``i``
-                uses ``adapter_names[i]`` alone (``"__base__"``: the base model).  With beam
-                search (``num_beams``) each name covers that prompt's beams; an encoder, if
-                the model has one, sees the prompts once.
+                uses ``adapter_names[i]`` alone (``"__base__"``: the base model).  Each name
+                covers all the rows of its prompt (``num_beams``,
+                ``num_return_sequences``); an encoder, if the model has one, sees the
+                prompts once.
             ``task_ids`` (Tensor)
                 For multitask prompt tuning: the task of each prompt of the batch, as for
                 :meth:`forward`.
@@ -641,9 +642,12 @@ class PeftModel(_AdaptedModel):
         # A method whose generation differs from the model's (Poly, X-LoRA) has its own.
         tuner, base = self.base_model, self.get_base_model()
         generate = _own_generate(tuner if hasattr(type(tuner), "generate") else base)
-        beams = kwargs.get("num_beams")
-        routed = self._routed(adapter_names, beams if isinstance(beams, int) and beams > 1 else 1)
-        with routed, self._tasked(task_ids):
+        # The model runs each prompt as this many rows, next to each other.
+        asked = (kwargs.get("num_beams"), kwargs.get("num_return_sequences"))
+        rows = max([n for n in asked if isinstance(n, int)], default=1)
+        if task_ids is not None and rows > 1:
+            task_ids = lucid.repeat_interleave(task_ids, rows, dim=0)
+        with self._routed(adapter_names, max(rows, 1)), self._tasked(task_ids):
             return generate(*args, **kwargs)
 
     def get_layer_status(self) -> list[TunerLayerStatus]:

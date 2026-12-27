@@ -27,7 +27,7 @@ and even when nothing is generated.
 """
 
 import warnings
-from collections.abc import Collection
+from collections.abc import Callable, Collection
 from dataclasses import dataclass, field
 from typing import TypeGuard
 
@@ -192,6 +192,10 @@ class _SamplingParams:
     vocab_size: int | None = None
     pad_fallback: int = 0
     pad_warning_depth: int | None = None
+    #: No row may end while its sequence is shorter than this.
+    min_length: int = 0
+    #: Whether beam search reads the scores: a filter then keeps tokens to spare.
+    beams: bool = False
     eos_ids: tuple[int, ...] | None = field(init=False)
     pad_id: int = field(init=False)
     #: ``(1, k)`` on ``dev`` when there are several end tokens, so a step compares on device.
@@ -235,6 +239,11 @@ class _SamplingParams:
         _check_top_k(self.top_k)
         _check_top_p(self.top_p)
 
+    @property
+    def min_keep(self) -> int:
+        """The fewest tokens a filter leaves: under beams, one more than there are end tokens."""
+        return max(2, len(self.eos_ids or ()) + 1) if self.beams else 1
+
     def stops_early(self, finished: Tensor) -> bool:
         r"""Whether a decode loop may stop before its length cap, given the ``(B,)`` ``finished`` flags.
 
@@ -248,19 +257,64 @@ class _SamplingParams:
         return bool(lucid.all(finished).item())
 
 
+def _ban_tokens(scores: Tensor, ids: tuple[int, ...]) -> Tensor:
+    """``scores`` with the columns ``ids`` set to ``-inf``."""
+    position = lucid.arange(int(scores.shape[-1]), device=scores.device.type).long()
+    banned = position == ids[0]
+    for token_id in ids[1:]:
+        banned = banned | (position == token_id)
+    return lucid.where(banned.reshape(1, -1), lucid.full_like(scores, float("-inf")), scores)
+
+
+def _processed_scores(
+    scores: Tensor, prefix: Callable[[], Tensor], length: int, params: _SamplingParams
+) -> Tensor:
+    r"""Apply the repetition penalty, the minimum length and, under ``do_sample``, the filters.
+
+    Parameters
+    ----------
+    scores : Tensor
+        ``(B, vocab)`` logits, or log-probabilities under beam search.
+    prefix : callable
+        Returns the ``(B, length)`` tokens so far; only the penalty asks for them.
+    length : int
+        Length of the running sequences, prompt included.
+    params : _SamplingParams
+        Shared sampling configuration.
+
+    Returns
+    -------
+    Tensor
+        ``(B, vocab)`` scores to take the argmax of, or to sample from.
+    """
+    if params.repetition_penalty != 1.0:
+        scores = _apply_repetition_penalty(scores, prefix(), params.repetition_penalty)
+    if params.eos_ids is not None and length < params.min_length:
+        scores = _ban_tokens(scores, params.eos_ids)
+    if not params.do_sample:
+        return scores
+    if params.temperature != 1.0:
+        scores = scores / params.temperature
+    if params.top_k is not None and params.top_k != 0:  # 0 turns the filter off
+        scores = _top_k_filter(scores, max(params.top_k, params.min_keep))
+    if params.top_p is not None and params.top_p < 1.0:  # 1.0 keeps every token
+        scores = _top_p_filter(scores, params.top_p, params.min_keep)
+    return scores
+
+
 def _next_token(next_logits: Tensor, out_tokens: list[Tensor], params: _SamplingParams) -> Tensor:
     r"""Compute the ``(B,)`` next-token ids (before finish/pad masking), on device.
 
-    Applies the repetition penalty over the running prefix, then greedy
-    ``argmax`` or temperature / top-k / top-p sampling.  Returns a ``(B,)`` long
-    tensor; no host round-trip.
+    Processes the scores (see :func:`_processed_scores`), then takes the greedy
+    ``argmax`` or draws one token.  Returns a ``(B,)`` long tensor; no host
+    round-trip.
 
     Parameters
     ----------
     next_logits : Tensor
         ``(B, vocab)`` logits at the current step.
     out_tokens : list[Tensor]
-        Running list of ``(B,)`` token rows (read for the repetition penalty).
+        Running list of ``(B,)`` token rows.
     params : _SamplingParams
         Shared sampling configuration.
 
@@ -269,20 +323,12 @@ def _next_token(next_logits: Tensor, out_tokens: list[Tensor], params: _Sampling
     Tensor
         ``(B,)`` sampled / argmaxed token ids on ``params.dev``.
     """
-    if params.repetition_penalty != 1.0:
-        prefix = lucid.stack(out_tokens, dim=1)
-        next_logits = _apply_repetition_penalty(next_logits, prefix, params.repetition_penalty)
-
+    scores = _processed_scores(
+        next_logits, lambda: lucid.stack(out_tokens, dim=1), len(out_tokens), params
+    )
     if not params.do_sample:
-        return lucid.argmax(next_logits, dim=-1)  # (B,)
-
-    if params.temperature != 1.0:
-        next_logits = next_logits / params.temperature
-    if params.top_k is not None and params.top_k != 0:  # 0 turns the filter off
-        next_logits = _top_k_filter(next_logits, params.top_k)
-    if params.top_p is not None and params.top_p < 1.0:  # 1.0 keeps every token
-        next_logits = _top_p_filter(next_logits, params.top_p)
-    probs = F.softmax(next_logits, dim=-1)  # (B, vocab)
+        return lucid.argmax(scores, dim=-1)  # (B,)
+    probs = F.softmax(scores, dim=-1)  # (B, vocab)
     return _multinomial_one(probs, device=params.dev)
 
 
@@ -417,7 +463,7 @@ def _top_k_filter(logits: Tensor, k: int) -> Tensor:
     return lucid.where(logits >= threshold, logits, _filtered_like(logits))
 
 
-def _top_p_filter(logits: Tensor, p: float) -> Tensor:
+def _top_p_filter(logits: Tensor, p: float, min_keep: int = 1) -> Tensor:
     r"""Nucleus (top-p) filtering — keep the smallest token set with
     cumulative softmax probability ≥ ``p``.
 
@@ -428,6 +474,8 @@ def _top_p_filter(logits: Tensor, p: float) -> Tensor:
     p : float
         Cumulative probability threshold in ``[0, 1]``; ``0`` keeps only the
         most likely token.
+    min_keep : int, default=1
+        The most likely this many tokens are kept whatever ``p`` says.
 
     Returns
     -------
@@ -449,6 +497,9 @@ def _top_p_filter(logits: Tensor, p: float) -> Tensor:
     sorted_probs = F.softmax(sorted_vals, dim=-1)
     exclusive_cdf = lucid.cumsum(sorted_probs, dim=-1) - sorted_probs
     keep = (exclusive_cdf < p) | (exclusive_cdf <= 0.0)
+    if min_keep > 1:
+        rank = lucid.arange(int(logits.shape[-1]), device=logits.device.type).long()
+        keep = keep | (rank < min_keep).reshape(1, -1)
     masked = lucid.where(keep, sorted_vals, _filtered_like(sorted_vals))
     # Undo the sort: gather by the inverse permutation back to token order.
     inverse = lucid.argsort(sorted_idx, dim=-1)
