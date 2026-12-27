@@ -84,18 +84,20 @@ namespace mx = ::mlx::core;
 // the same matrix for each.
 inline mx::array batched(const mx::array& a, const mx::array& b) {
     static const std::string source = std::string(unary_elem_index_src()) + R"(
+        // 32-bit indices, which the array sizes fit: 64-bit division costs 4x here.
         const uint M = a_shape[a_ndim - 2];
         const uint K = a_shape[a_ndim - 1];
         const uint N = b_shape[b_ndim - 1];
-        const size_t batch = elem / (M * N);
-        const size_t row = (elem / N) % M;
-        const size_t ia = (a_ndim == 2 ? 0 : batch * M * K) + row * K;
-        const size_t ib = (b_ndim == 2 ? 0 : batch * K * N) + elem % N;
+        const uint idx = uint(elem);
+        const uint batch = idx / (M * N);
+        const uint row = (idx / N) % M;
+        const uint ia = (a_ndim == 2 ? 0 : batch * M * K) + row * K;
+        const uint ib = (b_ndim == 2 ? 0 : batch * K * N) + idx % N;
         float re = 0.0f;
         float im = 0.0f;
         for (uint k = 0; k < K; ++k) {
             const complex64_t x = a[ia + k];
-            const complex64_t y = b[ib + size_t(k) * N];
+            const complex64_t y = b[ib + k * N];
             re += x.real * y.real - x.imag * y.imag;
             im += x.real * y.imag + x.imag * y.real;
         }
