@@ -104,6 +104,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - update half SparseAdam rows in float32 (LCD-1311)
 
+- step a half parameter in float32, as eager does (LCD-1311)
+
 ### Performance
 
 - pick the complex matmul form by shape on Metal (LCD-1287)

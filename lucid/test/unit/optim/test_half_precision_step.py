@@ -172,3 +172,19 @@ def test_half_model_trains_without_nan(fmt: str, device: str) -> None:
         losses.append(float(loss.item()))
     assert all(bool(lucid.isfinite(w).all()) for w in model.parameters())
     assert losses[-1] < losses[0], losses
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="LCD-1311 leftover: a float16 square_avg underflows while grad_avg "
+    "does not, so the centered variance is negative (CPU and reference alike)",
+)
+@pytest.mark.parametrize("device", _DEVICES)
+def test_centered_rmsprop_small_alternating_gradients(device: str) -> None:
+    p = nn.Parameter(lucid.tensor([0.25], dtype=lucid.float16, device=device))
+    opt = optim.RMSprop([p], lr=0.05, centered=True)
+    for k in range(6):
+        value = [1e-4, 0.0, -1e-4][k % 3]
+        p.grad = lucid.tensor([value], dtype=lucid.float16, device=device)
+        opt.step()
+    assert bool(lucid.isfinite(p.detach()).all())

@@ -55,7 +55,7 @@ from lucid.compile._optim._load import (
     export_compiled_entries,
     stage_checkpoint,
 )
-from lucid.compile._optim.spec import _hp
+from lucid.compile._optim.spec import _hp, _run_update, _work_dtype
 from lucid.autograd._grad_mode import no_grad
 from lucid.optim._state_load import LoadedCheckpoint
 from lucid.optim._state_view import StateMap
@@ -266,7 +266,7 @@ _Entry = tuple[str, str, int]
 #   ("scalars", k, "") — the k-th packed scalar vector.
 _Slot = tuple[str, int, str]
 
-# A trace-time scalar lookup: name → 0-D tensor in the parameter's dtype.
+# A trace-time scalar lookup: name → 0-D tensor in the parameter's work dtype.
 _ScalarFn = Callable[[str], Tensor]
 
 # One parameter's state buffers by name, and what an ``_update`` hook
@@ -338,9 +338,9 @@ def _full_like(t: Tensor, value: float) -> Tensor:
 class _ScalarLayout:
     """Where each per-step scalar sits in the packed vectors of one plan.
 
-    Every parameter dtype that takes part gets its own vector holding
-    the same entries (the eager engine rounds each scalar to the
-    parameter's dtype, so one vector per dtype keeps that).
+    Every work dtype (:func:`_work_dtype`) that takes part gets a vector of
+    the same entries (the eager engine rounds each scalar to the dtype it
+    computes in, so one vector per dtype keeps that).
 
     Per-parameter scalars are stored once per *class* — parameters of one
     group whose step count and scalar state agree, which in a normal run
@@ -1000,7 +1000,7 @@ class _CompiledStepBase:
             entries.extend(("a", "", i) for i in members)
         dtypes: list[_C_engine.Dtype] = []
         for i in members:
-            dt = _unwrap(self._params[i]).dtype
+            dt = _work_dtype(_unwrap(self._params[i]).dtype)
             if dt not in dtypes:
                 dtypes.append(dt)
         device = _unwrap(self._params[members[0]]).device
@@ -1083,7 +1083,7 @@ class _CompiledStepBase:
             p = self._params[i]
             gi = self._group_of[i]
             fl = flags[gi].own
-            dt = _unwrap(p).dtype
+            dt = _work_dtype(_unwrap(p).dtype)
             names = self._state_names(fl)
             st = {n: self._state[i][n] for n in names}
 
@@ -1095,7 +1095,7 @@ class _CompiledStepBase:
 
             # Maximising is stepping on the negated gradient, as eager does.
             g = -grads[i] if flags[gi].maximize else grads[i]
-            new_p, new_st = self._update(p, g, st, fl, gs, ps)
+            new_p, new_st = _run_update(self._update, p, g, st, fl, gs, ps)
             if masked:
                 on = sc.get(("a", "", i), dt) > 0.5
                 new_p = _lucid.where(on, new_p, p)
