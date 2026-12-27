@@ -221,7 +221,8 @@ def _watched_feeds(
     :meth:`_StepEntry.grad_flipped` watches.
     """
     from lucid._dispatch import _unwrap
-    from lucid.compile._core.signature import leaf_tensors, outside_feeds
+    from lucid.compile._core.signature import leaf_tensors
+    from lucid.compile._core.trace_reads import outside_feeds
 
     keyed = {id(_unwrap(p)) for p in params}
     keyed.update(id(_unwrap(t)) for t in leaf_tensors(x_args, {}))
@@ -334,7 +335,8 @@ def _compile_step_entry(
     from lucid.compile._core.bn_runstats import model_has_cumulative_bn
     from lucid.compile._core.buffer_writes import carried_writes, held_writes, stood_as_the_call
     from lucid.compile._core.fallback import _fallback_notice
-    from lucid.compile._core.signature import leaf_tensors, outside_feeds
+    from lucid.compile._core.signature import leaf_tensors
+    from lucid.compile._core.trace_reads import outside_feeds
     from lucid.compile._debug.trace_dump import trace_to_json
 
     t0 = time.perf_counter()
@@ -540,7 +542,7 @@ def _make_monolithic_step(model: Module, loss_fn: Callable[..., Tensor]) -> Call
     if not params:
         raise ValueError("make_step: model has no trainable parameters")
     retrace = _retrace_on_replace(model, cache.clear, params)
-    fingerprint = ParamFingerprint(model, on_replaced=retrace)
+    fingerprint = ParamFingerprint(model, on_replaced=retrace, losses=(loss_fn,))
 
     def step(*x_args: Tensor) -> Tensor:
         """Run one fwd+bwd compiled training step (or eager fallback)."""

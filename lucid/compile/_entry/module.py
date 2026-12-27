@@ -48,12 +48,12 @@ from lucid.compile._core.return_spec import extract_return_impls, repack_outputs
 from lucid.compile._core.signature import (
     CacheKey,
     ParamFingerprint,
-    TraceReads,
     leaf_tensors,
     hooks_decline,
     tensors_have_active_hooks,
     tree_requires_grad,
 )
+from lucid.compile._core.trace_reads import TraceReads
 from lucid.compile._core.signature_cache import SignatureCache
 from lucid.nn.module import Module, _ModuleWrapper
 from lucid.nn.parameter import Parameter
@@ -414,7 +414,8 @@ class CompiledModule[**P, R](_ModuleWrapper):
             differ, keeps one per size.  A batch of one is always its own.  Any
             use of the size that records the same graph at both proving sizes
             passes (a threshold, a slice that clamps, padding to a minimum,
-            parity or integer division) and is wrong where it would differ.  ``LUCID_COMPILE_DYNAMIC=0`` turns the symbolic path off.
+            parity or integer division) and is wrong where it would differ.
+            ``LUCID_COMPILE_DYNAMIC=0`` turns the symbolic path off.
         """
         # CRITICAL: bypass nn.Module's __setattr__ tracking so the
         # inner model is NOT registered as a submodule (otherwise

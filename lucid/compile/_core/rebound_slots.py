@@ -35,6 +35,10 @@ asks is :func:`~lucid.compile._core.buffer_writes.held_writes`, which every entr
 that compiles a call already calls: the call stands as the call, as one that wrote
 a tensor it made and keeps does, and its signature runs eagerly.
 
+The plain values the call reads from outside (:class:`~.outer_state.OuterState`)
+follow the first rule too: a counter or a list the forward writes is not written by
+a replay, and its watch (:class:`~.outer_state.OuterWatch`) rides along here.
+
 The same watch is also how a refused trace is undone.  The trace-time call ran the
 forward's Python, and an eager call that follows it runs that Python again: if the
 first left a stamp, a counter, a cache or a rebound tensor behind, the second
@@ -46,13 +50,16 @@ in the forward accumulated into ``.grad`` once in the trace, and again in the re
 
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
-from typing import ClassVar, final, override
+from typing import TYPE_CHECKING, ClassVar, final, override
 
 from lucid._C import engine as _C_engine
 from lucid._tensor.tensor import Tensor
 from lucid.compile._core.callable_slots import callable_slots
 from lucid.compile._core.module_state import StateContract
 from lucid.nn.module import Module
+
+if TYPE_CHECKING:
+    from lucid.compile._core.outer_state import OuterWatch
 
 __all__ = ["REBOUND_MARK", "Rebinding", "SlotWatch"]
 
@@ -221,14 +228,21 @@ class SlotWatch:
     held : iterable of Tensor, optional
         The call's own tensors, whose ``.grad`` :meth:`restore` puts back with those
         the roots hold.
+    outer : OuterWatch or None, optional
+        The watch on the plain values the call reads from outside.
     """
 
     MAX_ITEMS: ClassVar[int] = 256
     MAX_DEPTH: ClassVar[int] = 2
 
     def __init__(
-        self, modules: Sequence[Module], fn: object | None, held: Iterable[Tensor] = ()
+        self,
+        modules: Sequence[Module],
+        fn: object | None,
+        held: Iterable[Tensor] = (),
+        outer: OuterWatch | None = None,
     ) -> None:
+        self._outer = outer
         self._roots: list[_Root] = [_Attributes(m) for m in modules]
         if fn is not None:
             self._roots.append(_Callable(fn))
@@ -316,6 +330,7 @@ class SlotWatch:
                 found = _verdict(before.get(name, _ABSENT), after.get(name, _ABSENT), fed, tracer)
                 if found is not None:
                     why.append(root.buffer_label(name) + found)
+        why += self._outer_written(tracer, fed)
         if not why:
             return None
         listed = "; ".join(sorted(why)[:3])
@@ -323,6 +338,32 @@ class SlotWatch:
             f"{REBOUND_MARK} {listed}: a compiled call runs no Python, so it would not rebind "
             "the slot, and the executable would be fed the tensor the trace saw there"
         )
+
+    @property
+    def said(self) -> set[str] | None:
+        """What the wrapper this watch is for has announced."""
+        return None if self._outer is None else self._outer.said
+
+    def _outer_written(self, tracer: _C_engine.compile.Tracer, fed: set[int]) -> list[str]:
+        """What the call wrote of the plain values it reads from outside."""
+        if self._outer is None:
+            return []
+        return self._outer.written(fed, lambda was, is_, seen: _verdict(was, is_, seen, tracer))
+
+    def record(self) -> None:
+        """Start noting what the Python that runs from here on reads outside."""
+        if self._outer is not None:
+            self._outer.start()
+
+    def close(self) -> None:
+        """Stop noting it; a second call, or one without :meth:`record`, does nothing."""
+        if self._outer is not None:
+            self._outer.close()
+
+    def _restore_outer(self) -> None:
+        """Put back the plain values the call wrote outside."""
+        if self._outer is not None:
+            self._outer.restore()
 
     def restore(self, *, grads: bool = True) -> None:
         """Put every slot back as it was when the watch was taken.
@@ -354,6 +395,7 @@ class SlotWatch:
                     root.rebind_buffer(name, value)
         for refill in start.containers:
             refill()
+        self._restore_outer()
         if grads:
             for tensor, grad in self._grads:
                 self._put_grad(tensor, grad)

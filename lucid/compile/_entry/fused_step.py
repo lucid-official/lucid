@@ -85,7 +85,8 @@ from lucid.compile._core.custom_backward import (
     step_region_ancestors,
     vjp_region_index,
 )
-from lucid.compile._core.signature import CacheKey, ParamFingerprint, outside_feeds
+from lucid.compile._core.signature import CacheKey, ParamFingerprint
+from lucid.compile._core.trace_reads import outside_feeds
 from lucid.compile._core.signature_cache import SignatureCache
 
 # Thread-local flag flipped on while ``_FusedStep._build_plan``
@@ -578,7 +579,9 @@ class _FusedStep:
         # tensors it was traced with: after a ``.half()`` / ``.float()`` round
         # trip or an ``assign=True`` load on any module of the tree, it went on
         # training the old ones (LCD-505).
-        self._fingerprint = ParamFingerprint(model, on_replaced=self._plans.clear)
+        self._fingerprint = ParamFingerprint(
+            model, on_replaced=self._plans.clear, losses=(loss_fn,)
+        )
         # Per-call args stash so positional resolvers can pick them up.
         self._current_args: tuple[Tensor, ...] = ()
         # This call's packed scalar vectors (read by their resolvers).
@@ -659,7 +662,7 @@ class _FusedStep:
         flags = copt._flags_now()
         call = self._fingerprint.key_of(args, {}, dynamic=False)
         key = self._key(self._members() if self._reachable is not None else (), flags, call)
-        if key in self._eager_only:
+        if call.outer_eager or key in self._eager_only:
             return self._run_eager(args)
         plan = self._plans.lookup(key) if self._reachable is not None else None
         if plan is None:

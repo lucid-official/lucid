@@ -74,7 +74,8 @@ from lucid.compile._core.buffer_writes import TraceAnswer, eager_rerun
 from lucid.compile._core.call_values import CallValues
 from lucid.compile._core.fallback import EagerFallbackSet, run_or_answer_eagerly
 from lucid.compile._core.rng_replay import advance_since, replayed
-from lucid.compile._core.signature import CacheKey, outside_feeds, tree_tensors
+from lucid.compile._core.signature import CacheKey, tree_tensors
+from lucid.compile._core.trace_reads import outside_feeds
 
 if TYPE_CHECKING:
     from lucid._factories._generator import _StreamState
@@ -669,6 +670,7 @@ def _forward_segments(
     # Past every segment's own attempt: what each ran in Python while traced goes back too.
     slots = fingerprint.slot_watch((cur,)) if compiling else None
     values = CallValues()
+    traced: list[tuple[_Segment, _SegCompiled, Tensor]] = []
     try:
         for i, seg in enumerate(seg_objs):
             if i:
@@ -677,8 +679,10 @@ def _forward_segments(
             if compiled is None:
                 built = _compile_into(seg, cur, fingerprint, key, values)
                 if isinstance(built, TraceAnswer):
+                    _take_in(slots, traced, fingerprint)
                     return _run_eagerly(seg_objs[i + 1 :], built.value), True
                 compiled = built
+                traced.append((seg, compiled, cur))
             holder: list[object] = [
                 _SegCall(compiled, seg, fingerprint.model, mark_eager, fingerprint.slot_watch)
             ]
@@ -687,12 +691,33 @@ def _forward_segments(
             except RuntimeError as why:
                 _refuse_first_run(seg, compiled, why, restore is not None or i == 0)
     except _SegmentCompileError:
+        _take_in(slots, traced, fingerprint)
         if restore is not None:
             restore()
         if slots is not None:
             slots.restore()
         raise
+    _take_in(slots, traced, fingerprint)
     return cur, False
+
+
+def _take_in(
+    slots: SlotWatch | None,
+    traced: Sequence[tuple[_Segment, _SegCompiled, Tensor]],
+    fingerprint: ParamFingerprint,
+) -> None:
+    """Key what this call compiled by all of its segments' outside reads.
+
+    A later segment's trace can find a value read from outside that an earlier
+    one's key did not know of, and the next call keys every segment with it.
+    """
+    if slots is None:
+        return
+    slots.close()
+    for seg, compiled, x in traced:
+        for key in [k for k, v in seg.cache.items() if v is compiled]:
+            del seg.cache[key]
+            seg.cache[fingerprint.rekey(key, (x,), {})] = compiled
 
 
 def _forward_or_refuse(

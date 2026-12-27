@@ -49,6 +49,7 @@ from lucid.compile._core.callable_slots import callable_slots, cell_value, globa
 from lucid.compile._core.fallback import _fallback_notice
 from lucid.compile._core.hook_contract import HookContract, HookSite
 from lucid.compile._core.module_state import HeldState, StateContract, atom_sig
+from lucid.compile._core.outer_state import EAGER, OuterState
 from lucid.nn.functional._index_checks import _strict_index
 from lucid.nn.module import _ModuleWrapper, _watch_tensors
 from lucid.nn.utils._reparam import _ReparamHook
@@ -210,6 +211,11 @@ class CacheKey:
         The autocast dtype on the CPU and on Metal at the call site.  A trace
         records the region's casts: one traced outside it answered float32
         inside a float16 region, and the other way round.
+    outer_state : tuple
+        The plain values the call reads from outside its arguments and its
+        modules' attributes: globals, closure cells, class attributes, defaults,
+        objects, and what ``loss_fn`` reads
+        (:class:`~.outer_state.OuterState`).  Empty when the code reads nothing.
     policy : tuple
         The settings read at each compile: the engine's (``compile_policy``: the
         rank-canonical lead gate, the manual-VJP switches), the default dtype and
@@ -262,6 +268,13 @@ class CacheKey:
     autocast: tuple[object, object] = (None, None)
     # The compile and factory settings; see ``policy`` above.
     policy: tuple[object, ...] = ()
+    # The plain values read from outside; see ``outer_state`` above.
+    outer_state: tuple[object, ...] = ()
+
+    @property
+    def outer_eager(self) -> bool:
+        """Whether the call runs eagerly for what it reads outside."""
+        return self.outer_state == EAGER
 
 
 def _wrapped_callable(model: object) -> object | None:
@@ -828,91 +841,6 @@ def _tree_alias(
     )
 
 
-def outside_feeds(tracer: _C_engine.compile.Tracer) -> tuple[_C_engine.TensorImpl, ...]:
-    """Every tensor a finished trace was fed from outside — none it made itself.
-
-    A constant the trace built and folded is a feed too, but no slot of the
-    model held it before the call.
-    """
-    return tuple(impl for impl in tracer.external_feeds.values() if not tracer.made_here(impl))
-
-
-@final
-@dataclass(frozen=True, slots=True)
-class TraceReads:
-    """What a traced executable reads that its call does not hand it.
-
-    Under grad mode, a call that reads a tensor requiring grad runs eagerly:
-    its result must require grad (LCD-582).  The arguments are checked on each
-    call; this covers the rest — the tensors the executable is fed from its
-    own record (parameters, buffers, a closure's or a global's tensors), and
-    one the call makes requiring grad itself.  And what the trace was fed from
-    outside goes to :meth:`ParamFingerprint.settle` (LCD-606).
-
-    Attributes
-    ----------
-    pinned : tuple of TensorImpl
-        The feeds no argument supplies.
-    grad_leaf : bool
-        The trace made a tensor that requires grad from no feed — a factory
-        given ``requires_grad=True`` inside the forward, which eager hands to
-        autograd as a leaf.  Every call of the signature makes it again, so
-        this is decided once.
-    fed : tuple of TensorImpl
-        Every feed from outside the trace (:func:`outside_feeds`), and what
-        the call answers with unread.
-    """
-
-    pinned: tuple[_C_engine.TensorImpl, ...] = ()
-    grad_leaf: bool = False
-    fed: tuple[_C_engine.TensorImpl, ...] = ()
-
-    @classmethod
-    def of(
-        cls,
-        tracer: _C_engine.compile.Tracer,
-        input_ids: Iterable[int],
-        sources: Iterable[object],
-        unread: Iterable[_C_engine.TensorImpl] = (),
-    ) -> TraceReads:
-        """Read them off a finished trace.
-
-        Parameters
-        ----------
-        tracer : Tracer
-            The trace the executable was lowered from.
-        input_ids : iterable of int
-            The executable's inputs, by trace id.
-        sources : iterable of object
-            For each of ``input_ids``, where a call takes it from — ``None``
-            for a feed the executable's own record supplies.
-        unread : iterable of TensorImpl, optional
-            Tensors from outside that the call answers with though no traced
-            op read them: a replacement makes the answer stale all the same.
-
-        Returns
-        -------
-        TraceReads
-            What the executable reads besides the call.
-        """
-        feeds = tracer.external_feeds
-        ids = {id(impl) for impl in feeds.values()}
-        held = tracer.retained_values.values()
-        pairs = zip(input_ids, sources, strict=True)
-        return cls(
-            pinned=tuple(feeds[tid] for tid, src in pairs if src is None),
-            grad_leaf=any(
-                impl.requires_grad and impl.is_leaf and id(impl) not in ids for impl in held
-            ),
-            fed=(*outside_feeds(tracer), *unread),
-        )
-
-    def require_grad(self) -> bool:
-        """Whether one of them requires grad — read now, as freezing one moves
-        no version."""
-        return self.grad_leaf or any(impl.requires_grad for impl in self.pinned)
-
-
 def _arg_sig(value: object, *, batch: int | None = None) -> object:
     """Normalise one call argument into a hashable signature leaf.
 
@@ -1063,14 +991,16 @@ def _as_tensor(value: object) -> Tensor | None:
 # A tensor held outside the registries: ``(id(module), attribute name, id of
 # its TensorImpl)``, or ``(-1, (kind, key), ...)`` for a closure cell or a global.
 type _Held = tuple[int, object, int]
+# Where a ``_Held`` tensor sits, for :meth:`ParamFingerprint._learn`.
+type _Where = tuple[Module | None, str | tuple[str, str]]
 
 
-def _outside_tensors(model: Module) -> dict[_Held, tuple[Module | None, str | tuple[str, str]]]:
-    """Every tensor the tree's modules hold as plain attributes, and the
-    wrapped callable's cells and globals hold, with where it sits."""
+def _outside_tensors(model: Module) -> dict[_Held, _Where]:
+    """Every tensor the tree's modules hold as plain attributes or the wrapped
+    callable's cells and globals hold, with where it sits."""
     from lucid._tensor.tensor import Tensor
 
-    out: dict[_Held, tuple[Module | None, str | tuple[str, str]]] = {}
+    out: dict[_Held, _Where] = {}
     for sub in _iter_modules(_root_modules(model)):
         for name, value in vars(sub).items():
             if isinstance(value, Tensor):
@@ -1123,9 +1053,19 @@ class ParamFingerprint(_ModuleWrapper):
         module told: the owner drops what it traced.  A bound method is held
         weakly, so an owner that holds this watcher is not kept alive by it
         — with its executables — until a cycle collection.
+    losses : tuple of callable, optional
+        Functions traced with the model that the key has to follow too: a
+        step's ``loss_fn``.
     """
 
-    def __init__(self, model: Module, on_replaced: Callable[[], object] | None = None) -> None:
+    def __init__(
+        self,
+        model: Module,
+        on_replaced: Callable[[], object] | None = None,
+        losses: tuple[object, ...] = (),
+    ) -> None:
+        # The plain values the call reads from outside, for the key.
+        self._outer = OuterState(losses)
         self._model: weakref.ref[Module] = weakref.ref(model)
         self._value: tuple[tuple[str, str], ...] | None = None
         self._version = -1
@@ -1157,10 +1097,13 @@ class ParamFingerprint(_ModuleWrapper):
     @override
     def __reduce__(
         self,
-    ) -> tuple[type[ParamFingerprint], tuple[Module, Callable[[], object] | None]]:
+    ) -> tuple[
+        type[ParamFingerprint],
+        tuple[Module, Callable[[], object] | None, tuple[object, ...]],
+    ]:
         # A weak reference does not pickle; a copy of its owner (a
         # CompiledModule) fingerprints the copy of the model, walked afresh.
-        return (ParamFingerprint, (self.model, self._on_replaced()))
+        return (ParamFingerprint, (self.model, self._on_replaced(), self._outer.losses))
 
     def _watch(self, model: Module) -> None:
         # The modules a wrapped callable closes over too: their ``.half()``
@@ -1247,8 +1190,12 @@ class ParamFingerprint(_ModuleWrapper):
         """
         from lucid.compile._core.buffer_writes import watch_slots
 
-        watch_slots(self.slot_watch(call))
-        return frozenset(_outside_tensors(self.model))
+        watch = self.slot_watch(call)
+        watch_slots(watch)
+        before = frozenset(_outside_tensors(self.model))
+        # What runs from here to the attempt's end is what the call reads.
+        watch.record()
+        return before
 
     def slot_watch(self, call: Iterable[Tensor] = ()) -> SlotWatch:
         """A watch on every slot of the tree as it is now, to put them back with
@@ -1260,7 +1207,8 @@ class ParamFingerprint(_ModuleWrapper):
         from lucid.compile._core.rebound_slots import SlotWatch
 
         model = self.model
-        return SlotWatch(_iter_modules(_root_modules(model)), _wrapped_callable(model), call)
+        fn = _wrapped_callable(model)
+        return SlotWatch(_iter_modules(_root_modules(model)), fn, call, self._outer.watch())
 
     def settle(
         self, fed: Iterable[_C_engine.TensorImpl] = (), before: frozenset[_Held] = frozenset()
@@ -1275,7 +1223,7 @@ class ParamFingerprint(_ModuleWrapper):
         ----------
         fed : iterable of TensorImpl, optional
             What the executable the trace became was fed from outside it
-            (:func:`outside_feeds`); empty when none came of it.
+            (:func:`~.trace_reads.outside_feeds`); empty when none came of it.
         before : frozenset, optional
             :meth:`outside_slots` taken before the trace.  A module's plain
             tensor attribute, a closure cell or a global that held one of
@@ -1340,7 +1288,18 @@ class ParamFingerprint(_ModuleWrapper):
         CacheKey
             ``key`` with :attr:`CacheKey.tree_alias` read again.
         """
-        return replace(key, tree_alias=self.tree_alias(args, kwargs))
+        # The trace said what the call reads outside.
+        outer = self._outer.admit(self._outer_state(traced=True))
+        return replace(key, outer_state=outer, tree_alias=self.tree_alias(args, kwargs))
+
+    def _outer_state(self, *, traced: bool = False) -> tuple[object, ...]:
+        """:attr:`CacheKey.outer_state` of a call made now."""
+        model = self.model
+        return self._outer.state(
+            _wrapped_callable(model),
+            lambda: _iter_modules(_root_modules(model)),
+            traced=traced,
+        )
 
     def key_of(
         self, args: Iterable[object], kwargs: dict[str, object], *, dynamic: bool
@@ -1368,13 +1327,15 @@ class ParamFingerprint(_ModuleWrapper):
             The call's key.
         """
         fingerprint = self.get()
+        model = self.model
         return signature_of(
-            self.model,
+            model,
             args,
             kwargs,
             dynamic=dynamic,
             param_fingerprint=fingerprint,
             slots=self._slot_of,
+            outer_state=self._outer_state(),
         )
 
     def invalidate(self) -> None:
@@ -1405,6 +1366,7 @@ def signature_of(
     dynamic: bool,
     param_fingerprint: tuple[tuple[str, str], ...] | None = None,
     slots: Mapping[int, _Slot] | None = None,
+    outer_state: tuple[object, ...] = (),
 ) -> CacheKey:
     """Compute the :class:`CacheKey` for this ``model(*args, **kwargs)`` call.
 
@@ -1439,6 +1401,8 @@ def signature_of(
     slots : mapping of int to slot, optional
         Where each tensor the model holds sits, by ``TensorImpl`` identity
         (:attr:`CacheKey.tree_alias`); by default its parameters and buffers.
+    outer_state : tuple, optional
+        :attr:`CacheKey.outer_state`, which only :meth:`ParamFingerprint.key_of` reads.
 
     Returns
     -------
@@ -1491,4 +1455,5 @@ def signature_of(
         grad_mode=bool(_C_engine.grad_enabled()),
         autocast=_autocast_state(),
         policy=(*_C_engine.compile.compile_policy(), *_factory_defaults(), _strict_index()),
+        outer_state=outer_state,
     )

@@ -54,12 +54,13 @@ from lucid.compile._core.buffer_writes import (
     carried_writes,
     eager_rerun,
     held_writes,
+    notice_held,
     refuse,
 )
 from lucid.compile._core.fallback import _fallback_notice, no_undo, run_or_answer_eagerly
 from lucid.compile._core.index_strict import declines_for_strict_index
-from lucid.compile._core.rebound_slots import REBOUND_MARK
-from lucid.compile._core.signature import TraceReads, tree_requires_grad
+from lucid.compile._core.signature import tree_requires_grad
+from lucid.compile._core.trace_reads import TraceReads
 from lucid.compile._core.signature_cache import SignatureCache
 
 if TYPE_CHECKING:
@@ -223,8 +224,7 @@ def _carry_writes(
     held = held_writes(tracer, stands=False)
     carried = carried_writes(tracer, adapter, [_unwrap(t) for t in call], held)
     if held:
-        why = str(tracer.graph.unsupported)
-        _fallback_notice("rebound-slot" if why.startswith(REBOUND_MARK) else "held-write", why)
+        notice_held(str(tracer.graph.unsupported))
         return None
     if isinstance(carried, str):
         _fallback_notice("uncarried-write", carried)
@@ -532,10 +532,10 @@ def compiled_decode_step(
         try:  # ``key_of`` drops what read replaced tensors
             raw_key = fingerprint.key_of((input_ids, cache_position), {}, dynamic=False)
             key = replace(raw_key, grad_mode=False) if raw_key.grad_mode else raw_key
-        except (TypeError, AttributeError):
+        except (TypeError, AttributeError):  # fmt: skip
             key = None
 
-        if key is not None and key in eager_sigs:
+        if key is not None and (key.outer_eager or key in eager_sigs):
             return forward_fn(input_ids, cache_position)
 
         call = (input_ids, cache_position)

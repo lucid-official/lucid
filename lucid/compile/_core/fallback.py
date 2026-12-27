@@ -26,6 +26,7 @@ import os
 import sys
 import warnings
 from collections.abc import Callable, Iterable
+from dataclasses import replace
 from typing import TYPE_CHECKING, cast
 
 from lucid._C import engine as _C_engine
@@ -63,7 +64,7 @@ class CompileFallbackWarning(UserWarning):
 _NOTICED: set[str] = set()
 
 
-def _fallback_notice(reason_category: str, detail: str) -> None:
+def _fallback_notice(reason_category: str, detail: str, said: set[str] | None = None) -> None:
     """Report that a compiled call is running eagerly, and why.
 
     Under ``LUCID_COMPILE_VERBOSE=1`` every fallback is printed, as the
@@ -79,13 +80,18 @@ def _fallback_notice(reason_category: str, detail: str) -> None:
         on it.
     detail : str
         The specific reason, as the engine or the check stated it.
+    said : set of str, optional
+        What has been announced, when the reason is about one wrapper's own
+        code and so is news once for each; the process's record by default.
     """
     if os.environ.get("LUCID_COMPILE_VERBOSE") == "1":
         print(f"[compile] eager fallback: {detail}", file=sys.stderr)
         return
-    if reason_category in _NOTICED:
+    if said is None:
+        said = _NOTICED
+    if reason_category in said:
         return
-    _NOTICED.add(reason_category)
+    said.add(reason_category)
     # Attributed to the first frame outside ``lucid.compile`` — the
     # caller's own call of the compiled model — however deep inside the
     # package the fallback was decided: a forward's first run, a lowering
@@ -297,6 +303,21 @@ def run_eager(model: Module, args: tuple[object, ...], kwargs: dict[str, object]
         return model(*(cast(Tensor, a) for a in args), **kwargs)
 
 
+def _without_tensors(key: CacheKey) -> CacheKey:
+    """``key`` with any tensor of its outer values standing for every other."""
+    if not key.outer_state:
+        return key
+    return replace(key, outer_state=tuple(_shape_of(sig) for sig in key.outer_state))
+
+
+def _shape_of(signature: object) -> object:
+    if not isinstance(signature, tuple):
+        return signature
+    if len(signature) == 2 and signature[0] == "tensor":
+        return "tensor"
+    return tuple(_shape_of(part) for part in signature)
+
+
 class EagerFallbackSet:
     """Track signatures that already failed to compile.
 
@@ -336,12 +357,22 @@ class EagerFallbackSet:
         self._sigs: set[CacheKey] = set()
 
     def add(self, key: CacheKey) -> None:
-        """Mark ``key`` as eager-only — future calls skip the compile attempt."""
-        self._sigs.add(key)
+        """Mark ``key`` as eager-only — future calls skip the compile attempt.
+
+        Which tensor a value read from outside holds is not part of the mark:
+        a tensor the call itself writes (a stash a later segment reads) would
+        make every call a new key to try again.  The other values are part of
+        it, so a mode that refused says nothing of another.
+        """
+        if not key.outer_eager:
+            self._sigs.add(_without_tensors(key))
 
     def __contains__(self, key: CacheKey) -> bool:
-        """Membership test — ``key in blacklist`` returns ``True`` iff added."""
-        return key in self._sigs
+        """Membership test: ``True`` iff added, or the key says the call runs
+        eagerly for what it reads outside (:attr:`CacheKey.outer_eager`)."""
+        if key.outer_eager:
+            return True
+        return bool(self._sigs) and _without_tensors(key) in self._sigs
 
     def __len__(self) -> int:
         """Number of blacklisted signatures (for telemetry / tests)."""

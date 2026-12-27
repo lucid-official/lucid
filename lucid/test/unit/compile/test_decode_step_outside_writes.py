@@ -320,9 +320,14 @@ class _Notices(list[str]):
 @pytest.fixture
 def notices(monkeypatch: pytest.MonkeyPatch) -> _Notices:
     said = _Notices()
-    monkeypatch.setattr(
-        decode_step, "_fallback_notice", lambda category, detail: said.append(category)
-    )
+
+    def record(category: str, detail: str, once: set[str] | None = None) -> None:
+        said.append(category)
+
+    # The step says some itself; a refusal for what the trace wrote is said by
+    # :func:`~lucid.compile._core.buffer_writes.notice_held`.
+    for module in (decode_step, fallback):
+        monkeypatch.setattr(module, "_fallback_notice", record)
     return said
 
 

@@ -11,6 +11,8 @@ segmented step and an eager twin over several steps: the loss, every
 gradient, and the *next* draw from the stream must be eager's.
 """
 
+import itertools
+
 import numpy as np
 import pytest
 
@@ -159,11 +161,13 @@ def test_a_forward_that_draws_stays_compiled_and_one_without_stays_plain(segment
 def test_a_backward_that_would_draw_otherwise_runs_eagerly() -> None:
     """A forward that draws a different amount the second time it is traced
     cannot have its draws replayed: the step refuses, and is eager's."""
-    calls = [0]
+    # A library's counter: one the forward bumped itself would be a value the call
+    # writes, refused before the draws are compared (LCD-1291).  The twin runs
+    # past the second count, so it draws exactly what the eager rerun did.
+    calls = itertools.count(1)
 
     def uneven(x: lucid.Tensor) -> lucid.Tensor:
-        calls[0] += 1
-        if calls[0] == 2:
+        if next(calls) == 2:
             lucid.rand(4)  # the backward's trace only
         return x * lucid.rand_like(x)
 
@@ -176,7 +180,6 @@ def test_a_backward_that_would_draw_otherwise_runs_eagerly() -> None:
     x = metal_tensor(6, 6)
     with pytest.warns(UserWarning, match="draws a different number"):
         got = _run(step, compiled, x, 9)
-    calls[0] = 5  # the twin draws exactly what the eager rerun did
     want = _run(lambda b: _loss(twin(b)), twin, x, 9)
     assert bool(step.eager_only)
     assert got[0] == pytest.approx(want[0], rel=1e-5)

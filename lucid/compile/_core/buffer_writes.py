@@ -270,12 +270,29 @@ def stood_as_the_call[T](
     TraceAnswer
         ``answer``, for the entry point to hand back.
     """
+    complete_the_call(tracer, model)
+    notice_held(str(tracer.graph.unsupported))
+    return TraceAnswer(answer)
+
+
+def notice_held(why: str) -> None:
+    """Report a trace refused for what it wrote (:func:`held_writes`).
+
+    A slot the call rebinds is news once for each wrapper, whose watch is the
+    current one; a write to a tensor is news once for the process.
+
+    Parameters
+    ----------
+    why : str
+        The graph's ``unsupported`` reason.
+    """
     from lucid.compile._core.fallback import _fallback_notice
 
-    complete_the_call(tracer, model)
-    why = str(tracer.graph.unsupported)
-    _fallback_notice("rebound-slot" if why.startswith(REBOUND_MARK) else "held-write", why)
-    return TraceAnswer(answer)
+    if not why.startswith(REBOUND_MARK):
+        _fallback_notice("held-write", why)
+        return
+    watch = current_watch()
+    _fallback_notice("rebound-slot", why, None if watch is None else watch.said)
 
 
 def complete_the_call(tracer: _C_engine.compile.Tracer, model: Module) -> None:

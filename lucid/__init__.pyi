@@ -1025,6 +1025,44 @@ def compile(
     and is part of the cache key.  A program restored with :func:`load_compiled` has no
     trace to inspect and is not checked.
 
+    Values read from outside.  A compiled call runs no Python.  While a call is traced,
+    lucid records which of your functions run (the forward, its helpers, base classes,
+    operator methods, properties, hooks, ``loss_fn`` and loss modules, and threads the
+    call starts) and puts into the cache key every plain value they read besides the
+    arguments: globals, closure cells, defaults, attributes of classes, objects and
+    modules, items of ``dict``, ``list``, ``tuple``, ``set``, ``deque`` and ``array``,
+    ``os.environ``, context variables and thread-local values.  A tensor read there is
+    keyed by which tensor it is.  A module's own attributes, parameters, buffers and
+    children are keyed by the walk over the tree as before.  A value the call writes and
+    reads (a counter, a list it appends to) cannot be replayed: that call runs eagerly,
+    and a second one leaves the wrapper eager.  A wrapper compiles for at most eight
+    distinct sets of values and then runs new ones eagerly, so a step counter or an
+    annealed rate is better passed as an argument, or kept in a tensor or a module
+    attribute.  What cannot be keyed (a container over 64 items or nested over 4 deep
+    that is read whole, more than 512 values, the items or length of a container type
+    written in C that is not known, such as ``bytearray``) leaves the wrapper eager.  What the call
+    constructs itself is not read from outside.  A signature that could not be compiled
+    stays eager whichever tensor a value read from outside holds; other values are told
+    apart.  Each of these
+    warns once per wrapper and names what was read.
+
+    Values are not kept alive by the wrapper, with one exception: an object of a class
+    with ``__slots__`` and no ``__weakref__`` is held until another such object is met
+    and nothing else refers to it, or the wrapper is dropped; past 64 of them the
+    wrapper runs eagerly.  Past its eight sets of values a wrapper takes no more.
+
+    Not followed, so a change to one of these goes unseen by a compiled call:
+
+    * ``globals()[name]``, ``locals()`` and frame inspection;
+    * the state of library and C extension objects (an iterator, ``random``,
+      a file, ``time``) and what library functions such as ``os.getenv`` read;
+    * attributes of a tensor read from outside, ``.grad`` among them;
+    * code run by a thread that was started before the call, such as a pool's worker,
+      and by a generator or coroutine that was already started;
+    * a value used only while no tracer is installed, as in a hook around the compile;
+    * what the code only assigns (a timestamp, the last input kept for inspection):
+      like any Python side effect, a compiled call does not repeat it.
+
     Differences from eager.  An eigenvalue of ``linalg.eigh`` is accurate to rounding of
     the matrix's norm, not of the eigenvalue itself, so a pair many orders of magnitude
     smaller than the largest one loses digits.  Where ``0.0`` and ``-0.0`` tie in ``max``,

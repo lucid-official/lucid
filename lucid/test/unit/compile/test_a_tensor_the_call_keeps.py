@@ -631,7 +631,11 @@ def test_a_segment_after_a_compiled_one_stands_for_its_own_call(write: str) -> N
             [float(got.item()), *_grads(model), *_kept(model, 1)],
             [float(want.item()), *_grads(twin), *_kept(twin, 1)],
         )
-    assert [len(cache) for cache in step.cache] == [1, 0, 0]
+    # The closure cell the holder reads is in the key (LCD-1291): the first
+    # segment is compiled for the call before the tensor was held and for the
+    # one with it, and a write made once leaves the later calls compiled.
+    later = 1 if write == "first-batch" else 0
+    assert [len(cache) for cache in step.cache] == [2, later, later]
     assert bool(step.eager_only)
 
 

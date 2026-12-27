@@ -5,6 +5,7 @@ an op that moves or resizes axis 0, or a result the runner resizes by a wrong ru
 only at a batch other than the traced one, or when the traced batch equals another axis.
 """
 
+import io
 from collections.abc import Callable
 from pathlib import Path
 
@@ -621,16 +622,18 @@ def test_a_model_keeps_one_executable_for_eight_sizes(
 
 
 def test_the_second_size_runs_the_forward_once_and_the_third_not_at_all() -> None:
-    seen: list[int] = []
+    # A text buffer, a library's object: a list the forward appends to would be a
+    # value the call writes, which leaves it eager (LCD-1291).
+    seen = io.StringIO()
 
     def fn(x: lucid.Tensor) -> lucid.Tensor:
-        seen.append(x.shape[0])
+        seen.write(f"{x.shape[0]} ")
         return x * 2
 
     compiled = lc.compile(fn, dynamic=True)
     for n in (2, 5, 3, 7):
         compiled(_batch(n, (4,)))
-    assert seen == [2, 5]
+    assert seen.getvalue().split() == ["2", "5"]
 
 
 def test_a_forward_that_raises_at_one_size_proves_nothing_there() -> None:

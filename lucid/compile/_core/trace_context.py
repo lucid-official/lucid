@@ -108,6 +108,8 @@ def compile_attempt() -> Iterator[CompileAttempt]:
         finished = True
     finally:
         attempt.watch = current_watch()
+        if attempt.watch is not None:
+            attempt.watch.close()
         end_attempt(outer, finished=finished)
         if not attempt.answered:
             _restore_stream_states(saved)

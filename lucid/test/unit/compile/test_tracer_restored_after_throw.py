@@ -15,6 +15,7 @@ compiled callers that catch the refusal and continue to fall back to eager
 node so a refused op leaves the trace as if it had never been called.
 """
 
+import itertools
 import warnings
 from collections.abc import Callable, Iterator
 
@@ -202,14 +203,15 @@ def test_compiled_catch_and_continue_compiles_without_fallback(
 ) -> None:
     """A compiled function that catches a refused op compiles (entries=1) and replays."""
     trigger = make_trigger("metal")
-    caught_refusal = 0
+    # A library's iterator: a number the call bumped itself would be a value it
+    # writes and reads, which leaves it eager (LCD-1291).
+    refusals = itertools.count()
 
     def fn(x: lucid.Tensor) -> lucid.Tensor:
-        nonlocal caught_refusal
         try:
             trigger()
         except expected_error:
-            caught_refusal += 1
+            next(refusals)
         return lucid.relu(x) + 1.0
 
     compiled = lucid.compile(fn)
@@ -221,7 +223,7 @@ def test_compiled_catch_and_continue_compiles_without_fallback(
         y1 = compiled(x1)
         y2 = compiled(x2)
 
-    assert caught_refusal == 1, "expected the trace call to hit and catch the refusal"
+    assert next(refusals) == 1, "expected the trace call to hit and catch the refusal"
     assert caught == [], [str(w.message) for w in caught]
     info = compiled.cache_info()
     assert info["entries"] == 1
