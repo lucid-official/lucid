@@ -1,7 +1,7 @@
 """Which compiled products get the node that keeps MPSGraph from aborting (LCD-1319).
 
 The node costs time on every call and stops MPSGraph fusing across it, so only a product
-whose left operand lost a leading unit dimension to a reshape has it.  These read the
+whose left operand lost an axis from a tensor with a unit axis has it.  These read the
 emitted graph; ``test_reshaped_products_run.py`` runs the products.
 """
 
@@ -65,6 +65,9 @@ _LOST_A_UNIT: dict[str, tuple[tuple[int, ...], Callable[[lucid.Tensor], lucid.Te
     "then-scaled": ((1, 6, 6), lambda a: a.reshape(6, 6) * 1.0),
     "through-a-vector": ((1, 6, 6), lambda a: a.reshape(36).reshape(6, 6)),
     "behind-a-product": ((1, 6, 6), lambda a: a.reshape(6, 6) @ a.reshape(6, 6)),
+    "unit-moved-to-the-middle": ((1, 6, 6), lambda a: a.reshape(6, 1, 6).squeeze(1)),
+    "unit-permuted-to-the-middle": ((1, 6, 6), lambda a: a.permute(1, 0, 2).squeeze(1)),
+    "unit-moved-to-the-end": ((1, 6, 6), lambda a: a.reshape(6, 6, 1).reshape(6, 6)),
 }
 
 

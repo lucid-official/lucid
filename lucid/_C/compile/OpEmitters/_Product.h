@@ -2,19 +2,21 @@
 //
 // The one place the compiled graph forms a matrix product (LCD-1319).  MPSGraph fails an
 // assertion in ``MPSRuntimeCanonicalization``, ending the process, on a float32 product of
-// two matrices whose LEFT operand comes from a reshape that removed a leading unit dimension,
-// where the result is then transposed and reshaped (macOS 27.3).  The right operand does not
-// matter; gradient graphs meet it too.  An identity node on the left operand avoids it; a
-// multiplication by one does not, MPSGraph folds it away first.
+// two matrices whose LEFT operand comes from a reshape or squeeze that took an axis away from
+// a tensor with a unit axis somewhere (a symbolic one counts), where the result is then
+// transposed and reshaped (macOS 27.3).  The right operand does not matter; gradient graphs
+// meet it too.  An identity node on the left operand avoids it; a multiplication by one does
+// not, MPSGraph folds it away first.
 //
 // Measured on an M1 Pro: ``(1, 6, 6) -> (6, 6)``, ``(1, 1, 6, 6) -> (6, 6)``, a squeeze of
-// the leading axis, a symbolic leading dimension and a detour through ``(36,)`` all abort,
-// with transposes or ``* 1`` in between or without.  ``(36,) -> (6, 6)``, ``(1, 36) ->
-// (6, 6)`` and ``(2, 3, 6) -> (6, 6)`` do not.  Some ops in between protect and some do not,
-// so the test below looks through every op.
+// an axis, a symbolic dimension, a detour through ``(36,)``, and a unit axis first moved back
+// (``(6, 1, 6) -> (6, 6)`` or ``(6, 6, 1) -> (6, 6)`` behind ``(1, 6, 6)``) all abort, with
+// transposes or ``* 1`` in between or without.  ``(36,) -> (6, 6)``, ``(1, 36) -> (6, 6)``
+// and ``(2, 3, 6) -> (6, 6)`` do not.  Which axis was the unit one is not followed, and some
+// ops in between protect where others do not, so the test below looks through every op.
 //
 // The node costs about 30 us per product per call and keeps MPSGraph from fusing, so it is
-// emitted only where the left operand can have lost a leading unit dimension.
+// emitted only where the left operand can have lost a unit axis.
 //
 // Every emitter and VJP calls ``matrix_product`` in place of MPSGraph's method.
 //
@@ -32,15 +34,17 @@ namespace lucid::compile {
 // Associated-object key under which a tensor keeps the answer below.
 inline char kDroppedUnitKey = 0;
 
-// Whether ``in`` to ``out`` takes a leading unit (or symbolic) dimension away with a rank.
-inline bool drops_leading_unit(MPSGraphTensor* in, MPSGraphTensor* out) {
+// Whether ``in`` to ``out`` takes a rank away from a tensor with a unit (or symbolic) axis.
+inline bool drops_unit_axis(MPSGraphTensor* in, MPSGraphTensor* out) {
     NSArray<NSNumber*>* shape = in.shape;
     if (shape == nil || out.shape == nil)
         return true;
     if (shape.count <= out.shape.count)
         return false;
-    const long lead = shape[0].longValue;
-    return lead == 1 || lead < 0;
+    for (NSNumber* extent in shape)
+        if (extent.longValue == 1 || extent.longValue < 0)
+            return true;
+    return false;
 }
 
 // Whether any op that leads to ``tensor`` did that.  The answer is kept on each tensor, so
@@ -57,7 +61,7 @@ inline bool follows_a_dropped_unit(MPSGraphTensor* tensor) {
         bool waiting = false;
         for (MPSGraphTensor* in in t.operation.inputTensors) {
             NSNumber* known = objc_getAssociatedObject(in, &kDroppedUnitKey);
-            if (drops_leading_unit(in, t) || known.boolValue) {
+            if (drops_unit_axis(in, t) || known.boolValue) {
                 dropped = true;
                 break;
             }

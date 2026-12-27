@@ -100,6 +100,7 @@ What to change in your code: `docs/migration-next.md`.
 - `nn.RNN` with `relu` passes the gradient on through a NaN, as the time loop does (LCD-1329).
 - keep rank-2 products from aborting MPSGraph (LCD-1319)
 - guard only products that can abort MPSGraph (LCD-1319)
+- guard a product whose unit axis moved first (LCD-1319)
 
 ---
 
