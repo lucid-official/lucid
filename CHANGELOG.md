@@ -99,6 +99,7 @@ What to change in your code: `docs/migration-next.md`.
 - scale tiny complex operands on Metal (LCD-1325)
 - sign a flushed complex angle, test tiny parts (LCD-1325)
 - keep the angle's sign in Metal's complex log2 (LCD-1325)
+- leave log2 on the real axis as the quotient (LCD-1325)
 
 ---
 

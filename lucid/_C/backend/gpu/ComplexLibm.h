@@ -371,11 +371,13 @@ inline complex64_t lucid_complex_libm(complex64_t z, int op) {
     if (op == 10)
         return lucid_clog_near_one(z);
     if (op == 0) {
-        // Dividing by a positive real keeps the sign of the angle, which the quotient's
-        // terms lose for a zero.
-        const complex64_t w = lucid_clog_near_one(z);
-        const complex64_t q = lucid_complex_div(w, complex64_t(0.693147182f, 0.0f));
-        return complex64_t(q.real, metal::copysign(q.imag, w.imag));
+        const complex64_t q =
+            lucid_complex_div(lucid_clog_near_one(z), complex64_t(0.693147182f, 0.0f));
+        // Off the real axis the angle has the sign of ``z.imag``; the quotient's terms
+        // lose it once a small angle has been written as zero.
+        if (lucid_is_zero(z.imag))
+            return q;
+        return complex64_t(q.real, metal::copysign(q.imag, z.imag));
     }
     if (op == 4)
         return lucid_csinh(z);
