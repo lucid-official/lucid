@@ -44,7 +44,7 @@ from typing import TYPE_CHECKING, final, override
 
 from lucid._C import engine as _C_engine
 from lucid.compile._core.ambient_state import _autocast_state, _factory_defaults
-from lucid.compile._core.batch_axis import batch_of
+from lucid.compile._core.batch_axis import batch_of, carries
 from lucid.compile._core.callable_slots import callable_slots, cell_value, global_names, read_slot
 from lucid.compile._core.fallback import _fallback_notice
 from lucid.compile._core.hook_contract import HookContract, HookSite
@@ -143,7 +143,7 @@ class TensorSig:
 
         impl = t._impl
         shape = tuple(impl.shape)
-        if batch is not None and shape and shape[0] == batch:
+        if carries(t, batch):
             shape = (-1, *shape[1:])
         # ``impl.stride`` builds a list on every call, so only a strided tensor pays for it.
         return cls(
@@ -1466,7 +1466,10 @@ def signature_of(
 
     arg_list = tuple(args)
     leaves = leaf_tensors(arg_list, kwargs)
+    # A batch of one is keyed by its size: its views are contiguous where another
+    # batch's are not (``x[:, :2]``), and ``squeeze`` drops its axis.
     batch = batch_of(arg_list) if dynamic else None
+    batch = None if batch == 1 else batch
     arg_sigs = tuple(_arg_sig(a, batch=batch) for a in arg_list)
     kwarg_sigs = tuple(sorted((str(k), _arg_sig(v, batch=batch)) for k, v in kwargs.items()))
     fp = param_fingerprint if param_fingerprint is not None else _param_fingerprint(model)

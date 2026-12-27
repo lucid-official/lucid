@@ -1,7 +1,8 @@
 """Which tensors of a ``dynamic=True`` call carry its batch (LCD-1285).
 
-The cache key wildcards them and the builder gives them a symbolic leading axis;
-every other feed keeps the shape it was traced with, in both.
+The builder gives them a symbolic leading axis and the cache key wildcards them;
+every other feed keeps the shape it was traced with, in both.  A batch of one is
+lowered that way too but keyed by its size.
 """
 
 from collections.abc import Sequence
@@ -10,16 +11,11 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from lucid._tensor.tensor import Tensor
 
-__all__ = ["batch_carriers", "batch_of"]
+__all__ = ["batch_carriers", "batch_of", "carries"]
 
 
 def batch_of(args: Sequence[object]) -> int | None:
-    """The batch size a dynamic call shares: the first argument's leading size.
-
-    ``None`` — nothing to share — without a tensor of at least one axis there,
-    and for a batch of one, which keeps its own size: its views are contiguous
-    where another batch's are not (``x[:, :2]``), and ``squeeze`` drops its
-    axis, so no trace of another batch stands for it, nor it for them.
+    """The batch size a dynamic call is lowered for: the first argument's leading size.
 
     Parameters
     ----------
@@ -29,18 +25,36 @@ def batch_of(args: Sequence[object]) -> int | None:
     Returns
     -------
     int or None
-        The batch size, never 1.
+        The size, or ``None`` without a tensor of at least one axis there.
     """
     from lucid._tensor.tensor import Tensor
 
     first = args[0] if args else None
-    if not isinstance(first, Tensor) or not first.shape or first.shape[0] == 1:
+    if not isinstance(first, Tensor) or not first.shape:
         return None
     return int(first.shape[0])
 
 
+def carries(t: Tensor, batch: int | None) -> bool:
+    """Whether ``t`` carries the batch: as long on axis 0 as it.
+
+    Parameters
+    ----------
+    t : Tensor
+        One of the call's tensors.
+    batch : int or None
+        The call's batch size (:func:`batch_of`).
+
+    Returns
+    -------
+    bool
+        ``False`` without a batch.
+    """
+    return batch is not None and bool(t.shape) and t.shape[0] == batch
+
+
 def batch_carriers(args: Sequence[object], kwargs: dict[str, object]) -> list[Tensor]:
-    """The call's tensors that carry its batch: those as long on axis 0 as it.
+    """The call's tensors that carry its batch (:func:`carries`).
 
     A dynamic executable takes these at any batch size and every other tensor
     at the shape it was traced with, which is what the key says too: a call
@@ -56,12 +70,9 @@ def batch_carriers(args: Sequence[object], kwargs: dict[str, object]) -> list[Te
     Returns
     -------
     list of Tensor
-        The carriers, the first argument first; empty without a batch
-        (:func:`batch_of`).
+        The carriers, the first argument first.
     """
     from lucid.compile._core.signature import leaf_tensors
 
     batch = batch_of(args)
-    if batch is None:
-        return []
-    return [t for t in leaf_tensors(args, kwargs) if t.shape and t.shape[0] == batch]
+    return [t for t in leaf_tensors(args, kwargs) if carries(t, batch)]

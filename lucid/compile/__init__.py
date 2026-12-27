@@ -140,7 +140,8 @@ def save_compiled(cm: object, path: str) -> bool:
     (Lucid's I/O plan + dtype / shape / ABI metadata).  A
     :class:`CompiledModule` may hold multiple cached executables (one
     per input signature); this entry point serialises the most recently
-    compiled one that has run — sufficient for AOT deployment where the
+    compiled one that has run, of those that take any batch size if
+    ``dynamic=True`` made one — sufficient for AOT deployment where the
     production input shape is fixed.
 
     The on-disk artifact is identical to the per-process cache used
@@ -210,7 +211,9 @@ def save_compiled(cm: object, path: str) -> bool:
             "trainable parameter, requiring grad - runs eagerly and compiles "
             "nothing."
         )
-    return bool(_C_engine.compile.save_executable(ran[0].exe, path))
+    # One that takes any batch size before a per-shape one (``dynamic=True``).
+    chosen = next((entry for entry in ran if entry.any_batch), ran[0])
+    return bool(_C_engine.compile.save_executable(chosen.exe, path))
 
 
 def load_compiled(path: str) -> object:
@@ -707,7 +710,7 @@ def _compile_model[**P, R](
     if callable(model):
         return cast(_CM[P, R], _CM(_CallableModule(model), dynamic=dyn))
     raise TypeError(
-        f"lucid.compile: model must be an nn.Module or a callable, " f"got {type(model).__name__}"
+        f"lucid.compile: model must be an nn.Module or a callable, got {type(model).__name__}"
     )
 
 

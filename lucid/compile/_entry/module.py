@@ -31,7 +31,7 @@ from typing import TYPE_CHECKING, Callable, Iterator, Mapping, Self, Sequence, c
 
 from lucid._C import engine as _C_engine
 
-from lucid.compile._core.batch_axis import batch_carriers
+from lucid.compile._core.batch_axis import batch_carriers, batch_of
 from lucid.compile._core.buffer_writes import CarriedWrites, HeldWrites, TraceAnswer
 from lucid.compile._core.fallback import (
     EagerFallbackSet,
@@ -294,6 +294,10 @@ class _CacheEntry:
     # Estimated bytes the executable keeps pinned (``retained_bytes_estimate`` of its
     # graph): what :class:`SignatureCache` bounds the module's entries by.
     retained: int = 0
+    # Whether ``exe`` serves every batch size: a symbolic one traced at a batch
+    # other than 1.  Filed under the wildcarded key, and ``save_compiled``'s first
+    # choice.
+    any_batch: bool = False
 
     def reads_grad(self) -> bool:
         """Whether, besides its arguments, the call reads or makes a tensor
@@ -522,7 +526,7 @@ class CompiledModule[**P, R](_ModuleWrapper):
         import os as _os
 
         # ``dynamic=True`` ATTEMPTS the symbolic batch axis (one shared
-        # executable).  Safety is enforced on the first trace by a gate
+        # executable).  Safety is enforced on every trace by a gate
         # (``graph_symbolic_safe``): graphs that bake the batch into a constant
         # MPSGraph can't infer — broadcast / batch-axis join / batch-shaped
         # factory — fall back to robust per-shape static caching instead.  So
@@ -533,9 +537,9 @@ class CompiledModule[**P, R](_ModuleWrapper):
         object.__setattr__(self, "_model", model)
         object.__setattr__(self, "_dynamic", bool(dynamic))  # requested (intent / repr)
         object.__setattr__(self, "_symbolic", _symbolic)  # attempt symbolic?
-        # Resolved on the first trace by the gate + actual lowering: ``True`` →
-        # keep the symbolic executable, ``False`` → per-shape static.  ``None``
-        # until then (and forever for non-dynamic modules).
+        # Whether a symbolic executable was ever made: ``None`` until a trace
+        # decides (and forever for non-dynamic modules).  It steers nothing: a
+        # call whose graph declines gets an entry of its own shapes.
         object.__setattr__(self, "_symbolic_resolved", None)
         object.__setattr__(self, "_cache", SignatureCache())
         object.__setattr__(self, "_eager_only", EagerFallbackSet())
@@ -787,6 +791,7 @@ class CompiledModule[**P, R](_ModuleWrapper):
         self._cache.clear()
         self._eager_only.clear()
         self._call_counter.clear()
+        self._symbolic_resolved = None
         # Invalidate the param fingerprint cache so the next call
         # recomputes it (param dtype/device may have changed).
         self._param_fp.invalidate()
@@ -985,12 +990,10 @@ class CompiledModule[**P, R](_ModuleWrapper):
         # Perf: the param fingerprint is cached (``ParamFingerprint``) so we
         # don't walk ``model.parameters()`` on every call.
         try:
-            # A symbolic (shared) executable wildcards the batch axis; static
-            # keys on the concrete shape.  ``_symbolic_resolved`` is the
-            # per-instance decision (None until the first trace → tentatively
-            # ``_symbolic``).
-            eff = self._symbolic if self._symbolic_resolved is None else self._symbolic_resolved
-            key = self._param_fp.key_of(args, kwargs, dynamic=eff)
+            # A symbolic (shared) executable wildcards the batch axis.
+            key = self._param_fp.key_of(args, kwargs, dynamic=self._symbolic)
+            if self._symbolic:
+                key = self._filed_under(key, args, kwargs)
         except (TypeError, AttributeError):  # fmt: skip
             return run_eager(self._model, args, kwargs)
 
@@ -1008,7 +1011,7 @@ class CompiledModule[**P, R](_ModuleWrapper):
         entry: _CacheEntry | TraceAnswer[object] | None = cached
         undo = no_undo
         if entry is None:
-            key, entry, attempt = self._compile_and_cache(key, eff, args, kwargs)
+            key, entry, attempt = self._compile_and_cache(key, args, kwargs)
             undo = attempt.undo
             # A tensor no module holds — a closure's, a global, one a factory
             # makes — is seen only once the trace has read it.  The executable
@@ -1038,28 +1041,40 @@ class CompiledModule[**P, R](_ModuleWrapper):
             return run_eager(self._model, args, kwargs)
         return self._execute(key, entry, args, kwargs, undo)
 
+    def _filed_under(
+        self, key: CacheKey, args: tuple[object, ...], kwargs: dict[str, object]
+    ) -> CacheKey:
+        """The key a dynamic call's entry sits under: ``key``, the wildcarded one,
+        unless only the call's own shapes have one (its graph declined the
+        symbolic batch there)."""
+        if key in self._cache or key in self._eager_only:
+            return key
+        shaped = self._param_fp.key_of(args, kwargs, dynamic=False)
+        return shaped if shaped in self._cache or shaped in self._eager_only else key
+
     def _compile_and_cache(
-        self, key: CacheKey, symbolic: bool, args: tuple[object, ...], kwargs: dict[str, object]
+        self, key: CacheKey, args: tuple[object, ...], kwargs: dict[str, object]
     ) -> tuple[CacheKey, _CacheEntry | TraceAnswer[object] | None, CompileAttempt]:
         """Trace and compile a signature not cached yet; ``None`` if it cannot be.
 
-        Returns the key the entry is cached under: the first trace may have
-        downgraded symbolic → static (the gate rejected the graph, or the
-        symbolic lowering failed), and the wildcarded key is then wrong.
-        A signature that does not compile is remembered as eager-only.  The
-        attempt comes back too: what its trace-time call left in Python can be put
-        back, should the entry it made not run (:meth:`CompileAttempt.undo`).
+        Returns the key the entry is cached under: the call's own shapes when
+        the graph does not take a symbolic batch, so that a decline at one size
+        costs the other sizes nothing.  A signature that does not compile is
+        remembered as eager-only.  The attempt comes back too: what its
+        trace-time call left in Python can be put back, should the entry it
+        made not run (:meth:`CompileAttempt.undo`).
         """
         from lucid.compile._core.trace_context import compile_attempt
 
+        # Before the trace, which may move what the key reads.
+        shaped = self._param_fp.key_of(args, kwargs, dynamic=False) if self._symbolic else key
         with compile_attempt() as attempt:
             before = self._param_fp.outside_slots(leaf_tensors(args, kwargs))
             entry = self._compile_for(args, kwargs)
             attempt.concluded(entry)
             self._param_fp.settle(entry.reads.fed if isinstance(entry, _CacheEntry) else (), before)
-        resolved = self._symbolic_resolved
-        if resolved is not None and resolved != symbolic:
-            key = self._param_fp.key_of(args, kwargs, dynamic=resolved)
+        if isinstance(entry, _CacheEntry) and not entry.any_batch:
+            key = shaped
         # An argument that is a tensor attribute the trace read shares its feed.
         key = self._param_fp.rekey(key, args, kwargs)
         if isinstance(entry, _CacheEntry):
@@ -1150,13 +1165,12 @@ class CompiledModule[**P, R](_ModuleWrapper):
     ) -> bool:
         """Whether to attempt a symbolic-batch lowering for this traced graph.
 
-        ``False`` once a trace has settled the module on per-shape keys, and for a
-        call with no batch to share: ``dynamic=True`` not requested, or a first
-        argument of leading size 1 or none.  Otherwise the safety gate
-        (:func:`graph_symbolic_safe`) decides, on every trace: one trace's verdict
-        does not hold for another that splits the arguments differently.
+        ``False`` without ``dynamic=True`` or a batch (:func:`batch_of`).
+        Otherwise the safety gate (:func:`graph_symbolic_safe`) decides, on
+        every trace: one trace's verdict does not hold for another of other
+        shapes.
         """
-        if self._symbolic_resolved is False or not self._symbolic:
+        if not self._symbolic:
             return False
         from lucid.compile._core.symbolic_gate import graph_symbolic_safe
 
@@ -1171,20 +1185,6 @@ class CompiledModule[**P, R](_ModuleWrapper):
             batch_ids = {int(tid) for t in batched if (tid := lookup(t._impl)) is not None}
         constants = self._built_in_call(tracer, args, kwargs or {})
         return graph_symbolic_safe(graph, int(batched[0].shape[0]), batch_ids, constants)
-
-    def _settle_symbolic(self, used: bool, args: tuple[object, ...]) -> None:
-        """Record what this trace settles about the symbolic batch.
-
-        A key wildcards the batch of a call, so whatever sits under a wildcard
-        key must be symbolic: one later lowering that declines moves the module
-        to per-shape keys.  A call with no batch to share is keyed by its shapes,
-        and says nothing about other sizes.
-        """
-        if not self._symbolic or not batch_carriers(args, {}):
-            return
-        if used and self._symbolic_resolved is not None:
-            return
-        object.__setattr__(self, "_symbolic_resolved", used)
 
     def _built_in_call(
         self,
@@ -1372,20 +1372,10 @@ class CompiledModule[**P, R](_ModuleWrapper):
 
         explicit_outputs = explicit_outputs + carried.out_ids
 
-        # ── Symbolic-batch resolution (per-instance, decided on first trace) ──
-        # ``dynamic=True`` ATTEMPTS symbolic, but only for graphs the gate proves
-        # safe (``_want_symbolic``).  A graph that passes the gate yet still can't
-        # lower symbolically — e.g. an off-dim-0 view, which the emitter rejects
-        # so ``compile_or_cached`` returns None — falls back to per-shape static.
-        # What this trace settles for later shapes: ``_settle_symbolic``.
-        use_dynamic = self._want_symbolic(graph, args, tracer, kwargs)
-        exe = self._emit(graph, ext, use_dynamic, explicit_outputs, batch_carriers(args, kwargs))
-        if exe is None and use_dynamic:
-            use_dynamic = False  # symbolic lowering failed → per-shape static
-            exe = self._emit(graph, ext, False, explicit_outputs)
-        if exe is None:
+        lowered = self._lower(tracer, ext, args, kwargs, explicit_outputs)
+        if lowered is None:
             return None
-        self._settle_symbolic(use_dynamic, args)
+        exe, any_batch = lowered
 
         input_source = _feed_sources(exe, ext, args, kwargs)
         if input_source is None:
@@ -1395,6 +1385,7 @@ class CompiledModule[**P, R](_ModuleWrapper):
 
         return _CacheEntry(
             exe=exe,
+            any_batch=any_batch,
             external_feeds=dict(ext),
             input_source=tuple(input_source),
             return_spec=return_spec,
@@ -1404,6 +1395,34 @@ class CompiledModule[**P, R](_ModuleWrapper):
             reads=TraceReads.of(tracer, exe.input_ids, input_source),
             retained=_C_engine.compile.retained_bytes_estimate(graph),
         )
+
+    def _lower(
+        self,
+        tracer: _C_engine.compile.Tracer,
+        ext: dict[int, _C_engine.TensorImpl],
+        args: tuple[object, ...],
+        kwargs: dict[str, object],
+        explicit_outputs: list[int],
+    ) -> tuple[_C_engine.compile.CompiledExecutable, bool] | None:
+        """The executable for one trace, and whether it serves every batch size.
+
+        ``dynamic=True`` attempts a symbolic batch, but only for graphs the gate
+        proves safe (:meth:`_want_symbolic`); one that passes and still cannot
+        lower that way (an off-dim-0 view, say) is built for its own shapes.
+        One traced at batch 1 is symbolic too, yet keyed by its shapes.
+        """
+        graph = tracer.graph
+        symbolic = self._want_symbolic(graph, args, tracer, kwargs)
+        exe = self._emit(graph, ext, symbolic, explicit_outputs, batch_carriers(args, kwargs))
+        if exe is None and symbolic:
+            symbolic = False  # symbolic lowering failed → per-shape static
+            exe = self._emit(graph, ext, False, explicit_outputs)
+        if exe is None:
+            return None
+        if self._symbolic:
+            made = symbolic or bool(self._symbolic_resolved)
+            object.__setattr__(self, "_symbolic_resolved", made)
+        return exe, symbolic and batch_of(args) != 1
 
     def _run(
         self, entry: _CacheEntry, args: tuple[object, ...], kwargs: dict[str, object]

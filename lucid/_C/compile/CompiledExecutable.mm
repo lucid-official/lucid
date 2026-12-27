@@ -633,6 +633,28 @@ inline std::int64_t first_batch_axis(const CompiledExecutable* exe,
     return -1;
 }
 
+// A symbolic-batch graph was built for one batch: MPSGraph aborts the process when the
+// feeds that carry it disagree.  The key of a ``CompiledModule`` never lets them; a loaded
+// executable takes whatever it is handed.
+inline void require_one_batch(const CompiledExecutable* exe,
+                              const std::vector<TensorImplPtr>& feeds,
+                              const char* who) {
+    std::int64_t batch = -1;
+    for (std::size_t i = 0; i < feeds.size(); ++i) {
+        if (!exe->dynamic_batch || exe->static_feed_slots.contains(i) || !feeds[i] ||
+            feeds[i]->shape().empty())
+            continue;
+        const std::int64_t own = feeds[i]->shape()[0];
+        if (batch >= 0 && own != batch)
+            throw std::invalid_argument(std::string(who) +
+                                        ": the feeds that carry the batch "
+                                        "disagree on it (" +
+                                        std::to_string(batch) + " and " + std::to_string(own) +
+                                        " at slot " + std::to_string(i) + ")");
+        batch = own;
+    }
+}
+
 // The shape each output takes for this call: ``exe->output_shapes``, except that on a
 // dynamic-batch executable (Phase 1.6) the results the graph types with the symbolic batch
 // (``batch_outputs``) take this call's, the leading axis of the first feed that carries it.
@@ -694,6 +716,7 @@ inline NSMutableArray<MPSGraphTensorData*>* build_feeds_array(
     static std::recursive_mutex feeds_mutex;
     const std::lock_guard<std::recursive_mutex> feeds_lock(feeds_mutex);
     ensure_runtime_caches(exe);
+    detail::require_one_batch(exe, input_feeds, who);
     const std::size_t n_in = input_feeds.size();
     NSMutableArray<MPSGraphTensorData*>* feeds = [NSMutableArray arrayWithCapacity:n_in];
     for (std::size_t k = 0; k < n_in; ++k) {
@@ -1228,8 +1251,8 @@ inline bool read_vec_vec_i64(const uint8_t*& p, const uint8_t* end, std::vector<
 
 // The trailers: the shape each feed placeholder was declared at (version 2; a version-1
 // file binds every slot at its input shape) and which results carry the symbolic batch
-// (version 3).  A dynamic-batch file without the second does not say, and guessing from
-// the sizes is how a result got the wrong one.  The error text, or nullptr.
+// (version 3).  A dynamic-batch file needs the second: sizes cannot tell it.  The error
+// text, or nullptr.
 inline const char* read_trailers(uint8_t version,
                                  bool dynamic,
                                  const uint8_t*& p,
@@ -1243,7 +1266,9 @@ inline const char* read_trailers(uint8_t version,
     if (!targets.empty() && targets.size() != n_inputs)
         return "load_executable: feed_target_shapes does not match the inputs";
     if (version < 3)
-        return dynamic ? "load_executable: a dynamic-batch file from an earlier build" : nullptr;
+        return dynamic ? "load_compiled: this file was saved from a dynamic=True function by an "
+                         "earlier version of Lucid; compile the function and save it again"
+                       : nullptr;
     if (!read_vec(p, end, batched))
         return "truncated batch_outputs";
     for (const uint64_t j : batched) {

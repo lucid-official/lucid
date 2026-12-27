@@ -253,6 +253,48 @@ public:
     }
 };
 
+// ``momentum * n / (n - 1)``, ``n`` the values each channel is reduced over: every axis
+// of ``x`` but the channel's.  A symbolic batch has no ``n`` until it runs, so there the
+// graph counts it: the traced one is the trace's batch, not the call's.
+MPSGraphTensor* scaled_bessel(MPSGraph* graph,
+                              MPSGraphTensor* x,
+                              const Shape& traced,
+                              double momentum,
+                              MPSDataType type) {
+    bool sized = x.shape.count == traced.size();
+    for (NSNumber* d in x.shape)
+        sized = sized && d.longLongValue >= 0;
+    if (sized) {
+        double n = 1.0;
+        for (std::size_t i = 0; i < traced.size(); ++i)
+            if (i != 1)
+                n *= static_cast<double>(traced[i]);
+        const double bessel = n > 1.0 ? n / (n - 1.0) : 1.0;
+        return [graph constantWithScalar:(momentum * bessel) dataType:type];
+    }
+    const MPSDataType f32 = MPSDataTypeFloat32;
+    MPSGraphTensor* extents = [graph castTensor:[graph shapeOfTensor:x name:nil]
+                                         toType:f32
+                                           name:nil];
+    MPSGraphTensor* all = [graph reductionProductWithTensor:extents axis:0 name:nil];
+    MPSGraphTensor* channels =
+        [graph constantWithScalar:static_cast<double>(traced[1]) dataType:f32];
+    MPSGraphTensor* one = [graph constantWithScalar:1.0 dataType:f32];
+    MPSGraphTensor* n = [graph divisionWithPrimaryTensor:all secondaryTensor:channels name:nil];
+    MPSGraphTensor* below = [graph subtractionWithPrimaryTensor:n secondaryTensor:one name:nil];
+    MPSGraphTensor* at_least_one = [graph maximumWithPrimaryTensor:below
+                                                   secondaryTensor:one
+                                                              name:nil];
+    MPSGraphTensor* bessel = [graph divisionWithPrimaryTensor:n
+                                              secondaryTensor:at_least_one
+                                                         name:nil];
+    MPSGraphTensor* scaled = [graph
+        multiplicationWithPrimaryTensor:bessel
+                        secondaryTensor:[graph constantWithScalar:momentum dataType:f32]
+                                   name:nil];
+    return [graph castTensor:scaled toType:type name:@"bn_bessel"];
+}
+
 // BatchNorm train mode — inputs (x, gamma, beta), reduce axes = all
 // except channel dim 1.  Engine schema "batch_norm" (BatchNorm2dBackward).
 class BatchNormTrainEmitter final : public OpEmitter {
@@ -356,13 +398,6 @@ public:
             if (m < 0.0)
                 return false;
 
-            // n = product of every axis except the channel dim (1); use the
-            // trace-recorded out_shape (x_t.shape may be empty after a conv).
-            double n = 1.0;
-            for (NSUInteger i = 0; i < rank; ++i)
-                if (i != 1)
-                    n *= static_cast<double>(out_shape[i]);
-            const double bessel = (n > 1.0) ? n / (n - 1.0) : 1.0;
 
             // mean/var are keepdim (1,C,1,...); reshape to (C,) to match buffers.
             NSArray<NSNumber*>* c_shape =
@@ -379,8 +414,7 @@ public:
             MPSGraphTensor* one_m_rm = [graph constantWithScalar:(1.0 - m) dataType:rm_t.dataType];
             MPSGraphTensor* m_rm = [graph constantWithScalar:m dataType:rm_t.dataType];
             MPSGraphTensor* one_m_rv = [graph constantWithScalar:(1.0 - m) dataType:rv_t.dataType];
-            MPSGraphTensor* m_bessel =
-                [graph constantWithScalar:(m * bessel) dataType:rv_t.dataType];
+            MPSGraphTensor* m_bessel = scaled_bessel(graph, x_t, out_shape, m, rv_t.dataType);
 
             // new_rm = (1-m)*running_mean + m*batch_mean
             MPSGraphTensor* new_rm = [graph

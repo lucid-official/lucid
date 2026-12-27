@@ -238,7 +238,7 @@ def test_a_lowering_declined_after_the_first_moves_to_per_shape_keys() -> None:
     for n in (1, 5, 2, 3):
         x = _batch(n, (3, 4))
         _same(compiled(x), x.unsqueeze(0), f"batch {n}")
-    assert compiled._symbolic_resolved is False
+    assert compiled.cache_info()["entries"] == 4
 
 
 class _WithParameter(nn.Module):
@@ -386,3 +386,144 @@ def test_a_keyword_argument_keeps_its_own_batch() -> None:
     for na, nb in ((3, 3), (5, 3), (3, 3), (1, 3), (6, 1)):
         a, b = _batch(na, (4,)), _batch(nb, (4,))
         _same(compiled(a, b=b), fn(a, b), f"batches {na}, {nb}")
+
+
+# A size that happens to equal another costs that size alone, not the module.
+
+
+@pytest.mark.parametrize("order", ((2, 4, 5, 2, 4, 6, 7), (5, 2, 4, 5, 6)), ids=str)
+def test_a_coincidence_at_one_batch_size_leaves_the_others_shared(
+    order: tuple[int, ...],
+) -> None:
+    weights = lucid.ones(5).to("metal")
+
+    def fn(x: lucid.Tensor) -> lucid.Tensor:
+        return x * 2 + weights.sum()
+
+    compiled = lc.compile(fn, dynamic=True)
+    for n in order:
+        x = _batch(n, (3,))
+        _same(compiled(x), fn(x), f"batch {n}")
+    # One for every size; one more only when the coincidence was traced first.
+    assert compiled.cache_info()["entries"] == (1 if order[0] != 5 else 2)
+
+
+def test_a_constant_as_long_as_a_later_batch_does_not_end_the_sharing() -> None:
+    def fn(x: lucid.Tensor) -> lucid.Tensor:
+        mean = lucid.tensor([0.1, 0.2, 0.3], device="metal").reshape(1, 3, 1, 1)
+        return (x - mean) * 2
+
+    compiled = lc.compile(fn, dynamic=True)
+    for n, side in ((2, 8), (5, 8), (3, 10), (2, 8), (5, 10), (7, 10), (6, 8)):
+        x = _batch(n, (3, side, side))
+        _same(compiled(x), fn(x), f"batch {n}, {side}")
+    # 8 wide, 10 wide at the coincidence, 10 wide.
+    assert compiled.cache_info()["entries"] == 3
+
+
+# A number read off the batch must be the call's, not the trace's.
+
+
+def _positive(x: lucid.Tensor) -> lucid.Tensor:
+    return lucid.sigmoid(x)
+
+
+_VALUES: dict[str, Op] = {
+    "var": lambda t: lucid.var(t, 0),
+    "var-all": lucid.var,
+    "std-uncorrected": lambda t: lucid.std(t, 0, correction=0),
+    "mean-keep": lambda t: t - t.mean(0, keepdim=True),
+    "mean-all": lambda t: t.mean(),
+    "nanmean": lambda t: lucid.nanmean(t, 0),
+    "norm": lambda t: lucid.linalg.norm(t, dim=0),
+    "layer-norm-all": lambda t: F.layer_norm(t, t.shape[1:]),
+    "mse": lambda t: F.mse_loss(t, t * 0.5),
+    "cross-entropy": lambda t: F.cross_entropy(t, lucid.argmax(-t, 1)),
+    "kl-batchmean": lambda t: F.kl_div(
+        F.log_softmax(t, 1), F.softmax(t * 2, 1), reduction="batchmean"
+    ),
+    "bce": lambda t: F.binary_cross_entropy_with_logits(t, _positive(t * 2)),
+}
+
+
+@pytest.mark.parametrize("order", ((3, 2, 5, 1), (2, 5, 1), (5, 1, 2)), ids=str)
+@pytest.mark.parametrize("name", sorted(_VALUES))
+def test_a_value_counted_over_the_batch_follows_it(name: str, order: tuple[int, ...]) -> None:
+    fn = _VALUES[name]
+    compiled = lc.compile(fn, dynamic=True)
+    for n in order:
+        x = _batch(n, (4,))
+        _same(compiled(x), fn(x), f"{name}: batch {n}")
+
+
+@pytest.mark.parametrize("order", ((3, 2, 5), (5, 2, 3), (2, 5, 4)), ids=str)
+@pytest.mark.parametrize(
+    "norm, shape",
+    (
+        (nn.BatchNorm1d, (6,)),
+        (nn.BatchNorm1d, (6, 3)),
+        (nn.BatchNorm2d, (6, 3, 3)),
+        (nn.BatchNorm3d, (6, 2, 2, 2)),
+    ),
+    ids=("1d", "1d-length", "2d", "3d"),
+)
+def test_training_statistics_count_the_batch_of_the_call(
+    norm: type[nn.Module], shape: Shape, order: tuple[int, ...]
+) -> None:
+    model, eager = norm(6).to("metal").train(), norm(6).to("metal").train()
+    compiled = lc.compile(model, dynamic=True)
+    for n in order:
+        x = _batch(n, shape)
+        _same(compiled(x), eager(x), f"batch {n}")
+        _same(
+            (model.running_mean, model.running_var),
+            (eager.running_mean, eager.running_var),
+            f"statistics, batch {n}",
+        )
+
+
+# A saved dynamic executable.
+
+
+def _times_two(x: lucid.Tensor) -> lucid.Tensor:
+    return x * 2 + 1
+
+
+@pytest.mark.parametrize("calls", ((1, 1), (6, 6, 1, 1), (1, 1, 6, 6)), ids=str)
+def test_a_saved_dynamic_function_takes_every_batch(calls: tuple[int, ...], tmp_path: Path) -> None:
+    compiled = lc.compile(_times_two, dynamic=True)
+    for n in calls:
+        compiled(_batch(n, (4,)))
+    path = str(tmp_path / "saved")
+    assert lc.save_compiled(compiled, path)
+    loaded = lc.load_compiled(path)
+    for n in (1, 3, 6):
+        x = _batch(n, (4,))
+        _same(loaded(x), _times_two(x), f"batch {n}")
+
+
+def test_loaded_feeds_whose_batches_disagree_are_refused(tmp_path: Path) -> None:
+    compiled = lc.compile(lambda a, b: a - b, dynamic=True)
+    for _ in range(2):
+        compiled(_batch(4, (4,)), _batch(4, (4,)))
+    path = str(tmp_path / "two")
+    assert lc.save_compiled(compiled, path)
+    loaded = lc.load_compiled(path)
+    with pytest.raises(ValueError, match="disagree"):
+        loaded(_batch(2, (4,)), _batch(4, (4,)))
+
+
+def test_a_dynamic_file_of_an_earlier_version_says_to_save_again(
+    tmp_path: Path,
+) -> None:
+    compiled = lc.compile(_times_two, dynamic=True)
+    for _ in range(2):
+        compiled(_batch(4, (4,)))
+    path = str(tmp_path / "old")
+    assert lc.save_compiled(compiled, path)
+    meta = Path(path + ".meta")
+    raw = bytearray(meta.read_bytes())
+    raw[4] = 2  # the format version, after the four magic bytes
+    meta.write_bytes(bytes(raw))
+    with pytest.raises(RuntimeError, match="compile the function and save it again"):
+        lc.load_compiled(path)
