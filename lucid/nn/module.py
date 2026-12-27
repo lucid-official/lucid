@@ -32,6 +32,8 @@ from lucid.nn.hooks import (
     _GLOBAL_FORWARD_HOOKS,
     _GLOBAL_FORWARD_PRE_HOOKS,
     RemovableHandle,
+    _ModuleRegistry,
+    _reserve_hook_ids,
 )
 from lucid.nn._incompatible_keys import _IncompatibleKeys
 from lucid.nn._state_dict_hooks import _StateDictHookMixin
@@ -95,6 +97,18 @@ def _next_hook_id() -> int:
     global _HOOK_ID
     _HOOK_ID += 1
     return _HOOK_ID
+
+
+def _reserve_loaded_hook_ids(state: Mapping[str, object]) -> None:
+    """Number new hooks after those a loaded module holds, so none overwrites one."""
+    global _HOOK_ID
+    used = 0
+    for name in (*_TRACKED_REGISTRIES, *_STATE_DICT_HOOK_REGISTRIES):
+        registry = state.get(name)
+        if name.endswith("hooks") and isinstance(registry, dict):
+            used = max(used, *registry, 0)
+    _HOOK_ID = max(_HOOK_ID, used)
+    _reserve_hook_ids(used)
 
 
 class _ModuleWrapper:
@@ -628,6 +642,7 @@ class Module(_StateDictHookMixin):
         # A module pickled before a hook registry existed comes back without it.
         for name in _STATE_DICT_HOOK_REGISTRIES:
             self.__dict__.setdefault(name, OrderedDict())
+        _reserve_loaded_hook_ids(self.__dict__)
         _tree_changed()
 
     def __getattr__(self, name: str) -> Tensor | Parameter | Module:
@@ -1336,6 +1351,14 @@ class Module(_StateDictHookMixin):
 
     # ── hooks ─────────────────────────────────────────────────────────────
 
+    def _hook_handle(self, key: int, registry: str, *key_sets: str) -> RemovableHandle:
+        """The handle that removes hook ``key`` from the named registry and key sets."""
+        return RemovableHandle(
+            _ModuleRegistry(self, registry),
+            key,
+            tuple(_ModuleRegistry(self, name) for name in key_sets),
+        )
+
     @overload
     def register_forward_pre_hook(
         self, hook: _ForwardPreHook, *, prepend: bool = False, with_kwargs: Literal[False] = False
@@ -1377,7 +1400,7 @@ class Module(_StateDictHookMixin):
             self._forward_pre_hooks_with_kwargs.add(key)
         if prepend:
             self._forward_pre_hooks.move_to_end(key, last=False)
-        return RemovableHandle(self._forward_pre_hooks, key, (self._forward_pre_hooks_with_kwargs,))
+        return self._hook_handle(key, "_forward_pre_hooks", "_forward_pre_hooks_with_kwargs")
 
     def register_forward_hook(
         self,
@@ -1396,10 +1419,8 @@ class Module(_StateDictHookMixin):
             self._forward_hooks_always_called.add(key)
         if prepend:
             self._forward_hooks.move_to_end(key, last=False)
-        return RemovableHandle(
-            self._forward_hooks,
-            key,
-            (self._forward_hooks_with_kwargs, self._forward_hooks_always_called),
+        return self._hook_handle(
+            key, "_forward_hooks", "_forward_hooks_with_kwargs", "_forward_hooks_always_called"
         )
 
     def register_full_backward_pre_hook(
@@ -1410,7 +1431,7 @@ class Module(_StateDictHookMixin):
         self._backward_pre_hooks[key] = hook
         if prepend:
             self._backward_pre_hooks.move_to_end(key, last=False)
-        return RemovableHandle(self._backward_pre_hooks, key)
+        return self._hook_handle(key, "_backward_pre_hooks")
 
     def register_full_backward_hook(
         self, hook: _BackwardHook, *, prepend: bool = False
@@ -1420,7 +1441,7 @@ class Module(_StateDictHookMixin):
         self._backward_hooks[key] = hook
         if prepend:
             self._backward_hooks.move_to_end(key, last=False)
-        return RemovableHandle(self._backward_hooks, key)
+        return self._hook_handle(key, "_backward_hooks")
 
     def register_backward_hook(self, hook: _BackwardHook) -> RemovableHandle:
         """Deprecated alias for register_full_backward_hook."""

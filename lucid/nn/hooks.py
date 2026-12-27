@@ -29,6 +29,12 @@ def _next_hook_id() -> int:
     return _HOOK_ID
 
 
+def _reserve_hook_ids(used: int) -> None:
+    """Number new hooks after ``used``, a key that came in with a loaded module."""
+    global _HOOK_ID
+    _HOOK_ID = max(_HOOK_ID, used)
+
+
 class _HookRegistry(Protocol):
     """What a handle needs of the registry it removes from: test and delete a key.
 
@@ -39,6 +45,57 @@ class _HookRegistry(Protocol):
     def __contains__(self, key: object, /) -> bool: ...
 
     def __delitem__(self, key: int, /) -> None: ...
+
+
+class _HookSet(Protocol):
+    """What a handle needs of a set of keys it also removes from."""
+
+    def discard(self, key: int, /) -> None: ...
+
+
+class _ModuleRegistryState(TypedDict):
+    module: object
+    name: str
+
+
+class _ModuleRegistry:
+    """A hook registry of a module, looked up by its name when a handle asks.
+
+    A copy of a module, or one read back from a pickle, has new registry
+    objects; a handle holding the object would go on editing the old one.  The
+    module is held weakly, and ``deepcopy`` and pickling carry it, so a handle
+    copied with its module edits the copy and one copied alone edits nothing.
+    """
+
+    def __init__(self, module: object, name: str) -> None:
+        self._module = None if module is None else weakref.ref(module)
+        self._name = name
+
+    def _owner(self) -> object:
+        return None if self._module is None else self._module()
+
+    def __contains__(self, key: object, /) -> bool:
+        module = self._owner()
+        return module is not None and key in vars(module)[self._name]
+
+    def __delitem__(self, key: int, /) -> None:
+        module = self._owner()
+        if module is not None:
+            del vars(module)[self._name][key]
+
+    def discard(self, key: int, /) -> None:
+        module = self._owner()
+        if module is not None:
+            vars(module)[self._name].discard(key)
+
+    @override
+    def __getstate__(self) -> _ModuleRegistryState:
+        return {"module": self._owner(), "name": self._name}
+
+    def __setstate__(self, state: _ModuleRegistryState) -> None:
+        module = state["module"]
+        self._module = None if module is None else weakref.ref(module)
+        self._name = state["name"]
 
 
 class RemovableHandle:
@@ -90,7 +147,7 @@ class RemovableHandle:
     """
 
     def __init__(
-        self, hooks: _HookRegistry, key: int, extra_sets: tuple[set[int], ...] = ()
+        self, hooks: _HookRegistry, key: int, extra_sets: tuple[_HookSet, ...] = ()
     ) -> None:
         """Initialise the handle.  See the class docstring for parameter semantics."""
         self._hooks: _HookRegistry = hooks
