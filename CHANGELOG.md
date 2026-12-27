@@ -110,6 +110,7 @@ What to change in your code: `docs/migration-next.md`.
 - raise a failed run from the pass, not the dtor (LCD-1327)
 - form complex products as eager does (LCD-1310)
 - load DIAMOND's weights without its agent (LCD-1337)
+- keep a gradient path through empty RoI pooling (LCD-1337)
 
 ---
 

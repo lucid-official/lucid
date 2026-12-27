@@ -19,7 +19,7 @@ from lucid._dtype import _float32_or_wider
 from lucid._tensor.tensor import Tensor
 from lucid.models._utils._box_dtype import _as_coded, _as_dtype, _as_target, _box_coords
 from lucid.models._utils._common import host_floats, host_ints, host_rows
-from lucid.models._utils._roi_align import _inverse
+from lucid.models._utils._roi_align import _empty_crops, _inverse
 from lucid.models._utils._roi_align import roi_align as roi_align
 from lucid.models._utils._sampler import (
     BalancedPositiveNegativeSampler as BalancedPositiveNegativeSampler,
@@ -2255,13 +2255,12 @@ def multiscale_roi_align(
     that has already thrown its detail away.
     """
     num_levels = len(features)
-    C = int(features[0].shape[1])
     dev = features[0].device.type
 
     # Image-major proposal order (matches reference _convert_to_roi_format).
     flat_boxes = [b for b in boxes if int(b.shape[0]) > 0]
     if not flat_boxes:
-        return features[0].new_zeros(0, C, output_size, output_size)
+        return _empty_crops(features, output_size, output_size)
     all_boxes = lucid.cat(flat_boxes, dim=0)  # (R, 4)
     R = int(all_boxes.shape[0])
 

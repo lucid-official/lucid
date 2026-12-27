@@ -11,6 +11,18 @@ from lucid.models._utils._box_dtype import _box_coords
 from lucid.models._utils._common import host_rows
 
 
+def _empty_crops(features: list[Tensor], out_h: int, out_w: int) -> Tensor:
+    """No crops, ``(0, C, out_h, out_w)``, computed from ``features``.
+
+    A loss over an empty set of boxes then has a gradient path to every feature map, with a
+    zero gradient, as in the reference; a tensor made of nothing would have none.
+    """
+    rows = features[0][:0].sum(dim=(2, 3), keepdim=True)
+    for feature in features[1:]:
+        rows = rows + feature[:0].sum(dim=(2, 3), keepdim=True)
+    return rows.expand(0, int(rows.shape[1]), out_h, out_w)
+
+
 def roi_align(
     input: Tensor,
     boxes: list[Tensor],
@@ -69,7 +81,7 @@ def roi_align(
 
     plan = _plan_roi_align(input, boxes, out_h, out_w, spatial_scale, sampling_ratio, aligned)
     if not plan.batches:
-        return input.new_zeros(0, int(input.shape[1]), out_h, out_w)
+        return _empty_crops([input], out_h, out_w)
     if input.requires_grad and lucid.is_grad_enabled():
         out = _RoIAlignFunction.apply(input, plan)
         assert isinstance(out, Tensor)
