@@ -44,12 +44,14 @@ _FUSED: dict[str, Fn] = {
     "transposed-twice": lambda w, v: w.mT.mT @ v,
     "heads-permuted-twice": lambda w, v: w.permute(1, 0, 2, 3).permute(1, 0, 2, 3) @ v,
     "transposed-around-views": lambda w, v: w.mT.detach().clone().mT @ v,
+    "views-then-swapped-back": lambda w, v: w.view(6, 4, 4).view(2, 3, 4, 4).mT.mT @ v,
 }
 
-# MPSGraph does not fuse these, so the plain product stays.  A transposed weights operand
+# MPSGraph does not fuse these, so marking them would only cost speed.  A transposed weights operand
 # must stay unmarked: transposing it again would hand MPSGraph the fused form.
 _UNFUSED: dict[str, Fn] = {
     "transposed-once": lambda w, v: w.mT @ v,
+    "heads-permuted-once": lambda w, v: w.permute(1, 0, 2, 3) @ v.permute(1, 0, 2, 3),
     "by-transposed-weights": lambda w, v: v.mT @ w.mT,
     "times-one": lambda w, v: (w * 1.0) @ v,
     "plus-zero": lambda w, v: (w + 0) @ v,

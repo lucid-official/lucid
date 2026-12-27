@@ -92,6 +92,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - keep the attention mark through folded ops (LCD-1295)
 
+- mark only weights still in softmax's axis order (LCD-1295)
+
 ### Performance
 
 - pick the complex matmul form by shape on Metal (LCD-1287)
