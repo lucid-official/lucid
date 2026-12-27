@@ -42,9 +42,7 @@ _PRODUCTS: list[tuple[str, Callable[..., lucid.Tensor], list[tuple[int, ...]]]] 
 
 
 @pytest.mark.parametrize(
-    ("fn", "shapes"),
-    [case[1:] for case in _PRODUCTS],
-    ids=[case[0] for case in _PRODUCTS],
+    ("fn", "shapes"), [case[1:] for case in _PRODUCTS], ids=[case[0] for case in _PRODUCTS]
 )
 def test_complex_product_compiles_and_answers_as_eager(
     fn: Callable[..., lucid.Tensor], shapes: list[tuple[int, ...]], device_gpu_only: str

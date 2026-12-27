@@ -61,9 +61,7 @@ def _layer(case: _Case, device: str, dtype: lucid.dtype) -> nn.LSTM:
     return layer.to(device=device, dtype=dtype)
 
 
-def _run(
-    case: _Case, device: str, dtype: lucid.dtype, scale: float
-) -> dict[str, lucid.Tensor]:
+def _run(case: _Case, device: str, dtype: lucid.dtype, scale: float) -> dict[str, lucid.Tensor]:
     """Outputs, states and every gradient, none evaluated before ``backward``."""
     layer = _layer(case, device, dtype)
     directions = case.layers * (2 if case.bidirectional else 1)
@@ -80,9 +78,7 @@ def _run(
     c0 = leaf(directions, case.batch, case.hidden)
     wide = recurrent * (2 if case.bidirectional else 1)
     w_out = lucid.randn(case.steps, case.batch, wide).to(device=device, dtype=dtype)
-    w_c = lucid.randn(directions, case.batch, case.hidden).to(
-        device=device, dtype=dtype
-    )
+    w_c = lucid.randn(directions, case.batch, case.hidden).to(device=device, dtype=dtype)
 
     out, (h_n, c_n) = layer(x, (h0, c0))
     ((out * w_out).sum() + (c_n * w_c).sum()).backward()
@@ -105,9 +101,7 @@ def _assert_close(
 
 @pytest.mark.parametrize("scale", [1e-9, 1e-2, 1.0])
 @pytest.mark.parametrize("case", _CASES, ids=lambda c: c.id)
-def test_metal_matches_cpu_float64(
-    case: _Case, scale: float, device_gpu_only: str
-) -> None:
+def test_metal_matches_cpu_float64(case: _Case, scale: float, device_gpu_only: str) -> None:
     got = _run(case, device_gpu_only, lucid.float32, scale)
     _assert_close(got, _run(case, "cpu", lucid.float64, scale), _TOLERANCE)
 
@@ -124,9 +118,7 @@ def test_lazy_backward_repeats(device_gpu_only: str) -> None:
 
 
 @pytest.mark.parametrize("dtype", ["float16", "bfloat16"])
-def test_half_formats_round_the_float32_result(
-    dtype: str, device_gpu_only: str
-) -> None:
+def test_half_formats_round_the_float32_result(dtype: str, device_gpu_only: str) -> None:
     case = _Case(6, 3, 4, 9, proj=4)
     got = _run(case, device_gpu_only, getattr(lucid, dtype), 1.0)
     epsilon = 2.0**-10 if dtype == "float16" else 2.0**-7
@@ -202,9 +194,7 @@ def test_inference_keeps_no_trajectories(proj: int, device_gpu_only: str) -> Non
 # that is 64 steps.  Below, at, and above one chunk, a last chunk of one step,
 # and two chunks and one step.
 @pytest.mark.parametrize("steps", [63, 64, 65, 129])
-def test_chunked_input_product_matches_cpu_float64(
-    steps: int, device_gpu_only: str
-) -> None:
+def test_chunked_input_product_matches_cpu_float64(steps: int, device_gpu_only: str) -> None:
     case = _Case(steps, 64, 3, 64)
     want = _run(case, "cpu", lucid.float64, 1.0)
     got = _run(case, device_gpu_only, lucid.float32, 1.0)

@@ -137,6 +137,7 @@ def test_rpn_zero_box_loss(gt_dtype: lucid.dtype) -> None:
 def test_fast_rcnn_zero_box_loss(gt_dtype: lucid.dtype, low: float) -> None:
     def box_loss(proposals: list[list[float]]) -> tuple[Tensor, Tensor]:
         logits, deltas = _head(2, 3), _head(2, 8)
+
         def assign(props: Tensor, gt: Tensor, gt_labels: Tensor) -> tuple[Tensor, Tensor]:
             matched, labels = _label_proposals(props, gt, gt_labels, Matcher(0.5, low))
             return labels, gt[matched]

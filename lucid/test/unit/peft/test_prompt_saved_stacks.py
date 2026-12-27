@@ -9,18 +9,9 @@ import pytest
 import lucid
 import lucid.nn as nn
 from lucid.models import create_model
-from lucid.peft import (
-    PeftConfig,
-    PeftModel,
-    PrefixTuningConfig,
-    PromptTuningConfig,
-    get_peft_model,
-)
+from lucid.peft import PeftConfig, PeftModel, PrefixTuningConfig, PromptTuningConfig, get_peft_model
 
-_METHODS: dict[str, type[PeftConfig]] = {
-    "prompt": PromptTuningConfig,
-    "prefix": PrefixTuningConfig,
-}
+_METHODS: dict[str, type[PeftConfig]] = {"prompt": PromptTuningConfig, "prefix": PrefixTuningConfig}
 _SMALL: dict[str, object] = {
     "vocab_size": 32,
     "hidden_size": 8,

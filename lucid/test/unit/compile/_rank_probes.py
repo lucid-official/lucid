@@ -143,9 +143,7 @@ PROBES: dict[str, Op] = {
     "embedding": lambda t: F.embedding(
         _index(t, 4).to(lucid.int64), lucid.ones((4, 3), dtype=t.dtype)
     ),
-    "searchsorted": lambda t: lucid.searchsorted(
-        lucid.arange(5, dtype=t.dtype), t
-    ).to(t.dtype),
+    "searchsorted": lambda t: lucid.searchsorted(lucid.arange(5, dtype=t.dtype), t).to(t.dtype),
 }
 
 _REDUCE = "a reduction reads the view of a rewritten result for free"

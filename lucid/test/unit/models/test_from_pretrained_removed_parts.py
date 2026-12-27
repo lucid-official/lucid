@@ -162,12 +162,8 @@ def diamond_published() -> Iterator[PretrainedModel]:
     lucid.manual_seed(0)
     published = DIAMONDModel(_TINY_DIAMOND)
 
-    @register_model(
-        task="base", family="diamond", model_type="diamond", model_class=DIAMONDModel
-    )
-    def diamond_probe_published(
-        pretrained: bool = False, **overrides: object
-    ) -> PretrainedModel:
+    @register_model(task="base", family="diamond", model_type="diamond", model_class=DIAMONDModel)
+    def diamond_probe_published(pretrained: bool = False, **overrides: object) -> PretrainedModel:
         fields = {**_TINY_DIAMOND.__dict__, **overrides}
         model = DIAMONDModel(DIAMONDConfig(**fields))  # type: ignore[arg-type]
         if pretrained:
@@ -182,15 +178,11 @@ def diamond_published() -> Iterator[PretrainedModel]:
 
 @pytest.mark.parametrize(
     "overrides, gone",
-    [
-        ({"upsampler_channels": None, "upsampler_layers": None}, ("upsampler.",)),
-    ],
+    [({"upsampler_channels": None, "upsampler_layers": None}, ("upsampler.",))],
     ids=["upsampler"],
 )
 def test_a_part_left_unbuilt_takes_no_weights(
-    diamond_published: PretrainedModel,
-    overrides: dict[str, object],
-    gone: tuple[str, ...],
+    diamond_published: PretrainedModel, overrides: dict[str, object], gone: tuple[str, ...]
 ) -> None:
     model = DIAMONDModel.from_pretrained(_DIAMOND, **overrides)
     published = diamond_published.state_dict()

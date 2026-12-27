@@ -76,9 +76,7 @@ def _dtypes(output: ObjectDetectionOutput) -> list[lucid.dtype]:
 
 
 @pytest.mark.parametrize("counts", [(2, 0), (0, 0)], ids=["one-empty", "all-empty"])
-def test_two_stage_inference(
-    two_stage: nn.Module, device: str, counts: tuple[int, int]
-) -> None:
+def test_two_stage_inference(two_stage: nn.Module, device: str, counts: tuple[int, int]) -> None:
     two_stage.eval()
     x = _images(64, device)
     with lucid.no_grad():
@@ -90,9 +88,7 @@ def test_two_stage_inference(
 
 
 @pytest.mark.parametrize("counts", [(1, 0), (0, 0)], ids=["one-empty", "all-empty"])
-def test_two_stage_training(
-    two_stage: nn.Module, device: str, counts: tuple[int, int]
-) -> None:
+def test_two_stage_training(two_stage: nn.Module, device: str, counts: tuple[int, int]) -> None:
     two_stage.train()
     x = _images(64, device)
     full = two_stage(x, targets=[_target(1, device), _target(1, device)])
@@ -112,9 +108,7 @@ def test_two_stage_training(
 
 @pytest.mark.parametrize("counts", [(2, 0), (0, 0)], ids=["one-empty", "all-empty"])
 @pytest.mark.parametrize("training", [False, True], ids=["inference", "training"])
-def test_rcnn(
-    rcnn: nn.Module, device: str, counts: tuple[int, int], training: bool
-) -> None:
+def test_rcnn(rcnn: nn.Module, device: str, counts: tuple[int, int], training: bool) -> None:
     rcnn.train(training)
     x = _images(64, device)
     targets = [_target(1, device), _target(1, device)] if training else None

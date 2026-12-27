@@ -91,8 +91,7 @@ def test_saved_head_with_dropout_is_replaced() -> None:
         stem_channels=8, num_classes=5, dropout=0.2,
     )  # fmt: skip
     model = peft.get_peft_model(
-        net,
-        peft.LoraConfig(r=2, target_modules=["layer1.0.conv1"], modules_to_save=["classifier"]),
+        net, peft.LoraConfig(r=2, target_modules=["layer1.0.conv1"], modules_to_save=["classifier"])
     )
     model.reset_classifier(3)
     model.eval()

@@ -1121,11 +1121,7 @@ class RSSM(nn.Module):
 
 
 def rssm_kl(
-    posterior: RSSMState,
-    prior: RSSMState,
-    *,
-    free_nats: float = 3.0,
-    clip_each_step: bool = False,
+    posterior: RSSMState, prior: RSSMState, *, free_nats: float = 3.0, clip_each_step: bool = False
 ) -> Tensor:
     r"""Scalar :math:`\mathrm{KL}(q \,\|\, p)` with a free-nats floor.
 

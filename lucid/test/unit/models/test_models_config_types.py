@@ -179,19 +179,14 @@ def test_a_1d_integer_tensor_is_taken_for_a_tuple_field() -> None:
 
 def test_reset_classifier_reads_a_0d_integer_tensor() -> None:
     model = create_model(
-        "resnet_18_cls",
-        layers=(1, 1, 1, 1),
-        hidden_sizes=(8, 16, 32, 64),
-        stem_channels=8,
+        "resnet_18_cls", layers=(1, 1, 1, 1), hidden_sizes=(8, 16, 32, 64), stem_channels=8
     )
     model.reset_classifier(lucid.tensor(3))
     assert model.config.num_classes == 3 and type(model.config.num_classes) is int
 
 
 @pytest.mark.parametrize("config_class", _config_classes(), ids=lambda c: c.__name__)
-def test_a_string_in_an_integer_field_names_the_field(
-    config_class: type[ModelConfig],
-) -> None:
+def test_a_string_in_an_integer_field_names_the_field(config_class: type[ModelConfig]) -> None:
     hints = get_type_hints(config_class)
     for field in dataclasses.fields(config_class):
         atoms = _atoms(hints[field.name])
@@ -218,9 +213,7 @@ def test_to_dict_writes_plain_integers(value: object) -> None:
 
 
 @pytest.mark.parametrize(
-    "value",
-    [lucid.tensor([3, 1, 1, 1]), np.array([3, 1, 1, 1])],
-    ids=["tensor", "numpy"],
+    "value", [lucid.tensor([3, 1, 1, 1]), np.array([3, 1, 1, 1])], ids=["tensor", "numpy"]
 )
 def test_to_dict_writes_a_1d_integer_array_as_a_list(value: object) -> None:
     written = ResNetConfig(layers=value).to_dict()["layers"]  # type: ignore[arg-type]
