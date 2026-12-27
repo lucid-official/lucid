@@ -118,6 +118,11 @@ jobs:
           # tools/test_rules.py runs tools/check_web_scripts_lint.py, which
           # refuses (exit 2) without the lint group's ruff (LCD-976).
           python -m pip install --group lint
+          # The rule audit of the checks part runs every rule's control test,
+          # and the quality gate's own count mypy errors.
+          if [ "${{ matrix.part }}" = checks ]; then
+            python -m pip install --group quality
+          fi
 
       # Beside the checks part's clang-format step, with the same pinned
       # clang-format: PhantomBackend.h is generated from IBackend.h, and a
