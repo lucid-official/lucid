@@ -1223,6 +1223,21 @@ def test_metal_inverse_hyperbolic_of_a_subnormal_part_is_the_documented_limit(
     assert "subnormal" in str(getattr(lucid, "arc" + fn[1:]).__doc__)
 
 
+@pytest.mark.parametrize("exponent", [0.01, 0.5 + 1j, -0.25])
+@pytest.mark.parametrize("device", _DEVICES)
+def test_complex_power_of_a_subnormal_base(device: str, exponent: complex) -> None:
+    bases = [complex(0, _TINY), complex(_SUB, 0), complex(-_SUB, _SUB), complex(1e-10, _SUB)]
+    if device == "cpu":
+        bases = bases[1:]  # the CPU rounds the modulus of the smallest one
+    x = lucid.tensor(bases, dtype=lucid.complex64, device=device)
+    y = lucid.full_like(x, exponent)
+    want = [
+        cmath.exp(complex(y_) * cmath.log(complex(z)))
+        for z, y_ in zip(np.array(bases, dtype=np.complex64), _numpy(y), strict=True)
+    ]
+    np.testing.assert_allclose(_numpy(x**y), np.array(want, dtype=np.complex64), rtol=2e-5)
+
+
 @pytest.mark.parametrize("device", _DEVICES)
 def test_complex_quotient_by_a_subnormal_is_the_cpus(device: str) -> None:
     parts = [
@@ -1254,7 +1269,9 @@ def test_complex_quotient_by_a_subnormal_is_the_cpus(device: str) -> None:
     assert (error <= 3e-6 * np.abs(want[finite]) + np.finfo(np.float32).tiny).all()
     reciprocal = lucid.reciprocal(lucid.tensor(parts, dtype=lucid.complex64, device=device))
     # ``1 / z`` is the block of the quotients whose dividend is 1 (``parts[4]``).
-    np.testing.assert_allclose(_numpy(reciprocal), want[4 * len(parts) : 5 * len(parts)], rtol=3e-6, atol=0)
+    np.testing.assert_allclose(
+        _numpy(reciprocal), want[4 * len(parts) : 5 * len(parts)], rtol=3e-6, atol=0
+    )
 
 
 @pytest.mark.parametrize("device", _DEVICES)
@@ -1327,12 +1344,7 @@ def test_complex_logarithm_of_a_nan_part_is_nan_in_both(
     ("a", "b", "cpu", "metal"),
     [
         ([[1, _INF]], [[1], [2]], complex(_NAN, _NAN), complex(_INF, _NAN)),
-        (
-            [[_INF, 0], [0, 1]],
-            [[1 + 1j, 0], [0, 1]],
-            complex(_INF, _INF),
-            complex(_INF, _NAN),
-        ),
+        ([[_INF, 0], [0, 1]], [[1 + 1j, 0], [0, 1]], complex(_INF, _INF), complex(_INF, _NAN)),
     ],
     ids=["vector-shaped", "matrix"],
 )

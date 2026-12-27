@@ -21,9 +21,7 @@ def _operand(shape: tuple[int, ...], seed: int) -> np.ndarray:
     return (parts[0] + 1j * parts[1]).astype(np.complex64)
 
 
-def _both(
-    fn: Callable[..., lucid.Tensor], *arrays: np.ndarray
-) -> tuple[np.ndarray, np.ndarray]:
+def _both(fn: Callable[..., lucid.Tensor], *arrays: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     cpu, metal = (fn(*(lucid.tensor(x, device=d) for x in arrays)) for d in ("cpu", "metal"))
     assert metal.device.type == "metal" and metal.dtype == lucid.complex64
     return cpu.numpy(), metal.numpy()
@@ -45,8 +43,9 @@ def _assert_close(got: np.ndarray, want: np.ndarray, terms: int) -> None:
         ((4, 8, 3, 3), (4, 8, 3, 3)),
         ((33, 32, 32), (33, 32, 32)),
         ((32, 4, 1), (32, 1, 4)),
-        # Just outside the batched range: broadcast batches, a batch of 31, a side of 33.
+        # ``matmul`` broadcasts the batches before the backend, so this is a batch of 1024.
         ((32, 1, 4, 4), (1, 32, 4, 4)),
+        # Just outside the batched range: a batch of 31, a side of 33.
         ((31, 4, 4), (31, 4, 4)),
         ((32, 33, 33), (32, 33, 33)),
     ],

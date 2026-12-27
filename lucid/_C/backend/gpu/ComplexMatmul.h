@@ -31,7 +31,8 @@ namespace lucid::backend {
 
 enum class ComplexMatmulForm { Mlx, Batched, FourReal };
 
-// A batch of at least this many products with no extent above ``kComplexMatmulSmall``.
+// A batch of at least this many products with no extent above ``kComplexMatmulSmall``, up to
+// the element count the batched kernel indexes (``batched_takes``).
 inline constexpr std::size_t kComplexMatmulBatch = 32;
 inline constexpr int kComplexMatmulSmall = 32;
 // Every one of M, K and N from here up.
@@ -40,7 +41,8 @@ inline constexpr int kComplexMatmulLarge = 768;
 namespace gpu_complex_matmul_detail {
 
 // The products the batched kernel would run, which reads one batch, or a single matrix for
-// every member of it; 0 for operands whose batch shapes broadcast otherwise.
+// every member of it; 0 for operands whose batch shapes broadcast otherwise (``lucid.matmul``
+// broadcasts its operands first, so it never gets there).
 inline std::size_t batch_size(const ::mlx::core::array& a, const ::mlx::core::array& b) {
     const ::mlx::core::Shape a_batch(a.shape().begin(), a.shape().end() - 2);
     const ::mlx::core::Shape b_batch(b.shape().begin(), b.shape().end() - 2);
@@ -50,6 +52,17 @@ inline std::size_t batch_size(const ::mlx::core::array& a, const ::mlx::core::ar
     for (const auto extent : a_batch.empty() ? b_batch : a_batch)
         batch *= static_cast<std::size_t>(extent);
     return batch;
+}
+
+// Whether the batched kernel takes these operands: enough products, and ``a``, ``b`` and the
+// output each at most ``kMaxMetalGridX`` elements.  Past it the guard of
+// ``unary_elem_index_src`` drops output elements, and the 32-bit ``ia`` / ``ib`` would wrap
+// past 2^32.
+inline bool batched_takes(const ::mlx::core::array& a, const ::mlx::core::array& b) {
+    const std::size_t batch = batch_size(a, b);
+    const std::size_t out =
+        batch * static_cast<std::size_t>(a.shape(-2)) * static_cast<std::size_t>(b.shape(-1));
+    return batch >= kComplexMatmulBatch && std::max({a.size(), b.size(), out}) <= kMaxMetalGridX;
 }
 
 }  // namespace gpu_complex_matmul_detail
@@ -71,9 +84,8 @@ inline ComplexMatmulForm complex_matmul_form(const ::mlx::core::array& a,
     // Vector-shaped products (M or N of 1) are faster as MLX's.
     if (m < 2 || n < 2 || k < 1 || std::max({m, k, n}) > kComplexMatmulSmall)
         return ComplexMatmulForm::Mlx;
-    return gpu_complex_matmul_detail::batch_size(a, b) >= kComplexMatmulBatch
-               ? ComplexMatmulForm::Batched
-               : ComplexMatmulForm::Mlx;
+    return gpu_complex_matmul_detail::batched_takes(a, b) ? ComplexMatmulForm::Batched
+                                                          : ComplexMatmulForm::Mlx;
 }
 
 namespace gpu_complex_matmul_detail {
@@ -84,7 +96,7 @@ namespace mx = ::mlx::core;
 // the same matrix for each.
 inline mx::array batched(const mx::array& a, const mx::array& b) {
     static const std::string source = std::string(unary_elem_index_src()) + R"(
-        // 32-bit indices, which the array sizes fit: 64-bit division costs 4x here.
+        // 32-bit indices, which ``batched_takes`` bounds the sizes to: 64-bit division costs 4x here.
         const uint M = a_shape[a_ndim - 2];
         const uint K = a_shape[a_ndim - 1];
         const uint N = b_shape[b_ndim - 1];

@@ -111,16 +111,17 @@ inline complex64_t lucid_zero_base_pow(complex64_t x, complex64_t y) {
 // are read through their own strides, so a broadcast or permuted operand costs
 // no copy, and ``b`` is read only for a replaced lane.
 //
-// Metal flushes float32 subnormals, so a subnormal base compares equal to zero
-// here as in MLX's own branch (a known limit, not a change).
+// A base is zero by its bits.  Metal flushes float32 subnormals, so ``mx::power`` reads a
+// subnormal base as zero; ``lucid_cpow`` scales it (ComplexDiv.h) and answers that lane too.
 inline mx::fast::CustomKernelFunction make_kernel() {
     const std::string body = R"(
         T av = a[elem_to_loc(int64_t(elem), a_shape, a_strides, a_ndim)];
         complex64_t rv = r[elem];
         // A non-finite exponent leaves ``mx::power`` non-finite, so ``r`` tests it: ``b``
         // is read only for a lane that is replaced.
-        const bool zero = av.real == 0.0f && av.imag == 0.0f;
-        if (zero || !lucid_cfinite(av) || !lucid_cfinite(rv)) {
+        const bool zero = lucid_cpow_is_zero(av.real) && lucid_cpow_is_zero(av.imag);
+        if (zero || lucid_needs_up(av.real, av.imag) || !lucid_cfinite(av) ||
+            !lucid_cfinite(rv)) {
             T bv = b[elem_to_loc(int64_t(elem), b_shape, b_strides, b_ndim)];
             rv = zero ? lucid_zero_base_pow(av, bv) : lucid_cpow(av, bv);
         }

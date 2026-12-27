@@ -3424,9 +3424,9 @@ def log(input: Tensor) -> Tensor:
     Gradient: :math:`\partial \text{out}/\partial \text{input} = 1/x`.
 
     Metal reads a subnormal float32 (a magnitude below about ``1.2e-38``) as zero,
-    so the real logarithm of one is ``-inf`` there.  The ``complex64`` logarithms
-    read subnormal parts as the CPU does: ``log(1e-45 + 0j)`` is ``-103.28 + 0j``
-    on both devices, though ``log(1e-45)`` is ``-inf`` on Metal.
+    so the real logarithm of one is ``-inf`` there.  ``log``, ``log2`` and ``log10``
+    of a ``complex64`` input read subnormal parts as the CPU does: ``log(1e-45 + 0j)``
+    is ``-103.28 + 0j`` on both devices, though ``log(1e-45)`` is ``-inf`` on Metal.
 
     Examples
     --------

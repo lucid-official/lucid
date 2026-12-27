@@ -22,6 +22,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - keep a NaN part NaN in complex log (LCD-1284)
 - read subnormal complex parts on Metal (LCD-1287)
 
+- bound the batched complex matmul and pow subnormals (LCD-1287)
+
 ### Performance
 
 - pick the complex matmul form by shape on Metal (LCD-1287)
