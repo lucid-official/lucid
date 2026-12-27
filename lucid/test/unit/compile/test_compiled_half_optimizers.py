@@ -78,8 +78,7 @@ def _run(case: str, dtype: lucid.dtype, mode: str) -> tuple[list[float], dict[st
 def test_compiled_half_step_is_eager(case: str, dtype: lucid.dtype, mode: str) -> None:
     eager_w, eager_state = _run(case, dtype, "eager")
     w, state = _run(case, dtype, mode)
-    # ``repr`` so that a NaN eager also reaches (centered RMSprop in float16,
-    # see unit/optim/test_half_precision_step.py) compares equal.
-    assert repr(w) == repr(eager_w)
+    assert bool(lucid.isfinite(lucid.tensor(eager_w)).all()), eager_w
+    assert w == eager_w
     if mode == "compiled":
-        assert repr(state) == repr(eager_state)
+        assert state == eager_state

@@ -106,6 +106,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - step a half parameter in float32, as eager does (LCD-1311)
 
+- floor the centered RMSprop variance (LCD-1313)
+
 ### Performance
 
 - pick the complex matmul form by shape on Metal (LCD-1287)

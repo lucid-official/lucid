@@ -7,6 +7,7 @@
 
 #include "Prop.h"
 
+#include <algorithm>
 #include <cmath>
 #include <variant>
 
@@ -129,7 +130,9 @@ void RMSprop::update_one(std::size_t i, std::shared_ptr<TensorImpl>& p, const St
             auto& ga = gpu_get(grad_avg_[i]);
             auto new_ga = lerp_toward(*ga.arr, g, 1.0 - alpha_, dt);
             gpu_replace(ga, ::mlx::core::array(new_ga), dt);
-            avg = ::mlx::core::subtract(new_sq, ::mlx::core::square(new_ga));
+            // Floored: a half square_avg can underflow while grad_avg does not.
+            avg = ::mlx::core::maximum(::mlx::core::subtract(new_sq, ::mlx::core::square(new_ga)),
+                                       mlx_scalar(0.0, dt));
         }
 
         auto denom = ::mlx::core::add(::mlx::core::sqrt(avg), mlx_scalar(eps_, dt));
@@ -170,7 +173,8 @@ void RMSprop::update_one(std::size_t i, std::shared_ptr<TensorImpl>& p, const St
                 T avg = SQ[k];
                 if (GA) {
                     GA[k] = lerp_toward(GA[k], g, omaT, small_w);
-                    avg = SQ[k] - GA[k] * GA[k];
+                    // Floored as on the GPU; a NaN stays a NaN.
+                    avg = std::max(SQ[k] - GA[k] * GA[k], T{0});
                 }
 
                 const T denom = std::sqrt(avg) + epsT;
