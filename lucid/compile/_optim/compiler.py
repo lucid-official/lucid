@@ -55,7 +55,7 @@ from lucid.compile._optim._load import (
     export_compiled_entries,
     stage_checkpoint,
 )
-from lucid.compile._optim.spec import _hp, _run_update, _work_dtype
+from lucid.compile._optim.spec import _follow_states, _hp, _run_update, _signature, _work_dtype
 from lucid.autograd._grad_mode import no_grad
 from lucid.optim._state_load import LoadedCheckpoint
 from lucid.optim._state_view import StateMap
@@ -506,7 +506,7 @@ class _CompiledStepBase:
         self._zero_grads: dict[int, Tensor] = {}
         self._plans: dict[tuple[object, ...], _Plan] = {}
         self._exact_plans_built: int = 0
-        self._group_ids: tuple[tuple[int, ...], ...] = ()
+        self._group_ids: tuple[tuple[tuple[object, ...], ...], ...] = ()
         # Group values of the step being taken — read by ``_commit``.
         self._step_gv: list[dict[str, float]] = []
         # Whether this optimizer reads per-parameter (step-dependent) scalars.
@@ -744,13 +744,13 @@ class _CompiledStepBase:
     # ── Parameter bookkeeping ────────────────────────────────────
 
     def _sync_params(self) -> None:
-        """Re-flatten the groups when they hold other parameters, by identity.
+        """Re-flatten the groups when a parameter is another, or has changed.
 
-        A parameter put in another's place keeps the sizes (LCD-560).  State
+        Another in its place (LCD-560), or converted or resized (LCD-1317): state
         and step counts follow each parameter; every executable is dropped.
         """
         groups = [_group_params(g) for g in self._opt.param_groups]
-        layout = tuple(tuple(map(id, ps)) for ps in groups)  # _params holds each
+        layout = tuple(tuple(map(_signature, ps)) for ps in groups)  # _params holds each
         if layout == self._group_ids:
             return
         old = {id(p): k for k, p in enumerate(self._params)}
@@ -766,7 +766,7 @@ class _CompiledStepBase:
 
         self._steps = carry(self._steps, lambda: 0)
         self._initialized = carry(self._initialized, lambda: False)
-        self._state = carry(self._state, dict)
+        self._state = _follow_states(carry(self._state, dict), params)
         self._pstate = carry(self._pstate, dict)
         self._params = params
         self._group_of = group_of
