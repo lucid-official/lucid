@@ -624,58 +624,30 @@ def _unfilled(model: nn.Module, missing: Sequence[str], loaded: set[str]) -> lis
     return [name for name in missing if name not in held or id(held[name]) not in filled]
 
 
-def _one_per_tied_weight(
-    model: nn.Module, state: Mapping[str, Tensor]
-) -> tuple[dict[str, Tensor], dict[str, str]]:
-    """``state`` with one key for each weight ``model`` shares, and the keys taken out.
-
-    The first of the model's names for a shared weight wins: the trunk is registered
-    before the head, so a table tied to a head takes the input embedding's saved value.
-    The second result maps each key left out to the one that won over it.
-    """
-    kept = dict(state)
-    first: dict[int, str] = {}
-    out: dict[str, str] = {}
-    for name, weight in model.state_dict(keep_vars=True).items():
-        if name in kept:
-            winner = first.setdefault(id(weight), name)
-            if winner != name:
-                out[name] = winner
-    for name in out:
-        del kept[name]
-    return kept, out
-
-
-def _skipped(mismatched: Sequence[_ShapeMismatch], tied: Mapping[str, str]) -> set[str]:
-    """The mismatched keys, and each key that stood aside for one of them."""
-    keys = {key for key, _, _ in mismatched}
-    return keys | {lost for lost, won in tied.items() if won in keys}
-
-
-def _same_value(a: Tensor, b: Tensor) -> bool:
-    return a.shape == b.shape and bool((a == b).all().item())
-
-
-def _report_tied(
+def _report_skipped(
     model: nn.Module,
     source: str,
-    aligned: _Alignment,
-    dropped: Mapping[str, str],
+    mismatched: Sequence[_ShapeMismatch],
+    loaded: Mapping[str, Tensor],
 ) -> None:
-    """One warning for saved values that differ from the tied weight's kept one."""
-    notes = [
-        f"{aligned.saved_as.get(lost, lost)!r} (shares its weight with "
-        f"{aligned.saved_as.get(won, won)!r})"
-        for lost, won in dropped.items()
-        if not _same_value(aligned.state[lost], aligned.state[won])
-    ]
-    if notes:
-        warnings.warn(
-            f"{type(model).__name__} ties weights that {source} saved apart; the value of "
-            f"the first is kept and these are not used: {_listed(notes)}.",
-            UserWarning,
-            stacklevel=3,
-        )
+    """Warn of the weights left out for their shape, and of what each holds instead."""
+    held = dict(model.named_parameters(remove_duplicate=False))
+    filled: dict[int, str] = {}
+    for key, weight in held.items():  # the first of a tied weight's names gives its value
+        if key in loaded:
+            filled.setdefault(id(weight), key)
+    notes: list[str] = []
+    for key, theirs, ours in mismatched:
+        other = filled.get(id(held[key])) if key in held else None
+        instead = f", takes the value of {other!r}, which shares its weight" if other else ""
+        notes.append(f"{key!r} (checkpoint {theirs}, model {ours}{instead})")
+    warnings.warn(
+        f"Some weights of {type(model).__name__} were not loaded from {source} because "
+        f"their shapes differ; each keeps its fresh initialisation unless noted: "
+        f"{_listed(notes)}.",
+        UserWarning,
+        stacklevel=4,
+    )
 
 
 def _shape_mismatches(
@@ -783,8 +755,8 @@ def load_state_dict_checked(
     lacks, or the reverse, is an error too; without it they are tolerated and named in
     one warning.
 
-    Where the model ties two saved weights, the one it registers first (the input
-    embedding) gives the value; a warning names the other if it differs.
+    Where the model ties two saved weights, the model's own ``load_state_dict`` takes the
+    one it registers first (the input embedding) and names the other if it differs.
 
     A backbone's checkpoint loads into a task model of its family, and the reverse:
     names are mapped through ``base_model_prefix``, and through the model's
@@ -822,25 +794,17 @@ def load_state_dict_checked(
     own = model.state_dict()
     aligned.rename(getattr(model, "_checkpoint_aliases", {}), own)
     aligned.state = _without_removed(aligned.state, published, model)
-    state, tied = _one_per_tied_weight(model, aligned.state)
-    mismatched = _shape_mismatches(own, state)
+    mismatched = _shape_mismatches(own, aligned.state)
     if mismatched and not ignore_mismatched_sizes:
         raise RuntimeError(
             _incompatibility(
                 model, source, architectures, sizes=mismatched, missing=[], unexpected=[]
             )
         )
-    skipped = _skipped(mismatched, tied)
-    if skipped:
-        warnings.warn(
-            f"Some weights of {type(model).__name__} were not loaded from {source} because "
-            f"their shapes differ, and keep their fresh initialisation: "
-            f"{_listed([f'{k!r} (checkpoint {a}, model {b})' for k, a, b in mismatched])}.",
-            UserWarning,
-            stacklevel=3,
-        )
-    _report_tied(model, source, aligned, tied)
-    kept = {key: value for key, value in state.items() if key not in skipped}
+    skipped = {key for key, _, _ in mismatched}
+    kept = {key: value for key, value in aligned.state.items() if key not in skipped}
+    if mismatched:
+        _report_skipped(model, source, mismatched, kept)
     result = model.load_state_dict(kept, strict=False)
     taken = set(kept) - set(result.unexpected_keys)
     missing = _unfilled(model, [k for k in result.missing_keys if k not in skipped], taken)

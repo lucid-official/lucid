@@ -32,6 +32,7 @@ from lucid.models._embeddings import (
     resized_vocab_size,
     resolved_padding,
 )
+from lucid.models._tied import settle_tied
 from lucid.models._utils._common import TokenIdRangeError
 from lucid.models._utils._config_types import check_field_types, plain_integers
 from lucid.models._utils._text import init_text_module_weights
@@ -441,6 +442,8 @@ class PretrainedModel(nn.Module):
                 f"{cls.__name__} expects {cls.config_class.__name__}, got {type(config).__name__}"
             )
         self.config = config
+        # Every load of this model, nested or not, gives a tied weight's keys one value.
+        self.register_load_state_dict_pre_hook(settle_tied)
 
     @classmethod
     def from_pretrained(

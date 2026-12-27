@@ -120,6 +120,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - return nothing at max_detections=0 (LCD-1321)
 
+- apply the tied-weight rule on every load (LCD-1321)
+
 ### Performance
 
 - pick the complex matmul form by shape on Metal (LCD-1287)

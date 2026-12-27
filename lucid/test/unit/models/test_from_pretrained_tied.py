@@ -6,13 +6,17 @@ head's value in the input embedding.  The input embedding's saved value is kept,
 warning names what was not used.  Nothing here touches the network.
 """
 
+import copy
+import pickle
 import warnings
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import pytest
 
 import lucid
+import lucid.nn as nn
+import lucid.weights._loading as _loading
 from lucid.models import (
     AutoModelForLanguageModeling,
     AutoModelForSequenceClassification,
@@ -23,6 +27,9 @@ from lucid.models import (
 from lucid.models._checkpoint import load_state_dict_checked
 from lucid.models._registry import _REGISTRY
 from lucid.models.text.gpt import GPTLMHeadModel
+from lucid.utils.transforms import Compose
+from lucid.weights import WeightEntry
+from lucid.weights._loading import load_weight_entry
 
 _TINY: dict[str, object] = dict(
     vocab_size=30,
@@ -168,3 +175,136 @@ def test_a_keyword_that_is_no_field_is_refused_before_a_download(
     monkeypatch.setattr("lucid.weights._loading.download", download)
     with pytest.raises(TypeError, match=keyword):
         cls.from_pretrained("gpt_lm", **{keyword: True})
+
+
+# ── one rule on every path (LCD-1321) ───────────────────────────────────────────
+
+type _Load = Callable[[PretrainedModel, dict[str, lucid.Tensor], bool], None]
+
+
+def _direct(model: PretrainedModel, state: dict[str, lucid.Tensor], strict: bool) -> None:
+    model.load_state_dict(state, strict=strict)
+
+
+def _nested(model: PretrainedModel, state: dict[str, lucid.Tensor], strict: bool) -> None:
+    nn.Sequential(model).load_state_dict(
+        {f"0.{key}": value for key, value in state.items()}, strict=strict
+    )
+
+
+def _checked(model: PretrainedModel, state: dict[str, lucid.Tensor], strict: bool) -> None:
+    load_state_dict_checked(
+        model, state, strict=strict, ignore_mismatched_sizes=False, source="probe"
+    )
+
+
+@pytest.fixture(params=["direct", "nested", "checked", "factory"])
+def load_by(
+    request: pytest.FixtureRequest, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> _Load:
+    """Each way weights reach a model; ``factory`` is what ``pretrained=True`` runs."""
+
+    def factory(model: PretrainedModel, state: dict[str, lucid.Tensor], strict: bool) -> None:
+        path = tmp_path / "model.safetensors"
+        lucid.save_safetensors(state, str(path))
+        monkeypatch.setattr(_loading, "download", lambda *_a, **_k: path)
+        entry = WeightEntry(
+            url="https://example.invalid/model.safetensors",
+            sha256="",
+            num_classes=0,
+            transforms=Compose([]),
+        )
+        load_weight_entry(model, entry, name="probe", strict=strict)
+
+    paths: dict[str, _Load] = {
+        "direct": _direct,
+        "nested": _nested,
+        "checked": _checked,
+        "factory": factory,
+    }
+    return paths[str(request.param)]
+
+
+def _pair(name: str) -> tuple[PretrainedModel, dict[str, lucid.Tensor], str, list[str]]:
+    """A tied model, a state whose tied keys differ, the input's key and the others."""
+    state = dict(_untied(name).state_dict())
+    lucid.manual_seed(1)
+    model = create_model(name, **_config(name))
+    first, *rest = [k for k, v in model.state_dict(keep_vars=True).items() if v is _input(model)]
+    assert rest
+    return model, state, first, rest
+
+
+@pytest.mark.parametrize("name", sorted(_FAMILIES))
+def test_different_values_keep_the_input_table(name: str, load_by: _Load) -> None:
+    model, state, first, rest = _pair(name)
+    with pytest.warns(UserWarning, match="ties weights") as caught:
+        load_by(model, state, True)
+    assert _same(_input(model), state[first])
+    assert sum("ties weights" in str(w.message) for w in caught) == 1
+    assert any(f"'{key}'" in str(w.message) for key in rest for w in caught) or load_by is _nested
+
+
+@pytest.mark.parametrize("name", sorted(_FAMILIES))
+def test_equal_values_are_loaded_in_silence(name: str, load_by: _Load) -> None:
+    model, state, first, rest = _pair(name)
+    state.update({key: state[first] for key in rest})
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        load_by(model, state, True)
+    assert _same(_input(model), state[first])
+
+
+@pytest.mark.parametrize("name", sorted(_FAMILIES))
+def test_a_missing_tied_key_leaves_the_value_that_is_there(name: str, load_by: _Load) -> None:
+    model, state, first, rest = _pair(name)
+    for key in rest:
+        del state[key]
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")  # the loaders name what else they left
+        load_by(model, state, False)
+    assert _same(_input(model), state[first])
+
+
+@pytest.mark.parametrize("which", ["input", "head"])
+@pytest.mark.parametrize("name", sorted(_FAMILIES))
+def test_a_wrong_shape_is_still_an_error_when_strict(
+    name: str, which: str, load_by: _Load
+) -> None:
+    model, state, first, rest = _pair(name)
+    key = first if which == "input" else rest[-1]
+    state[key] = lucid.zeros(state[key].shape[0] + 1, state[key].shape[1])
+    with pytest.raises(RuntimeError, match="(?i)shape|size"):
+        load_by(model, state, True)
+
+
+@pytest.mark.parametrize("name", sorted(_FAMILIES))
+def test_a_head_that_fits_fills_a_mismatched_input_table(name: str) -> None:
+    model, state, first, rest = _pair(name)
+    state[first] = lucid.zeros(state[first].shape[0] + 1, state[first].shape[1])
+    with pytest.warns(UserWarning, match=f"takes the value of '{rest[0]}'"):
+        load_state_dict_checked(
+            model, state, strict=True, ignore_mismatched_sizes=True, source="probe"
+        )
+    assert _same(_input(model), state[rest[0]])
+
+
+def test_a_plain_module_keeps_the_last_key() -> None:
+    model = nn.Module()
+    model.a = nn.Linear(2, 2, bias=False)
+    model.b = nn.Linear(2, 2, bias=False)
+    model.b.weight = model.a.weight
+    state = {"a.weight": lucid.zeros(2, 2), "b.weight": lucid.ones(2, 2)}
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        model.load_state_dict(state)
+    assert _same(model.a.weight, lucid.ones(2, 2))
+
+
+def test_a_copied_model_keeps_the_rule() -> None:
+    model, state, first, _rest = _pair("gpt_lm")
+    for twin in (copy.deepcopy(model), pickle.loads(pickle.dumps(model))):
+        with pytest.warns(UserWarning, match="ties weights"):
+            twin.load_state_dict(state)
+        assert _same(_input(twin), state[first])
+    assert not _same(_input(model), state[first])
