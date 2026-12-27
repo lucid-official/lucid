@@ -130,3 +130,24 @@ def test_a_real_run_passes_designed_skips_and_fails_the_rest(
     verdict, detail, _ = suite._run(test)
     assert verdict == "skip", detail
     assert detail[1:] == ["unexpected skip (1): the API moved"]
+
+
+def test_the_report_ends_naming_the_files_that_are_not_clean(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The run's last lines and the job summary both say which file."""
+    good = tmp_path / "test_good.py"
+    good.write_text("def test_runs():\n    assert True\n")
+    broken = tmp_path / "test_broken.py"
+    broken.write_text("def test_breaks():\n    assert False, 'boom'\n")
+    summary = tmp_path / "summary.md"
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
+    monkeypatch.setattr(sys, "argv", ["ci_nightly_suite.py", str(broken), str(good)])
+    assert suite.main() == 1
+    last = capsys.readouterr().out.rstrip().splitlines()
+    assert last[-2] == "1 of 2 files not clean:"
+    assert last[-1].startswith(f"  FAIL {suite._relative(broken)}: FAILED ")
+    written = summary.read_text()
+    assert "### 2 test files, 1 not clean" in written
+    assert suite._relative(broken) in written
+    assert "test_good" not in written

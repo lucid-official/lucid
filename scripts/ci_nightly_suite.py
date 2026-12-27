@@ -27,6 +27,10 @@ The list is held both ways, so it cannot go stale:
 Designed skips are listed at the end of the report, so a green run still
 says what it did not run.  A file that runs no test at all fails.
 
+The files that are not clean are named again in the last lines of the report,
+and in the job summary where CI provides one (``GITHUB_STEP_SUMMARY``): the
+details above them run to hundreds of lines, and the run page shows neither.
+
 Treating every skip as a failure kept the nightly red on files whose skips
 were all by design (LCD-530), and a gate that is always red reports nothing.
 
@@ -77,6 +81,13 @@ DESIGNED: dict[str, tuple[Designed, ...]] = {
             2,
             "a Bernoulli's support is {0, 1}, so a gradient has no interior point to be "
             "compared at, on either device",
+        ),
+    ),
+    "lucid/test/unit/models/test_zoo_drop_rates_in_half.py": (
+        Designed(
+            r"^Metal has no float64$",
+            1,
+            "drop path is checked at float64 on the CPU only",
         ),
     ),
     "lucid/test/unit/models/test_models_inplace_independence.py": (
@@ -187,6 +198,28 @@ def _run(path: Path) -> tuple[str, list[str], float]:
     return "ok", [summary, *designed], secs
 
 
+def closing_lines(bad: list[tuple[Path, str, list[str]]]) -> list[str]:
+    """One ``verdict file: first problem`` line per file that is not clean."""
+    lines: list[str] = []
+    for path, verdict, detail in bad:
+        # detail[0] is pytest's summary line, the problems follow it.
+        first = next((ln for ln in detail[1:] if ln.strip()), detail[0] if detail else "")
+        lines.append(f"{verdict.upper()} {_relative(path)}: {first.strip()[:200]}")
+    return lines
+
+
+def _write_job_summary(total: int, closing: list[str], flaky: list[Path]) -> None:
+    """Append the verdict to the job summary; a local run has none."""
+    target = os.environ.get("GITHUB_STEP_SUMMARY")
+    if not target:
+        return
+    text = [f"### {total} test files, {len(closing)} not clean", ""]
+    text += [f"- `{line.replace('`', chr(39))}`" for line in closing]
+    text += [f"- flaky (passed on retry): `{_relative(path)}`" for path in flaky]
+    with open(target, "a", encoding="utf-8") as out:
+        out.write("\n".join(text) + "\n\n")
+
+
 def main() -> int:
     args = sys.argv[1:]
     excluded: set[Path] = set()
@@ -231,6 +264,12 @@ def main() -> int:
         print(f"\n{verdict.upper()}: {path}")
         for line in detail[1:]:
             print(f"    {line}")
+    closing = closing_lines(bad)
+    if closing:
+        print(f"\n{len(closing)} of {len(files)} files not clean:")
+        for line in closing:
+            print(f"  {line}")
+    _write_job_summary(len(files), closing, flaky)
     return 1 if bad else 0
 
 
