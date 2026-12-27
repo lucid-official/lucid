@@ -323,4 +323,9 @@ def _load_state_dict(
             )
         )
 
+    if assign:
+        # Reversed pre-order: children before their parents.
+        for loaded in reversed(list(module.modules())):
+            loaded._after_assign_load()
+
     return _IncompatibleKeys(missing_keys, unexpected_keys)

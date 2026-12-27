@@ -1319,6 +1319,12 @@ class Module(_StateDictHookMixin):
             error_msgs,
         )
 
+    def _after_assign_load(self) -> None:
+        """Run once an ``assign=True`` load has succeeded, children before parents.
+
+        Does nothing here: a module's parameters are the ones the load put in.
+        """
+
     def load_state_dict(
         self, state_dict: dict[str, Tensor], strict: bool = True, assign: bool = False
     ) -> _IncompatibleKeys:

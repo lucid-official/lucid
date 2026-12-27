@@ -33,7 +33,7 @@ from lucid.models._embeddings import (
     resized_vocab_size,
     resolved_padding,
 )
-from lucid.models._tied import settle_tied
+from lucid.models._tied import retie, settle_tied
 from lucid.models._utils._common import TokenIdRangeError
 from lucid.models._utils._config_types import check_field_types, plain_integers
 from lucid.models._utils._text import init_text_module_weights
@@ -361,6 +361,10 @@ class PretrainedModel(nn.Module):
     pickle-based ``weights.lucid`` (default) and the cross-framework
     ``model.safetensors``.
 
+    Weights tied before ``load_state_dict(..., assign=True)`` are tied after
+    it.  As with any assign load the parameters are new objects, so build the
+    optimizer after the load: one built before still holds the replaced ones.
+
     Examples
     --------
     >>> import lucid
@@ -458,10 +462,17 @@ class PretrainedModel(nn.Module):
         Here rather than in a hook: every pre-hook has run by now, so a key one of them
         renamed is seen, and a model pickled earlier gets the rule too.
         """
-        settle_tied(self, state_dict, prefix)
+        ties = settle_tied(self, state_dict, prefix)
+        if local_metadata.get("assign_to_params_buffers", False):
+            self.__dict__["_ties_to_restore"] = ties
         super()._load_from_state_dict(
             state_dict, prefix, local_metadata, strict, *reports
         )
+
+    @override
+    def _after_assign_load(self) -> None:
+        """Tie again what was tied before the load, once every child has loaded."""
+        retie(self, self.__dict__.pop("_ties_to_restore", []))
 
     @classmethod
     def from_pretrained(

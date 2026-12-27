@@ -368,3 +368,115 @@ def _shared(held: dict[str, lucid.Tensor]) -> str:
             return seen[id(value)]
         seen[id(value)] = key
     raise AssertionError("nothing is tied")
+
+
+def _ties(model: nn.Module) -> list[list[str]]:
+    """The names held by each parameter that has more than one."""
+    names: dict[int, list[str]] = {}
+    for key, weight in model.named_parameters(remove_duplicate=False):
+        names.setdefault(id(weight), []).append(key)
+    return [held for held in names.values() if len(held) > 1]
+
+
+@pytest.mark.parametrize("nested", [False, True], ids=["direct", "nested"])
+@pytest.mark.parametrize("name", list(_FAMILIES))
+def test_an_assign_load_keeps_the_weights_tied(name: str, nested: bool) -> None:
+    model = create_model(name, **_config(name))
+    owner: nn.Module = nn.Sequential(model) if nested else model
+    before, count = _ties(owner), len(list(owner.parameters()))
+    assert before
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        owner.load_state_dict(owner.state_dict(), assign=True)
+
+    assert _ties(owner) == before
+    assert len(list(owner.parameters())) == count
+
+
+def test_an_assign_load_of_two_values_keeps_the_input_table_and_warns_once() -> None:
+    model = create_model("gpt_lm", **_TINY)
+    state = dict(model.state_dict())
+    table, head = "transformer.tokens_embed.weight", "lm_head.weight"
+    state[table] = state[table].clone() * 2
+    state[head] = state[table] * 3
+
+    with pytest.warns(UserWarning) as caught:
+        model.load_state_dict(state, assign=True)
+
+    assert len(caught) == 1
+    assert len(_ties(model)) == 1
+    assert lucid.equal(model.get_parameter(head), state[table])
+
+
+def test_an_assign_load_of_only_the_head_takes_its_value() -> None:
+    model = create_model("gpt_lm", **_TINY)
+    value = model.lm_head.weight.detach().clone() * 2
+
+    model.load_state_dict({"lm_head.weight": value}, strict=False, assign=True)
+
+    assert len(_ties(model)) == 1
+    assert lucid.equal(model.get_input_embeddings().weight, value)
+
+
+def test_an_optimizer_built_after_an_assign_load_trains_the_one_weight() -> None:
+    model = create_model("gpt_lm", **_TINY)
+    early = lucid.optim.SGD(model.parameters(), lr=1.0)
+    model.load_state_dict(model.state_dict(), assign=True)
+    late = lucid.optim.SGD(model.parameters(), lr=0.1)
+    ids = lucid.tensor([[1, 2, 3]]).long()
+    start = model.lm_head.weight.detach().clone()
+
+    model(ids, labels=ids).loss.backward()
+    early.step()
+    assert len(_ties(model)) == 1
+    late.step()
+
+    assert len(_ties(model)) == 1
+    assert not lucid.equal(model.lm_head.weight, start)
+
+
+def test_an_assign_load_keeps_an_adapter_wrapped_head_tied() -> None:
+    model = get_peft_model(
+        create_model("gpt_lm", **_TINY), LoraConfig(r=2, target_modules=["lm_head"])
+    )
+    before = _ties(model)
+    assert before
+
+    model.load_state_dict(model.state_dict(), assign=True)
+
+    assert _ties(model) == before
+
+
+def test_a_plain_module_stays_untied_by_an_assign_load() -> None:
+    plain = nn.Sequential(nn.Linear(3, 3, bias=False), nn.Linear(3, 3, bias=False))
+    plain[1].weight = plain[0].weight
+
+    plain.load_state_dict(plain.state_dict(), assign=True)
+
+    assert not _ties(plain)
+
+
+@pytest.mark.parametrize("assign", [False, True])
+def test_the_assign_event_reaches_every_module_once_children_first(assign: bool) -> None:
+    seen: list[str] = []
+
+    class Noted(nn.Module):
+        def __init__(self, label: str, *children: nn.Module) -> None:
+            super().__init__()
+            self.label = label
+            self.weight = nn.Parameter(lucid.zeros(1))
+            self.below = nn.ModuleList(children)
+
+        def _after_assign_load(self) -> None:
+            seen.append(self.label)
+
+    model = Noted("top", Noted("child", Noted("leaf")))
+
+    model.load_state_dict(model.state_dict(), assign=assign)
+    assert seen == (["leaf", "child", "top"] if assign else [])
+
+    seen.clear()
+    with pytest.raises(RuntimeError):
+        model.load_state_dict({}, assign=assign)
+    assert not seen
