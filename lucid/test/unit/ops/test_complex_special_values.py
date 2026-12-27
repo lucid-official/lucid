@@ -1455,3 +1455,46 @@ def test_atan_and_atanh_beside_their_poles_stay_finite(dtype: str, sign: float) 
         (got,) = lucid.atanh(lucid.tensor([complex(sign, offset)], dtype=of)).tolist()
         assert got.real == pytest.approx(sign * big, rel=1e-6), offset
         assert got.imag == pytest.approx(math.pi / 4, rel=1e-6), offset
+
+
+# LCD-1325: the smallest normal float32, where half a part is subnormal though no part is.
+_NORMAL = 2.0**-126
+_TINY_OPERANDS = [
+    complex(re, im)
+    for re in (_NORMAL, -_NORMAL, 0.0, -0.0)
+    for im in (_NORMAL, -_NORMAL, 0.0, -0.0)
+    if re != 0.0 or im != 0.0
+]
+
+
+@pytest.mark.parametrize("fn", ["sqrt", "rsqrt"])
+def test_complex_root_of_smallest_normal_parts(fn: str, device: str) -> None:
+    def root(where: str) -> list[complex]:
+        z = lucid.tensor(_TINY_OPERANDS, dtype=lucid.complex64, device=where)
+        return getattr(lucid, fn)(z).tolist()
+
+    # The CPU signs the zeros as the reference does.
+    for operand, got, cpu in zip(_TINY_OPERANDS, root(device), root("cpu")):
+        want = cmath.sqrt(operand)
+        if fn == "rsqrt":
+            want = want.conjugate() / abs(operand)
+        for part in ("real", "imag"):
+            have = getattr(got, part)
+            assert have == pytest.approx(getattr(want, part), rel=1e-6, abs=0.0), operand
+            sign = math.copysign(1.0, getattr(cpu, part))
+            assert math.copysign(1.0, have) == sign, (operand, part)
+
+
+@pytest.mark.parametrize("fn", ["log", "log2", "log10"])
+def test_complex_log_beside_a_subnormal_part(fn: str, device: str) -> None:
+    subs = [2.0**-149, -(2.0**-149), 1e-40, -1e-40]
+    given = [complex(x, s) for x in (0.5, -0.5, 2.0, -2.0) for s in subs]
+    given += [complex(s, y) for y in (0.5, -0.5, 2.0, -2.0) for s in subs]
+    unit = {"log": 1.0, "log2": math.log(2.0), "log10": math.log(10.0)}[fn]
+    z = lucid.tensor(given, dtype=lucid.complex64, device=device)
+    for operand, got in zip(z.tolist(), getattr(lucid, fn)(z).tolist()):
+        want = cmath.log(operand) / unit
+        assert got.real == pytest.approx(want.real, rel=5e-7), operand
+        # A subnormal angle is written as zero on Metal; its sign stays.
+        assert got.imag == pytest.approx(want.imag, rel=5e-7, abs=_NORMAL), operand
+        assert math.copysign(1.0, got.imag) == math.copysign(1.0, want.imag), operand

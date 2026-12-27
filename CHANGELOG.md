@@ -97,6 +97,7 @@ What to change in your code: `docs/migration-next.md`.
 - schedule a pass's held gradients together (LCD-1323)
 - submit nothing for a constant added to a scalar (LCD-1323)
 - scale tiny complex operands on Metal (LCD-1325)
+- sign a flushed complex angle, test tiny parts (LCD-1325)
 
 ---
 

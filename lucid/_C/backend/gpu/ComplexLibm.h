@@ -110,7 +110,8 @@ inline float lucid_catan2(float y, float x) {
         return metal::copysign(x_neg ? pi : 0.0f, y);
     if (x == 0.0f)
         return metal::copysign(0.5f * pi, y);
-    return metal::precise::atan2(y, x);
+    // The angle has the sign of ``y``, also where it is too small to be written.
+    return metal::copysign(metal::precise::atan2(y, x), y);
 }
 
 // ``std::log``.  The angle of a pair that needs it is read off the scaled pair.  So is the
