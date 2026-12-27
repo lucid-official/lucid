@@ -330,7 +330,9 @@ def test_reloaded_state_and_a_compiled_module_inside_another() -> None:
             _same(outer(x), model(x), f"nested, batch {n}")
 
 
-def test_a_saved_executable_keeps_which_results_follow_the_batch(tmp_path: Path) -> None:
+def test_a_saved_executable_keeps_which_results_follow_the_batch(
+    tmp_path: Path,
+) -> None:
     model = _Buffered(_ramp(4, 4), lambda m, x: (x * m.b.sum(0), m.b * 2)).to("metal").eval()
     compiled = lc.compile(model, dynamic=True)
     # A package keeps its feed order only when the feeds share a shape.
@@ -355,7 +357,10 @@ _PAIRS: dict[str, tuple[Callable[..., object], _Calls]] = {
     "fixed-as-long": (lambda a, b: (a * 2, b + 1), ((4, 4), (6, 4), (4, 4), (2, 4))),
     "fixed-first": (lambda b, a: (a * 2, b + 1), ((4, 4), (4, 6), (4, 2))),
     "together": (lambda a, b: a + b, ((3, 3), (5, 5), (1, 1), (2, 2))),
-    "parting-join": (lambda a, b: lucid.cat([a, b], 0), ((3, 3), (5, 3), (3, 5), (2, 2))),
+    "parting-join": (
+        lambda a, b: lucid.cat([a, b], 0),
+        ((3, 3), (5, 3), (3, 5), (2, 2)),
+    ),
     "parting-product": (lambda a, b: a @ b.mT, ((3, 3), (5, 3), (3, 5), (2, 2))),
 }
 
@@ -387,7 +392,9 @@ def test_a_keyword_argument_keeps_its_own_batch() -> None:
 
 
 @pytest.mark.parametrize("order", ((2, 4, 5, 2, 4, 6, 7), (5, 2, 4, 5, 6)), ids=str)
-def test_a_coincidence_at_one_batch_size_leaves_the_others_shared(order: tuple[int, ...]) -> None:
+def test_a_coincidence_at_one_batch_size_leaves_the_others_shared(
+    order: tuple[int, ...],
+) -> None:
     weights = lucid.ones(5).to("metal")
 
     def fn(x: lucid.Tensor) -> lucid.Tensor:
@@ -713,6 +720,113 @@ def test_a_function_keyed_by_size_saves_a_file_for_one_size(tmp_path: Path) -> N
     _same(loaded(_batch(5, (4,))), fn(_batch(5, (4,))), "batch 5")
     with pytest.raises((ValueError, RuntimeError), match="shape"):
         loaded(_batch(3, (4,)))
+
+
+# A tensor from outside is read and written where it is: one that only holds the
+# same value at both proving sizes is another tensor (LCD-1286).
+
+
+class _ByParity(nn.Module):
+    """Two buffers of equal value, one picked by the batch size being 2."""
+
+    def __init__(self, fn: Callable[[lucid.Tensor, lucid.Tensor], object]) -> None:
+        super().__init__()
+        self.register_buffer("a", lucid.ones(4).to("metal"))
+        self.register_buffer("b", lucid.ones(4).to("metal"))
+        self.fn = fn
+
+    def forward(self, x: lucid.Tensor) -> object:
+        return self.fn(x, self.a if x.shape[0] == 2 else self.b)
+
+
+@pytest.mark.parametrize(
+    "fn", (lambda x, t: x * t, lambda x, t: (x * 2, t)), ids=("read", "returned")
+)
+def test_a_second_size_reading_another_tensor_proves_nothing(
+    fn: Callable[[lucid.Tensor, lucid.Tensor], object],
+) -> None:
+    model = _ByParity(fn).to("metal").eval()
+    compiled = lc.compile(model, dynamic=True)
+    for n in (2, 5):
+        compiled(_batch(n, (4,)))
+    model.b.mul_(3.0)
+    for n in (5, 3, 2):
+        x = _batch(n, (4,))
+        assert _answer(compiled(x)) == _answer(model(x)), f"batch {n}"
+    assert not any(entry.any_batch for entry in compiled._cache.values())
+
+
+@pytest.mark.parametrize(
+    "write",
+    (lambda x, t: t.zero_(), lambda x, t: t.copy_(x[0]), lambda x, t: t.add_(1.0)),
+    ids=("zero", "copy", "add"),
+)
+def test_a_second_size_writing_another_tensor_proves_nothing(
+    write: Callable[[lucid.Tensor, lucid.Tensor], object],
+) -> None:
+    def fn(x: lucid.Tensor, t: lucid.Tensor) -> lucid.Tensor:
+        write(x, t)
+        return x * 2
+
+    model, eager = (_ByParity(fn).to("metal").eval() for _ in range(2))
+    compiled = lc.compile(model, dynamic=True)
+    for n in (2, 5, 3):
+        for twin in (model, eager):
+            twin.a.fill_(7.0)
+            twin.b.fill_(7.0)
+        x = _batch(n, (4,))
+        compiled(x)
+        eager(x)
+        _same((model.a, model.b), (eager.a, eager.b), f"batch {n}")
+
+
+class _Scaled(nn.Module):
+    def __init__(self) -> None:
+        super().__init__()
+        self.w = nn.Parameter(lucid.ones(4).to("metal"))
+        self.register_buffer("seen", lucid.zeros(4).to("metal"))
+
+    def forward(self, x: lucid.Tensor) -> lucid.Tensor:
+        self.seen.add_(1.0)
+        return x * self.w.detach() * self.w.data + self.seen
+
+
+def _sgd_step(model: _Scaled) -> None:
+    opt = lucid.optim.SGD(model.parameters(), lr=0.5)
+    with lucid.enable_grad():
+        model.w.sum().backward()
+    opt.step()
+
+
+@pytest.mark.parametrize(
+    "update",
+    (lambda m: m.w.mul_(3.0), lambda m: m.w.copy_(m.w * 2.0), _sgd_step),
+    ids=("mul_", "copy_", "sgd"),
+)
+def test_an_update_in_place_between_the_sizes_still_shares_one_executable(
+    update: Callable[[_Scaled], object],
+) -> None:
+    model, eager = (_Scaled().to("metal").eval() for _ in range(2))
+    compiled = lc.compile(model, dynamic=True)
+    for n in (2, 5, 3):
+        x = _batch(n, (4,))
+        _same(compiled(x), eager(x), f"batch {n}")
+        update(model)
+        update(eager)
+    assert compiled.cache_info()["entries"] == 1
+
+
+def test_saving_picks_a_file_it_may_write_over_a_newer_batch_of_one(tmp_path: Path) -> None:
+    def fn(x: lucid.Tensor) -> lucid.Tensor:
+        return x / x.shape[0]
+
+    compiled = lc.compile(fn, dynamic=True)
+    for n in (2, 5, 1):
+        compiled(_batch(n, (4,)))
+    path = str(tmp_path / "saved")
+    assert lc.save_compiled(compiled, path)
+    x = _batch(5, (4,))
+    _same(lc.load_compiled(path)(x), fn(x), "batch 5")
 
 
 def test_a_compiled_step_keeps_one_executable_per_size() -> None:

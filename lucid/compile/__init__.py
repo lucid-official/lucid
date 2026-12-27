@@ -144,9 +144,9 @@ def save_compiled(cm: object, path: str) -> bool:
     ``dynamic=True`` made one — sufficient for AOT deployment where the
     production input shape is fixed.
 
-    A ``dynamic=True`` executable is written only once two batch sizes above 1
-    have shown that it takes every size; one kept per size saves as a file for
-    one size.
+    A ``dynamic=True`` executable is written once two batch sizes above 1 have
+    recorded the same graph (any use of the size that does so at both passes, a
+    clamping slice or ``% 2`` too); one kept per size saves for one size.
 
     The on-disk artifact is identical to the per-process cache used
     when ``LUCID_COMPILE_DISK_CACHE=1`` is set — so calls
@@ -222,8 +222,10 @@ def save_compiled(cm: object, path: str) -> bool:
             "trainable parameter, requiring grad - runs eagerly and compiles "
             "nothing."
         )
-    # One that takes any batch size before a per-shape one (``dynamic=True``).
-    chosen = next((entry for entry in ran if entry.any_batch), ran[0])
+    # One that takes any batch size before a per-shape one (``dynamic=True``),
+    # and either before one that may not be written yet.
+    proven = (entry for entry in ran if entry.unproven is None)
+    chosen = next((entry for entry in ran if entry.any_batch), next(proven, ran[0]))
     refuse_unproven(chosen.unproven)
     return bool(_C_engine.compile.save_executable(chosen.exe, path))
 

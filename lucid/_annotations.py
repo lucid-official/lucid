@@ -301,7 +301,10 @@ NAMES: dict[str, tuple[tuple[str, str, str | None], ...]] = {
         ("make_step", "lucid.compile._entry.step", "make_step"),
     ),
     "lucid.compile._core.batch_axis": (("Tensor", "lucid._tensor.tensor", "Tensor"),),
-    "lucid.compile._core.batch_proof": (("CacheKey", "lucid.compile._core.signature", "CacheKey"),),
+    "lucid.compile._core.batch_proof": (
+        ("CacheKey", "lucid.compile._core.signature", "CacheKey"),
+        ("CarriedWrites", "lucid.compile._core.buffer_writes", "CarriedWrites"),
+    ),
     "lucid.compile._core.bn_runstats": (
         ("Module", "lucid.nn.module", "Module"),
         ("_C_TensorImpl", "lucid._C.engine", "TensorImpl"),

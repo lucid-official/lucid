@@ -32,6 +32,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - prove a batch axis with a second size (LCD-1286, LCD-1288)
 
+- prove a batch axis only over the same tensors (LCD-1286)
+
 ### Performance
 
 - pick the complex matmul form by shape on Metal (LCD-1287)

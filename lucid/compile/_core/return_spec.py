@@ -212,6 +212,8 @@ def same_result(first: object, second: object) -> bool:
             and [k for k, _ in a] == [k for k, _ in b]
             and all(same_result(x, y) for (_, x), (_, y) in zip(a, b, strict=True))
         )
+    elif tag == "passthrough":
+        same = first[1] is second[1]
     else:
         same = same_value(first[1], second[1])
     return bool(same)

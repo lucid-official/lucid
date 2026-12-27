@@ -411,10 +411,10 @@ class CompiledModule[**P, R](_ModuleWrapper):
             batch size has recorded the same computation
             (:mod:`~lucid.compile._core.batch_proof`), runs that one executable
             at every size; a graph the gate refuses, or one whose recordings
-            differ, keeps one per size.  A batch of one is always its own.  Two
-            sizes cannot rule out every function: one that does something else
-            above a threshold (``if x.shape[0] > 100``) records the same graph
-            below it.  ``LUCID_COMPILE_DYNAMIC=0`` turns the symbolic path off.
+            differ, keeps one per size.  A batch of one is always its own.  Any
+            use of the size that records the same graph at both proving sizes
+            passes (a threshold, a slice that clamps, padding to a minimum,
+            parity or integer division) and is wrong where it would differ.  ``LUCID_COMPILE_DYNAMIC=0`` turns the symbolic path off.
         """
         # CRITICAL: bypass nn.Module's __setattr__ tracking so the
         # inner model is NOT registered as a submodule (otherwise
@@ -1299,7 +1299,9 @@ class CompiledModule[**P, R](_ModuleWrapper):
 
         explicit_outputs = explicit_outputs + carried.out_ids
 
-        graph_json, seen = self._record(args, kwargs, graph, ext, explicit_outputs, return_spec)
+        graph_json, seen = self._record(
+            args, kwargs, tracer, explicit_outputs, return_spec, carried
+        )
         if candidate is not None and proves(candidate.unproven, seen, drew):
             return candidate
 
@@ -1332,18 +1334,18 @@ class CompiledModule[**P, R](_ModuleWrapper):
         self,
         args: tuple[object, ...],
         kwargs: dict[str, object],
-        graph: _C_engine.compile.TraceGraph,
-        ext: dict[int, _C_engine.TensorImpl],
+        tracer: _C_engine.compile.Tracer,
         outputs: list[int],
         return_spec: object,
+        carried: CarriedWrites,
     ) -> tuple[str, Recording | None]:
         """The graph as JSON, and under ``dynamic=True`` the trace to compare sizes by."""
         from lucid.compile._debug.trace_dump import trace_to_json
 
-        graph_json = trace_to_json(graph)
+        graph_json = trace_to_json(tracer.graph)
         if not self._symbolic:
             return graph_json, None
-        return graph_json, record(args, kwargs, graph_json, ext, outputs, return_spec)
+        return graph_json, record(args, kwargs, graph_json, tracer, outputs, return_spec, carried)
 
     def _lower(
         self,

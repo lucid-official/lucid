@@ -145,7 +145,10 @@ def test_a_roll_of_separated_axes_is_one_roll_per_axis() -> None:
 
 @pytest.mark.parametrize(
     "fn",
-    [lambda t: lucid.flip(t, [1, 3]), lambda t: lucid.roll(t, [1, 1], [1, 3])],
+    [
+        lambda t: lucid.flip(t, [1, 3]),
+        lambda t: lucid.roll(t, [1, 1], [1, 3]),
+    ],
     ids=["flip", "roll"],
 )
 def test_the_stages_need_the_costly_lead(fn: Op) -> None:
@@ -329,7 +332,9 @@ def _agree(
 @pytest.mark.parametrize("bias", [True, False])
 @pytest.mark.parametrize("dtype", _DTYPES, ids=str)
 @pytest.mark.parametrize("shape_name", sorted(_SHAPES))
-def test_a_rank_5_linear_trains_like_eager(shape_name: str, dtype: lucid.dtype, bias: bool) -> None:
+def test_a_rank_5_linear_trains_like_eager(
+    shape_name: str, dtype: lucid.dtype, bias: bool
+) -> None:
     _agree(lambda: _Head(_SHAPES[shape_name], dtype, bias), dtype)
 
 
@@ -379,7 +384,9 @@ def _awkward(dtype: lucid.dtype) -> lucid.Tensor:
 @pytest.mark.parametrize("dtype", _DTYPES, ids=str)
 @pytest.mark.parametrize("axis", [0, 2, -1])
 @pytest.mark.parametrize("name", ["argmax", "argmin"])
-def test_ties_zeros_and_nan_pick_eagers_index(name: str, axis: int, dtype: lucid.dtype) -> None:
+def test_ties_zeros_and_nan_pick_eagers_index(
+    name: str, axis: int, dtype: lucid.dtype
+) -> None:
     x = _awkward(dtype)
     fn: Op = lambda t: getattr(lucid, name)(t * 1.0, axis)
     want = fn(x)

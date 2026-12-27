@@ -8,13 +8,16 @@ any first call is, and the two recordings are compared (:func:`proves`):
 equal but for the batch on axis 0, the executable takes every size; otherwise the
 function keeps one executable per size.
 
-Two sizes cannot rule out every function: one that does something else above a
-threshold (``if x.shape[0] > 100``) records the same graph at both sizes below it.
+Two sizes cannot rule out every function: any use of the size that records the
+same graph at both of them passes, whether a threshold (``if x.shape[0] > 100``),
+a slice that clamps (``x[:4]`` proven at 2 and 3), padding up to a minimum, or
+parity and integer division (``x * (x.shape[0] % 2)`` proven at 2 and 4).
 """
 
 import json
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
+from operator import is_
 from typing import TYPE_CHECKING
 
 from lucid._C import engine as _C_engine
@@ -24,6 +27,7 @@ from lucid.compile._core.return_spec import same_result, same_value
 from lucid.compile._core.signature import leaf_tensors
 
 if TYPE_CHECKING:
+    from lucid.compile._core.buffer_writes import CarriedWrites
     from lucid.compile._core.signature import CacheKey
 
 __all__ = ["BatchAxes", "Recording", "proves", "record", "refuse_unproven"]
@@ -48,6 +52,13 @@ class Recording:
         The trace ids the executable returns.
     return_spec : object
         The shape of the call's result.
+    made : frozenset of int
+        The feeds the call built itself, compared by value.  Every other one is a
+        tensor from outside, and both traces must read the same one.
+    written : tuple of TensorImpl
+        The tensors each run writes back: in place, and a batch norm's statistics.
+    counted : tuple of (int, int)
+        The ``id`` of each batch norm whose counter a run advances, and by how much.
     """
 
     batch: int
@@ -56,6 +67,9 @@ class Recording:
     sources: Mapping[int, int | None]
     outputs: tuple[int, ...]
     return_spec: object
+    made: frozenset[int]
+    written: tuple[_C_engine.TensorImpl, ...]
+    counted: tuple[tuple[int, int], ...]
 
 
 @dataclass(slots=True)
@@ -131,9 +145,10 @@ def record(
     args: tuple[object, ...],
     kwargs: dict[str, object],
     graph_json: str,
-    feeds: Mapping[int, _C_engine.TensorImpl],
+    tracer: _C_engine.compile.Tracer,
     outputs: Sequence[int],
     return_spec: object,
+    carried: CarriedWrites,
 ) -> Recording | None:
     """The call's trace as a :class:`Recording`, ``None`` for a call without a batch.
 
@@ -145,12 +160,14 @@ def record(
         Its keyword arguments.
     graph_json : str
         The recorded ops.
-    feeds : mapping of int to TensorImpl
-        Every tensor the graph is fed, by trace id.
+    tracer : Tracer
+        The finished trace, which knows what the call made.
     outputs : sequence of int
         The trace ids the executable returns.
     return_spec : object
         The shape of the call's result.
+    carried : CarriedWrites
+        What a run writes back.
 
     Returns
     -------
@@ -165,6 +182,7 @@ def record(
     places: dict[int, int] = {}
     for i, t in enumerate(leaf_tensors(args, kwargs)):
         places.setdefault(id(_unwrap(t)), i)
+    feeds = tracer.external_feeds
     return Recording(
         batch=batch,
         graph_json=graph_json,
@@ -172,18 +190,23 @@ def record(
         sources={tid: places.get(id(impl)) for tid, impl in feeds.items()},
         outputs=tuple(outputs),
         return_spec=return_spec,
+        made=frozenset(tid for tid, impl in feeds.items() if tracer.made_here(impl)),
+        written=(*carried.targets, *carried.bn.buffers),
+        counted=tuple((id(layer), times) for layer, times in carried.bn.counters),
     )
 
 
 def _same_feeds(first: Recording, second: Recording) -> bool:
-    """Whether both are fed alike: the arguments but for the batch on axis 0,
-    everything else by value."""
-    if dict(first.sources) != dict(second.sources):
+    """Whether both are fed alike: the arguments but for the batch on axis 0, the
+    constants the call made by value, a tensor from outside only if it is the same."""
+    if dict(first.sources) != dict(second.sources) or first.made != second.made:
         return False
     for tid, source in first.sources.items():
         one, two = first.feeds[tid], second.feeds[tid]
         if source is None:
-            if not same_value(one, two):
+            # A parameter, a buffer or a closure's tensor is read when a run
+            # starts: one that only holds the same value now is another tensor.
+            if one is not two and not (tid in first.made and same_value(one, two)):
                 return False
         elif one.dtype != two.dtype or not _same_shape(
             one.shape, two.shape, first.batch, second.batch
@@ -217,6 +240,9 @@ def proves(first: Recording | None, second: Recording | None, drew: bool) -> boo
         return False
     return (
         first.outputs == second.outputs
+        and first.counted == second.counted
+        and len(first.written) == len(second.written)
+        and all(map(is_, first.written, second.written, strict=True))
         and _same_feeds(first, second)
         and _same_ops(first.graph_json, second.graph_json, first.batch, second.batch)
         and same_result(first.return_spec, second.return_spec)
