@@ -208,9 +208,9 @@ def _balanced_kl(
     >>> _balanced_kl(state, state, balance=0.8, free_nats=1.0).shape
     ()
 
-    A scalar, and against itself it is the free-nats floor rather than
-    zero — the clamp is what stops the KL collapsing the stochastic
-    state to the prior early in training.
+    A scalar, and zero against itself: what is counted is the excess over
+    the free-nats floor — the floor is what stops the KL collapsing the
+    stochastic state to the prior early in training.
 
     ``balance`` splits the term in two: the posterior is pulled toward a
     stopped-gradient prior and the prior toward a stopped-gradient

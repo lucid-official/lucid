@@ -1162,8 +1162,12 @@ def rssm_kl(posterior: RSSMState, prior: RSSMState, *, free_nats: float = 3.0) -
     Dreamer line clips the value, :math:`\max(\mathrm{KL},
     \texttt{free\_nats})`. Their gradients are identical — zero below the
     threshold, one above — but the reported numbers differ by a constant.
-    This is the PlaNet form, so a value printed here is comparable with the
-    PlaNet paper and sits ``free_nats`` below a Dreamer-style report.
+    This is the excess form, the one PlaNet writes, so a value printed here
+    sits ``free_nats`` below a Dreamer-style report.
+
+    The floor is applied to the mean, as the Dreamer and DreamerV2 releases
+    do.  The PlaNet release applies it to each step before averaging, which
+    this function does not.
 
     Examples
     --------
@@ -1232,8 +1236,9 @@ def categorical_kl(posterior_logits: Tensor, prior_logits: Tensor) -> Tensor:
     >>> categorical_kl(logits, logits).shape
     (2,)
 
-    Summed over the stochastic axes and kept per batch element, which is
-    what the free-bits clamp is applied to.
+    Summed over the stochastic axes and kept per step.  The free-nats floor
+    is the caller's: DreamerV3 applies it to each of these values before
+    averaging, DreamerV2 and :func:`rssm_kl` to their mean.
     """
     posterior_log = F.log_softmax(posterior_logits, dim=-1)
     prior_log = F.log_softmax(prior_logits, dim=-1)
