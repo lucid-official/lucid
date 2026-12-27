@@ -1002,9 +1002,9 @@
   },
   "counters": {
    "any": {
-    "lucid/_surface/_annotations.py": 5,
-    "lucid/_ops/_registry.py": 2,
     "lucid/_operands/_unsupported.py": 3,
+    "lucid/_ops/_registry.py": 2,
+    "lucid/_surface/_annotations.py": 5,
     "lucid/autograd/function.py": 6,
     "lucid/compile/_entry/decode_step.py": 3,
     "lucid/coreml/_build.py": 8,
@@ -1147,10 +1147,10 @@
     "lucid/weights/_loading.py": 1
    },
    "type-ignore[attr-defined]": {
-    "lucid/_surface/_deprecation.py": 1,
     "lucid/_factories/converters.py": 1,
     "lucid/_ops/__init__.py": 2,
     "lucid/_ops/_adapters.py": 1,
+    "lucid/_surface/_deprecation.py": 1,
     "lucid/amp/grad_scaler.py": 1,
     "lucid/compile/_entry/decode_step.py": 1,
     "lucid/compile/_entry/segmented_step.py": 7,
@@ -1909,7 +1909,7 @@
     "lucid/_C/bindings/bind_coreml.cpp": 362,
     "lucid/_C/bindings/bind_nn.cpp": 332,
     "lucid/_C/bindings/bind_optim.cpp": 184,
-    "lucid/_C/bindings/bind_tensor.cpp": 205,
+    "lucid/_C/bindings/bind_tensor.cpp": 204,
     "lucid/_C/bindings/bind_ufunc.cpp": 42,
     "lucid/_C/bindings/bind_utils.cpp": 46,
     "lucid/_C/compile/CompiledExecutable.mm": 124,

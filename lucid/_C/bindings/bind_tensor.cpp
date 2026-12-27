@@ -23,6 +23,7 @@
 #include "../autograd/Node.h"
 #include "../autograd/TensorHooks.h"
 #include "../backend/Dispatcher.h"
+#include "../backend/gpu/InFlight.h"
 #include "../backend/gpu/MetalAllocator.h"
 #include "../backend/gpu/MlxBridge.h"
 #include "../compile/Tracer.h"
@@ -621,9 +622,8 @@ void register_tensor_impl(py::module_& m) {
     m.def(
         "eval_tensors_async",
         [](const std::vector<std::shared_ptr<TensorImpl>>& tensors) {
-            std::vector<mlx::core::array> arrays = pending_arrays(tensors);
-            if (!arrays.empty())
-                mlx::core::async_eval(arrays);
+            // Held gradients are new objects in each pass: one key for all calls.
+            lucid::gpu::schedule_in_flight(&lucid::gpu::kPassKey, pending_arrays(tensors));
         },
         py::arg("tensors"),
         "Batch-schedule GPU evaluation without blocking the CPU thread.\n"

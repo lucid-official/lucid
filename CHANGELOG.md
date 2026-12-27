@@ -106,6 +106,7 @@ What to change in your code: `docs/migration-next.md`.
 - refuse only a prompt adapter of another layout (LCD-1328)
 - keep tiny parts of a complex power on Metal (LCD-1333)
 - read the angle of a subnormal operand on Metal (LCD-1333)
+- bound the work queued by loops that read nothing (LCD-1327)
 
 ---
 

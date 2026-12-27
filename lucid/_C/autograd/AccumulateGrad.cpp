@@ -13,6 +13,7 @@
 #include <mlx/transforms.h>
 
 #include "../backend/Dispatcher.h"
+#include "../backend/gpu/InFlight.h"
 #include "../core/Storage.h"
 #include "Helpers.h"
 #include "TensorHooks.h"
@@ -87,7 +88,7 @@ HeldGradientBatch::~HeldGradientBatch() {
         return;
     const auto from = collected.begin() + static_cast<std::ptrdiff_t>(first_);
     try {
-        ::mlx::core::async_eval({from, collected.end()});
+        gpu::schedule_in_flight(&gpu::kPassKey, {from, collected.end()});
     } catch (const std::exception&) {
         // A destructor must not throw, and nothing is lost: the values stay
         // pending, and reading one raises what stopped its run.

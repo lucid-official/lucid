@@ -26,6 +26,7 @@
 #include "../autograd/Helpers.h"
 #include "../backend/Dispatcher.h"
 #include "../backend/IBackend.h"
+#include "../backend/gpu/InFlight.h"
 #include "../compile/Tracer.h"
 #include "../core/AmpPolicy.h"
 #include "../core/ElementWrite.h"
@@ -116,8 +117,7 @@ void flush_running_stats(const TensorImplPtr& mean, const TensorImplPtr& var) {
     for (const auto* stat : {&mean, &var})
         if (const auto* gs = std::get_if<GpuStorage>(&(*stat)->raw_storage()); gs && gs->arr)
             arrs.push_back(*gs->arr);
-    if (!arrs.empty())
-        mlx::core::async_eval(arrs);
+    gpu::schedule_in_flight(mean.get(), arrs);
 }
 
 // Running statistics are a pair of (C,) buffers on x's device sharing one
