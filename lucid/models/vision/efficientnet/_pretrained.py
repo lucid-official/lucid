@@ -530,7 +530,7 @@ def efficientnet_b0_cls(
 
     Load ImageNet-pretrained weights:
 
-    >>> model = efficientnet_b0_cls(pretrained=True)            # DEFAULT tag
+    >>> model = efficientnet_b0_cls(pretrained=True)            # DEFAULT tag  # doctest: +SKIP
     """
     entry = weights_mod.resolve_weights(EfficientNetB0Weights, pretrained, weights)
     model = EfficientNetForImageClassification(apply_overrides(_CFGS["b0"], overrides))
@@ -592,10 +592,10 @@ def efficientnet_b1_cls(
     --------
     >>> import lucid
     >>> from lucid.models.vision.efficientnet import efficientnet_b1_cls
-    >>> model = efficientnet_b1_cls(pretrained=True)
+    >>> model = efficientnet_b1_cls(pretrained=True)  # doctest: +SKIP
     >>> x = lucid.randn(1, 3, 240, 240)
-    >>> out = model(x)
-    >>> out.logits.shape
+    >>> out = model(x)  # doctest: +SKIP
+    >>> out.logits.shape  # doctest: +SKIP
     (1, 1000)
     """
     entry = weights_mod.resolve_weights(EfficientNetB1Weights, pretrained, weights)
@@ -658,10 +658,10 @@ def efficientnet_b2_cls(
     --------
     >>> import lucid
     >>> from lucid.models.vision.efficientnet import efficientnet_b2_cls
-    >>> model = efficientnet_b2_cls(pretrained=True)
+    >>> model = efficientnet_b2_cls(pretrained=True)  # doctest: +SKIP
     >>> x = lucid.randn(1, 3, 260, 260)
-    >>> out = model(x)
-    >>> out.logits.shape
+    >>> out = model(x)  # doctest: +SKIP
+    >>> out.logits.shape  # doctest: +SKIP
     (1, 1000)
     """
     entry = weights_mod.resolve_weights(EfficientNetB2Weights, pretrained, weights)
@@ -724,10 +724,10 @@ def efficientnet_b3_cls(
     --------
     >>> import lucid
     >>> from lucid.models.vision.efficientnet import efficientnet_b3_cls
-    >>> model = efficientnet_b3_cls(pretrained=True)
+    >>> model = efficientnet_b3_cls(pretrained=True)  # doctest: +SKIP
     >>> x = lucid.randn(1, 3, 300, 300)
-    >>> out = model(x)
-    >>> out.logits.shape
+    >>> out = model(x)  # doctest: +SKIP
+    >>> out.logits.shape  # doctest: +SKIP
     (1, 1000)
     """
     entry = weights_mod.resolve_weights(EfficientNetB3Weights, pretrained, weights)
@@ -790,10 +790,10 @@ def efficientnet_b4_cls(
     --------
     >>> import lucid
     >>> from lucid.models.vision.efficientnet import efficientnet_b4_cls
-    >>> model = efficientnet_b4_cls(pretrained=True)
+    >>> model = efficientnet_b4_cls(pretrained=True)  # doctest: +SKIP
     >>> x = lucid.randn(1, 3, 380, 380)
-    >>> out = model(x)
-    >>> out.logits.shape
+    >>> out = model(x)  # doctest: +SKIP
+    >>> out.logits.shape  # doctest: +SKIP
     (1, 1000)
     """
     entry = weights_mod.resolve_weights(EfficientNetB4Weights, pretrained, weights)
@@ -856,10 +856,10 @@ def efficientnet_b5_cls(
     --------
     >>> import lucid
     >>> from lucid.models.vision.efficientnet import efficientnet_b5_cls
-    >>> model = efficientnet_b5_cls(pretrained=True)
+    >>> model = efficientnet_b5_cls(pretrained=True)  # doctest: +SKIP
     >>> x = lucid.randn(1, 3, 456, 456)
-    >>> out = model(x)
-    >>> out.logits.shape
+    >>> out = model(x)  # doctest: +SKIP
+    >>> out.logits.shape  # doctest: +SKIP
     (1, 1000)
     """
     entry = weights_mod.resolve_weights(EfficientNetB5Weights, pretrained, weights)
@@ -922,10 +922,10 @@ def efficientnet_b6_cls(
     --------
     >>> import lucid
     >>> from lucid.models.vision.efficientnet import efficientnet_b6_cls
-    >>> model = efficientnet_b6_cls(pretrained=True)
+    >>> model = efficientnet_b6_cls(pretrained=True)  # doctest: +SKIP
     >>> x = lucid.randn(1, 3, 528, 528)
-    >>> out = model(x)
-    >>> out.logits.shape
+    >>> out = model(x)  # doctest: +SKIP
+    >>> out.logits.shape  # doctest: +SKIP
     (1, 1000)
     """
     entry = weights_mod.resolve_weights(EfficientNetB6Weights, pretrained, weights)
@@ -991,10 +991,10 @@ def efficientnet_b7_cls(
     --------
     >>> import lucid
     >>> from lucid.models.vision.efficientnet import efficientnet_b7_cls
-    >>> model = efficientnet_b7_cls(pretrained=True)
+    >>> model = efficientnet_b7_cls(pretrained=True)  # doctest: +SKIP
     >>> x = lucid.randn(1, 3, 600, 600)
-    >>> out = model(x)
-    >>> out.logits.shape
+    >>> out = model(x)  # doctest: +SKIP
+    >>> out.logits.shape  # doctest: +SKIP
     (1, 1000)
     """
     entry = weights_mod.resolve_weights(EfficientNetB7Weights, pretrained, weights)

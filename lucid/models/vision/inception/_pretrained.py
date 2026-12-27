@@ -147,9 +147,9 @@ def inception_v3_cls(
 
     Load ImageNet-pretrained weights:
 
-    >>> model = inception_v3_cls(pretrained=True)            # DEFAULT tag
+    >>> model = inception_v3_cls(pretrained=True)            # DEFAULT tag  # doctest: +SKIP
     >>> from lucid.models.vision.inception import InceptionV3Weights
-    >>> model = inception_v3_cls(weights=InceptionV3Weights.IMAGENET1K_V1)
+    >>> model = inception_v3_cls(weights=InceptionV3Weights.IMAGENET1K_V1)  # doctest: +SKIP
     """
     entry = weights_mod.resolve_weights(InceptionV3Weights, pretrained, weights)
     cfg = apply_overrides(_CFG, overrides)

@@ -316,10 +316,11 @@ class FCNForSemanticSegmentation(SemanticSegmentationModel):
     >>> import lucid
     >>> from lucid.models.vision.fcn import fcn_resnet50
     >>> model = fcn_resnet50()
-    >>> x = lucid.randn(1, 3, 512, 512)
+    >>> # A smaller input than the published one keeps the example cheap.
+    >>> x = lucid.randn(1, 3, 128, 128)
     >>> out = model(x)
     >>> out.logits.shape    # (B, num_classes, H, W)
-    (1, 21, 512, 512)
+    (1, 21, 128, 128)
     """
 
     config_class: ClassVar[type[FCNConfig]] = FCNConfig

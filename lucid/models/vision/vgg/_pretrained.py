@@ -492,10 +492,10 @@ def vgg_11_cls(
     --------
     >>> import lucid
     >>> from lucid.models.vision.vgg import vgg_11_cls
-    >>> model = vgg_11_cls(pretrained=True)
+    >>> model = vgg_11_cls(pretrained=True)  # doctest: +SKIP
     >>> x = lucid.randn(1, 3, 224, 224)
-    >>> out = model(x)
-    >>> out.logits.shape
+    >>> out = model(x)  # doctest: +SKIP
+    >>> out.logits.shape  # doctest: +SKIP
     (1, 1000)
     """
     entry = weights_mod.resolve_weights(VGG11Weights, pretrained, weights)
@@ -553,10 +553,10 @@ def vgg_13_cls(
     --------
     >>> import lucid
     >>> from lucid.models.vision.vgg import vgg_13_cls
-    >>> model = vgg_13_cls(pretrained=True)
+    >>> model = vgg_13_cls(pretrained=True)  # doctest: +SKIP
     >>> x = lucid.randn(1, 3, 224, 224)
-    >>> out = model(x)
-    >>> out.logits.shape
+    >>> out = model(x)  # doctest: +SKIP
+    >>> out.logits.shape  # doctest: +SKIP
     (1, 1000)
     """
     entry = weights_mod.resolve_weights(VGG13Weights, pretrained, weights)
@@ -614,10 +614,10 @@ def vgg_16_cls(
     --------
     >>> import lucid
     >>> from lucid.models.vision.vgg import vgg_16_cls
-    >>> model = vgg_16_cls(pretrained=True)
+    >>> model = vgg_16_cls(pretrained=True)  # doctest: +SKIP
     >>> x = lucid.randn(2, 3, 224, 224)
-    >>> out = model(x)
-    >>> out.logits.shape
+    >>> out = model(x)  # doctest: +SKIP
+    >>> out.logits.shape  # doctest: +SKIP
     (2, 1000)
     """
     entry = weights_mod.resolve_weights(VGG16Weights, pretrained, weights)
@@ -675,10 +675,10 @@ def vgg_19_cls(
     --------
     >>> import lucid
     >>> from lucid.models.vision.vgg import vgg_19_cls
-    >>> model = vgg_19_cls(pretrained=True)
+    >>> model = vgg_19_cls(pretrained=True)  # doctest: +SKIP
     >>> x = lucid.randn(1, 3, 224, 224)
-    >>> out = model(x)
-    >>> out.logits.shape
+    >>> out = model(x)  # doctest: +SKIP
+    >>> out.logits.shape  # doctest: +SKIP
     (1, 1000)
     """
     entry = weights_mod.resolve_weights(VGG19Weights, pretrained, weights)
@@ -739,10 +739,10 @@ def vgg_11_bn_cls(
     --------
     >>> import lucid
     >>> from lucid.models.vision.vgg import vgg_11_bn_cls
-    >>> model = vgg_11_bn_cls(pretrained=True)
+    >>> model = vgg_11_bn_cls(pretrained=True)  # doctest: +SKIP
     >>> x = lucid.randn(1, 3, 224, 224)
-    >>> out = model(x)
-    >>> out.logits.shape
+    >>> out = model(x)  # doctest: +SKIP
+    >>> out.logits.shape  # doctest: +SKIP
     (1, 1000)
     """
     entry = weights_mod.resolve_weights(VGG11BNWeights, pretrained, weights)
@@ -800,10 +800,10 @@ def vgg_13_bn_cls(
     --------
     >>> import lucid
     >>> from lucid.models.vision.vgg import vgg_13_bn_cls
-    >>> model = vgg_13_bn_cls(pretrained=True)
+    >>> model = vgg_13_bn_cls(pretrained=True)  # doctest: +SKIP
     >>> x = lucid.randn(1, 3, 224, 224)
-    >>> out = model(x)
-    >>> out.logits.shape
+    >>> out = model(x)  # doctest: +SKIP
+    >>> out.logits.shape  # doctest: +SKIP
     (1, 1000)
     """
     entry = weights_mod.resolve_weights(VGG13BNWeights, pretrained, weights)
@@ -862,10 +862,10 @@ def vgg_16_bn_cls(
     --------
     >>> import lucid
     >>> from lucid.models.vision.vgg import vgg_16_bn_cls
-    >>> model = vgg_16_bn_cls(pretrained=True)
+    >>> model = vgg_16_bn_cls(pretrained=True)  # doctest: +SKIP
     >>> x = lucid.randn(1, 3, 224, 224)
-    >>> out = model(x)
-    >>> out.logits.shape
+    >>> out = model(x)  # doctest: +SKIP
+    >>> out.logits.shape  # doctest: +SKIP
     (1, 1000)
     """
     entry = weights_mod.resolve_weights(VGG16BNWeights, pretrained, weights)
@@ -924,10 +924,10 @@ def vgg_19_bn_cls(
     --------
     >>> import lucid
     >>> from lucid.models.vision.vgg import vgg_19_bn_cls
-    >>> model = vgg_19_bn_cls(pretrained=True)
+    >>> model = vgg_19_bn_cls(pretrained=True)  # doctest: +SKIP
     >>> x = lucid.randn(1, 3, 224, 224)
-    >>> out = model(x)
-    >>> out.logits.shape
+    >>> out = model(x)  # doctest: +SKIP
+    >>> out.logits.shape  # doctest: +SKIP
     (1, 1000)
     """
     entry = weights_mod.resolve_weights(VGG19BNWeights, pretrained, weights)

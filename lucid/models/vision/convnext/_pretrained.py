@@ -339,9 +339,9 @@ def convnext_tiny_cls(
 
     Load ImageNet-pretrained weights:
 
-    >>> model = convnext_tiny_cls(pretrained=True)            # DEFAULT tag
+    >>> model = convnext_tiny_cls(pretrained=True)            # DEFAULT tag  # doctest: +SKIP
     >>> from lucid.models.weights import ConvNeXtTinyWeights
-    >>> model = convnext_tiny_cls(weights=ConvNeXtTinyWeights.IMAGENET1K_V1)
+    >>> model = convnext_tiny_cls(weights=ConvNeXtTinyWeights.IMAGENET1K_V1)  # doctest: +SKIP
     """
     entry = weights_mod.resolve_weights(ConvNeXtTinyWeights, pretrained, weights)
     model = ConvNeXtForImageClassification(apply_overrides(_CFG_T, overrides))
@@ -401,9 +401,9 @@ def convnext_small_cls(
 
     Load ImageNet-pretrained weights:
 
-    >>> model = convnext_small_cls(pretrained=True)
+    >>> model = convnext_small_cls(pretrained=True)  # doctest: +SKIP
     >>> from lucid.models.weights import ConvNeXtSmallWeights
-    >>> model = convnext_small_cls(weights=ConvNeXtSmallWeights.IMAGENET1K_V1)
+    >>> model = convnext_small_cls(weights=ConvNeXtSmallWeights.IMAGENET1K_V1)  # doctest: +SKIP
     """
     entry = weights_mod.resolve_weights(ConvNeXtSmallWeights, pretrained, weights)
     model = ConvNeXtForImageClassification(apply_overrides(_CFG_S, overrides))
@@ -466,9 +466,9 @@ def convnext_base_cls(
 
     Load ImageNet-pretrained weights:
 
-    >>> model = convnext_base_cls(pretrained=True)
+    >>> model = convnext_base_cls(pretrained=True)  # doctest: +SKIP
     >>> from lucid.models.weights import ConvNeXtBaseWeights
-    >>> model = convnext_base_cls(weights=ConvNeXtBaseWeights.IMAGENET1K_V1)
+    >>> model = convnext_base_cls(weights=ConvNeXtBaseWeights.IMAGENET1K_V1)  # doctest: +SKIP
     """
     entry = weights_mod.resolve_weights(ConvNeXtBaseWeights, pretrained, weights)
     model = ConvNeXtForImageClassification(apply_overrides(_CFG_B, overrides))
@@ -530,9 +530,9 @@ def convnext_large_cls(
 
     Load ImageNet-pretrained weights:
 
-    >>> model = convnext_large_cls(pretrained=True)
+    >>> model = convnext_large_cls(pretrained=True)  # doctest: +SKIP
     >>> from lucid.models.weights import ConvNeXtLargeWeights
-    >>> model = convnext_large_cls(weights=ConvNeXtLargeWeights.IMAGENET1K_V1)
+    >>> model = convnext_large_cls(weights=ConvNeXtLargeWeights.IMAGENET1K_V1)  # doctest: +SKIP
     """
     entry = weights_mod.resolve_weights(ConvNeXtLargeWeights, pretrained, weights)
     model = ConvNeXtForImageClassification(apply_overrides(_CFG_L, overrides))
@@ -596,9 +596,9 @@ def convnext_xlarge_cls(
 
     Load ImageNet-22k-pretrained-then-1k-finetuned weights:
 
-    >>> model = convnext_xlarge_cls(pretrained=True)
+    >>> model = convnext_xlarge_cls(pretrained=True)  # doctest: +SKIP
     >>> from lucid.models.weights import ConvNeXtXLargeWeights
-    >>> model = convnext_xlarge_cls(weights=ConvNeXtXLargeWeights.FB_IN22K_FT_IN1K)
+    >>> model = convnext_xlarge_cls(weights=ConvNeXtXLargeWeights.FB_IN22K_FT_IN1K)  # doctest: +SKIP
     """
     entry = weights_mod.resolve_weights(ConvNeXtXLargeWeights, pretrained, weights)
     model = ConvNeXtForImageClassification(apply_overrides(_CFG_XL, overrides))

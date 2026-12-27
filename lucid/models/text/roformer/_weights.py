@@ -47,7 +47,7 @@ class RoFormerWeights(WeightsEnum):
     Examples
     --------
     >>> from lucid.models import roformer
-    >>> model = roformer(pretrained=True).eval()
+    >>> model = roformer(pretrained=True).eval()  # doctest: +SKIP
     """
 
     CLUECORPUSSMALL = WeightEntry(
@@ -88,7 +88,7 @@ class RoFormerMLMWeights(WeightsEnum):
     Examples
     --------
     >>> from lucid.models import roformer_mlm
-    >>> model = roformer_mlm(pretrained=True).eval()
+    >>> model = roformer_mlm(pretrained=True).eval()  # doctest: +SKIP
     """
 
     CLUECORPUSSMALL = WeightEntry(

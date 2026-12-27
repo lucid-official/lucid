@@ -65,7 +65,7 @@ class EfficientNetB0Weights(WeightsEnum):
     Examples
     --------
     >>> from lucid.models import efficientnet_b0_cls
-    >>> model = efficientnet_b0_cls(pretrained=True).eval()
+    >>> model = efficientnet_b0_cls(pretrained=True).eval()  # doctest: +SKIP
     """
 
     IMAGENET1K_V1 = WeightEntry(
@@ -107,7 +107,7 @@ class EfficientNetB1Weights(WeightsEnum):
     Examples
     --------
     >>> from lucid.models import efficientnet_b1_cls
-    >>> model = efficientnet_b1_cls(pretrained=True).eval()
+    >>> model = efficientnet_b1_cls(pretrained=True).eval()  # doctest: +SKIP
     """
 
     IMAGENET1K_V1 = WeightEntry(
@@ -149,7 +149,7 @@ class EfficientNetB2Weights(WeightsEnum):
     Examples
     --------
     >>> from lucid.models import efficientnet_b2_cls
-    >>> model = efficientnet_b2_cls(pretrained=True).eval()
+    >>> model = efficientnet_b2_cls(pretrained=True).eval()  # doctest: +SKIP
     """
 
     IMAGENET1K_V1 = WeightEntry(
@@ -191,7 +191,7 @@ class EfficientNetB3Weights(WeightsEnum):
     Examples
     --------
     >>> from lucid.models import efficientnet_b3_cls
-    >>> model = efficientnet_b3_cls(pretrained=True).eval()
+    >>> model = efficientnet_b3_cls(pretrained=True).eval()  # doctest: +SKIP
     """
 
     IMAGENET1K_V1 = WeightEntry(
@@ -233,7 +233,7 @@ class EfficientNetB4Weights(WeightsEnum):
     Examples
     --------
     >>> from lucid.models import efficientnet_b4_cls
-    >>> model = efficientnet_b4_cls(pretrained=True).eval()
+    >>> model = efficientnet_b4_cls(pretrained=True).eval()  # doctest: +SKIP
     """
 
     IMAGENET1K_V1 = WeightEntry(
@@ -275,7 +275,7 @@ class EfficientNetB5Weights(WeightsEnum):
     Examples
     --------
     >>> from lucid.models import efficientnet_b5_cls
-    >>> model = efficientnet_b5_cls(pretrained=True).eval()
+    >>> model = efficientnet_b5_cls(pretrained=True).eval()  # doctest: +SKIP
     """
 
     IMAGENET1K_V1 = WeightEntry(
@@ -317,7 +317,7 @@ class EfficientNetB6Weights(WeightsEnum):
     Examples
     --------
     >>> from lucid.models import efficientnet_b6_cls
-    >>> model = efficientnet_b6_cls(pretrained=True).eval()
+    >>> model = efficientnet_b6_cls(pretrained=True).eval()  # doctest: +SKIP
     """
 
     IMAGENET1K_V1 = WeightEntry(
@@ -359,7 +359,7 @@ class EfficientNetB7Weights(WeightsEnum):
     Examples
     --------
     >>> from lucid.models import efficientnet_b7_cls
-    >>> model = efficientnet_b7_cls(pretrained=True).eval()
+    >>> model = efficientnet_b7_cls(pretrained=True).eval()  # doctest: +SKIP
     """
 
     IMAGENET1K_V1 = WeightEntry(

@@ -233,10 +233,11 @@ class FastRCNNForObjectDetection(ObjectDetectionModel):
     >>> import lucid
     >>> from lucid.models.vision.fast_rcnn import fast_rcnn
     >>> model = fast_rcnn(num_classes=20)
-    >>> x = lucid.randn(1, 3, 600, 800)
+    >>> # A smaller input than the published one keeps the example cheap.
+    >>> x = lucid.randn(1, 3, 224, 224)
     >>> proposals = [lucid.tensor(
-    ...     [[10.0, 10.0, 200.0, 200.0],
-    ...      [50.0, 60.0, 300.0, 280.0]])]
+    ...     [[10.0, 10.0, 100.0, 100.0],
+    ...      [20.0, 30.0, 200.0, 180.0]])]
     >>> out = model(x, proposals)
     >>> out.logits.shape
     (2, 21)

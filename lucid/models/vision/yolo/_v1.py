@@ -340,7 +340,8 @@ class YOLOForObjectDetection(_YOLODetector):
     --------
     >>> import lucid
     >>> from lucid.models.vision.yolo._v1 import yolo
-    >>> model = yolo()
+    >>> # A 2x2 grid keeps the two fully-connected layers small.
+    >>> model = yolo(split_size=2)
     >>> x = lucid.randn(1, 3, 448, 448)   # YOLOv1 trained at 448
     >>> out = model(x)
     >>> out.logits.shape[-1] >= 20
@@ -725,7 +726,8 @@ def yolo(pretrained: bool = False, **overrides: object) -> YOLOForObjectDetectio
     --------
     >>> import lucid
     >>> from lucid.models.vision.yolo._v1 import yolo
-    >>> model = yolo()
+    >>> # A 2x2 grid keeps the two fully-connected layers small.
+    >>> model = yolo(split_size=2)
     >>> x = lucid.randn(1, 3, 448, 448)
     >>> out = model(x)
     >>> out.logits.shape[0]

@@ -125,7 +125,7 @@ def mask_rcnn_resnet50_fpn(
     --------
     >>> import lucid
     >>> from lucid.models.vision.mask_rcnn import mask_rcnn_resnet50_fpn
-    >>> model = mask_rcnn_resnet50_fpn().eval()
+    >>> model = mask_rcnn_resnet50_fpn(rpn_post_nms_top_n=50, backbone_layers=(1, 1, 1, 1)).eval()
     >>> out = model(lucid.randn(1, 3, 224, 224))
     >>> out.pred_masks.shape[-2:]
     (28, 28)

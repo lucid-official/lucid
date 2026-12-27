@@ -532,7 +532,7 @@ class DreamerV3Model(PretrainedModel):
         >>> last = posteriors.map(lambda t: t[:, -1])
         >>> model.act(posteriors).shape, model.act(last).shape
         ((1, 3, 2), (1, 2))
-        >>> bool((model.act(last, sample=False).abs() < 1).all())  # the mode is squashed
+        >>> bool((model.act(last, sample=False).abs() <= 1).all())  # the mode is squashed
         True
 
         A discrete action space picks one alternative instead, as a one-hot:

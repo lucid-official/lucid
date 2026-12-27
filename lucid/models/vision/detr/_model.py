@@ -529,8 +529,9 @@ class DETRForObjectDetection(ObjectDetectionModel):
 
     >>> import lucid
     >>> from lucid.models.vision.detr import detr_resnet50
-    >>> model = detr_resnet50()
-    >>> x = lucid.randn(1, 3, 800, 800)
+    >>> # One encoder and decoder layer, small image: cheap enough to run.
+    >>> model = detr_resnet50(num_encoder_layers=1, num_decoder_layers=1)
+    >>> x = lucid.randn(1, 3, 224, 224)
     >>> out = model(x)
     >>> out.logits.shape   # (B, num_queries, K + 1)
     (1, 100, 92)

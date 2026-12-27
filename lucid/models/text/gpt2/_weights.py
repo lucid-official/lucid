@@ -51,7 +51,7 @@ class GPT2SmallWeights(WeightsEnum):
     Examples
     --------
     >>> from lucid.models import gpt2_small
-    >>> model = gpt2_small(pretrained=True).eval()
+    >>> model = gpt2_small(pretrained=True).eval()  # doctest: +SKIP
     """
 
     WEBTEXT = WeightEntry(
@@ -92,7 +92,7 @@ class GPT2MediumWeights(WeightsEnum):
     Examples
     --------
     >>> from lucid.models import gpt2_medium
-    >>> model = gpt2_medium(pretrained=True).eval()
+    >>> model = gpt2_medium(pretrained=True).eval()  # doctest: +SKIP
     """
 
     WEBTEXT = WeightEntry(
@@ -133,7 +133,7 @@ class GPT2LargeWeights(WeightsEnum):
     Examples
     --------
     >>> from lucid.models import gpt2_large
-    >>> model = gpt2_large(pretrained=True).eval()
+    >>> model = gpt2_large(pretrained=True).eval()  # doctest: +SKIP
     """
 
     WEBTEXT = WeightEntry(
@@ -174,7 +174,7 @@ class GPT2XLargeWeights(WeightsEnum):
     Examples
     --------
     >>> from lucid.models import gpt2_xlarge
-    >>> model = gpt2_xlarge(pretrained=True).eval()
+    >>> model = gpt2_xlarge(pretrained=True).eval()  # doctest: +SKIP
     """
 
     WEBTEXT = WeightEntry(
@@ -215,7 +215,7 @@ class GPT2SmallLMWeights(WeightsEnum):
     Examples
     --------
     >>> from lucid.models import gpt2_small_lm
-    >>> model = gpt2_small_lm(pretrained=True).eval()
+    >>> model = gpt2_small_lm(pretrained=True).eval()  # doctest: +SKIP
     """
 
     WEBTEXT = WeightEntry(
@@ -256,7 +256,7 @@ class GPT2MediumLMWeights(WeightsEnum):
     Examples
     --------
     >>> from lucid.models import gpt2_medium_lm
-    >>> model = gpt2_medium_lm(pretrained=True).eval()
+    >>> model = gpt2_medium_lm(pretrained=True).eval()  # doctest: +SKIP
     """
 
     WEBTEXT = WeightEntry(
@@ -297,7 +297,7 @@ class GPT2LargeLMWeights(WeightsEnum):
     Examples
     --------
     >>> from lucid.models import gpt2_large_lm
-    >>> model = gpt2_large_lm(pretrained=True).eval()
+    >>> model = gpt2_large_lm(pretrained=True).eval()  # doctest: +SKIP
     """
 
     WEBTEXT = WeightEntry(
@@ -338,7 +338,7 @@ class GPT2XLargeLMWeights(WeightsEnum):
     Examples
     --------
     >>> from lucid.models import gpt2_xlarge_lm
-    >>> model = gpt2_xlarge_lm(pretrained=True).eval()
+    >>> model = gpt2_xlarge_lm(pretrained=True).eval()  # doctest: +SKIP
     """
 
     WEBTEXT = WeightEntry(

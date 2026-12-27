@@ -810,10 +810,10 @@ class MaskFormerForSemanticSegmentation(
     >>> import lucid
     >>> from lucid.models.vision.maskformer import maskformer_resnet50
     >>> model = maskformer_resnet50()
-    >>> x = lucid.randn(1, 3, 512, 512)
+    >>> x = lucid.randn(1, 3, 128, 128)
     >>> out = model(x)
     >>> out.logits.shape   # (B, K, H, W)
-    (1, 150, 512, 512)
+    (1, 150, 128, 128)
     """
 
     config_class: ClassVar[type[MaskFormerConfig]] = MaskFormerConfig

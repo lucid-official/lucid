@@ -251,7 +251,7 @@ def efficientdet_d4(
     >>> import lucid
     >>> from lucid.models.vision.efficientdet import efficientdet_d4
     >>> model = efficientdet_d4()
-    >>> x = lucid.randn(1, 3, 1024, 1024)
+    >>> x = lucid.randn(1, 3, 256, 256)
     >>> out = model(x)
     >>> out.pred_boxes.shape[-1]
     4
@@ -301,7 +301,7 @@ def efficientdet_d5(
     >>> import lucid
     >>> from lucid.models.vision.efficientdet import efficientdet_d5
     >>> model = efficientdet_d5()
-    >>> x = lucid.randn(1, 3, 1280, 1280)
+    >>> x = lucid.randn(1, 3, 256, 256)
     >>> out = model(x)
     >>> out.pred_boxes.shape[-1]
     4
@@ -351,7 +351,7 @@ def efficientdet_d6(
     >>> import lucid
     >>> from lucid.models.vision.efficientdet import efficientdet_d6
     >>> model = efficientdet_d6()
-    >>> x = lucid.randn(1, 3, 1280, 1280)
+    >>> x = lucid.randn(1, 3, 256, 256)
     >>> out = model(x)
     >>> out.pred_boxes.shape[-1]
     4
@@ -405,7 +405,7 @@ def efficientdet_d7(
     >>> import lucid
     >>> from lucid.models.vision.efficientdet import efficientdet_d7
     >>> model = efficientdet_d7()
-    >>> x = lucid.randn(1, 3, 1536, 1536)
+    >>> x = lucid.randn(1, 3, 256, 256)
     >>> out = model(x)
     >>> out.pred_boxes.shape[-1]
     4

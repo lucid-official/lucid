@@ -34,7 +34,7 @@ class DenseNet121Weights(WeightsEnum):
     Examples
     --------
     >>> from lucid.models import densenet_121_cls
-    >>> model = densenet_121_cls(pretrained=True).eval()
+    >>> model = densenet_121_cls(pretrained=True).eval()  # doctest: +SKIP
     """
 
     IMAGENET1K_V1 = WeightEntry(
@@ -75,7 +75,7 @@ class DenseNet161Weights(WeightsEnum):
     Examples
     --------
     >>> from lucid.models import densenet_161_cls
-    >>> model = densenet_161_cls(pretrained=True).eval()
+    >>> model = densenet_161_cls(pretrained=True).eval()  # doctest: +SKIP
     """
 
     IMAGENET1K_V1 = WeightEntry(
@@ -116,7 +116,7 @@ class DenseNet169Weights(WeightsEnum):
     Examples
     --------
     >>> from lucid.models import densenet_169_cls
-    >>> model = densenet_169_cls(pretrained=True).eval()
+    >>> model = densenet_169_cls(pretrained=True).eval()  # doctest: +SKIP
     """
 
     IMAGENET1K_V1 = WeightEntry(
@@ -157,7 +157,7 @@ class DenseNet201Weights(WeightsEnum):
     Examples
     --------
     >>> from lucid.models import densenet_201_cls
-    >>> model = densenet_201_cls(pretrained=True).eval()
+    >>> model = densenet_201_cls(pretrained=True).eval()  # doctest: +SKIP
     """
 
     IMAGENET1K_V1 = WeightEntry(

@@ -244,7 +244,8 @@ def gpt2_xlarge(
     --------
     >>> import lucid
     >>> from lucid.models.text.gpt2 import gpt2_xlarge
-    >>> model = gpt2_xlarge().eval()
+    >>> # One layer: the published depth needs several GB.
+    >>> model = gpt2_xlarge(num_hidden_layers=1).eval()
     >>> input_ids = lucid.tensor([[15496, 11, 995, 13]])
     >>> out = model(input_ids)
     >>> out.last_hidden_state.shape   # (1, 4, 1600)
@@ -419,7 +420,8 @@ def gpt2_large_lm(
     --------
     >>> import lucid
     >>> from lucid.models.text.gpt2 import gpt2_large_lm
-    >>> model = gpt2_large_lm().eval()
+    >>> # One layer: the published depth needs several GB.
+    >>> model = gpt2_large_lm(num_hidden_layers=1).eval()
     >>> input_ids = lucid.tensor([[15496, 11, 995, 13]])
     >>> out = model(input_ids)
     >>> out.logits.shape   # (1, 4, 50257)
@@ -476,7 +478,8 @@ def gpt2_xlarge_lm(
     --------
     >>> import lucid
     >>> from lucid.models.text.gpt2 import gpt2_xlarge_lm
-    >>> model = gpt2_xlarge_lm().eval()
+    >>> # One layer: the published depth needs several GB.
+    >>> model = gpt2_xlarge_lm(num_hidden_layers=1).eval()
     >>> input_ids = lucid.tensor([[15496, 11, 995, 13]])
     >>> out = model(input_ids)
     >>> out.logits.shape   # (1, 4, 50257)

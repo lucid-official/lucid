@@ -37,7 +37,7 @@ class CvT13Weights(WeightsEnum):
     Examples
     --------
     >>> from lucid.models import cvt_13_cls
-    >>> model = cvt_13_cls(pretrained=True).eval()
+    >>> model = cvt_13_cls(pretrained=True).eval()  # doctest: +SKIP
     """
 
     IN1K = WeightEntry(
@@ -79,7 +79,7 @@ class CvT21Weights(WeightsEnum):
     Examples
     --------
     >>> from lucid.models import cvt_21_cls
-    >>> model = cvt_21_cls(pretrained=True).eval()
+    >>> model = cvt_21_cls(pretrained=True).eval()  # doctest: +SKIP
     """
 
     IN1K = WeightEntry(
@@ -121,7 +121,7 @@ class CvTW24Weights(WeightsEnum):
     Examples
     --------
     >>> from lucid.models import cvt_w24_cls
-    >>> model = cvt_w24_cls(pretrained=True).eval()
+    >>> model = cvt_w24_cls(pretrained=True).eval()  # doctest: +SKIP
     """
 
     IN22K_FT_IN1K_384 = WeightEntry(

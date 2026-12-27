@@ -40,7 +40,7 @@ class SEResNet18Weights(WeightsEnum):
     Examples
     --------
     >>> from lucid.models import se_resnet_18_cls
-    >>> model = se_resnet_18_cls(pretrained=True).eval()
+    >>> model = se_resnet_18_cls(pretrained=True).eval()  # doctest: +SKIP
     """
 
     IN1K = WeightEntry(
@@ -81,7 +81,7 @@ class SEResNet34Weights(WeightsEnum):
     Examples
     --------
     >>> from lucid.models import se_resnet_34_cls
-    >>> model = se_resnet_34_cls(pretrained=True).eval()
+    >>> model = se_resnet_34_cls(pretrained=True).eval()  # doctest: +SKIP
     """
 
     IN1K = WeightEntry(
@@ -124,7 +124,7 @@ class SEResNet50Weights(WeightsEnum):
     Examples
     --------
     >>> from lucid.models import se_resnet_50_cls
-    >>> model = se_resnet_50_cls(pretrained=True).eval()
+    >>> model = se_resnet_50_cls(pretrained=True).eval()  # doctest: +SKIP
     """
 
     RA2_IN1K = WeightEntry(
@@ -165,7 +165,7 @@ class SEResNet101Weights(WeightsEnum):
     Examples
     --------
     >>> from lucid.models import se_resnet_101_cls
-    >>> model = se_resnet_101_cls(pretrained=True).eval()
+    >>> model = se_resnet_101_cls(pretrained=True).eval()  # doctest: +SKIP
     """
 
     IN1K = WeightEntry(
@@ -206,7 +206,7 @@ class SEResNet152Weights(WeightsEnum):
     Examples
     --------
     >>> from lucid.models import se_resnet_152_cls
-    >>> model = se_resnet_152_cls(pretrained=True).eval()
+    >>> model = se_resnet_152_cls(pretrained=True).eval()  # doctest: +SKIP
     """
 
     IN1K = WeightEntry(

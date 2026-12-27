@@ -1334,10 +1334,11 @@ class Mask2FormerForSemanticSegmentation(
     >>> import lucid
     >>> from lucid.models.vision.mask2former import mask2former_swin_tiny
     >>> model = mask2former_swin_tiny()
-    >>> x = lucid.randn(1, 3, 384, 384)
+    >>> # A smaller input than the published one keeps the example cheap.
+    >>> x = lucid.randn(1, 3, 128, 128)
     >>> out = model(x)
     >>> out.logits.shape   # (B, K, H, W)
-    (1, 150, 384, 384)
+    (1, 150, 128, 128)
     """
 
     config_class: ClassVar[type[Mask2FormerConfig]] = Mask2FormerConfig

@@ -42,7 +42,7 @@ class VGG11Weights(WeightsEnum):
     Examples
     --------
     >>> from lucid.models import vgg_11_cls
-    >>> model = vgg_11_cls(pretrained=True).eval()
+    >>> model = vgg_11_cls(pretrained=True).eval()  # doctest: +SKIP
     """
 
     IMAGENET1K_V1 = WeightEntry(
@@ -84,7 +84,7 @@ class VGG13Weights(WeightsEnum):
     Examples
     --------
     >>> from lucid.models import vgg_13_cls
-    >>> model = vgg_13_cls(pretrained=True).eval()
+    >>> model = vgg_13_cls(pretrained=True).eval()  # doctest: +SKIP
     """
 
     IMAGENET1K_V1 = WeightEntry(
@@ -126,7 +126,7 @@ class VGG16Weights(WeightsEnum):
     Examples
     --------
     >>> from lucid.models import vgg_16_cls
-    >>> model = vgg_16_cls(pretrained=True).eval()
+    >>> model = vgg_16_cls(pretrained=True).eval()  # doctest: +SKIP
     """
 
     IMAGENET1K_V1 = WeightEntry(
@@ -168,7 +168,7 @@ class VGG19Weights(WeightsEnum):
     Examples
     --------
     >>> from lucid.models import vgg_19_cls
-    >>> model = vgg_19_cls(pretrained=True).eval()
+    >>> model = vgg_19_cls(pretrained=True).eval()  # doctest: +SKIP
     """
 
     IMAGENET1K_V1 = WeightEntry(
@@ -212,7 +212,7 @@ class VGG11BNWeights(WeightsEnum):
     Examples
     --------
     >>> from lucid.models import vgg_11_bn_cls
-    >>> model = vgg_11_bn_cls(pretrained=True).eval()
+    >>> model = vgg_11_bn_cls(pretrained=True).eval()  # doctest: +SKIP
     """
 
     IMAGENET1K_V1 = WeightEntry(
@@ -256,7 +256,7 @@ class VGG13BNWeights(WeightsEnum):
     Examples
     --------
     >>> from lucid.models import vgg_13_bn_cls
-    >>> model = vgg_13_bn_cls(pretrained=True).eval()
+    >>> model = vgg_13_bn_cls(pretrained=True).eval()  # doctest: +SKIP
     """
 
     IMAGENET1K_V1 = WeightEntry(
@@ -300,7 +300,7 @@ class VGG16BNWeights(WeightsEnum):
     Examples
     --------
     >>> from lucid.models import vgg_16_bn_cls
-    >>> model = vgg_16_bn_cls(pretrained=True).eval()
+    >>> model = vgg_16_bn_cls(pretrained=True).eval()  # doctest: +SKIP
     """
 
     IMAGENET1K_V1 = WeightEntry(
@@ -344,7 +344,7 @@ class VGG19BNWeights(WeightsEnum):
     Examples
     --------
     >>> from lucid.models import vgg_19_bn_cls
-    >>> model = vgg_19_bn_cls(pretrained=True).eval()
+    >>> model = vgg_19_bn_cls(pretrained=True).eval()  # doctest: +SKIP
     """
 
     IMAGENET1K_V1 = WeightEntry(

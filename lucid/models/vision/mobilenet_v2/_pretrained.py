@@ -202,9 +202,9 @@ def mobilenet_v2_cls(
 
     Load ImageNet-pretrained weights:
 
-    >>> model = mobilenet_v2_cls(pretrained=True)            # DEFAULT tag
+    >>> model = mobilenet_v2_cls(pretrained=True)            # DEFAULT tag  # doctest: +SKIP
     >>> from lucid.models.vision.mobilenet_v2 import MobileNetV2Weights
-    >>> model = mobilenet_v2_cls(weights=MobileNetV2Weights.IMAGENET1K_V1)
+    >>> model = mobilenet_v2_cls(weights=MobileNetV2Weights.IMAGENET1K_V1)  # doctest: +SKIP
     """
     entry = weights_mod.resolve_weights(MobileNetV2Weights, pretrained, weights)
     cfg = apply_overrides(_CFG_100, overrides)

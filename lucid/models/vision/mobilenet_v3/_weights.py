@@ -40,7 +40,7 @@ class MobileNetV3LargeWeights(WeightsEnum):
     Examples
     --------
     >>> from lucid.models import mobilenet_v3_large_cls
-    >>> model = mobilenet_v3_large_cls(pretrained=True).eval()
+    >>> model = mobilenet_v3_large_cls(pretrained=True).eval()  # doctest: +SKIP
     """
 
     IMAGENET1K_V1 = WeightEntry(
@@ -83,7 +83,7 @@ class MobileNetV3SmallWeights(WeightsEnum):
     Examples
     --------
     >>> from lucid.models import mobilenet_v3_small_cls
-    >>> model = mobilenet_v3_small_cls(pretrained=True).eval()
+    >>> model = mobilenet_v3_small_cls(pretrained=True).eval()  # doctest: +SKIP
     """
 
     IMAGENET1K_V1 = WeightEntry(

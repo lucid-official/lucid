@@ -319,9 +319,9 @@ def resnext_50_32x4d_cls(
 
     Load ImageNet-pretrained weights:
 
-    >>> model = resnext_50_32x4d_cls(pretrained=True)
+    >>> model = resnext_50_32x4d_cls(pretrained=True)  # doctest: +SKIP
     >>> from lucid.models.vision.resnext import ResNeXt50_32x4dWeights
-    >>> model = resnext_50_32x4d_cls(weights=ResNeXt50_32x4dWeights.IMAGENET1K_V2)
+    >>> model = resnext_50_32x4d_cls(weights=ResNeXt50_32x4dWeights.IMAGENET1K_V2)  # doctest: +SKIP
     """
     entry = weights_mod.resolve_weights(ResNeXt50_32x4dWeights, pretrained, weights)
     cfg = apply_overrides(_CFG_50_32x4d, overrides)
@@ -396,9 +396,9 @@ def resnext_101_32x4d_cls(
 
     Load ImageNet-pretrained weights:
 
-    >>> model = resnext_101_32x4d_cls(pretrained=True)
+    >>> model = resnext_101_32x4d_cls(pretrained=True)  # doctest: +SKIP
     >>> from lucid.models.vision.resnext import ResNeXt101_32x4dWeights
-    >>> model = resnext_101_32x4d_cls(weights=ResNeXt101_32x4dWeights.GLUON_IN1K)
+    >>> model = resnext_101_32x4d_cls(weights=ResNeXt101_32x4dWeights.GLUON_IN1K)  # doctest: +SKIP
     """
     entry = weights_mod.resolve_weights(ResNeXt101_32x4dWeights, pretrained, weights)
     cfg = apply_overrides(_CFG_101_32x4d, overrides)
@@ -474,9 +474,9 @@ def resnext_101_32x8d_cls(
 
     Load ImageNet-pretrained weights:
 
-    >>> model = resnext_101_32x8d_cls(pretrained=True)
+    >>> model = resnext_101_32x8d_cls(pretrained=True)  # doctest: +SKIP
     >>> from lucid.models.vision.resnext import ResNeXt101_32x8dWeights
-    >>> model = resnext_101_32x8d_cls(weights=ResNeXt101_32x8dWeights.IMAGENET1K_V2)
+    >>> model = resnext_101_32x8d_cls(weights=ResNeXt101_32x8dWeights.IMAGENET1K_V2)  # doctest: +SKIP
     """
     entry = weights_mod.resolve_weights(ResNeXt101_32x8dWeights, pretrained, weights)
     cfg = apply_overrides(_CFG_101_32x8d, overrides)

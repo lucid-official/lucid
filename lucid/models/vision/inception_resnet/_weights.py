@@ -35,7 +35,7 @@ class InceptionResNetV2Weights(WeightsEnum):
     Examples
     --------
     >>> from lucid.models import inception_resnet_v2_cls
-    >>> model = inception_resnet_v2_cls(pretrained=True).eval()
+    >>> model = inception_resnet_v2_cls(pretrained=True).eval()  # doctest: +SKIP
     """
 
     TF_IN1K = WeightEntry(

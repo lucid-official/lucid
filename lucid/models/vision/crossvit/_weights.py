@@ -39,7 +39,7 @@ class CrossViTTinyWeights(WeightsEnum):
     Examples
     --------
     >>> from lucid.models import crossvit_tiny_cls
-    >>> model = crossvit_tiny_cls(pretrained=True).eval()
+    >>> model = crossvit_tiny_cls(pretrained=True).eval()  # doctest: +SKIP
     """
 
     IN1K = WeightEntry(
@@ -81,7 +81,7 @@ class CrossViTSmallWeights(WeightsEnum):
     Examples
     --------
     >>> from lucid.models import crossvit_small_cls
-    >>> model = crossvit_small_cls(pretrained=True).eval()
+    >>> model = crossvit_small_cls(pretrained=True).eval()  # doctest: +SKIP
     """
 
     IN1K = WeightEntry(
@@ -123,7 +123,7 @@ class CrossViTBaseWeights(WeightsEnum):
     Examples
     --------
     >>> from lucid.models import crossvit_base_cls
-    >>> model = crossvit_base_cls(pretrained=True).eval()
+    >>> model = crossvit_base_cls(pretrained=True).eval()  # doctest: +SKIP
     """
 
     IN1K = WeightEntry(
@@ -165,7 +165,7 @@ class CrossViT9Weights(WeightsEnum):
     Examples
     --------
     >>> from lucid.models import crossvit_9_cls
-    >>> model = crossvit_9_cls(pretrained=True).eval()
+    >>> model = crossvit_9_cls(pretrained=True).eval()  # doctest: +SKIP
     """
 
     IN1K = WeightEntry(
@@ -207,7 +207,7 @@ class CrossViT15Weights(WeightsEnum):
     Examples
     --------
     >>> from lucid.models import crossvit_15_cls
-    >>> model = crossvit_15_cls(pretrained=True).eval()
+    >>> model = crossvit_15_cls(pretrained=True).eval()  # doctest: +SKIP
     """
 
     IN1K = WeightEntry(
@@ -249,7 +249,7 @@ class CrossViT18Weights(WeightsEnum):
     Examples
     --------
     >>> from lucid.models import crossvit_18_cls
-    >>> model = crossvit_18_cls(pretrained=True).eval()
+    >>> model = crossvit_18_cls(pretrained=True).eval()  # doctest: +SKIP
     """
 
     IN1K = WeightEntry(

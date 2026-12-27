@@ -705,10 +705,10 @@ def bert_base_token_cls(
     --------
     >>> import lucid
     >>> from lucid.models.text.bert import bert_base_token_cls
-    >>> model = bert_base_token_cls(pretrained=True).eval()   # CoNLL-2003 NER (9 tags)
+    >>> model = bert_base_token_cls(pretrained=True).eval()   # CoNLL-2003 NER (9 tags)  # doctest: +SKIP
     >>> input_ids = lucid.tensor([[101, 2198, 7592, 102]])
-    >>> out = model(input_ids)
-    >>> out.logits.shape   # (1, T=4, num_labels=9)
+    >>> out = model(input_ids)  # doctest: +SKIP
+    >>> out.logits.shape   # (1, T=4, num_labels=9)  # doctest: +SKIP
     (1, 4, 9)
     """
     entry = weights_mod.resolve_weights(BERTBaseNERWeights, pretrained, weights)

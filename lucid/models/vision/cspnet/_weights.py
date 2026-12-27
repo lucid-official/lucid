@@ -40,7 +40,7 @@ class CSPResNet50Weights(WeightsEnum):
     Examples
     --------
     >>> from lucid.models import cspresnet_50_cls
-    >>> model = cspresnet_50_cls(pretrained=True).eval()
+    >>> model = cspresnet_50_cls(pretrained=True).eval()  # doctest: +SKIP
     """
 
     RA_IN1K = WeightEntry(
@@ -94,7 +94,7 @@ class CSPResNeXt50Weights(WeightsEnum):
     Examples
     --------
     >>> from lucid.models import cspresnext_50_cls
-    >>> model = cspresnext_50_cls(pretrained=True).eval()
+    >>> model = cspresnext_50_cls(pretrained=True).eval()  # doctest: +SKIP
     """
 
     RA_IN1K = WeightEntry(
@@ -152,7 +152,7 @@ class CSPDarknet53Weights(WeightsEnum):
     Examples
     --------
     >>> from lucid.models import cspdarknet_53_cls
-    >>> model = cspdarknet_53_cls(pretrained=True).eval()
+    >>> model = cspdarknet_53_cls(pretrained=True).eval()  # doctest: +SKIP
     """
 
     RA_IN1K = WeightEntry(

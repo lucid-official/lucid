@@ -606,11 +606,11 @@ class DreamerModel(PretrainedModel):
         (1, 3, 2)
 
         One belief per batch element gives one action each, squashed inside
-        ``(-1, 1)``:
+        ``[-1, 1]`` (a bound is reached only by rounding):
 
         >>> last = posteriors.map(lambda t: t[:, -1])
         >>> action = model.act(last)
-        >>> action.shape, bool((action.abs() < 1).all())
+        >>> action.shape, bool((action.abs() <= 1).all())
         ((1, 2), True)
 
         ``sample=False`` is the squashed mean — the same action every time:

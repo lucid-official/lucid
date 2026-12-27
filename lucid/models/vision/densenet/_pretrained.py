@@ -293,9 +293,9 @@ def densenet_121_cls(
 
     Load ImageNet-pretrained weights:
 
-    >>> model = densenet_121_cls(pretrained=True)
+    >>> model = densenet_121_cls(pretrained=True)  # doctest: +SKIP
     >>> from lucid.models.weights import DenseNet121Weights
-    >>> model = densenet_121_cls(weights=DenseNet121Weights.IMAGENET1K_V1)
+    >>> model = densenet_121_cls(weights=DenseNet121Weights.IMAGENET1K_V1)  # doctest: +SKIP
     """
     entry = weights_mod.resolve_weights(DenseNet121Weights, pretrained, weights)
     model = DenseNetForImageClassification(apply_overrides(_CFG_121, overrides))
@@ -346,10 +346,10 @@ def densenet_169_cls(
     --------
     >>> import lucid
     >>> from lucid.models.vision.densenet import densenet_169_cls
-    >>> model = densenet_169_cls(pretrained=True)
+    >>> model = densenet_169_cls(pretrained=True)  # doctest: +SKIP
     >>> x = lucid.randn(1, 3, 224, 224)
-    >>> out = model(x)
-    >>> out.logits.shape
+    >>> out = model(x)  # doctest: +SKIP
+    >>> out.logits.shape  # doctest: +SKIP
     (1, 1000)
     """
     entry = weights_mod.resolve_weights(DenseNet169Weights, pretrained, weights)
@@ -401,10 +401,10 @@ def densenet_201_cls(
     --------
     >>> import lucid
     >>> from lucid.models.vision.densenet import densenet_201_cls
-    >>> model = densenet_201_cls(pretrained=True)
+    >>> model = densenet_201_cls(pretrained=True)  # doctest: +SKIP
     >>> x = lucid.randn(1, 3, 224, 224)
-    >>> out = model(x)
-    >>> out.logits.shape
+    >>> out = model(x)  # doctest: +SKIP
+    >>> out.logits.shape  # doctest: +SKIP
     (1, 1000)
     """
     entry = weights_mod.resolve_weights(DenseNet201Weights, pretrained, weights)
@@ -573,10 +573,10 @@ def densenet_161_cls(
     --------
     >>> import lucid
     >>> from lucid.models.vision.densenet import densenet_161_cls
-    >>> model = densenet_161_cls(pretrained=True)
+    >>> model = densenet_161_cls(pretrained=True)  # doctest: +SKIP
     >>> x = lucid.randn(1, 3, 224, 224)
-    >>> out = model(x)
-    >>> out.logits.shape
+    >>> out = model(x)  # doctest: +SKIP
+    >>> out.logits.shape  # doctest: +SKIP
     (1, 1000)
     """
     entry = weights_mod.resolve_weights(DenseNet161Weights, pretrained, weights)

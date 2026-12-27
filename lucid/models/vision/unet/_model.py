@@ -323,19 +323,20 @@ class UNetForSemanticSegmentation(SemanticSegmentationModel):
     >>> import lucid
     >>> from lucid.models.vision.unet import unet
     >>> model = unet()
-    >>> x = lucid.randn(1, 1, 256, 256)
+    >>> # A smaller input than the published one keeps the example cheap.
+    >>> x = lucid.randn(1, 1, 64, 64)
     >>> out = model(x)
     >>> out.logits.shape   # (B, num_classes, H, W)
-    (1, 2, 256, 256)
+    (1, 2, 64, 64)
 
     3-D U-Net on a volumetric input:
 
     >>> from lucid.models.vision.unet import unet_3d
     >>> model = unet_3d()
-    >>> x = lucid.randn(1, 1, 64, 64, 64)
+    >>> x = lucid.randn(1, 1, 32, 32, 32)
     >>> out = model(x)
     >>> out.logits.shape
-    (1, 2, 64, 64, 64)
+    (1, 2, 32, 32, 32)
     """
 
     config_class: ClassVar[type[UNetConfig]] = UNetConfig

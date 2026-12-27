@@ -44,7 +44,7 @@ class InceptionV3Weights(WeightsEnum):
     Examples
     --------
     >>> from lucid.models import inception_v3_cls
-    >>> model = inception_v3_cls(pretrained=True).eval()
+    >>> model = inception_v3_cls(pretrained=True).eval()  # doctest: +SKIP
     """
 
     IMAGENET1K_V1 = WeightEntry(

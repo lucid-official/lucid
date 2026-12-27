@@ -73,7 +73,7 @@ def resnest_14(pretrained: bool = False, **overrides: object) -> ResNeSt:
     --------
     >>> import lucid
     >>> from lucid.models.vision.resnest import resnest_14
-    >>> model = resnest_14()
+    >>> model = resnest_14().eval()
     >>> x = lucid.randn(1, 3, 224, 224)
     >>> out = model(x)
     >>> out.last_hidden_state.shape
@@ -125,7 +125,7 @@ def resnest_26(pretrained: bool = False, **overrides: object) -> ResNeSt:
     --------
     >>> import lucid
     >>> from lucid.models.vision.resnest import resnest_26
-    >>> model = resnest_26()
+    >>> model = resnest_26().eval()
     >>> x = lucid.randn(1, 3, 224, 224)
     >>> out = model(x)
     >>> out.last_hidden_state.shape
@@ -180,7 +180,7 @@ def resnest_50(pretrained: bool = False, **overrides: object) -> ResNeSt:
     --------
     >>> import lucid
     >>> from lucid.models.vision.resnest import resnest_50
-    >>> model = resnest_50()
+    >>> model = resnest_50().eval()
     >>> x = lucid.randn(1, 3, 224, 224)
     >>> out = model(x)
     >>> out.last_hidden_state.shape
@@ -233,7 +233,7 @@ def resnest_101(pretrained: bool = False, **overrides: object) -> ResNeSt:
     --------
     >>> import lucid
     >>> from lucid.models.vision.resnest import resnest_101
-    >>> model = resnest_101()
+    >>> model = resnest_101().eval()
     >>> x = lucid.randn(1, 3, 224, 224)
     >>> out = model(x)
     >>> out.last_hidden_state.shape
@@ -285,7 +285,7 @@ def resnest_200(pretrained: bool = False, **overrides: object) -> ResNeSt:
     --------
     >>> import lucid
     >>> from lucid.models.vision.resnest import resnest_200
-    >>> model = resnest_200()
+    >>> model = resnest_200().eval()
     >>> x = lucid.randn(1, 3, 224, 224)
     >>> out = model(x)
     >>> out.last_hidden_state.shape
@@ -340,7 +340,7 @@ def resnest_269(pretrained: bool = False, **overrides: object) -> ResNeSt:
     --------
     >>> import lucid
     >>> from lucid.models.vision.resnest import resnest_269
-    >>> model = resnest_269()
+    >>> model = resnest_269().eval()
     >>> x = lucid.randn(1, 3, 224, 224)
     >>> out = model(x)
     >>> out.last_hidden_state.shape
@@ -447,7 +447,7 @@ def resnest_26_cls(pretrained: bool = False, **overrides: object) -> ResNeStForI
     --------
     >>> import lucid
     >>> from lucid.models.vision.resnest import resnest_26_cls
-    >>> model = resnest_26_cls()
+    >>> model = resnest_26_cls().eval()
     >>> x = lucid.randn(1, 3, 224, 224)
     >>> out = model(x)
     >>> out.logits.shape
@@ -573,7 +573,7 @@ def resnest_101_cls(
     --------
     >>> import lucid
     >>> from lucid.models.vision.resnest import resnest_101_cls
-    >>> model = resnest_101_cls()
+    >>> model = resnest_101_cls().eval()
     >>> x = lucid.randn(1, 3, 224, 224)
     >>> out = model(x)
     >>> out.logits.shape
@@ -636,7 +636,7 @@ def resnest_200_cls(
     --------
     >>> import lucid
     >>> from lucid.models.vision.resnest import resnest_200_cls
-    >>> model = resnest_200_cls()
+    >>> model = resnest_200_cls().eval()
     >>> x = lucid.randn(1, 3, 224, 224)
     >>> out = model(x)
     >>> out.logits.shape
@@ -700,7 +700,7 @@ def resnest_269_cls(
     --------
     >>> import lucid
     >>> from lucid.models.vision.resnest import resnest_269_cls
-    >>> model = resnest_269_cls()
+    >>> model = resnest_269_cls().eval()
     >>> x = lucid.randn(1, 3, 224, 224)
     >>> out = model(x)
     >>> out.logits.shape

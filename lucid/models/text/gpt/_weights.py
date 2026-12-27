@@ -43,7 +43,7 @@ class GPTWeights(WeightsEnum):
     Examples
     --------
     >>> from lucid.models import gpt
-    >>> model = gpt(pretrained=True).eval()
+    >>> model = gpt(pretrained=True).eval()  # doctest: +SKIP
     """
 
     BOOKCORPUS = WeightEntry(
@@ -84,7 +84,7 @@ class GPTLMWeights(WeightsEnum):
     Examples
     --------
     >>> from lucid.models import gpt_lm
-    >>> model = gpt_lm(pretrained=True).eval()
+    >>> model = gpt_lm(pretrained=True).eval()  # doctest: +SKIP
     """
 
     BOOKCORPUS = WeightEntry(

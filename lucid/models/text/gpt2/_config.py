@@ -84,7 +84,7 @@ class GPT2Config(LanguageModelConfig):
     >>> GPT2Config(vocab_size=32)
     Traceback (most recent call last):
         ...
-    ValueError: GPT2Config: bos_token_id must be a token id in [0, 32), got 50256
+    lucid.models._utils._common.TokenIdRangeError: GPT2Config: bos_token_id must be a token id in [0, 32), got 50256; ...
     >>> GPT2Config(vocab_size=32, bos_token_id=None, eos_token_id=31).vocab_size
     32
     """

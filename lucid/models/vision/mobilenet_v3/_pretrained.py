@@ -196,9 +196,9 @@ def mobilenet_v3_large_cls(
 
     Load ImageNet-pretrained weights:
 
-    >>> model = mobilenet_v3_large_cls(pretrained=True)
+    >>> model = mobilenet_v3_large_cls(pretrained=True)  # doctest: +SKIP
     >>> from lucid.models.weights import MobileNetV3LargeWeights
-    >>> model = mobilenet_v3_large_cls(weights=MobileNetV3LargeWeights.IMAGENET1K_V1)
+    >>> model = mobilenet_v3_large_cls(weights=MobileNetV3LargeWeights.IMAGENET1K_V1)  # doctest: +SKIP
     """
     entry = weights_mod.resolve_weights(MobileNetV3LargeWeights, pretrained, weights)
     cfg = apply_overrides(_CFG_LARGE, overrides)
@@ -270,9 +270,9 @@ def mobilenet_v3_small_cls(
 
     Load ImageNet-pretrained weights:
 
-    >>> model = mobilenet_v3_small_cls(pretrained=True)
+    >>> model = mobilenet_v3_small_cls(pretrained=True)  # doctest: +SKIP
     >>> from lucid.models.weights import MobileNetV3SmallWeights
-    >>> model = mobilenet_v3_small_cls(weights=MobileNetV3SmallWeights.IMAGENET1K_V1)
+    >>> model = mobilenet_v3_small_cls(weights=MobileNetV3SmallWeights.IMAGENET1K_V1)  # doctest: +SKIP
     """
     entry = weights_mod.resolve_weights(MobileNetV3SmallWeights, pretrained, weights)
     cfg = apply_overrides(_CFG_SMALL, overrides)

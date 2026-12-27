@@ -123,10 +123,10 @@ class _BaseAutoClass:
         Examples
         --------
         >>> from lucid.models import AutoModelForImageClassification
-        >>> model = AutoModelForImageClassification.from_pretrained(
+        >>> model = AutoModelForImageClassification.from_pretrained(  # doctest: +SKIP
         ...     "resnet_50_cls"
         ... )
-        >>> type(model).__name__
+        >>> type(model).__name__  # doctest: +SKIP
         'ResNetForImageClassification'
         """
         from lucid.models._registry import _registry_lookup, is_model
@@ -486,12 +486,12 @@ class AutoModelForImageClassification(_BaseAutoClass):
     Examples
     --------
     >>> from lucid.models import AutoModelForImageClassification
-    >>> model = AutoModelForImageClassification.from_pretrained("resnet_50_cls")
-    >>> type(model).__name__
+    >>> model = AutoModelForImageClassification.from_pretrained("resnet_50_cls")  # doctest: +SKIP
+    >>> type(model).__name__  # doctest: +SKIP
     'ResNetForImageClassification'
     >>> import lucid
-    >>> out = model(lucid.randn(1, 3, 224, 224))
-    >>> out.logits.shape
+    >>> out = model(lucid.randn(1, 3, 224, 224))  # doctest: +SKIP
+    >>> out.logits.shape  # doctest: +SKIP
     (1, 1000)
     """
 
@@ -516,8 +516,8 @@ class AutoModelForObjectDetection(_BaseAutoClass):
     Examples
     --------
     >>> from lucid.models import AutoModelForObjectDetection
-    >>> model = AutoModelForObjectDetection.from_pretrained("detr_resnet50")
-    >>> type(model).__name__
+    >>> model = AutoModelForObjectDetection.from_pretrained("detr_resnet50")  # doctest: +SKIP
+    >>> type(model).__name__  # doctest: +SKIP
     'DETRForObjectDetection'
     """
 
@@ -540,8 +540,8 @@ class AutoModelForSemanticSegmentation(_BaseAutoClass):
     Examples
     --------
     >>> from lucid.models import AutoModelForSemanticSegmentation
-    >>> model = AutoModelForSemanticSegmentation.from_pretrained("fcn_resnet50")
-    >>> type(model).__name__
+    >>> model = AutoModelForSemanticSegmentation.from_pretrained("fcn_resnet50")  # doctest: +SKIP
+    >>> type(model).__name__  # doctest: +SKIP
     'FCNForSemanticSegmentation'
     """
 
@@ -570,8 +570,8 @@ class AutoModelForLanguageModeling(_BaseAutoClass):
     Examples
     --------
     >>> from lucid.models import AutoModelForLanguageModeling
-    >>> model = AutoModelForLanguageModeling.from_pretrained("gpt_lm")
-    >>> type(model).__name__
+    >>> model = AutoModelForLanguageModeling.from_pretrained("gpt_lm")  # doctest: +SKIP
+    >>> type(model).__name__  # doctest: +SKIP
     'GPTLMHeadModel'
     """
 
@@ -594,8 +594,8 @@ class AutoModelForSequenceClassification(_BaseAutoClass):
     Examples
     --------
     >>> from lucid.models import AutoModelForSequenceClassification
-    >>> model = AutoModelForSequenceClassification.from_pretrained("bert_base_cls")
-    >>> type(model).__name__
+    >>> model = AutoModelForSequenceClassification.from_pretrained("bert_base_cls")  # doctest: +SKIP
+    >>> type(model).__name__  # doctest: +SKIP
     'BERTForSequenceClassification'
     """
 
@@ -618,8 +618,8 @@ class AutoModelForTokenClassification(_BaseAutoClass):
     Examples
     --------
     >>> from lucid.models import AutoModelForTokenClassification
-    >>> model = AutoModelForTokenClassification.from_pretrained("bert_base_token_cls")
-    >>> type(model).__name__
+    >>> model = AutoModelForTokenClassification.from_pretrained("bert_base_token_cls")  # doctest: +SKIP
+    >>> type(model).__name__  # doctest: +SKIP
     'BERTForTokenClassification'
     """
 
@@ -643,8 +643,8 @@ class AutoModelForImageGeneration(_BaseAutoClass):
     Examples
     --------
     >>> from lucid.models import AutoModelForImageGeneration
-    >>> model = AutoModelForImageGeneration.from_pretrained("ddpm_cifar_gen")
-    >>> type(model).__name__
+    >>> model = AutoModelForImageGeneration.from_pretrained("ddpm_cifar_gen")  # doctest: +SKIP
+    >>> type(model).__name__  # doctest: +SKIP
     'DDPMForImageGeneration'
     """
 

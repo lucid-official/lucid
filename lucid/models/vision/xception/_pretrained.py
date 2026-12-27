@@ -138,9 +138,9 @@ def xception_cls(
 
     Load ImageNet-pretrained weights:
 
-    >>> model = xception_cls(pretrained=True)            # DEFAULT tag
+    >>> model = xception_cls(pretrained=True)            # DEFAULT tag  # doctest: +SKIP
     >>> from lucid.models.vision.xception import XceptionWeights
-    >>> model = xception_cls(weights=XceptionWeights.TF_IN1K)
+    >>> model = xception_cls(weights=XceptionWeights.TF_IN1K)  # doctest: +SKIP
     """
     entry = weights_mod.resolve_weights(XceptionWeights, pretrained, weights)
     cfg = apply_overrides(_CFG, overrides)

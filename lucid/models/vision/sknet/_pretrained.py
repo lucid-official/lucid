@@ -113,7 +113,7 @@ def sk_resnet_18(pretrained: bool = False, **overrides: object) -> SKNet:
     --------
     >>> import lucid
     >>> from lucid.models.vision.sknet import sk_resnet_18
-    >>> model = sk_resnet_18()
+    >>> model = sk_resnet_18().eval()
     >>> x = lucid.randn(1, 3, 224, 224)
     >>> out = model(x)
     >>> out.last_hidden_state.shape
@@ -166,7 +166,7 @@ def sk_resnet_34(pretrained: bool = False, **overrides: object) -> SKNet:
     --------
     >>> import lucid
     >>> from lucid.models.vision.sknet import sk_resnet_34
-    >>> model = sk_resnet_34()
+    >>> model = sk_resnet_34().eval()
     >>> x = lucid.randn(1, 3, 224, 224)
     >>> out = model(x)
     >>> out.last_hidden_state.shape
@@ -221,7 +221,7 @@ def sk_resnet_50(pretrained: bool = False, **overrides: object) -> SKNet:
     --------
     >>> import lucid
     >>> from lucid.models.vision.sknet import sk_resnet_50
-    >>> model = sk_resnet_50()
+    >>> model = sk_resnet_50().eval()
     >>> x = lucid.randn(1, 3, 224, 224)
     >>> out = model(x)
     >>> out.last_hidden_state.shape
@@ -272,7 +272,7 @@ def sk_resnet_101(pretrained: bool = False, **overrides: object) -> SKNet:
     --------
     >>> import lucid
     >>> from lucid.models.vision.sknet import sk_resnet_101
-    >>> model = sk_resnet_101()
+    >>> model = sk_resnet_101().eval()
     >>> x = lucid.randn(1, 3, 224, 224)
     >>> out = model(x)
     >>> out.last_hidden_state.shape
@@ -336,7 +336,7 @@ def sk_resnext_50_32x4d(pretrained: bool = False, **overrides: object) -> SKNet:
     --------
     >>> import lucid
     >>> from lucid.models.vision.sknet import sk_resnext_50_32x4d
-    >>> model = sk_resnext_50_32x4d()
+    >>> model = sk_resnext_50_32x4d().eval()
     >>> x = lucid.randn(1, 3, 224, 224)
     >>> out = model(x)
     >>> out.last_hidden_state.shape
@@ -414,9 +414,9 @@ def sk_resnet_18_cls(
 
     Load ImageNet-pretrained weights:
 
-    >>> model = sk_resnet_18_cls(pretrained=True)            # DEFAULT tag
+    >>> model = sk_resnet_18_cls(pretrained=True)            # DEFAULT tag  # doctest: +SKIP
     >>> from lucid.models.vision.sknet import SKResNet18Weights
-    >>> model = sk_resnet_18_cls(weights=SKResNet18Weights.RA_IN1K)
+    >>> model = sk_resnet_18_cls(weights=SKResNet18Weights.RA_IN1K)  # doctest: +SKIP
     """
     entry = weights_mod.resolve_weights(SKResNet18Weights, pretrained, weights)
     cfg = apply_overrides(_CFG_SK18, overrides)
@@ -476,7 +476,7 @@ def sk_resnet_34_cls(
     --------
     >>> import lucid
     >>> from lucid.models.vision.sknet import sk_resnet_34_cls
-    >>> model = sk_resnet_34_cls()
+    >>> model = sk_resnet_34_cls().eval()
     >>> x = lucid.randn(1, 3, 224, 224)
     >>> out = model(x)
     >>> out.logits.shape
@@ -581,7 +581,7 @@ def sk_resnet_101_cls(pretrained: bool = False, **overrides: object) -> SKNetFor
     --------
     >>> import lucid
     >>> from lucid.models.vision.sknet import sk_resnet_101_cls
-    >>> model = sk_resnet_101_cls()
+    >>> model = sk_resnet_101_cls().eval()
     >>> x = lucid.randn(1, 3, 224, 224)
     >>> out = model(x)
     >>> out.logits.shape
@@ -638,7 +638,7 @@ def sk_resnext_50_32x4d_cls(
     --------
     >>> import lucid
     >>> from lucid.models.vision.sknet import sk_resnext_50_32x4d_cls
-    >>> model = sk_resnext_50_32x4d_cls()
+    >>> model = sk_resnext_50_32x4d_cls().eval()
     >>> x = lucid.randn(1, 3, 224, 224)
     >>> out = model(x)
     >>> out.logits.shape

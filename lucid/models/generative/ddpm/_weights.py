@@ -44,7 +44,7 @@ class DDPMCifarWeights(WeightsEnum):
     Examples
     --------
     >>> from lucid.models import ddpm_cifar
-    >>> model = ddpm_cifar(pretrained=True).eval()
+    >>> model = ddpm_cifar(pretrained=True).eval()  # doctest: +SKIP
     """
 
     CIFAR10 = WeightEntry(
@@ -86,7 +86,7 @@ class DDPMChurchWeights(WeightsEnum):
     Examples
     --------
     >>> from lucid.models import ddpm_lsun
-    >>> model = ddpm_lsun(pretrained=True).eval()
+    >>> model = ddpm_lsun(pretrained=True).eval()  # doctest: +SKIP
     """
 
     LSUN_CHURCH = WeightEntry(

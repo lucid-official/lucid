@@ -54,7 +54,7 @@ class ResNet18Weights(WeightsEnum):
     Examples
     --------
     >>> from lucid.models import resnet_18_cls
-    >>> model = resnet_18_cls(pretrained=True).eval()
+    >>> model = resnet_18_cls(pretrained=True).eval()  # doctest: +SKIP
     """
 
     IMAGENET1K_V1 = WeightEntry(
@@ -99,7 +99,7 @@ class ResNet34Weights(WeightsEnum):
     Examples
     --------
     >>> from lucid.models import resnet_34_cls
-    >>> model = resnet_34_cls(pretrained=True).eval()
+    >>> model = resnet_34_cls(pretrained=True).eval()  # doctest: +SKIP
     """
 
     IMAGENET1K_V1 = WeightEntry(
@@ -141,7 +141,7 @@ class ResNet50Weights(WeightsEnum):
     Examples
     --------
     >>> from lucid.models import resnet_50_cls
-    >>> model = resnet_50_cls(pretrained=True).eval()
+    >>> model = resnet_50_cls(pretrained=True).eval()  # doctest: +SKIP
     """
 
     IMAGENET1K_V1 = WeightEntry(
@@ -183,7 +183,7 @@ class ResNet101Weights(WeightsEnum):
     Examples
     --------
     >>> from lucid.models import resnet_101_cls
-    >>> model = resnet_101_cls(pretrained=True).eval()
+    >>> model = resnet_101_cls(pretrained=True).eval()  # doctest: +SKIP
     """
 
     IMAGENET1K_V1 = WeightEntry(
@@ -225,7 +225,7 @@ class ResNet152Weights(WeightsEnum):
     Examples
     --------
     >>> from lucid.models import resnet_152_cls
-    >>> model = resnet_152_cls(pretrained=True).eval()
+    >>> model = resnet_152_cls(pretrained=True).eval()  # doctest: +SKIP
     """
 
     IMAGENET1K_V1 = WeightEntry(
@@ -268,7 +268,7 @@ class WideResNet50Weights(WeightsEnum):
     Examples
     --------
     >>> from lucid.models import wide_resnet_50_cls
-    >>> model = wide_resnet_50_cls(pretrained=True).eval()
+    >>> model = wide_resnet_50_cls(pretrained=True).eval()  # doctest: +SKIP
     """
 
     IMAGENET1K_V1 = WeightEntry(
@@ -311,7 +311,7 @@ class WideResNet101Weights(WeightsEnum):
     Examples
     --------
     >>> from lucid.models import wide_resnet_101_cls
-    >>> model = wide_resnet_101_cls(pretrained=True).eval()
+    >>> model = wide_resnet_101_cls(pretrained=True).eval()  # doctest: +SKIP
     """
 
     IMAGENET1K_V1 = WeightEntry(

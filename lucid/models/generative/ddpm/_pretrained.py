@@ -367,11 +367,12 @@ def ddpm_lsun_gen(
     >>> import lucid
     >>> from lucid.models.generative.ddpm import ddpm_lsun_gen
     >>> model = ddpm_lsun_gen().eval()
-    >>> x_t = lucid.randn((1, 3, 256, 256))
+    >>> # The published images are 256 wide; 64 keeps the example cheap.
+    >>> x_t = lucid.randn((1, 3, 64, 64))
     >>> t = lucid.tensor([500]).long()
     >>> out = model(x_t, t)
-    >>> out.sample.shape   # (1, 3, 256, 256)
-    (1, 3, 256, 256)
+    >>> out.sample.shape
+    (1, 3, 64, 64)
     """
     entry = weights_mod.resolve_weights(DDPMChurchWeights, pretrained, weights)
     model = DDPMForImageGeneration(apply_overrides(_CFG_LSUN, overrides))

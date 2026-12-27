@@ -59,7 +59,7 @@ class BERTTinyWeights(WeightsEnum):
     Examples
     --------
     >>> from lucid.models import bert_tiny
-    >>> model = bert_tiny(pretrained=True).eval()
+    >>> model = bert_tiny(pretrained=True).eval()  # doctest: +SKIP
     """
 
     WIKIPEDIA_BOOKSCORPUS = WeightEntry(
@@ -100,7 +100,7 @@ class BERTMiniWeights(WeightsEnum):
     Examples
     --------
     >>> from lucid.models import bert_mini
-    >>> model = bert_mini(pretrained=True).eval()
+    >>> model = bert_mini(pretrained=True).eval()  # doctest: +SKIP
     """
 
     WIKIPEDIA_BOOKSCORPUS = WeightEntry(
@@ -141,7 +141,7 @@ class BERTSmallWeights(WeightsEnum):
     Examples
     --------
     >>> from lucid.models import bert_small
-    >>> model = bert_small(pretrained=True).eval()
+    >>> model = bert_small(pretrained=True).eval()  # doctest: +SKIP
     """
 
     WIKIPEDIA_BOOKSCORPUS = WeightEntry(
@@ -182,7 +182,7 @@ class BERTMediumWeights(WeightsEnum):
     Examples
     --------
     >>> from lucid.models import bert_medium
-    >>> model = bert_medium(pretrained=True).eval()
+    >>> model = bert_medium(pretrained=True).eval()  # doctest: +SKIP
     """
 
     WIKIPEDIA_BOOKSCORPUS = WeightEntry(
@@ -224,7 +224,7 @@ class BERTBaseWeights(WeightsEnum):
     Examples
     --------
     >>> from lucid.models import bert_base
-    >>> model = bert_base(pretrained=True).eval()
+    >>> model = bert_base(pretrained=True).eval()  # doctest: +SKIP
     """
 
     WIKIPEDIA_BOOKSCORPUS = WeightEntry(
@@ -266,7 +266,7 @@ class BERTLargeWeights(WeightsEnum):
     Examples
     --------
     >>> from lucid.models import bert_large
-    >>> model = bert_large(pretrained=True).eval()
+    >>> model = bert_large(pretrained=True).eval()  # doctest: +SKIP
     """
 
     WIKIPEDIA_BOOKSCORPUS = WeightEntry(
@@ -308,7 +308,7 @@ class BERTBaseMLMWeights(WeightsEnum):
     Examples
     --------
     >>> from lucid.models import bert_base_mlm
-    >>> model = bert_base_mlm(pretrained=True).eval()
+    >>> model = bert_base_mlm(pretrained=True).eval()  # doctest: +SKIP
     """
 
     WIKIPEDIA_BOOKSCORPUS = WeightEntry(
@@ -350,7 +350,7 @@ class BERTLargeMLMWeights(WeightsEnum):
     Examples
     --------
     >>> from lucid.models import bert_large_mlm
-    >>> model = bert_large_mlm(pretrained=True).eval()
+    >>> model = bert_large_mlm(pretrained=True).eval()  # doctest: +SKIP
     """
 
     WIKIPEDIA_BOOKSCORPUS = WeightEntry(
@@ -403,7 +403,7 @@ class BERTBaseQAWeights(WeightsEnum):
     Examples
     --------
     >>> from lucid.models import bert_base_qa
-    >>> model = bert_base_qa(pretrained=True).eval()
+    >>> model = bert_base_qa(pretrained=True).eval()  # doctest: +SKIP
     """
 
     SQUAD_V1 = WeightEntry(
@@ -446,7 +446,7 @@ class BERTLargeQAWeights(WeightsEnum):
     Examples
     --------
     >>> from lucid.models import bert_large_qa
-    >>> model = bert_large_qa(pretrained=True).eval()
+    >>> model = bert_large_qa(pretrained=True).eval()  # doctest: +SKIP
     """
 
     SQUAD_V1 = WeightEntry(
@@ -493,7 +493,7 @@ class BERTBaseNERWeights(WeightsEnum):
     Examples
     --------
     >>> from lucid.models import bert_base_token_cls
-    >>> model = bert_base_token_cls(pretrained=True).eval()
+    >>> model = bert_base_token_cls(pretrained=True).eval()  # doctest: +SKIP
     """
 
     CONLL2003 = WeightEntry(

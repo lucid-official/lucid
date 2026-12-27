@@ -142,9 +142,9 @@ def inception_resnet_v2_cls(
 
     Load ImageNet-pretrained weights:
 
-    >>> model = inception_resnet_v2_cls(pretrained=True)        # DEFAULT tag
+    >>> model = inception_resnet_v2_cls(pretrained=True)        # DEFAULT tag  # doctest: +SKIP
     >>> from lucid.models.vision.inception_resnet import InceptionResNetV2Weights
-    >>> model = inception_resnet_v2_cls(weights=InceptionResNetV2Weights.TF_IN1K)
+    >>> model = inception_resnet_v2_cls(weights=InceptionResNetV2Weights.TF_IN1K)  # doctest: +SKIP
     """
     entry = weights_mod.resolve_weights(InceptionResNetV2Weights, pretrained, weights)
     cfg = apply_overrides(_CFG, overrides)

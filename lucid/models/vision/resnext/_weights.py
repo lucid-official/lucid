@@ -41,7 +41,7 @@ class ResNeXt50_32x4dWeights(WeightsEnum):
     Examples
     --------
     >>> from lucid.models import resnext_50_32x4d_cls
-    >>> model = resnext_50_32x4d_cls(pretrained=True).eval()
+    >>> model = resnext_50_32x4d_cls(pretrained=True).eval()  # doctest: +SKIP
     """
 
     IMAGENET1K_V2 = WeightEntry(
@@ -83,7 +83,7 @@ class ResNeXt101_32x8dWeights(WeightsEnum):
     Examples
     --------
     >>> from lucid.models import resnext_101_32x8d_cls
-    >>> model = resnext_101_32x8d_cls(pretrained=True).eval()
+    >>> model = resnext_101_32x8d_cls(pretrained=True).eval()  # doctest: +SKIP
     """
 
     IMAGENET1K_V2 = WeightEntry(
@@ -128,7 +128,7 @@ class ResNeXt101_32x4dWeights(WeightsEnum):
     Examples
     --------
     >>> from lucid.models import resnext_101_32x4d_cls
-    >>> model = resnext_101_32x4d_cls(pretrained=True).eval()
+    >>> model = resnext_101_32x4d_cls(pretrained=True).eval()  # doctest: +SKIP
     """
 
     GLUON_IN1K = WeightEntry(

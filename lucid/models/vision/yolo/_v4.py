@@ -1064,7 +1064,8 @@ class YOLOV4ForObjectDetection(_YOLODetector):
     >>> import lucid
     >>> from lucid.models.vision.yolo._v4 import yolo_v4
     >>> model = yolo_v4()
-    >>> x = lucid.randn(1, 3, 608, 608)
+    >>> # A smaller input than the published one keeps the example cheap.
+    >>> x = lucid.randn(1, 3, 320, 320)
     >>> out = model(x)
     >>> out.logits.shape[0]
     1
@@ -1218,7 +1219,8 @@ def yolo_v4(
     >>> import lucid
     >>> from lucid.models.vision.yolo._v4 import yolo_v4
     >>> model = yolo_v4()
-    >>> x = lucid.randn(1, 3, 608, 608)
+    >>> # A smaller input than the published one keeps the example cheap.
+    >>> x = lucid.randn(1, 3, 320, 320)
     >>> out = model(x)
     >>> out.logits.shape[0]
     1

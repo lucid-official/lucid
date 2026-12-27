@@ -663,7 +663,8 @@ def coatnet_5_cls(pretrained: bool = False, **overrides: object) -> CoAtNetForIm
     --------
     >>> import lucid
     >>> from lucid.models.vision.coatnet import coatnet_5_cls
-    >>> model = coatnet_5_cls()
+    >>> # One block per stage: the published depth needs several GB.
+    >>> model = coatnet_5_cls(blocks_per_stage=(1, 1, 1, 1))
     >>> out = model(lucid.randn(1, 3, 224, 224))
     >>> out.logits.shape
     (1, 1000)
@@ -726,7 +727,8 @@ def coatnet_6(pretrained: bool = False, **overrides: object) -> CoAtNet:
     --------
     >>> import lucid
     >>> from lucid.models.vision.coatnet import coatnet_6
-    >>> model = coatnet_6()
+    >>> # One block per stage: the published depth needs several GB.
+    >>> model = coatnet_6(blocks_per_stage=(1, 1, 1, 1), mixed_s3=None)
     >>> out = model(lucid.randn(1, 3, 224, 224))
     >>> out.last_hidden_state.shape
     (1, 2048, 7, 7)
@@ -769,7 +771,8 @@ def coatnet_6_cls(pretrained: bool = False, **overrides: object) -> CoAtNetForIm
     --------
     >>> import lucid
     >>> from lucid.models.vision.coatnet import coatnet_6_cls
-    >>> model = coatnet_6_cls()
+    >>> # One block per stage: the published depth needs several GB.
+    >>> model = coatnet_6_cls(blocks_per_stage=(1, 1, 1, 1), mixed_s3=None)
     >>> out = model(lucid.randn(1, 3, 224, 224))
     >>> out.logits.shape
     (1, 1000)
@@ -822,7 +825,8 @@ def coatnet_7(pretrained: bool = False, **overrides: object) -> CoAtNet:
     --------
     >>> import lucid
     >>> from lucid.models.vision.coatnet import coatnet_7
-    >>> model = coatnet_7()
+    >>> # One block per stage: the published depth needs several GB.
+    >>> model = coatnet_7(blocks_per_stage=(1, 1, 1, 1), mixed_s3=None)
     >>> out = model(lucid.randn(1, 3, 224, 224))
     >>> out.last_hidden_state.shape
     (1, 3072, 7, 7)
@@ -863,7 +867,8 @@ def coatnet_7_cls(pretrained: bool = False, **overrides: object) -> CoAtNetForIm
     --------
     >>> import lucid
     >>> from lucid.models.vision.coatnet import coatnet_7_cls
-    >>> model = coatnet_7_cls()
+    >>> # One block per stage: the published depth needs several GB.
+    >>> model = coatnet_7_cls(blocks_per_stage=(1, 1, 1, 1), mixed_s3=None)
     >>> out = model(lucid.randn(1, 3, 224, 224))
     >>> out.logits.shape
     (1, 1000)

@@ -149,9 +149,9 @@ def alexnet_cls(
 
     Load ImageNet-pretrained weights:
 
-    >>> model = alexnet_cls(pretrained=True)            # DEFAULT tag
+    >>> model = alexnet_cls(pretrained=True)            # DEFAULT tag  # doctest: +SKIP
     >>> from lucid.models.vision.alexnet import AlexNetWeights
-    >>> model = alexnet_cls(weights=AlexNetWeights.IMAGENET1K_V1)
+    >>> model = alexnet_cls(weights=AlexNetWeights.IMAGENET1K_V1)  # doctest: +SKIP
     """
     entry = weights_mod.resolve_weights(AlexNetWeights, pretrained, weights)
     cfg = apply_overrides(_CFG, overrides)

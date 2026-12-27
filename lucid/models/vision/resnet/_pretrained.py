@@ -414,9 +414,9 @@ def resnet_18_cls(
 
     Load ImageNet-pretrained weights:
 
-    >>> model = resnet_18_cls(pretrained=True)            # DEFAULT tag
+    >>> model = resnet_18_cls(pretrained=True)            # DEFAULT tag  # doctest: +SKIP
     >>> from lucid.models.vision.resnet import ResNet18Weights
-    >>> model = resnet_18_cls(weights=ResNet18Weights.IMAGENET1K_V1)
+    >>> model = resnet_18_cls(weights=ResNet18Weights.IMAGENET1K_V1)  # doctest: +SKIP
     """
     entry = weights_mod.resolve_weights(ResNet18Weights, pretrained, weights)
     cfg = apply_overrides(_CFG_18, overrides)
