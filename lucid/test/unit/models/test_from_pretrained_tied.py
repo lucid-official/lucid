@@ -27,6 +27,7 @@ from lucid.models import (
 from lucid.models._checkpoint import load_state_dict_checked
 from lucid.models._registry import _REGISTRY
 from lucid.models.text.gpt import GPTLMHeadModel
+from lucid.peft import LoraConfig, get_peft_model
 from lucid.utils.transforms import Compose
 from lucid.weights import WeightEntry
 from lucid.weights._loading import load_weight_entry
@@ -308,3 +309,51 @@ def test_a_copied_model_keeps_the_rule() -> None:
             twin.load_state_dict(state)
         assert _same(_input(twin), state[first])
     assert not _same(_input(model), state[first])
+
+
+def test_a_key_a_pre_hook_renames_still_takes_part() -> None:
+    model, state, first, rest = _pair("gpt_lm")
+    state["old_head"] = state.pop(rest[0])
+
+    def rename(_module: object, given: dict[str, lucid.Tensor], prefix: str, *_: object) -> None:
+        given[prefix + rest[0]] = given.pop(prefix + "old_head")
+
+    model.register_load_state_dict_pre_hook(rename)  # after the model was built
+    with pytest.warns(UserWarning, match="ties weights"):
+        model.load_state_dict(state)
+    assert _same(_input(model), state[first])
+
+
+def test_the_rule_needs_no_hook_and_leaves_the_callers_state_alone() -> None:
+    model, state, first, rest = _pair("gpt_lm")
+    assert not model._load_state_dict_pre_hooks  # so one pickled earlier has the rule too
+    given = dict(state)
+    with pytest.warns(UserWarning, match="ties weights"):
+        model.load_state_dict(state)
+    assert state.keys() == given.keys() and all(state[k] is given[k] for k in given)
+    assert not _same(state[rest[0]], state[first])
+
+
+@pytest.mark.parametrize("target", ["lm_head", "tokens_embed"])
+def test_an_adapter_on_a_tied_weight_keeps_the_rule(target: str) -> None:
+    lucid.manual_seed(0)
+    base = create_model("gpt_lm", **_config("gpt_lm"))
+    model = get_peft_model(base, LoraConfig(target_modules=[target]))
+    state = dict(model.state_dict())
+    held = model.state_dict(keep_vars=True)
+    first, *rest = [k for k, v in held.items() if v is held[_shared(held)]]
+    for key in rest:
+        state[key] = state[first] + 1.0
+    with pytest.warns(UserWarning, match="ties weights"):
+        model.load_state_dict(state)
+    assert _same(held[first], state[first])
+
+
+def _shared(held: dict[str, lucid.Tensor]) -> str:
+    """The first name of a tensor ``held`` lists twice."""
+    seen: dict[int, str] = {}
+    for key, value in held.items():
+        if id(value) in seen:
+            return seen[id(value)]
+        seen[id(value)] = key
+    raise AssertionError("nothing is tied")

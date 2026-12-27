@@ -12,6 +12,7 @@ from typing import ClassVar, Final, Self, override
 
 import lucid as _lucid
 import lucid.nn as nn
+from lucid._tensor.tensor import Tensor
 from lucid.models._checkpoint import (
     Checkpoint,
     load_registered,
@@ -442,8 +443,25 @@ class PretrainedModel(nn.Module):
                 f"{cls.__name__} expects {cls.config_class.__name__}, got {type(config).__name__}"
             )
         self.config = config
-        # Every load of this model, nested or not, gives a tied weight's keys one value.
-        self.register_load_state_dict_pre_hook(settle_tied)
+
+    @override
+    def _load_from_state_dict(
+        self,
+        state_dict: dict[str, Tensor],
+        prefix: str,
+        local_metadata: dict[str, object],
+        strict: bool,
+        *reports: list[str],
+    ) -> None:
+        """Give a tied weight's keys one value, then load as a module does.
+
+        Here rather than in a hook: every pre-hook has run by now, so a key one of them
+        renamed is seen, and a model pickled earlier gets the rule too.
+        """
+        settle_tied(self, state_dict, prefix)
+        super()._load_from_state_dict(
+            state_dict, prefix, local_metadata, strict, *reports
+        )
 
     @classmethod
     def from_pretrained(

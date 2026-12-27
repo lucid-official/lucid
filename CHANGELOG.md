@@ -113,6 +113,7 @@ What to change in your code: `docs/migration-next.md`.
 - keep a gradient path through empty RoI pooling (LCD-1337)
 - name the published weights when refusing pretrained (LCD-1337)
 - name the input when a recurrent layer refuses its width (LCD-1337)
+- settle tied keys after every load pre-hook (LCD-1321)
 
 ---
 

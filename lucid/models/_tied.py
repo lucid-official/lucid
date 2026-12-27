@@ -28,12 +28,8 @@ def _same_value(a: Tensor, b: Tensor) -> bool:
     return a.shape == b.shape and bool((a == b.to(a.device)).all().item())
 
 
-def settle_tied(
-    module: nn.Module, state_dict: dict[str, Tensor], prefix: str, *_rest: object
-) -> None:
+def settle_tied(module: nn.Module, state_dict: dict[str, Tensor], prefix: str) -> None:
     """Give the keys of each tied weight the value of the first, in ``state_dict``.
-
-    A ``load_state_dict`` pre-hook of every :class:`~lucid.models.PretrainedModel`.
 
     The first of the module's names wins: the trunk is registered before the head, so a
     table tied to a head takes the input embedding's saved value.  A key whose shape is not
@@ -47,8 +43,6 @@ def settle_tied(
         The load's own copy of the checkpoint, edited in place.
     prefix : str
         Where ``module``'s keys start in ``state_dict``.
-    *_rest : object
-        The hook's other arguments, which the rule has no use for.
 
     Warns
     -----
