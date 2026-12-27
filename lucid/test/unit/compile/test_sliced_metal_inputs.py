@@ -46,3 +46,29 @@ def test_a_minibatch_loop_sees_every_batch() -> None:
             np.testing.assert_allclose(
                 compiled(batch).numpy(), model(batch).numpy(), rtol=1e-5, atol=1e-6
             )
+
+
+def _tail(rows: int, make: str) -> lucid.Tensor:
+    """The second half of a Metal tensor nothing else holds, in a tensor of its own."""
+    half = (lucid.randn(rows, 4, device="metal") + 1.0)[rows // 2 :]
+    return half.contiguous().clone() if make == "contiguous" else half.clone()
+
+
+@pytest.mark.parametrize("make", ["clone", "contiguous"])
+@pytest.mark.parametrize("rows", [8, 512, 8192])
+def test_copies_of_slices_are_read_from_their_start(rows: int, make: str) -> None:
+    # Each begins part-way into the buffer it was cut from, and is that buffer's only holder:
+    # MLX writes an element-wise result over such an operand, so ``x * 1`` moved nothing.
+    lucid.manual_seed(2)
+
+    def fn(a: lucid.Tensor, b: lucid.Tensor, c: lucid.Tensor) -> lucid.Tensor:
+        return a * b + c
+
+    compiled = lucid.compile(fn)
+    compiled(*[lucid.randn(rows // 2, 4, device="metal") for _ in range(3)])
+    for _ in range(5):
+        feeds = [_tail(rows, make) for _ in range(3)]
+        fn(*feeds).numpy()
+        got = compiled(*feeds).numpy()
+        a, b, c = (t.numpy() for t in feeds)
+        np.testing.assert_allclose(got, a * b + c, rtol=1e-5, atol=1e-6)

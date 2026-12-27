@@ -19,7 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [3.17.0] — 2026-12-27
 
-Mainly a correctness release. Silent wrong answers are gone from `lucid.compile`, half and complex precision, distributions, `linalg`, text generation, detection losses and Core ML export. CPU and Metal kernels are faster, `lucid.peft` grows from 26 to 47 method types, and the zoo gains JiT (Just image Transformer). Many inputs that used to be accepted now raise, and some results change: read `docs/migration-3.17.md` before you upgrade. Engine ABI 66 (was 46): rebuild every C++ extension.
+Mainly a correctness release. Many silent wrong answers are fixed: in `lucid.compile`, half and complex precision, distributions, `linalg`, text generation, detection losses and Core ML export. CPU and Metal kernels are faster, `lucid.peft` grows from 26 to 47 method types, and the zoo gains JiT (Just image Transformer). Many inputs that used to be accepted now raise, and some results change: read `docs/migration-3.17.md` before you upgrade. Engine ABI 66 (was 46): rebuild every C++ extension.
 
 ### Added
 
@@ -475,6 +475,8 @@ Mainly a correctness release. Silent wrong answers are gone from `lucid.compile`
 - **Behaviour change:** the engine extension no longer exposes `engine.transpose` or the unused `compile_fused_training_step`, `OptimizerSpec`, `OptimizerKind` and `use_manual_vjp*` bindings. The public Python API is unchanged (LCD-1189).
 
 ### Fixed
+
+- A compiled function reads a tensor made by copying a slice (`x[4:].clone()`) from where it begins. Given two or more of them it could read other elements of the tensor they were cut from and return a wrong result with no error; 3.16.4 does this too. Compiled OSF adapters were affected (LCD-1289).
 
 - Under `lucid.compile(..., dynamic=True)`, a result that comes only from a buffer or from an argument without a batch axis keeps its own size; it took the batch size of the call when the two sizes were equal at the first call (LCD-1285).
 

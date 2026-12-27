@@ -6,8 +6,10 @@
 #import <MetalPerformanceShadersGraph/MetalPerformanceShadersGraph.h>
 
 #include <atomic>
+#include <cstring>
 #include <mutex>
 
+#include <mlx/allocator.h>
 #include <mlx/array.h>
 #include <mlx/dtype.h>
 #include <mlx/ops.h>
@@ -60,6 +62,21 @@ std::size_t metal_device_allocated_bytes() {
     return (std::size_t)[g_device currentAllocatedSize];
 }
 
+namespace {
+
+// ``arr``, evaluated and row-contiguous, in a buffer that starts with its first element.
+// The bytes are copied here rather than by an MLX op: ``copy`` and ``contiguous`` return
+// such an array as it is, and an element-wise op (``x * 1``) that finds itself the only
+// holder of its operand writes the result into the operand's buffer, offset and all.
+::mlx::core::array packed_copy(const ::mlx::core::array& arr) {
+    const std::size_t nbytes = arr.nbytes();
+    ::mlx::core::allocator::Buffer own = ::mlx::core::allocator::malloc(nbytes);
+    std::memcpy(own.raw_ptr(), arr.data<char>(), nbytes);
+    return ::mlx::core::array(own, arr.shape(), arr.dtype());
+}
+
+}  // namespace
+
 BufferView array_to_buffer(const ::mlx::core::array& arr) {
     // Force materialisation + wait for completion when the array is not yet
     // evaluated.  We need the kernel that produced `arr` to finish before
@@ -97,16 +114,9 @@ BufferView array_to_buffer(const ::mlx::core::array& arr) {
     // a leading-axis slice ``x[3:]`` is one.  Every caller hands the buffer
     // to MPSGraph, whose tensor data takes a buffer and no offset, so such
     // an array was read from the buffer's start — a compiled module fed
-    // ``x[3:]`` computed on ``x[:n]``, with no error.  Give it a buffer of
-    // its own.  Not ``copy`` or ``contiguous``: both return a contiguous
-    // input as it is, sharing the buffer and its offset.  Not ``add`` of
-    // zero, which turns -0.0 into +0.0; multiplying by one changes no value.
-    if (mutable_arr.offset() != 0) {
-        mutable_arr =
-            ::mlx::core::multiply(mutable_arr, ::mlx::core::array(1, mutable_arr.dtype()));
-        mutable_arr.eval();
-        mutable_arr.wait();
-    }
+    // ``x[3:]`` computed on ``x[:n]``, with no error.
+    if (mutable_arr.offset() != 0)
+        mutable_arr = packed_copy(mutable_arr);
 
     const auto& buf = arr.buffer();
     // Buffer::ptr() on a const Buffer returns const void*; cast away const

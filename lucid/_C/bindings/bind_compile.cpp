@@ -86,21 +86,6 @@ void run_then_wait(std::vector<mlx::core::array> arrays);
 
 namespace {
 
-template <typename Pred, typename Rewrite>
-void rewrite_and_wait(const std::vector<std::shared_ptr<mlx::core::array>>& holders,
-                      Pred pred,
-                      Rewrite rewrite) {
-    std::vector<mlx::core::array> pending;
-    for (const auto& arr : holders) {
-        if (!pred(*arr))
-            continue;
-        *arr = rewrite(*arr);
-        if (!arr->is_available())
-            pending.push_back(*arr);
-    }
-    run_then_wait(std::move(pending));
-}
-
 // MPSGraph reads a tensor's Metal buffer in place, so ``array_to_buffer``
 // first runs the tensor's pending MLX work and gives it a contiguous buffer
 // of its own.  That is MLX encoding onto the streams every thread shares,
@@ -125,14 +110,15 @@ void ready_buffers(const std::vector<lucid::TensorImplPtr>& tensors) {
     if (holders.empty())
         return;
     run_then_wait(std::move(pending));
-    rewrite_and_wait(
-        holders, [](const mlx::core::array& a) { return !a.flags().row_contiguous; },
-        [](const mlx::core::array& a) { return mlx::core::contiguous(a); });
-    rewrite_and_wait(
-        holders, [](const mlx::core::array& a) { return a.offset() != 0; },
-        [](const mlx::core::array& a) {
-            return mlx::core::multiply(a, mlx::core::array(1, a.dtype()));
-        });
+    pending.clear();
+    for (const auto& arr : holders) {
+        if (arr->flags().row_contiguous)
+            continue;
+        *arr = mlx::core::contiguous(*arr);
+        if (!arr->is_available())
+            pending.push_back(*arr);
+    }
+    run_then_wait(std::move(pending));
     for (const auto& arr : holders)
         lucid::gpu::mps::array_to_buffer(*arr);
 }
