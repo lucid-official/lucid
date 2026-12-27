@@ -99,39 +99,58 @@ class _Position(Protocol):
     ) -> Tensor: ...
 
 
+def _is_trunk_call(rows: _Mask, embeddings: _Mask, position: object, *others: object) -> bool:
+    """Whether a stack is called as the trunk calls it, or as its ``lucid.nn`` parent is.
+
+    The trunk gives ``embeddings`` with ``position``; the parent's call gives ``rows``
+    (``src`` / ``tgt``) and none of the trunk's arguments.  Anything else is refused.
+    """
+    if rows is None and embeddings is not None and position is not None:
+        return True
+    if rows is None or any(value is not None for value in (embeddings, position, *others)):
+        raise TypeError(
+            "a Transformer stack takes its input rows as its lucid.nn class does, without "
+            "embeddings, position, attention_mask or cache; those are for the model's own calls"
+        )
+    return False
+
+
 class _Encoder(nn.TransformerEncoder):
     """``nn.TransformerEncoder`` that also takes rows the trunk has not numbered yet.
 
-    With ``position`` the call is the trunk's: ``embeddings`` are scaled token rows,
-    positions and dropout are added here (so rows put in front of them are numbered
-    with them), and ``attention_mask`` is ``(B, S)``, 1 for a token.  Without it the
-    call is ``nn.TransformerEncoder``'s own.
+    With ``embeddings`` and ``position`` the call is the trunk's: ``embeddings`` are
+    scaled token rows, positions and dropout are added here (so rows put in front of
+    them are numbered with them), and ``attention_mask`` is ``(B, S)``, 1 for a token.
+    Without them the call is ``nn.TransformerEncoder``'s own.
     """
 
     @override
     def forward(
         self,
-        embeddings: Tensor,
+        src: Tensor | None = None,
         mask: Tensor | None = None,
         src_key_padding_mask: Tensor | None = None,
         is_causal: bool | None = None,
         *,
+        embeddings: Tensor | None = None,
         attention_mask: Tensor | None = None,
         position: _Position | None = None,
     ) -> Tensor:
-        if position is not None:
-            embeddings = position(embeddings, 0)
+        if _is_trunk_call(src, embeddings, position, attention_mask):
+            assert embeddings is not None and position is not None
+            src = position(embeddings, 0)
             src_key_padding_mask = _key_padding_to_kpm(attention_mask)
-        return super().forward(embeddings, mask, src_key_padding_mask, is_causal)
+        assert src is not None
+        return super().forward(src, mask, src_key_padding_mask, is_causal)
 
 
 class _Decoder(nn.TransformerDecoder):
     """``nn.TransformerDecoder`` that also takes rows the trunk has not numbered yet.
 
-    With ``position`` the call is the trunk's: positions count on from the length of
+    With ``embeddings`` and ``position`` the call is the trunk's: positions count on from the length of
     ``cache`` (a prefix's rows among them), the causal mask follows, and
     ``attention_mask`` and ``memory_mask`` are padding masks, 1 for a token.
-    Without it the call is ``nn.TransformerDecoder``'s own.
+    Without them the call is ``nn.TransformerDecoder``'s own.
     """
 
     #: How many positions the trunk's table holds; set where the stack is built.
@@ -140,8 +159,8 @@ class _Decoder(nn.TransformerDecoder):
     @override
     def forward(
         self,
-        embeddings: Tensor,
-        memory: Tensor,
+        tgt: _Mask = None,
+        memory: _Mask = None,
         tgt_mask: _Mask = None,
         memory_mask: _Mask = None,
         tgt_key_padding_mask: _Mask = None,
@@ -152,20 +171,25 @@ class _Decoder(nn.TransformerDecoder):
         past_key_value: Cache | None = None,
         use_cache: bool = False,
         cache_position: Tensor | None = None,
+        embeddings: _Mask = None,
         attention_mask: _Mask = None,
         cache: EncoderDecoderCache | None = None,
         position: _Position | None = None,
     ) -> Tensor:
-        if position is not None:
+        if memory is None:
+            raise TypeError("the decoder needs memory, the encoder's output")
+        if _is_trunk_call(tgt, embeddings, position, attention_mask, cache):
+            assert embeddings is not None and position is not None
             past_key_value, use_cache = cache, cache is not None
-            embeddings, tgt_mask, cache_position = _numbered(
+            tgt, tgt_mask, cache_position = _numbered(
                 embeddings, position, cache, cache_position, self.max_positions
             )
             tgt_key_padding_mask = _key_padding_to_kpm(attention_mask)
             memory_key_padding_mask = _key_padding_to_kpm(memory_mask)
             memory_mask = None
+        assert tgt is not None
         return super().forward(
-            embeddings,
+            tgt,
             memory,
             tgt_mask,
             memory_mask,
@@ -492,7 +516,7 @@ class TransformerModel(PretrainedModel):
         """Run only the encoder; returns memory ``(B, S, d_model)``."""
         encoder: nn.Module = self.transformer.encoder
         memory: Tensor = encoder(
-            self._scaled(src_ids, self.src_tok_emb),
+            embeddings=self._scaled(src_ids, self.src_tok_emb),
             attention_mask=src_attention_mask,
             position=self._positioned,
         )
@@ -544,7 +568,7 @@ class TransformerModel(PretrainedModel):
         """
         decoder = self._decoder()
         hidden: Tensor = decoder(
-            self._scaled(tgt_ids, self.tgt_tok_emb),
+            embeddings=self._scaled(tgt_ids, self.tgt_tok_emb),
             memory=memory,
             attention_mask=tgt_attention_mask,
             memory_mask=memory_attention_mask,

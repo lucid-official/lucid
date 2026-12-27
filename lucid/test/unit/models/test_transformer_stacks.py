@@ -141,3 +141,51 @@ def test_several_tokens_after_a_cached_prefix_stay_causal() -> None:
     head = trunk.decode(target[:, :2], memory, past_key_value=cache, use_cache=True)
     tail = trunk.decode(target[:, 2:], memory, past_key_value=cache, use_cache=True)
     assert lucid.allclose(lucid.cat([head, tail], dim=1), whole, atol=1e-5)
+
+
+def test_a_stack_is_called_as_its_nn_parent_is() -> None:
+    """``src`` / ``tgt`` by name or position, and the parent's masks; no positions are added."""
+    lucid.manual_seed(0)
+    model = create_model("transformer_base", **_TINY).eval()
+    encoder, decoder = model.get_encoder(), model.get_decoder()
+    rows, target = lucid.randn(2, 5, 8), lucid.randn(2, 3, 8)
+    ignored = lucid.tensor([[0, 0, 0, 0, 1], [0, 0, 0, 0, 0]]).bool()
+    memory = encoder(src=rows, src_key_padding_mask=ignored)
+    assert bool((memory == nn.TransformerEncoder.forward(encoder, rows, None, ignored)).all())
+    assert bool((memory == encoder(rows, None, ignored)).all())
+    out = decoder(tgt=target, memory=memory, memory_key_padding_mask=ignored)
+    assert bool((out == decoder(target, memory, None, None, None, ignored)).all())
+
+
+@pytest.mark.parametrize("extra", ["attention_mask", "embeddings", "cache"])
+def test_a_stack_refuses_a_mix_of_the_two_calls(extra: str) -> None:
+    """The trunk's arguments beside the parent's were ignored without a word."""
+    model = create_model("transformer_base", **_TINY).eval()
+    rows = lucid.randn(1, 3, 8)
+    given = {
+        "attention_mask": lucid.ones(1, 3),
+        "embeddings": rows,
+        "cache": EncoderDecoderCache(DynamicCache(), DynamicCache()),
+    }
+    with pytest.raises(TypeError, match="input rows as its lucid.nn class does"):
+        model.get_decoder()(rows, rows, **{extra: given[extra]})
+    if extra != "cache":
+        with pytest.raises(TypeError, match="input rows as its lucid.nn class does"):
+            model.get_encoder()(rows, **{extra: given[extra]})
+
+
+@pytest.mark.parametrize("config_class", [peft.PromptTuningConfig, peft.PrefixTuningConfig])
+def test_a_stack_called_by_itself_does_not_drop_the_prompt(
+    config_class: type[peft.PeftConfig],
+) -> None:
+    config = config_class(task_type="SEQ_2_SEQ_LM", num_virtual_tokens=2)  # type: ignore[call-arg]
+    model = create_model("transformer_base_seq2seq", **_TINY)
+    wrapped = peft.get_peft_model(model, config).eval()
+    rows = lucid.randn(1, 3, 8)
+    stack, args = model.get_encoder(), (rows,)
+    if config_class is peft.PrefixTuningConfig:
+        stack, args = model.get_decoder(), (rows, rows)
+    with pytest.raises(NotImplementedError, match="called by itself"):
+        stack(*args)
+    with wrapped.disable_adapter():
+        assert stack(*args).shape == (1, 3, 8)

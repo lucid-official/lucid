@@ -305,13 +305,23 @@ class _PrefixSite(_RowSite):
         call["past_key_values"] = cache
 
 
+def _stack_input(call: _Call) -> Tensor:
+    """The rows an encoder-decoder's stack was called with, by the model."""
+    embeds = call.get("embeddings")
+    if not isinstance(embeds, Tensor):
+        raise NotImplementedError(
+            "a stack called by itself, with rows that already have their positions, has no "
+            "place for a prompt; call the model, or use disable_adapter()"
+        )
+    return embeds
+
+
 class _EncoderSite(_Site):
     """On an encoder-decoder's encoder stack: the prompt rows in front of its input embeddings."""
 
     @override
     def rewrite(self, applied: _Applied, call: _Call) -> None:
-        embeds = call["embeddings"]
-        assert isinstance(embeds, Tensor)
+        embeds = _stack_input(call)
         virtual = applied.virtual
         # The encoder-decoder's table holds one block of rows per stack; the encoder reads the first.
         prompt = applied.embeddings(int(embeds.shape[0]), embeds.dtype)[:, :virtual]
@@ -343,8 +353,7 @@ class _DecoderPrefixSite(_RowSite):
         cache = call.get("cache")
         if _holds_prompt(cache):
             return
-        embeds = call["embeddings"]
-        assert isinstance(embeds, Tensor)
+        embeds = _stack_input(call)
         pairs = applied.key_values(int(embeds.shape[0]), self._tuner._model_dtype())
         if not isinstance(cache, EncoderDecoderCache):
             cache = EncoderDecoderCache(DynamicCache(), DynamicCache())

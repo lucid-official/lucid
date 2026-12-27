@@ -68,6 +68,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - keep X-LoRA's hooks bound when a hooked module is copied
 
+- keep the Transformer stacks callable by src and tgt (LCD-1303)
+
 ### Performance
 
 - pick the complex matmul form by shape on Metal (LCD-1287)
