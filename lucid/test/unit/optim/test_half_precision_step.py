@@ -14,6 +14,7 @@ import pytest
 import lucid
 import lucid.nn as nn
 import lucid.optim as optim
+from lucid.optim.swa_utils import get_ema_avg_fn, get_swa_avg_fn
 from lucid.test._fixtures.devices import metal_available
 
 _HALF = {"float16": (lucid.float16, 2.0**-10), "bfloat16": (lucid.bfloat16, 2.0**-7)}
@@ -241,3 +242,15 @@ def test_half_lbfgs_resumes_exactly(fmt: str, device: str) -> None:
         assert q.tolist() == p.tolist()
 
 
+@pytest.mark.parametrize("rule", ["ema", "swa"])
+@pytest.mark.parametrize("device", _DEVICES)
+@pytest.mark.parametrize("fmt", list(_HALF))
+def test_half_average_is_rounded_once(fmt: str, device: str, rule: str) -> None:
+    half, _ = _HALF[fmt]
+    lucid.manual_seed(0)
+    average, current = ((lucid.rand(4096) * 8 - 4).to(device=device, dtype=half) for _ in range(2))
+    avg_fn = get_ema_avg_fn(0.9) if rule == "ema" else get_swa_avg_fn()
+    wide = average.to(dtype=lucid.float32), current.to(dtype=lucid.float32)
+    got = avg_fn(average, current, 3)
+    assert got.dtype == half
+    assert got.tolist() == avg_fn(*wide, 3).to(dtype=half).tolist()

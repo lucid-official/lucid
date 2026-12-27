@@ -55,6 +55,25 @@ def _is_epoch_count(value: object) -> bool:
     return isinstance(value, int) and value >= 0
 
 
+def _rounded_once(rule: AvgFn) -> AvgFn:
+    """``rule`` computed in float32 for a half average, as the optimizers step.
+
+    Each product and sum in a half dtype rounds on its own; here the new
+    average is rounded to the old one's dtype once.
+    """
+
+    def averaged_in_float32(
+        averaged: Tensor, current: Tensor, num_averaged: Tensor | int
+    ) -> Tensor:
+        if averaged.dtype not in (lucid.float16, lucid.bfloat16):
+            return rule(averaged, current, num_averaged)
+        wide = lucid.float32
+        new = rule(averaged.to(dtype=wide), current.to(dtype=wide), num_averaged)
+        return new.to(dtype=averaged.dtype)
+
+    return averaged_in_float32
+
+
 def get_ema_avg_fn(decay: float = 0.999) -> AvgFn:
     r"""Get the rule that folds one parameter into its exponential moving average.
 
@@ -96,7 +115,7 @@ def get_ema_avg_fn(decay: float = 0.999) -> AvgFn:
         with lucid.no_grad():
             return decay * ema_param + (1 - decay) * current_param
 
-    return ema_update
+    return _rounded_once(ema_update)
 
 
 def get_swa_avg_fn() -> AvgFn:
@@ -128,7 +147,7 @@ def get_swa_avg_fn() -> AvgFn:
         with lucid.no_grad():
             return averaged_param + (current_param - averaged_param) / (num_averaged + 1)
 
-    return swa_update
+    return _rounded_once(swa_update)
 
 
 def _in_place(avg_fn: AvgFn) -> MultiAvgFn:
