@@ -157,6 +157,8 @@ class Conv1d(_ConvNd):
         Device on which to allocate parameters. Default: ``None``.
     dtype : DTypeLike, optional
         Data type for the parameters. Default: ``None``.
+        It must be floating or complex: an integer or bool dtype raises
+        ``RuntimeError``.
 
     Attributes
     ----------
@@ -325,6 +327,8 @@ class Conv2d(_ConvNd):
         Device on which to allocate parameters. Default: ``None``.
     dtype : DTypeLike, optional
         Data type for the parameters. Default: ``None``.
+        It must be floating or complex: an integer or bool dtype raises
+        ``RuntimeError``.
 
     Attributes
     ----------
@@ -504,6 +508,8 @@ class Conv3d(_ConvNd):
         Device on which to allocate parameters. Default: ``None``.
     dtype : DTypeLike, optional
         Data type for the parameters. Default: ``None``.
+        It must be floating or complex: an integer or bool dtype raises
+        ``RuntimeError``.
 
     Attributes
     ----------
@@ -659,6 +665,8 @@ class LazyConv1d(_LazyConvMixin, Conv1d):
         Default: ``None``.
     dtype : DTypeLike, optional
         Data type used when allocating weights. Default: ``None``.
+        It must be floating or complex: an integer or bool dtype raises
+        ``RuntimeError``.
 
     Attributes
     ----------
@@ -793,6 +801,8 @@ class LazyConv2d(_LazyConvMixin, Conv2d):
         Device used when allocating weights. Default: ``None``.
     dtype : DTypeLike, optional
         Data type used when allocating weights. Default: ``None``.
+        It must be floating or complex: an integer or bool dtype raises
+        ``RuntimeError``.
 
     Attributes
     ----------
@@ -923,6 +933,8 @@ class LazyConv3d(_LazyConvMixin, Conv3d):
         Device used when allocating weights. Default: ``None``.
     dtype : DTypeLike, optional
         Data type used when allocating weights. Default: ``None``.
+        It must be floating or complex: an integer or bool dtype raises
+        ``RuntimeError``.
 
     Attributes
     ----------

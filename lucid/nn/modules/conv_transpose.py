@@ -123,6 +123,8 @@ class ConvTranspose1d(_ConvTransposeNd):
         Device on which to allocate parameters. Default: ``None``.
     dtype : DTypeLike, optional
         Data type for the parameters. Default: ``None``.
+        It must be floating or complex: an integer or bool dtype raises
+        ``RuntimeError``.
 
     Attributes
     ----------
@@ -283,6 +285,8 @@ class ConvTranspose2d(_ConvTransposeNd):
         Device on which to allocate parameters. Default: ``None``.
     dtype : DTypeLike, optional
         Data type for the parameters. Default: ``None``.
+        It must be floating or complex: an integer or bool dtype raises
+        ``RuntimeError``.
 
     Attributes
     ----------
@@ -431,6 +435,8 @@ class ConvTranspose3d(_ConvTransposeNd):
         Device on which to allocate parameters. Default: ``None``.
     dtype : DTypeLike, optional
         Data type for the parameters. Default: ``None``.
+        It must be floating or complex: an integer or bool dtype raises
+        ``RuntimeError``.
 
     Attributes
     ----------
@@ -574,6 +580,8 @@ class LazyConvTranspose1d(_LazyConvMixin, ConvTranspose1d):
         Device used when allocating weights. Default: ``None``.
     dtype : DTypeLike, optional
         Data type used when allocating weights. Default: ``None``.
+        It must be floating or complex: an integer or bool dtype raises
+        ``RuntimeError``.
 
     Attributes
     ----------
@@ -704,6 +712,8 @@ class LazyConvTranspose2d(_LazyConvMixin, ConvTranspose2d):
         Device used when allocating weights. Default: ``None``.
     dtype : DTypeLike, optional
         Data type used when allocating weights. Default: ``None``.
+        It must be floating or complex: an integer or bool dtype raises
+        ``RuntimeError``.
 
     Attributes
     ----------
@@ -837,6 +847,8 @@ class LazyConvTranspose3d(_LazyConvMixin, ConvTranspose3d):
         Device used when allocating weights. Default: ``None``.
     dtype : DTypeLike, optional
         Data type used when allocating weights. Default: ``None``.
+        It must be floating or complex: an integer or bool dtype raises
+        ``RuntimeError``.
 
     Attributes
     ----------

@@ -255,8 +255,19 @@ def conv1d(
 
             L_{\text{out}} = \left\lfloor \frac{L + 2p - d(k - 1) - 1}{s} + 1 \right\rfloor
 
+    Raises
+    ------
+    NotImplementedError
+        ``input`` is bool, or is int8, int16 or int32 and ``dilation`` is
+        above 1 on any axis.  int64 takes any dilation.
+    TypeError
+        ``weight`` or ``bias`` has another dtype than ``input``.
+
     Notes
     -----
+    The result has the operands' dtype; an integer one wraps around on
+    overflow.
+
     Math:
 
     .. math::
@@ -329,6 +340,11 @@ def conv2d(
 
             H_{\text{out}} &= \left\lfloor \frac{H + 2 p_H - d_H (k_H - 1) - 1}{s_H} + 1 \right\rfloor \\
             W_{\text{out}} &= \left\lfloor \frac{W + 2 p_W - d_W (k_W - 1) - 1}{s_W} + 1 \right\rfloor
+
+    Raises
+    ------
+    NotImplementedError, TypeError
+        For the operand dtypes :func:`conv1d` refuses.
 
     Notes
     -----
@@ -404,6 +420,11 @@ def conv3d(
             D_{\text{out}} = \left\lfloor \frac{D + 2 p_D - d_D (k_D - 1) - 1}{s_D} + 1 \right\rfloor
 
         (analogously for ``H`` and ``W``).
+
+    Raises
+    ------
+    NotImplementedError, TypeError
+        For the operand dtypes :func:`conv1d` refuses.
 
     Notes
     -----
@@ -481,8 +502,19 @@ def conv_transpose1d(
 
             L_{\text{out}} = (L_{\text{in}} - 1) \cdot s - 2 p + d (k - 1) + \text{op} + 1
 
+    Raises
+    ------
+    NotImplementedError
+        ``input`` is bool, int8, int16 or int32.  int64 is the one integer
+        dtype accepted.
+    TypeError
+        ``weight`` or ``bias`` has another dtype than ``input``.
+
     Notes
     -----
+    The result has the operands' dtype; an integer one wraps around on
+    overflow.
+
     Conceptually, transposed convolution inserts ``stride - 1`` zeros
     between consecutive input samples and then runs a normal
     convolution — hence the "fractional stride" name.  In practice the
@@ -558,6 +590,11 @@ def conv_transpose2d(
         .. math::
 
             H_{\text{out}} = (H_{\text{in}} - 1) \cdot s_H - 2 p_H + d_H (k_H - 1) + \text{op}_H + 1
+
+    Raises
+    ------
+    NotImplementedError, TypeError
+        For the operand dtypes :func:`conv_transpose1d` refuses.
 
     Notes
     -----
@@ -635,6 +672,11 @@ def conv_transpose3d(
             D_{\text{out}} = (D_{\text{in}} - 1) \cdot s_D - 2 p_D + d_D (k_D - 1) + \text{op}_D + 1
 
         (analogously for ``H`` and ``W``).
+
+    Raises
+    ------
+    NotImplementedError, TypeError
+        For the operand dtypes :func:`conv_transpose1d` refuses.
 
     Notes
     -----
