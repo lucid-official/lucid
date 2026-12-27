@@ -972,6 +972,8 @@ void Engine::backward(const std::vector<BackwardRoot>& roots,
     check_roots(roots, "Engine::backward");
     // Barriers discard what an earlier pass left in them (GraphBarrier.h).
     const BackwardPass pass;
+    // The gradients already held are scheduled together when the pass ends.
+    const HeldGradientBatch held;
     // The reference runs a backward with grad mode on only when it records
     // the graph of its gradients: a hook, a module hook or a custom
     // Function's backward then builds that graph, and otherwise builds none.
@@ -1410,6 +1412,8 @@ std::vector<TensorImplPtr> Engine::grad(const std::vector<BackwardRoot>& roots,
     check_roots(roots, "Engine::grad");
     // Barriers discard what an earlier pass left in them (GraphBarrier.h).
     const BackwardPass pass;
+    // The gradients already held are scheduled together when the pass ends.
+    const HeldGradientBatch held;
     // Grad mode as in Engine::backward.
     const GradModeGuard mode(create_graph);
     const BackwardEvent event(roots);

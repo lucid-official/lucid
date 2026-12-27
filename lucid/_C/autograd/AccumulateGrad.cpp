@@ -5,8 +5,10 @@
 
 #include "AccumulateGrad.h"
 
+#include <exception>
 #include <utility>
 #include <variant>
+#include <vector>
 
 #include <mlx/transforms.h>
 
@@ -40,24 +42,60 @@ std::vector<TensorImplPtr> AccumulateGrad::apply_for_graph(const TensorImplPtr& 
 
 namespace {
 
-void schedule_pending(const Storage& held) {
-    const auto* gpu = std::get_if<GpuStorage>(&held);
-    if (gpu != nullptr && gpu->arr && !gpu->arr->is_available())
-        ::mlx::core::async_eval({*gpu->arr});
+// What the passes running on this thread have collected, innermost last.
+thread_local std::vector<::mlx::core::array> collected;
+thread_local int open_batches = 0;
+
+// The array of ``value`` if it has work nothing has scheduled or finished.
+const ::mlx::core::array* pending(const Storage& value) {
+    const auto* gpu = std::get_if<GpuStorage>(&value);
+    return gpu != nullptr && gpu->arr && !gpu->arr->is_available() ? gpu->arr.get() : nullptr;
+}
+
+// The same for a value that accumulates: one that requires grad stays lazy.
+const ::mlx::core::array* pending_total(const TensorImpl& total) {
+    return total.requires_grad() || total.grad_fn() ? nullptr : pending(total.raw_storage());
 }
 
 }  // namespace
 
-void schedule_held_value(const TensorImpl& tensor) {
-    if (!tensor.requires_grad() && !tensor.grad_fn())
-        schedule_pending(tensor.raw_storage());
+HeldGradientBatch::HeldGradientBatch() noexcept : first_(collected.size()) {
+    ++open_batches;
+}
+
+HeldGradientBatch::~HeldGradientBatch() {
+    --open_batches;
+    if (collected.size() == first_)
+        return;
+    const auto from = collected.begin() + static_cast<std::ptrdiff_t>(first_);
+    try {
+        ::mlx::core::async_eval({from, collected.end()});
+    } catch (const std::exception&) {
+        // A destructor must not throw, and nothing is lost: the values stay
+        // pending, and reading one raises what stopped its run.
+    }
+    collected.erase(from, collected.end());
+}
+
+void schedule_total(const TensorImpl& total, const TensorImpl& added) {
+    if (pending(added.raw_storage()) == nullptr)
+        return;
+    if (const auto* held = pending_total(total))
+        ::mlx::core::async_eval({*held});
 }
 
 void schedule_held_gradient(const TensorImpl& tensor) {
+    const ::mlx::core::array* held = nullptr;
     if (const TensorImplPtr graph = tensor.grad_as_impl())
-        schedule_held_value(*graph);
+        held = pending_total(*graph);
     else if (tensor.grad_storage())
-        schedule_pending(*tensor.grad_storage());
+        held = pending(*tensor.grad_storage());
+    if (held == nullptr)
+        return;
+    if (open_batches > 0)
+        collected.push_back(*held);
+    else
+        ::mlx::core::async_eval({*held});
 }
 
 bool prepare_leaf_grad(TensorImpl& leaf, Storage& grad_out) {

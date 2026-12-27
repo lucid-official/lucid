@@ -69,7 +69,7 @@ inplace_apply(const TensorImplPtr& a, const TensorImplPtr& b, Fn&& fwd_fn, const
     // something reads the total.  Only a scalar: an in-place op on a larger
     // tensor inside a forward is not an accumulator, and gets no submission.
     if (a->numel() == 1)
-        schedule_held_value(*a);
+        schedule_total(*a, *b);
     // The same three rules the unary family follows — see
     // ``ops/utils/InplaceGraph.h``.  This helper had none of them, so the
     // whole binary family took only the storage and left the derivative

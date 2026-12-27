@@ -292,6 +292,12 @@ def _backward_inputs(inputs: Tensor | Sequence[Tensor]) -> list[Tensor]:
     return targets
 
 
+def _schedule_held(targets: Sequence[Tensor]) -> None:
+    """Schedule the totals the leaf targets hold, together, as a backward pass does."""
+    held = [t.grad for t in targets if t.is_leaf and t.grad is not None]
+    _C_engine.eval_tensors_async([_unwrap(g) for g in held if not g.requires_grad])
+
+
 def _backward_into(
     roots: list[Tensor],
     seeds: list[Tensor | None],
@@ -318,6 +324,7 @@ def _backward_into(
         create_graph=create_graph,
         allow_unused=True,
     )
+    _schedule_held(targets)
     done: set[int] = set()
     for t, g in zip(targets, grads, strict=True):
         # A tensor named twice is still one accumulation, as one leaf's
@@ -333,8 +340,6 @@ def _backward_into(
         else:
             # In place, as the engine accumulates: a ``.grad`` the caller
             # holds sees the new total.
-            # The total already there is scheduled first, as AccumulateGrad does.
-            _C_engine.eval_tensors_async([_unwrap(current)])
             with no_grad():
                 current.add_(g)
         _C_engine._run_post_accumulate_grad_hooks(_unwrap(t), create_graph)

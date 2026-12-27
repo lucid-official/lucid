@@ -7,6 +7,7 @@
 
 #pragma once
 
+#include <cstddef>
 #include <memory>
 
 #include "../core/TensorImpl.h"
@@ -137,14 +138,32 @@ LUCID_API bool prepare_leaf_grad(TensorImpl& leaf, Storage& grad);
 LUCID_API TensorImplPtr prepare_leaf_grad_for_graph(const TensorImplPtr& leaf,
                                                     const TensorImplPtr& grad);
 
-// Called before something is added onto what ``tensor`` holds.  On Metal a sum
-// is recorded lazily and keeps both operands, and the graph that made them,
-// until something reads it, so a value still pending is scheduled
-// (``async_eval``, no wait): an accumulator then depends on at most one
-// unevaluated addition.  A value that requires grad stays lazy.
-LUCID_API void schedule_held_value(const TensorImpl& tensor);
-// The same for the gradient ``tensor`` holds.
+// On Metal a sum is recorded lazily and keeps both operands, and the graph that
+// made them, until something reads it.  So before something is added onto an
+// accumulator, the value already there is scheduled (``async_eval``, no wait)
+// if it is still pending: it then depends on at most one unevaluated addition.
+// A value that requires grad stays lazy.
+//
+// ``total += added`` outside a backward.  An ``added`` that is not pending
+// keeps no graph alive, so nothing is submitted for a constant.
+LUCID_API void schedule_total(const TensorImpl& total, const TensorImpl& added);
+// Before a gradient is added onto the one ``tensor`` holds.  Inside a
+// :class:`HeldGradientBatch` the value is only collected.
 LUCID_API void schedule_held_gradient(const TensorImpl& tensor);
+
+// Collects the held gradients one backward pass meets and schedules them with a
+// single ``async_eval`` when it ends, however it ends: a submission for each
+// parameter costs more than the pass.  A nested pass schedules its own.
+class LUCID_API HeldGradientBatch {
+public:
+    HeldGradientBatch() noexcept;
+    ~HeldGradientBatch();
+    HeldGradientBatch(const HeldGradientBatch&) = delete;
+    HeldGradientBatch& operator=(const HeldGradientBatch&) = delete;
+
+private:
+    std::size_t first_;
+};
 
 // Commit a prepared gradient into ``leaf``'s ``.grad`` slot and run any
 // registered post-accumulate-grad hooks.

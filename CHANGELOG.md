@@ -94,6 +94,7 @@ What to change in your code: `docs/migration-next.md`.
 - Complex `log1p`, `atan` and `atanh` on the CPU are finite for operands with subnormal parts, and `log1p` keeps the real part when the imaginary part is huge (LCD-1293).
 - schedule the held gradient before adding (LCD-1323)
 - schedule a pending scalar total before adding (LCD-1323)
+- schedule a pass's held gradients together (LCD-1323)
 
 ---
 

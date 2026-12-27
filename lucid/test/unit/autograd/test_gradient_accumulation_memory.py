@@ -37,6 +37,12 @@ _STEPS = 60
 _LIMIT_MB = 150.0
 
 
+@pytest.fixture(autouse=True)
+def _cold_cache() -> None:
+    """Buffers an earlier case freed sit in MLX's cache, and would absorb a leak."""
+    lucid.metal.empty_cache()
+
+
 def _model() -> nn.Module:
     lucid.manual_seed(0)
     return nn.Sequential(nn.Linear(_WIDTH, _WIDTH), nn.ReLU(), nn.Linear(_WIDTH, _WIDTH)).to(
