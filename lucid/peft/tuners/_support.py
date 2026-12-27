@@ -3,7 +3,7 @@
 import dataclasses
 import warnings
 from abc import abstractmethod
-from collections.abc import Callable, Mapping, MutableMapping
+from collections.abc import Callable, Mapping, MutableMapping, Sequence
 from types import MappingProxyType
 from typing import ClassVar, Final, Protocol, Self, overload, override
 
@@ -36,6 +36,29 @@ def _rows_per_prompt(kwargs: Mapping[str, object]) -> int:
     """
     asked = (kwargs.get("num_beams"), kwargs.get("num_return_sequences"))
     return max([n for n in asked if isinstance(n, int) and n > 1], default=1)
+
+
+def _check_one_per_prompt(
+    what: str,
+    given: Sequence[str] | Tensor | None,
+    args: Sequence[object],
+    kwargs: Mapping[str, object],
+) -> None:
+    """Refuse ``given`` unless it has one entry for each prompt of a ``generate`` call.
+
+    Checked here, before the search: the layers below see rows only, and a wrong length can
+    equal the number of rows that the prompts run as.
+    """
+    prompts = kwargs.get("input_ids", args[0] if args else None)
+    if given is None or not isinstance(prompts, Tensor) or prompts.ndim == 0:
+        return
+    entries = len(given) if not isinstance(given, Tensor) else given.numel()
+    batch = int(prompts.shape[0])
+    if entries != batch:
+        raise ValueError(
+            f"{what} names {entries} entries for a batch of {batch} prompts: generate() takes one "
+            "per prompt, whatever num_beams and num_return_sequences are"
+        )
 
 
 def _tasks_for_rows(task_ids: Tensor, rows: int, per_prompt: int) -> Tensor:

@@ -62,6 +62,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - cover every row of a search with adapter names and task ids
 
+- refuse a name or task list that is not one per prompt (LCD-1318)
+
 ### Performance
 
 - pick the complex matmul form by shape on Metal (LCD-1287)

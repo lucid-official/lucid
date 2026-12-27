@@ -161,3 +161,41 @@ def test_an_encoder_decoder_searches_each_row_as_it_would_alone(
         )
         alone += out.tolist()
     assert [row[: len(want)] for row, want in zip(together.tolist(), alone)] == alone
+
+
+_WRONG = [1, 2, 6, 9]  # for three prompts: one entry, too few, and the rows of 2 and 3 beams
+
+
+@pytest.mark.parametrize("positional", [False, True])
+@pytest.mark.parametrize("beams", [1, 2, 3])
+@pytest.mark.parametrize("entries", _WRONG)
+@pytest.mark.parametrize("method", ["lora_head", "multitask", "poly", "poly_direct"])
+@pytest.mark.parametrize("arch", ["gpt2", "t5"])
+def test_a_list_of_another_length_than_the_batch_is_refused(
+    arch: str, method: str, entries: int, beams: int, positional: bool
+) -> None:
+    """A wrong length that equals the number of rows is refused like any other."""
+    if positional and (arch, method) == ("t5", "multitask"):
+        pytest.skip("PeftModelForSeq2SeqLM.generate takes keywords only")
+    base = _base() if arch == "gpt2" else _t5("cpu")
+    task = "CAUSAL_LM" if arch == "gpt2" else "SEQ_2_SEQ_LM"
+    config = {
+        "lora_head": lambda: peft.LoraConfig(r=2, target_modules=["lm_head"]),
+        "multitask": lambda: peft.MultitaskPromptTuningConfig(
+            num_virtual_tokens=3, num_tasks=2, task_type=task
+        ),
+        "poly": lambda: peft.PolyConfig(
+            r=2, n_tasks=2, n_skills=2, target_modules=["c_attn"] if arch == "gpt2" else ["q", "v"]
+        ),
+    }[method.removesuffix("_direct")]()
+    if method == "poly_direct":
+        model = peft.PolyModel(base, config, "default").eval()
+    else:
+        model = peft.get_peft_model(base, config, "a").eval()
+    extra: dict[str, object] = {"task_ids": lucid.tensor([i % 2 for i in range(entries)]).long()}
+    if method == "lora_head":
+        extra = {"adapter_names": ["a"] * entries}
+    prompts = lucid.tensor([*_PROMPTS, [3, 4, 5, 6]]).long()
+    args, named = ((prompts,), {}) if positional else ((), {"input_ids": prompts})
+    with pytest.raises(ValueError, match=f"{entries} entries for a batch of 3 prompts"):
+        model.generate(*args, max_new_tokens=2, num_beams=beams, **named, **extra)

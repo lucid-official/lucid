@@ -9,6 +9,7 @@ from lucid.nn.hooks import RemovableHandle
 from lucid.peft._config import PeftType, _TargetedConfig
 from lucid.peft.tuners._layer import _tuner_layers
 from lucid.peft.tuners._support import (
+    _check_one_per_prompt,
     _ConfigTuner,
     _own_generate,
     _rows_per_prompt,
@@ -128,6 +129,8 @@ class PolyModel(_ConfigTuner, peft_type=PeftType.POLY):
             The adapted model has no ``generate``.
         TypeError
             ``task_ids`` is not a Tensor.
+        ValueError
+            ``task_ids`` does not have one entry per prompt.
 
         Examples
         --------
@@ -144,6 +147,7 @@ class PolyModel(_ConfigTuner, peft_type=PeftType.POLY):
         """
         if task_ids is not None and not isinstance(task_ids, Tensor):
             raise TypeError(f"task_ids must be a Tensor, got {type(task_ids).__name__}")
+        _check_one_per_prompt("task_ids", task_ids, args, kwargs)
         generate = _own_generate(self.model)
         with self._task_scope(task_ids, _rows_per_prompt(kwargs)):
             return generate(*args, **kwargs)

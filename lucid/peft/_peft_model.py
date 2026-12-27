@@ -48,7 +48,7 @@ from lucid.peft._state_dict import get_peft_model_state_dict
 from lucid.peft._targeting import _config_for_model, _with_heads
 from lucid.peft.tuners._host import _AdapterHost, _tuner_for
 from lucid.peft.tuners._prompt._tuner import _PromptLearningTuner
-from lucid.peft.tuners._support import _own_generate, _rows_per_prompt
+from lucid.peft.tuners._support import _check_one_per_prompt, _own_generate, _rows_per_prompt
 from lucid.peft.tuners._tuner import _BaseTuner
 from lucid.utils.cache import Cache
 from lucid.serialization import save_safetensors
@@ -636,9 +636,13 @@ class PeftModel(_AdaptedModel):
         ------
         AttributeError
             The adapted model has no ``generate``.
+        ValueError
+            ``adapter_names`` or ``task_ids`` does not have one entry per prompt.
         """
         adapter_names = _names_or_none(kwargs.pop("adapter_names", None))
         task_ids = _tensor_or_none(kwargs.pop("task_ids", None))
+        _check_one_per_prompt("adapter_names", adapter_names, args, kwargs)
+        _check_one_per_prompt("task_ids", task_ids, args, kwargs)
         # A method whose generation differs from the model's (Poly, X-LoRA) has its own.
         tuner, base = self.base_model, self.get_base_model()
         generate = _own_generate(tuner if hasattr(type(tuner), "generate") else base)
