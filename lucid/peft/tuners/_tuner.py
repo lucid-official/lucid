@@ -30,10 +30,11 @@ from lucid.peft._slots import (
     _AdapterSlot,
     _as_names,
     _outermost_slots,
+    _outside_slots,
     _set_training,
 )
 from lucid.peft._target_defaults import DEFAULT_LORA_TARGET_MODULES, DEFAULT_LORA_TARGET_PARAMETERS
-from lucid.peft._targeting import _parameter_paths, _shared_outside
+from lucid.peft._targeting import _excluded, _parameter_paths, _shared_outside
 from lucid.peft.tuners._host import _AdapterHost, _TakeBack
 from lucid.peft.tuners._layer import _BaseTunerLayer, _check_adapter_name, _join, _tuner_layers
 from lucid.peft.tuners._plan import (
@@ -446,6 +447,9 @@ class _BaseTuner[C: _TargetedConfig = _TargetedConfig](_AdapterHost, ABC):
         if self._rewrites_base(stored):
             self._refuse_beside_others(adapter_name)
         _warn_unused_patterns(stored, [target.full_name for target in targets])
+        # The caller's config: the stored one may hold exclusions the defaults added.
+        _warn_unused_exclusions(model, config)
+        _warn_unmatched_targets(config, targets)
         merged = _merged_layers(model, (target.key for target in targets))
         with _unmerged([layer for _, layer in merged]):
             return self._build(adapter_name, stored, targets, saved)
@@ -1164,6 +1168,34 @@ def _warn_unused_patterns(config: PeftConfig, names: list[str]) -> None:
                 RuntimeWarning,
                 stacklevel=4,
             )
+
+
+def _warn_unused_exclusions(model: nn.Module, config: _TargetedConfig) -> None:
+    """Warn, as the reference does, of an ``exclude_modules`` that left no module of ``model`` out.
+
+    Its condition is for the field as a whole: a module kept out by ``modules_to_save`` counts
+    as an exclusion, and one unused entry beside a used one says nothing.
+    """
+    excluded = config.exclude_modules
+    if not excluded or any(_excluded(config, key) for key, _ in _outside_slots(model) if key):
+        return
+    unused = excluded if isinstance(excluded, str) else sorted(excluded)
+    warnings.warn(
+        f"No module was excluded: exclude_modules={unused!r} matched no module of the model.",
+        stacklevel=4,
+    )
+
+
+def _warn_unmatched_targets(config: _TargetedConfig, targets: list[_Target]) -> None:
+    """Warn, as the reference does, when only parameters were adapted and ``target_modules`` matched none."""
+    wanted = config.target_modules
+    if wanted and all(target.parameter is not None for target in targets):
+        unused = wanted if isinstance(wanted, str) else sorted(wanted)
+        warnings.warn(
+            f"target_modules={unused!r} were set but no module was matched.",
+            RuntimeWarning,
+            stacklevel=4,
+        )
 
 
 def _held_names(model: nn.Module) -> set[str]:

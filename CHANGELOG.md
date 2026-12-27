@@ -40,6 +40,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - bind the last layer's outputs before the loop (LCD-1305)
 
+- warn of an exclude_modules or target_modules that reaches nothing (LCD-1298)
+
 ### Performance
 
 - pick the complex matmul form by shape on Metal (LCD-1287)
