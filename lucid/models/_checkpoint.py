@@ -828,11 +828,12 @@ def load_registered(
     """The model a registered factory builds with its published weights.
 
     With no ``overrides`` the factory loads its own weights.  With some, the
-    model is built at the overridden config and takes whatever the published
-    weights, which fit the default config, can give it: each weight whose shape
-    survived the override.  A transfer head (``num_classes=10``) is the
-    ``ignore_mismatched_sizes`` case: every other weight loads and the head keeps
-    its fresh initialisation.
+    model is built at the published weights' config with the overrides applied, so
+    a setting that those weights need and the factory's default does not have
+    (``transform_input``) holds beside them.  It takes whatever the weights can
+    give it: each one whose shape survived the override.  A transfer head
+    (``num_classes=10``) is the ``ignore_mismatched_sizes`` case: every other weight
+    loads and the head keeps its fresh initialisation.
 
     Parameters
     ----------
@@ -856,8 +857,11 @@ def load_registered(
     """
     if not overrides:
         return factory(pretrained=True)
-    model = factory(pretrained=False, **overrides)
+    model = factory(pretrained=False, **overrides)  # refuses a bad field before any download
     published = factory(pretrained=True)
+    config = replaced_config(published.config, **overrides)
+    if config != model.config:
+        model = type(published)(config)
     load_state_dict_checked(
         model,
         published.state_dict(),

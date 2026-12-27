@@ -199,6 +199,8 @@ def published() -> Iterator[PretrainedModel]:
     )
     def lenet_probe_published(pretrained: bool = False, **overrides: object) -> PretrainedModel:
         _BUILT.append((pretrained, tuple(sorted(overrides))))
+        if pretrained:  # as GoogLeNet's weights set ``transform_input``
+            overrides.setdefault("activation", "relu")
         model = create_model("lenet_5_cls", **overrides)
         if pretrained:
             model.load_state_dict(weights.state_dict())
@@ -226,6 +228,34 @@ def test_a_registered_name_takes_overrides_and_keeps_what_fits(
     for name, values in _weights(model).items():
         if not name.startswith("classifier."):
             assert values == _weights(published)[name], name
+
+
+@pytest.mark.parametrize("entry", ["PretrainedModel", "AutoModel"])
+def test_an_override_keeps_the_settings_the_weights_need(
+    published: PretrainedModel, entry: str
+) -> None:
+    """The factory's default has another activation: a model built at it, with these
+    weights, ran without an error and answered something else."""
+    whole = LeNetForImageClassification.from_pretrained(_PUBLISHED)
+    with pytest.warns(UserWarning, match="classifier.weight"):
+        model = _LOADERS[entry](_PUBLISHED, num_classes=4, ignore_mismatched_sizes=True)
+    assert (whole.config.activation, model.config.activation) == ("relu", "relu")
+    x = lucid.randn(1, 1, 32, 32)
+    unchanged = _LOADERS[entry](_PUBLISHED, in_channels=1)
+    assert unchanged(x).logits.tolist() == whole(x).logits.tolist()
+    # An override of that very setting still wins.
+    assert _LOADERS[entry](_PUBLISHED, activation="tanh").config.activation == "tanh"
+
+
+@pytest.mark.parametrize("name", ["googlenet_cls", "inception_v3_cls"])
+def test_a_transform_the_weights_need_survives_an_override(
+    name: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from lucid import weights as weights_mod
+
+    monkeypatch.setattr(weights_mod, "load_weight_entry", lambda *args, **kwargs: None)
+    model = AutoModelForImageClassification.from_pretrained(name, dropout=0.0)
+    assert (model.config.transform_input, model.config.dropout) == (True, 0.0)
 
 
 def test_a_registered_name_refuses_the_mismatch_it_may_not_ignore(

@@ -63,7 +63,7 @@ Mainly a correctness release. Many silent wrong answers are fixed: in `lucid.com
 
 - `PretrainedModel.get_output_embeddings()`: the `Linear` that scores the vocabulary (`lm_head`, BERT's `cls.predictions.decoder`), or `None` (LCD-1111).
 
-- `from_pretrained(name_or_path, *, strict=True, ignore_mismatched_sizes=False, **config_overrides)` on `PretrainedModel` and every `AutoModelFor*` class: keywords change config fields (only fields: an unknown one raises `TypeError`); `ignore_mismatched_sizes=True` keeps a mismatched weight's fresh initialisation and a warning names it. A registered name given overrides builds the model at that config and takes the published weights that fit (LCD-1111).
+- `from_pretrained(name_or_path, *, strict=True, ignore_mismatched_sizes=False, **config_overrides)` on `PretrainedModel` and every `AutoModelFor*` class: keywords change config fields (only fields: an unknown one raises `TypeError`); `ignore_mismatched_sizes=True` keeps a mismatched weight's fresh initialisation and a warning names it. A registered name given overrides builds the model at the published weights' config with them applied, and takes the weights that fit (LCD-1111, LCD-1312).
 
 - `CLIPModel` and `CLIPForZeroShotImageClassification` now support `get_input_embeddings()`, `set_input_embeddings()`, and `resize_token_embeddings()`, declaring `_input_embeddings = "textual.token_embedding"` and initializing newly added rows at CLIP's `std=0.02` when `mean_resizing=False`. Callers growing the vocabulary must keep `[EOS]` as the highest token id in each caption because CLIP locates `[EOS]` with `argmax` (LCD-1120).
 
