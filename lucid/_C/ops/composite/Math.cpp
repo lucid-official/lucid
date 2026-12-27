@@ -469,7 +469,8 @@ isclose_op(const TensorImplPtr& a_in, const TensorImplPtr& b_in, double rtol, do
     const auto [a, b] = cast_operands(amp, a_dev, b_dev);
     TensorImplPtr diff;
     TensorImplPtr abs_b;
-    if (!is_floating_point(a->dtype()) && !is_floating_point(b->dtype())) {
+    const auto counts = [](Dtype dt) { return is_integral(dt) || dt == Dtype::Bool; };
+    if (counts(a->dtype()) && counts(b->dtype())) {
         // The tolerances are fractions.  Built in an integer dtype they
         // truncate to 0 — ``isclose`` quietly became equality — and in bool
         // ``full_like(…, 1e-8)`` is True, so every pair of bools was "close".
