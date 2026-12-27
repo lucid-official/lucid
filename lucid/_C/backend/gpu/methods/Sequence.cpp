@@ -21,15 +21,7 @@ std::vector<Storage> GpuBackend::lstm_forward_train(const Storage& input,
                                                     Dtype dt) {
     if (!lstm_metal_supported(opts, weights, dt))
         return IBackend::lstm_forward_train(input, h0, c0, weights, opts, dt);
-    if (!is_half_float(dt))
-        return gpu::lstm::forward_train(input, h0, c0, weights, opts, dt);
-    using gpu::lstm::cast;
-    auto res =
-        gpu::lstm::forward_train(cast(input, Dtype::F32), cast(h0, Dtype::F32),
-                                 cast(c0, Dtype::F32), cast(weights, Dtype::F32), opts, Dtype::F32);
-    for (std::size_t i = 0; i < 3; ++i)
-        res[i] = cast(res[i], dt);
-    return res;
+    return gpu::lstm::forward(input, h0, c0, weights, opts, dt, /*keep=*/true);
 }
 
 std::vector<Storage> GpuBackend::lstm_forward(const Storage& input,
@@ -41,11 +33,7 @@ std::vector<Storage> GpuBackend::lstm_forward(const Storage& input,
                                               Dtype dt) {
     if (!lstm_metal_supported(opts, weights, dt))
         return IBackend::lstm_forward(input, h0, c0, weights, opts, out_shape, dt);
-    // Inference path delegates to the train path and discards the saved
-    // gate / cell trajectories.  The MLX graph is lazy so the unused
-    // ``gates_all`` / ``cells_all`` are pruned before evaluation.
-    auto v = lstm_forward_train(input, h0, c0, weights, opts, dt);
-    return {std::move(v[0]), std::move(v[1]), std::move(v[2])};
+    return gpu::lstm::forward(input, h0, c0, weights, opts, dt, /*keep=*/false);
 }
 
 std::vector<Storage> GpuBackend::lstm_backward(const Storage& grad_output,

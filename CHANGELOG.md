@@ -38,6 +38,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - pick the complex matmul form by shape on Metal (LCD-1287)
 - use 32-bit indices in the batched complex matmul (LCD-1287)
+- one Metal kernel per LSTM step, products over all steps (LCD-1301)
 
 ---
 

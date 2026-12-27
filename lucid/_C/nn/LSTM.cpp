@@ -321,14 +321,8 @@ std::vector<TensorImplPtr> LstmBackward::forward(const TensorImplPtr& input_in,
     const Shape cn_storage_2d{cn_shape[1], cn_shape[2]};
 
     if (!needs_grad) {
-        // Backends that don't implement projection in lstm_forward route
-        // through the training kernel for proj_size > 0 and discard the
-        // saved gates/cells outputs.
-        auto res = opts.proj_size > 0
-                       ? be.lstm_forward_train(input->storage(), h0->storage(), c0->storage(),
-                                               w_storages, opts, dt)
-                       : be.lstm_forward(input->storage(), h0->storage(), c0->storage(), w_storages,
-                                         opts, out_shape, dt);
+        auto res = be.lstm_forward(input->storage(), h0->storage(), c0->storage(), w_storages, opts,
+                                   out_shape, dt);
         if (res.size() < 3)
             ErrorBuilder("lstm").fail("backend returned < 3 outputs");
         auto hn_3d = be.reshape(res[1], hn_storage_2d, hn_shape, dt);
