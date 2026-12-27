@@ -11,6 +11,7 @@ from lucid._factories.creation import zeros
 import lucid as _lucid
 from lucid._C import engine as _C_engine
 from lucid._dispatch import _unwrap, _wrap
+from lucid._engine_scope import refuse_trace
 from lucid.nn.functional.linear import linear
 from lucid.nn.utils.rnn import PackedSequence
 from lucid.nn.modules.recurrent_base import RNNBase, RNNCellBase
@@ -149,6 +150,11 @@ class _FlatRecurrent(RNNBase):
         batch size, giving the ``(T, B, H)`` output; else a step at a time,
         giving the steps unstacked.  ``h_n`` is ``(B, H)``.
         """
+        if layer_input.device.type == "metal":
+            refuse_trace(
+                f"nn.{type(self).__name__} is not compiled: the graph of its steps "
+                "runs slower than the eager kernel"
+            )
         if _kernel_runs(layer_input, h0_layer, w):
             run = partial(self._run_kernel, self._kernel(), w)
             out, (h_n,) = _run_segments(run, layer_input, [h0_layer], reverse, batch_sizes)

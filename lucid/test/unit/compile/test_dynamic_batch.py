@@ -124,8 +124,8 @@ class TestGateFallsBackToStatic:
             assert _maxdiff(cm(x), m(x)) < 1e-5
         assert_cache_hit(cm, 2)  # per-shape
 
-    def test_rnn_zero_hidden_init_falls_back(self) -> None:
-        # GRU's default zero hidden state is a batch-shaped factory → static.
+    def test_gru_runs_eagerly_at_every_batch_size(self) -> None:
+        # A GRU is not compiled, so no batch size resolves a symbolic executable.
         m = to_metal(nn.GRU(8, 16, batch_first=True))
         m.eval()
         cm = lucid.compile(m, dynamic=True)
@@ -133,8 +133,8 @@ class TestGateFallsBackToStatic:
             x = metal_tensor(bs, 5, 8)
             out_c, _ = cm(x)
             out_e, _ = m(x)
-            assert _maxdiff(out_c, out_e) < 1e-4
-        assert_cache_hit(cm, 2)
+            assert _maxdiff(out_c, out_e) == 0.0
+        assert cm.cache_info()["eager_only"]
 
     def test_off_dim0_view_falls_back_not_corrupts(self) -> None:
         # A view that moves the batch off dim 0 (unsqueeze-at-front) clears the

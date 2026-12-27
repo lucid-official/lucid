@@ -43,6 +43,8 @@ What to change in your code: `docs/migration-next.md`.
 
 - give the CPU the GRU and RNN kernels (LCD-1308)
 
+- run nn.GRU and nn.RNN eagerly under compile (LCD-1308)
+
 ### Fixed
 
 - Complex `log`, `log10` and `log1p` keep the real part near the unit circle on both devices: `log(1 + 1e-4j).real` was 0 (LCD-1284).

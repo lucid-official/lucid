@@ -102,7 +102,7 @@ def test_compiled_recurrent_value_is_eagers(
     x = _input(dtype, scale, device_gpu_only)
     compiled = lucid.compile(model)
     with lucid.no_grad(), warnings.catch_warnings():
-        # An LSTM is not lowered and falls back; its answer is held all the same.
+        # No recurrent layer is compiled; the answer is held all the same.
         warnings.simplefilter("ignore", CompileFallbackWarning)
         want = model(x)
         compiled(x)
@@ -125,8 +125,7 @@ def test_compiled_recurrent_gradient_is_eagers(
         warnings.simplefilter("ignore", CompileFallbackWarning)
         step = make_step(model, _loss)
         step(x, weight).backward()
-    # GRU and RNN must be held to this compiled, not through a fallback.
-    assert layer.startswith("lstm") or not step.eager_only
+    assert step.eager_only
 
     want = dict(eager.named_parameters())
     for name, param in model.named_parameters():

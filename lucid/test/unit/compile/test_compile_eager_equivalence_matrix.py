@@ -324,9 +324,18 @@ def _train(
 # ── training steps ───────────────────────────────────────────────────────────
 
 
+# A GRU is refused, and ``compiled_step`` has no eager call to fall back to
+# (``test_gru_rnn.py`` holds what it says).
+_MODEL_PATHS = [
+    (name, path)
+    for name in _MODELS
+    for path in _COMPILED_PATHS
+    if (name, path) != ("recurrent", "compiled_step")
+]
+
+
 @pytest.mark.parametrize("opt", list(_OPTIMIZERS))
-@pytest.mark.parametrize("path", _COMPILED_PATHS)
-@pytest.mark.parametrize("name", list(_MODELS))
+@pytest.mark.parametrize(("name", "path"), _MODEL_PATHS)
 def test_a_compiled_run_is_the_eager_run(name: str, path: str, opt: str) -> None:
     _assert_runs_agree(name, opt, path)
 
