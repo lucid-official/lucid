@@ -332,6 +332,20 @@ class TransformerModel(PretrainedModel):
         emb = emb + pe  # broadcast over batch
         return self.dropout(emb)
 
+    def get_encoder(self) -> nn.Module:
+        """The encoder stack: ``forward(src, src_key_padding_mask=...)`` to the encoder output."""
+        return self.transformer.encoder
+
+    def get_decoder(self) -> nn.Module:
+        """The decoder stack, which reads the encoder output as ``memory``.
+
+        Raises
+        ------
+        RuntimeError
+            The model was built with ``encoder_only=True``.
+        """
+        return self._decoder()
+
     def encode(self, src_ids: Tensor, src_attention_mask: Tensor | None = None) -> Tensor:
         """Run only the encoder; returns memory ``(B, S, d_model)``."""
         src_emb = self._embed(src_ids, self.src_tok_emb)
@@ -555,6 +569,14 @@ class TransformerForSeq2SeqLM(LanguageModelingModel):
         head = self._tied_projection()
         head.weight = weight
         head.out_features = int(weight.shape[0])
+
+    def get_encoder(self) -> nn.Module:
+        """The trunk's encoder stack."""
+        return self.transformer.get_encoder()
+
+    def get_decoder(self) -> nn.Module:
+        """The trunk's decoder stack."""
+        return self.transformer.get_decoder()
 
     @override
     def forward(

@@ -132,6 +132,11 @@ class _Seq2SeqLayout(_Layout, task_types=(TaskType.SEQ_2_SEQ_LM,)):
                 "(get_encoder / get_decoder), which an encoder-decoder prompt is put on"
             )
         encoder, decoder = owner.get_encoder(), owner.get_decoder()
+        if not (_takes(encoder, "embeddings") and _takes(decoder, "embeddings")):
+            raise NotImplementedError(
+                f"{type(model).__name__}'s stacks do not take embeddings, which an "
+                "encoder-decoder prompt is put in front of"
+            )
         if injection == _Injection.EMBEDDINGS:
             return [(encoder, _EncoderSite(tuner)), (decoder, _MemoryMaskSite(tuner))]
         return [(decoder, _DecoderPrefixSite(tuner))]

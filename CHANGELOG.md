@@ -42,6 +42,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - warn of an exclude_modules or target_modules that reaches nothing (LCD-1298)
 
+- add Transformer stack getters, refuse its prompts early
+
 ### Performance
 
 - pick the complex matmul form by shape on Metal (LCD-1287)
