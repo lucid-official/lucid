@@ -188,6 +188,19 @@ def test_centered_rmsprop_small_alternating_gradients(fmt: str, device: str) -> 
     assert bool(lucid.isfinite(p.detach()).all()), p.tolist()
 
 
+_OPTIMIZERS = sorted(
+    name
+    for name in optim.__all__
+    if isinstance(getattr(optim, name), type)
+    and issubclass(getattr(optim, name), optim.Optimizer)
+    and getattr(optim, name) is not optim.Optimizer
+)
+
+
+def test_every_optimizer_has_a_half_case() -> None:
+    """A new optimizer fails here until it has a half-precision case."""
+    covered = {name for name, _ in _CASES.values()} | {"LBFGS"}  # own tests below
+    assert covered == set(_OPTIMIZERS)
 
 
 def _quadratic(p: nn.Parameter, opt: optim.Optimizer, weights: lucid.Tensor) -> lucid.Tensor:
@@ -199,6 +212,22 @@ def _quadratic(p: nn.Parameter, opt: optim.Optimizer, weights: lucid.Tensor) -> 
 
     opt.step(closure)
     return ((p.detach() - 0.1) ** 2 * weights).sum()
+
+
+@pytest.mark.parametrize("device", _DEVICES)
+@pytest.mark.parametrize("fmt", list(_HALF))
+@pytest.mark.parametrize("name", _OPTIMIZERS)
+def test_half_quadratic_stays_finite(name: str, fmt: str, device: str) -> None:
+    # A small and a zero weight give gradients whose squares underflow in half.
+    half, _ = _HALF[fmt]
+    weights = lucid.tensor([1.0, 1e-3, 3.0, 0.0], dtype=half, device=device)
+    p = nn.Parameter(lucid.tensor([1.0, -0.5, 0.25, 1.0], dtype=half, device=device))
+    opt = getattr(optim, name)([p], lr=0.05)
+    first = ((p.detach() - 0.1) ** 2 * weights).sum().item()
+    for _ in range(6):
+        last = _quadratic(p, opt, weights).item()
+    assert bool(lucid.isfinite(p.detach()).all()), p.tolist()
+    assert last <= first, (first, last)
 
 
 @pytest.mark.parametrize("line_search", [None, "strong_wolfe"])
