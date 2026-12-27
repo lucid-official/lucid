@@ -13,6 +13,7 @@ from lucid._tensor.tensor import Tensor
 from lucid._types import _OptimizerClosure
 from lucid._C import engine as _C_engine
 from lucid._dispatch import _wrap
+from lucid._dtype import _float32_or_wider
 from lucid.nn.parameter import Parameter
 from lucid.optim._state_load import _follow, _load_group_state, initial_state
 from lucid.optim._state_view import StateEntry, flat_params
@@ -1017,7 +1018,8 @@ def _sparse_adam_rows(
     A row is a slice along dim 0 (the whole tensor for a 0-d parameter)
     holding at least one nonzero gradient value.  Only those rows of the
     moments and of the parameter change; the arithmetic is the
-    reference's, ``m += (1 - beta1)(g - m)``.  Returns the new moments.
+    reference's, ``m += (1 - beta1)(g - m)``.  A half parameter's rows are
+    updated in float32 and rounded back once.  Returns the new moments.
     """
     lr, beta1, beta2, eps = hparams
     shape = param.shape
@@ -1026,22 +1028,23 @@ def _sparse_adam_rows(
     rows = (g != 0).any(dim=1).nonzero().reshape(-1)
     if rows.shape[0] == 0:
         return exp_avg, exp_avg_sq
-    g = g.index_select(0, rows)
+    wide = _float32_or_wider(param.dtype)
+    g = g.index_select(0, rows).to(dtype=wide)
     if maximize:
         g = -g
     m_all = exp_avg.reshape(n, -1)
     v_all = exp_avg_sq.reshape(n, -1)
-    m = m_all.index_select(0, rows)
-    v = v_all.index_select(0, rows)
+    m = m_all.index_select(0, rows).to(dtype=wide)
+    v = v_all.index_select(0, rows).to(dtype=wide)
     m = m + (g - m) * (1.0 - beta1)
     v = v + (g * g - v) * (1.0 - beta2)
     step_size = lr * math.sqrt(1.0 - beta2**step) / (1.0 - beta1**step)
     p_all = param.reshape(n, -1)
-    p = p_all.index_select(0, rows) + (m / (v.sqrt() + eps)) * -step_size
-    param._impl.copy_from(p_all.index_copy(0, rows, p).reshape(shape)._impl)
+    p = p_all.index_select(0, rows).to(dtype=wide) + (m / (v.sqrt() + eps)) * -step_size
+    param._impl.copy_from(p_all.index_copy(0, rows, p.to(dtype=p_all.dtype)).reshape(shape)._impl)
     return (
-        m_all.index_copy(0, rows, m).reshape(shape),
-        v_all.index_copy(0, rows, v).reshape(shape),
+        m_all.index_copy(0, rows, m.to(dtype=m_all.dtype)).reshape(shape),
+        v_all.index_copy(0, rows, v.to(dtype=v_all.dtype)).reshape(shape),
     )
 
 
