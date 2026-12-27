@@ -953,6 +953,7 @@ def odeint_dense(
 
     _warn_unreachable_tolerance(y0, rtol, atol, tableau, None)
     scalar, check = _make_callbacks(y0)
+    options, scalar = _take_host_time(options, scalar, False)
 
     if tableau.is_implicit:
         segments = _implicit.integrate_dense(
@@ -965,8 +966,7 @@ def odeint_dense(
     else:
         segments = _fixed.integrate_dense(func, y0, t0, t1, tableau, scalar, check, options=options)
 
-    # Index by ascending interval start so a query is a binary search
-    # regardless of which way the solve ran.
+    # Ascending interval starts, so a query is a binary search either way the solve ran.
     ordered = segments if t1 > t0 else list(reversed(segments))
     starts = [min(a, b) for a, b, _ in ordered]
     low, high = min(t0, t1), max(t0, t1)

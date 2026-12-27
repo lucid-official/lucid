@@ -84,6 +84,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - refuse a non-field keyword before any download (LCD-1315)
 
+- take host_time in odeint_dense (LCD-1316)
+
 ### Performance
 
 - pick the complex matmul form by shape on Metal (LCD-1287)

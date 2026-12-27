@@ -2926,3 +2926,34 @@ def test_the_adjoint_refuses_host_time_before_it_solves(where: str) -> None:
             field, lucid.ones(1), [0.0, 1.0], adjoint_params=[k], **given  # type: ignore[arg-type]
         )
     assert not calls
+
+
+@pytest.mark.parametrize("method", ["dopri5", "rk4", "implicit_midpoint"])
+def test_odeint_dense_takes_host_time(method: str) -> None:
+    options: dict[str, object] = {} if method == "dopri5" else {"step_size": 0.25}
+
+    def solve(host_time: bool) -> tuple[list[float], list[float]]:
+        times: list[float] = []
+
+        def field(t: lucid.Tensor | float, y: lucid.Tensor) -> lucid.Tensor:
+            assert isinstance(t, float) is host_time
+            times.append(float(t))
+            return -y * float(t)
+
+        start = lucid.ones(1, dtype=lucid.float64)
+        dense = diffeq.odeint_dense(
+            field, start, 0.0, 1.0, method=method, options={**options, "host_time": host_time}
+        )
+        query = lucid.tensor(0.6, dtype=lucid.float64, requires_grad=True)
+        state = dense(query)
+        assert isinstance(state, lucid.Tensor)
+        state.sum().backward()
+        assert query.grad is not None
+        return times, [float(state.item()), float(query.grad.item())]
+
+    assert solve(True) == solve(False)
+
+
+def test_odeint_dense_checks_host_time() -> None:
+    with pytest.raises(TypeError, match="host_time"):
+        diffeq.odeint_dense(lambda t, y: -y, lucid.ones(1), 0.0, 1.0, options={"host_time": 1})
