@@ -1,5 +1,7 @@
 """A prompt stays on whichever stack runs once ``modules_to_save`` copies it (LCD-1306)."""
 
+import copy
+import pickle
 from pathlib import Path
 
 import pytest
@@ -177,3 +179,55 @@ def test_generation_counts_the_prefix_rows_once() -> None:
     model.add_adapter("x", _config("prefix", "t5", ["t5"]))
     model.set_adapter("default")
     assert lucid.equal(model.generate(input_ids=ids, max_new_tokens=3), before)
+
+
+def _copied(model: PeftModel, how: str) -> PeftModel:
+    if how == "deepcopy":
+        return copy.deepcopy(model)
+    return pickle.loads(pickle.dumps(model))  # type: ignore[no-any-return]
+
+
+@pytest.mark.parametrize("method", list(_METHODS))
+@pytest.mark.parametrize("family", ["gpt2", "t5"])
+@pytest.mark.parametrize("how", ["deepcopy", "pickle"])
+@pytest.mark.parametrize("saved", [False, True], ids=["plain", "saving"])
+def test_a_copied_peft_model_adds_deletes_and_unloads(
+    saved: bool, how: str, family: str, method: str
+) -> None:
+    plain = _logits(_base(family), family)
+    model = get_peft_model(_base(family), _config(method, family))
+    before = _logits(model, family)
+    other = _copied(model, how)
+    assert lucid.equal(_logits(other, family), before)
+    stack = ["decoder"] if family == "t5" else ["transformer"]
+    other.add_adapter("x", _config(method, family, stack if saved else None))
+    _no_stray_hooks(other, other.base_model)
+    assert lucid.equal(_logits(other, family), before)
+    _step(other, family, "x", saved=saved)
+    other.set_adapter("default")
+    other.delete_adapter("x")
+    assert lucid.equal(_logits(other, family), before)
+    restored = other.unload()
+    assert not any(m._forward_pre_hooks for m in restored.modules())
+    assert lucid.equal(_logits(restored, family), plain)
+    assert lucid.equal(_logits(model, family), before)  # the source is as it was
+
+
+def _seen(module: nn.Module, args: object, kwargs: object) -> None:
+    del module, args, kwargs
+
+
+@pytest.mark.parametrize("saved", [None, ["transformer"]], ids=["plain", "saving"])
+def test_hooks_keep_their_order_about_a_users_hook(saved: list[str] | None) -> None:
+    base = _base("gpt2")
+    trunk = base.transformer
+    trunk.register_forward_pre_hook(_seen, with_kwargs=True)
+    model = get_peft_model(base, _config("prefix", "gpt2"))
+    trunk.register_forward_pre_hook(_seen, with_kwargs=True)
+    order = list(trunk._forward_pre_hooks)
+    model.add_adapter("x", _config("prefix", "gpt2", saved))
+    assert list(trunk._forward_pre_hooks) == order
+    if saved:
+        copied = model.base_model.model.transformer.modules_to_save["x"]
+        kinds = [h is _seen for h in trunk._forward_pre_hooks.values()]
+        assert [h is _seen for h in copied._forward_pre_hooks.values()] == kinds

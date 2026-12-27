@@ -58,6 +58,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - let a copied hook handle follow its copied module
 
+- leave prompt hooks in place when an adapter is added
+
 ### Performance
 
 - pick the complex matmul form by shape on Metal (LCD-1287)

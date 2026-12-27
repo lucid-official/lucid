@@ -272,7 +272,9 @@ class TestTheHeadSite:
         cut = {}
         for method in ("prompt", "prefix"):
             head = _adapted(row, method, device).get_base_model().classifier
-            cut[method] = any(isinstance(h, _HeadSite) for h in head._forward_pre_hooks.values())
+            # A head trained in full carries the hook on its original and on each copy.
+            held = [h for m in head.modules() for h in m._forward_pre_hooks.values()]
+            cut[method] = any(isinstance(h, _HeadSite) for h in held)
         assert cut == {"prompt": True, "prefix": False}
 
     def test_a_head_called_with_more_than_one_tensor_is_refused(self, device: str) -> None:
