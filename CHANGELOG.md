@@ -87,6 +87,7 @@ What to change in your code: `docs/migration-next.md`.
 - read a prefix's layer order before the model changes (LCD-1322)
 - keep complex log1p and atan finite at subnormal parts (LCD-1293)
 - keep log1p's real part positive beside a -0 real part (LCD-1293)
+- adopt the loaded tensors in an assign load (LCD-1326)
 
 ---
 

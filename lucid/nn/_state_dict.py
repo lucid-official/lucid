@@ -74,16 +74,23 @@ def _put(module: Module, name: str, attr: Tensor, src: Tensor, assign: bool) -> 
         converted: Tensor = src.to(device=attr.device, dtype=attr.dtype)
         attr._impl.copy_from(_C_engine.contiguous(converted._impl))
         return
-    # Replace the parameter/buffer object, taking the checkpoint's dtype and
-    # device.  A Parameter keeps the module's requires_grad; a buffer is the
-    # loaded tensor, flag included, as in the reference (LCD-486).
+    # Put the loaded tensor itself in place, with its dtype and device, as the
+    # reference does: a ``Parameter`` is kept as the same object, any other
+    # tensor's storage is shared, so a load costs no memory (LCD-1326).  Only
+    # a tensor whose elements are not laid out in order is packed first.  A
+    # parameter keeps the module's requires_grad; a buffer is the loaded
+    # tensor, flag included (LCD-486).
     is_param = name in module._parameters
     needs_grad = attr.requires_grad if is_param else src.requires_grad
-    new_impl = _impl_with_grad(_C_engine.contiguous(src._impl), needs_grad)
+    if is_param and isinstance(src, Parameter) and src.is_contiguous():
+        module._parameters[name] = src.requires_grad_(needs_grad)
+        return
+    impl = src._impl if src.is_contiguous() else _C_engine.contiguous(src._impl)
+    loaded = _wrap(_impl_with_grad(impl, needs_grad))
     if is_param:
-        module._parameters[name] = Parameter(_wrap(new_impl), requires_grad=needs_grad)
+        module._parameters[name] = Parameter(loaded, requires_grad=needs_grad)
     else:
-        module._buffers[name] = _wrap(new_impl)
+        module._buffers[name] = loaded
 
 
 def _default_load_from_state_dict(
@@ -272,8 +279,9 @@ def _load_state_dict(
         kinds of mismatch are reported via the returned
         :class:`_IncompatibleKeys`.
     assign : bool, optional
-        When ``True``, replace the module's parameter / buffer tensors
-        wholesale (preserving the checkpoint's dtype / device).  When
+        When ``True``, put the loaded tensors themselves in place, with
+        their dtype and device: nothing is copied, so the parameters share
+        their storage with ``state_dict``.  When
         ``False`` (default), copy values into the existing tensors so
         downstream optimiser / grad state stays attached.
 
