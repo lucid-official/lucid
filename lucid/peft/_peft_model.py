@@ -475,7 +475,8 @@ class PeftModel(_AdaptedModel):
             The name is taken, the config is another method's, no module matches it, two adapters
             would train biases, or the config starts from an initialisation that rewrites the base
             weights (PiSSA, OLoRA, LoRA-GA, Astra), which only the first adapter of a model can
-            use.  The model is left as it was.
+            use.  A prompt-learning adapter is also refused when its ``task_type`` is not the one
+            of the model's first prompt.  The model is left as it was.
         NotImplementedError
             ``low_cpu_mem_usage`` or ``autocast_adapter_dtype`` holds a value
             the library cannot honour.

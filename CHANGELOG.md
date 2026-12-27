@@ -101,6 +101,7 @@ What to change in your code: `docs/migration-next.md`.
 - keep rank-2 products from aborting MPSGraph (LCD-1319)
 - guard only products that can abort MPSGraph (LCD-1319)
 - guard a product whose unit axis moved first (LCD-1319)
+- refuse a prompt adapter of another task type (LCD-1328)
 
 ---
 

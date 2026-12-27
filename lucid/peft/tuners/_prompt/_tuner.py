@@ -61,6 +61,8 @@ class _PromptLearningTuner(_FileFormat, _AdapterHost):
     _encoder_class: ClassVar[type[_PromptEncoder]]
     #: Rows a ``generate`` runs each prompt as; a model pickled before it was kept reads one.
     _per_prompt: int = 1
+    #: The task the hooks were placed for; a model pickled before it was kept does not hold it.
+    _hooked_task: TaskType | str | None
 
     def __init__(
         self,
@@ -103,7 +105,8 @@ class _PromptLearningTuner(_FileFormat, _AdapterHost):
         self._handles: list[RemovableHandle] = []
         try:
             self._add(adapter_name, peft_config)
-            self._hook_sites(_Layout.for_task(peft_config.task_type))
+            self._hooked_task = peft_config.task_type
+            self._hook_sites(_Layout.for_task(self._hooked_task))
             model.peft_config = self.peft_config
             self._mark_only_adapters_as_trainable()
         except BaseException:
@@ -343,6 +346,35 @@ class _PromptLearningTuner(_FileFormat, _AdapterHost):
 
     # ── the host's contract ───────────────────────────────────────────────
 
+    def _require_hooked_task(self, adapter_name: str, config: PeftConfig) -> None:
+        """Raise ``ValueError`` unless ``config`` is for the task the model's hooks were placed for.
+
+        The one rule of which adapters a tuner takes beside each other: a prompt is read in the
+        layout its task's hooks give it, so an adapter of another task would be read wrongly.
+        """
+        if "_hooked_task" in self.__dict__:
+            hooked = self._hooked_task
+        elif self.peft_config:
+            hooked = next(iter(self.peft_config.values())).task_type
+        else:
+            return
+        if config.task_type != hooked:
+            given, held = (
+                None if task is None else TaskType(task).value
+                for task in (config.task_type, hooked)
+            )
+            raise ValueError(
+                f"adapter {adapter_name!r} is for task_type={given!r}, but this model's prompt "
+                f"hooks are placed for task_type={held!r}; its prompt adapters share one "
+                "task_type"
+            )
+
+    @override
+    def _admit(self, adapter_name: str, peft_config: PeftConfig) -> str:
+        adapter_name = super()._admit(adapter_name, peft_config)
+        self._require_hooked_task(adapter_name, peft_config)
+        return adapter_name
+
     @override
     def add_adapter(self, adapter_name: str, config: PeftConfig) -> None:
         """Add a prompt beside the ones held; it starts frozen, and ``set_adapter`` switches to it.
@@ -350,7 +382,8 @@ class _PromptLearningTuner(_FileFormat, _AdapterHost):
         Raises
         ------
         ValueError
-            The name is taken, or the config is another method's.
+            The name is taken, the config is another method's, or its ``task_type`` is not the
+            one the model's prompt hooks were placed for.
         """
         self._add_adapter(adapter_name, config)
 
@@ -369,6 +402,7 @@ class _PromptLearningTuner(_FileFormat, _AdapterHost):
         if len(names) != 1:
             raise ValueError(f"prompt learning applies one adapter at a time, got {names}")
         self._require_known(names)
+        self._require_hooked_task(names[0], self.peft_config[names[0]])
         for _, slot in _adapter_slots(self.model):
             slot.set_adapter(names[0], inference_mode)
         self.active_adapter = names[0]

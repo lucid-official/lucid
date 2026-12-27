@@ -231,6 +231,13 @@ def _take_layer_order(wrapper: _AdaptedModel, adapter_name: str, order: _LayerOr
         host._set_layer_order(adapter_name, order)
 
 
+def _check_replacing_task(wrapper: _AdaptedModel, adapter_name: str, directory: str) -> None:
+    """Refuse a file of another task than the hooks of the prompt whose values it would replace."""
+    host = wrapper.base_model
+    if isinstance(host, _PromptLearningTuner):
+        host._require_hooked_task(adapter_name, PeftConfig.from_pretrained(directory))
+
+
 def _load_adapter(
     wrapper: _AdaptedModel,
     where: str,
@@ -253,6 +260,8 @@ def _load_adapter(
             PeftConfig.from_pretrained(directory), inference_mode=not is_trainable
         )
         _tuner_for(config)._check_loadable(config, is_trainable)
+    else:
+        _check_replacing_task(wrapper, adapter_name, directory)
     # Read before anything is changed, so a missing file leaves the model alone.
     weights = _remapped(_adapter_weights(directory, options.device), options.key_mapping)
     weights = _in_current_convention(weights, directory, _WEIGHTS_NAME, adapter_name)
