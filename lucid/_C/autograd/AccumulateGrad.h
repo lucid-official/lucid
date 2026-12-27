@@ -152,14 +152,18 @@ LUCID_API void schedule_total(const TensorImpl& total, const TensorImpl& added);
 LUCID_API void schedule_held_gradient(const TensorImpl& tensor);
 
 // Collects the held gradients one backward pass meets and schedules them with a
-// single ``async_eval`` when it ends, however it ends: a submission for each
-// parameter costs more than the pass.  A nested pass schedules its own.
+// single ``async_eval`` when it ends: a submission for each parameter costs more
+// than the pass.  A nested pass schedules its own.  ``flush`` ends a pass that
+// succeeded: it bounds the passes in flight, so it can wait, and raises what a
+// run waited for failed with.  A pass left by an exception only submits.
 class LUCID_API HeldGradientBatch {
 public:
     HeldGradientBatch() noexcept;
     ~HeldGradientBatch();
     HeldGradientBatch(const HeldGradientBatch&) = delete;
     HeldGradientBatch& operator=(const HeldGradientBatch&) = delete;
+
+    void flush();
 
 private:
     std::size_t first_;

@@ -973,7 +973,7 @@ void Engine::backward(const std::vector<BackwardRoot>& roots,
     // Barriers discard what an earlier pass left in them (GraphBarrier.h).
     const BackwardPass pass;
     // The gradients already held are scheduled together when the pass ends.
-    const HeldGradientBatch held;
+    HeldGradientBatch held;
     // The reference runs a backward with grad mode on only when it records
     // the graph of its gradients: a hook, a module hook or a custom
     // Function's backward then builds that graph, and otherwise builds none.
@@ -986,6 +986,7 @@ void Engine::backward(const std::vector<BackwardRoot>& roots,
         for (const auto& r : roots)
             seeds.push_back(graph_seed(r));
         backward_for_graph(roots, std::move(seeds));
+        held.flush();
         return;
     }
     std::vector<Storage> seeds;
@@ -993,6 +994,7 @@ void Engine::backward(const std::vector<BackwardRoot>& roots,
     for (const auto& r : roots)
         seeds.push_back(eager_seed(r));
     eager_backward(roots, std::move(seeds), retain_graph);
+    held.flush();
 }
 
 // ── Functional gradients (no .grad written anywhere) ─────────────────────────
@@ -1413,7 +1415,7 @@ std::vector<TensorImplPtr> Engine::grad(const std::vector<BackwardRoot>& roots,
     // Barriers discard what an earlier pass left in them (GraphBarrier.h).
     const BackwardPass pass;
     // The gradients already held are scheduled together when the pass ends.
-    const HeldGradientBatch held;
+    HeldGradientBatch held;
     // Grad mode as in Engine::backward.
     const GradModeGuard mode(create_graph);
     const BackwardEvent event(roots);
@@ -1435,6 +1437,7 @@ std::vector<TensorImplPtr> Engine::grad(const std::vector<BackwardRoot>& roots,
                                return run_leaf_hooks_for_graph(leaf, std::move(seed));
                            });
         grad_for_graph(roots, std::move(seeds), order, plan, results);
+        held.flush();
         return results;
     }
 
@@ -1448,6 +1451,7 @@ std::vector<TensorImplPtr> Engine::grad(const std::vector<BackwardRoot>& roots,
                                                 leaf.dtype(), leaf.device(), false);
         });
     grad_eager(roots, std::move(seeds), order, plan, retain_graph, results);
+    held.flush();
     return results;
 }
 

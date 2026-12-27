@@ -6,60 +6,76 @@ than the GPU ran them, each one keeping its buffers (LCD-1327).  A loop of
 backward passes that accumulate did the same.
 """
 
+import subprocess
+import sys
+
 import pytest
 
 import lucid
-import lucid.nn as nn
-from lucid.test.unit.compile._footprint import footprint_mb
 
 pytestmark = [
     pytest.mark.skipif(not lucid.metal.is_available(), reason="needs Metal"),
     pytest.mark.requires_unsanitized_memory,
 ]
 
-_STEPS = 30
+# In a process of its own: an earlier case's peak would raise the baseline.
+_FOOTPRINT = """
+import sys
+import lucid, lucid.nn as nn
+from lucid.test.unit.compile._footprint import footprint_mb
 
 
-def test_unread_training_forwards_do_not_pile_up() -> None:
-    lucid.metal.empty_cache()
-    layers: list[nn.Module] = [nn.Conv2d(3, 48, 3, padding=1)]
+def recalibrate():
+    layers = [nn.Conv2d(3, 48, 3, padding=1)]
     for _ in range(6):
         layers += [nn.Conv2d(48, 48, 3, padding=1), nn.BatchNorm2d(48)]
     model = nn.Sequential(*layers).to("metal")
     x = lucid.randn(8, 3, 48, 48, device="metal")
-    before = footprint_mb()
 
-    peak = before
-    for step in range(_STEPS):
+    def step():
         with lucid.no_grad():
             model(x)
-        if step % 5 == 4:
-            peak = max(peak, footprint_mb())
-    assert peak - before < 700.0
+
+    return step, 30
 
 
-@pytest.mark.parametrize(
-    ("bias", "named"),
-    [
-        pytest.param(True, False, id="backward"),
-        # Every held gradient is then a large array.
-        pytest.param(False, False, id="no bias"),
-        # The held gradients are scheduled from Python, as new objects.
-        pytest.param(True, True, id="backward inputs"),
-    ],
-)
-def test_unread_accumulating_passes_do_not_pile_up(bias: bool, named: bool) -> None:
-    lucid.metal.empty_cache()
+def accumulate(bias, named):
     model = nn.Sequential(
         nn.Linear(1024, 1024, bias=bias), nn.ReLU(), nn.Linear(1024, 1024, bias=bias)
     ).to("metal")
     x = lucid.randn(512, 1024, device="metal")
     inputs = list(model.parameters()) if named else None
-    before = footprint_mb()
+    return lambda: (model(x) ** 2).mean().backward(inputs=inputs), 120
 
-    peak = before
-    for step in range(_STEPS * 4):
-        (model(x) ** 2).mean().backward(inputs=inputs)
-        if step % 5 == 4:
-            peak = max(peak, footprint_mb())
-    assert peak - before < 550.0
+
+case = sys.argv[1]
+if case == "batch norm":
+    step, steps = recalibrate()
+else:
+    step, steps = accumulate(case != "no bias", case == "backward inputs")
+before = peak = footprint_mb()
+for i in range(steps):
+    step()
+    if i % 5 == 4:
+        peak = max(peak, footprint_mb())
+print(peak - before)
+"""
+
+
+@pytest.mark.parametrize(
+    ("case", "limit"),
+    [
+        ("batch norm", 700.0),
+        ("backward", 550.0),
+        # Every held gradient is then a large array.
+        ("no bias", 550.0),
+        # The held gradients are scheduled from Python, as new objects.
+        ("backward inputs", 550.0),
+    ],
+)
+def test_unread_work_does_not_pile_up(case: str, limit: float) -> None:
+    done = subprocess.run(
+        [sys.executable, "-c", _FOOTPRINT, case], capture_output=True, text=True, timeout=300
+    )
+    assert done.returncode == 0, done.stderr
+    assert float(done.stdout.split()[-1]) < limit, done.stdout

@@ -82,16 +82,26 @@ HeldGradientBatch::HeldGradientBatch() noexcept : first_(collected.size()) {
     ++open_batches;
 }
 
+void HeldGradientBatch::flush() {
+    if (collected.size() == first_)
+        return;
+    const auto from = collected.begin() + static_cast<std::ptrdiff_t>(first_);
+    std::vector<::mlx::core::array> arrays(from, collected.end());
+    collected.erase(from, collected.end());
+    gpu::schedule_in_flight(&gpu::kPassKey, std::move(arrays));
+}
+
 HeldGradientBatch::~HeldGradientBatch() {
     --open_batches;
     if (collected.size() == first_)
         return;
+    // Only while unwinding: ``flush`` has emptied the batch otherwise.
     const auto from = collected.begin() + static_cast<std::ptrdiff_t>(first_);
     try {
-        gpu::schedule_in_flight(&gpu::kPassKey, {from, collected.end()});
+        ::mlx::core::async_eval({from, collected.end()});
     } catch (const std::exception&) {
-        // A destructor must not throw, and nothing is lost: the values stay
-        // pending, and reading one raises what stopped its run.
+        // A destructor must not throw, and the pass is already raising.  The
+        // values stay pending.
     }
     collected.erase(from, collected.end());
 }
