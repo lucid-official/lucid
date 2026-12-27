@@ -169,9 +169,9 @@ def _run(*argv: str) -> None:
         timeout=900,
         check=False,
     )
-    assert done.returncode == 0 and done.stdout.endswith("done\n"), (
-        f"exit {done.returncode} after:\n{done.stdout[-200:]}\n{done.stderr[-3000:]}"
-    )
+    assert done.returncode == 0 and done.stdout.endswith(
+        "done\n"
+    ), f"exit {done.returncode} after:\n{done.stdout[-200:]}\n{done.stderr[-3000:]}"
 
 
 @pytest.mark.parametrize("turned", ["0", "1"], ids=["a-plain", "a-turned"])
