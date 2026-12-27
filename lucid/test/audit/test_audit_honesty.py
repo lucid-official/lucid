@@ -183,7 +183,7 @@ def test_an_option_for_a_stage_a_zoo_only_run_skips_is_exit_2(
     argv: list[str], capsys: pytest.CaptureFixture[str]
 ) -> None:
     assert main(["--models", *argv, "--no-log"]) == 2
-    assert "zoo-only run skips" in capsys.readouterr().out
+    assert "a run of only the zoo or the rules skips" in capsys.readouterr().out
 
 
 def test_the_same_options_are_fine_when_their_stage_runs() -> None:
