@@ -357749,7 +357749,7 @@
         "children": [
           {
             "name": "encoder",
-            "type": "TransformerEncoder",
+            "type": "_Encoder",
             "params": 18915328,
             "own_params": 0,
             "children": [
@@ -357818,7 +357818,7 @@
           },
           {
             "name": "decoder",
-            "type": "TransformerDecoder",
+            "type": "_Decoder",
             "params": 25225216,
             "own_params": 0,
             "children": [
@@ -357932,7 +357932,7 @@
             "children": [
               {
                 "name": "encoder",
-                "type": "TransformerEncoder",
+                "type": "_Encoder",
                 "params": 18915328,
                 "own_params": 0,
                 "children": [
@@ -358061,7 +358061,7 @@
             "children": [
               {
                 "name": "encoder",
-                "type": "TransformerEncoder",
+                "type": "_Encoder",
                 "params": 18915328,
                 "own_params": 0,
                 "children": [
@@ -358130,7 +358130,7 @@
               },
               {
                 "name": "decoder",
-                "type": "TransformerDecoder",
+                "type": "_Decoder",
                 "params": 25225216,
                 "own_params": 0,
                 "children": [
@@ -358253,7 +358253,7 @@
             "children": [
               {
                 "name": "encoder",
-                "type": "TransformerEncoder",
+                "type": "_Encoder",
                 "params": 18915328,
                 "own_params": 0,
                 "children": [
@@ -358376,7 +358376,7 @@
         "children": [
           {
             "name": "encoder",
-            "type": "TransformerEncoder",
+            "type": "_Encoder",
             "params": 75579392,
             "own_params": 0,
             "children": [
@@ -358445,7 +358445,7 @@
           },
           {
             "name": "decoder",
-            "type": "TransformerDecoder",
+            "type": "_Decoder",
             "params": 100782080,
             "own_params": 0,
             "children": [
@@ -358559,7 +358559,7 @@
             "children": [
               {
                 "name": "encoder",
-                "type": "TransformerEncoder",
+                "type": "_Encoder",
                 "params": 75579392,
                 "own_params": 0,
                 "children": [
@@ -358628,7 +358628,7 @@
               },
               {
                 "name": "decoder",
-                "type": "TransformerDecoder",
+                "type": "_Decoder",
                 "params": 100782080,
                 "own_params": 0,
                 "children": [
