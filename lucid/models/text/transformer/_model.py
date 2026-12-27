@@ -341,10 +341,14 @@ class TransformerModel(PretrainedModel):
 
         Raises
         ------
-        RuntimeError
+        NotImplementedError
             The model was built with ``encoder_only=True``.
         """
-        return self._decoder()
+        if not isinstance(self.transformer, nn.Transformer):
+            raise NotImplementedError(
+                "this TransformerModel was built encoder-only; it has no decoder stack"
+            )
+        return self.transformer.decoder
 
     def encode(self, src_ids: Tensor, src_attention_mask: Tensor | None = None) -> Tensor:
         """Run only the encoder; returns memory ``(B, S, d_model)``."""

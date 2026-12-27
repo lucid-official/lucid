@@ -26,6 +26,7 @@ import lucid
 import lucid.nn as nn
 from lucid._tensor.tensor import Tensor
 from lucid.peft._config import PromptLearningConfig
+from lucid.peft._modules_to_save import ModulesToSaveWrapper
 from lucid.peft.tuners._prompt._encoder import _PromptEncoder
 from lucid.utils.cache import Cache, DynamicCache, EncoderDecoderCache
 
@@ -94,9 +95,20 @@ class _Prompting(Protocol):
     def _model_dtype(self) -> lucid.dtype: ...
 
 
+def _forward_signature(module: nn.Module) -> inspect.Signature:
+    """The parameters a call to ``module`` is bound by.
+
+    A ``modules_to_save`` wrapper passes ``*args, **kwargs`` on, so they are read from the
+    module it holds; its trained copies are of the same class.
+    """
+    if isinstance(module, ModulesToSaveWrapper):
+        module = module.get_base_layer()
+    return inspect.signature(module.forward)
+
+
 def _named_arguments(module: nn.Module, args: tuple[object, ...], kwargs: _Call) -> _Call:
     """The call as ``{parameter name: value}``, whatever mix of positional and keyword it was."""
-    return dict(inspect.signature(module.forward).bind_partial(*args, **kwargs).arguments)
+    return dict(_forward_signature(module).bind_partial(*args, **kwargs).arguments)
 
 
 def _widen(mask: object, virtual: int) -> object:

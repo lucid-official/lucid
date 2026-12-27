@@ -9,7 +9,6 @@ itself for the tasks it serves in its class statement
 found by ``_Layout.for_task``; the tuner never branches on the task.
 """
 
-import inspect
 from abc import ABC, abstractmethod
 from typing import ClassVar, override
 
@@ -21,6 +20,7 @@ from lucid.peft.tuners._prompt._sites import (
     _DecoderPrefixSite,
     _EmbeddingsSite,
     _EncoderSite,
+    _forward_signature,
     _HeadSite,
     _Hook,
     _MemoryMaskSite,
@@ -45,7 +45,7 @@ __all__ = [
 
 
 def _takes(module: nn.Module, name: str) -> bool:
-    return name in inspect.signature(module.forward).parameters
+    return name in _forward_signature(module).parameters
 
 
 def _trunk(model: nn.Module) -> nn.Module:
@@ -132,10 +132,12 @@ class _Seq2SeqLayout(_Layout, task_types=(TaskType.SEQ_2_SEQ_LM,)):
                 "(get_encoder / get_decoder), which an encoder-decoder prompt is put on"
             )
         encoder, decoder = owner.get_encoder(), owner.get_decoder()
-        if not (_takes(encoder, "embeddings") and _takes(decoder, "embeddings")):
+        # The stack whose input rows the method reads: the prompt's encoder, the prefix's decoder.
+        stack = encoder if injection == _Injection.EMBEDDINGS else decoder
+        if not _takes(stack, "embeddings"):
             raise NotImplementedError(
-                f"{type(model).__name__}'s stacks do not take embeddings, which an "
-                "encoder-decoder prompt is put in front of"
+                f"{type(stack).__name__} of {type(model).__name__} does not take embeddings, "
+                "which an encoder-decoder prompt is put in front of"
             )
         if injection == _Injection.EMBEDDINGS:
             return [(encoder, _EncoderSite(tuner)), (decoder, _MemoryMaskSite(tuner))]
