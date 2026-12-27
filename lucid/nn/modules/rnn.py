@@ -183,7 +183,12 @@ class _FlatRecurrent(RNNBase):
         """
         dirs = 2 if self.bidirectional else 1
         layout, (h0,) = _sequence_major(
-            kind, x, self.batch_first, (("h0", hx, self.hidden_size),), self.num_layers * dirs
+            kind,
+            x,
+            self.batch_first,
+            (("h0", hx, self.hidden_size),),
+            self.num_layers * dirs,
+            self.input_size,
         )
         seq, batch_sizes = layout.seq, layout.batch_sizes
         h_n: list[Tensor] = []
@@ -508,6 +513,7 @@ class LSTM(RNNBase):
             self.batch_first,
             (("h0", h_in, rec_size), ("c0", c_in, self.hidden_size)),
             L * num_dirs,
+            self.input_size,
         )
         batch_sizes = layout.batch_sizes
 
@@ -683,7 +689,7 @@ class RNNCell(RNNCellBase):
         Tensor or tuple of Tensor
             Output and (optionally) the new hidden state; see the class docstring.
         """
-        unbatched, x, (h0,) = _cell_batch("RNNCell", input, (("hx", hx),), self.hidden_size)
+        unbatched, x, (h0,) = _cell_batch("RNNCell", input, (("hx", hx),), self)
         w = (self.weight_ih, self.weight_hh, self.bias_ih, self.bias_hh)
         return _cell_unbatch(unbatched, _rnn_step(x, h0, w, self.nonlinearity))
 
@@ -821,9 +827,7 @@ class LSTMCell(RNNCellBase):
             Output and (optionally) the new hidden state; see the class docstring.
         """
         h_in, c_in = (None, None) if hx is None else hx
-        unbatched, x, (h0, c0) = _cell_batch(
-            "LSTMCell", input, (("hx", h_in), ("cx", c_in)), self.hidden_size
-        )
+        unbatched, x, (h0, c0) = _cell_batch("LSTMCell", input, (("hx", h_in), ("cx", c_in)), self)
         w = (self.weight_ih, self.weight_hh, self.bias_ih, self.bias_hh)
         h1, c1 = _lstm_cell_step(x, (h0, c0), w)
         return _cell_unbatch(unbatched, h1), _cell_unbatch(unbatched, c1)
@@ -962,7 +966,7 @@ class GRUCell(RNNCellBase):
         Tensor or tuple of Tensor
             Output and (optionally) the new hidden state; see the class docstring.
         """
-        unbatched, x, (h0,) = _cell_batch("GRUCell", input, (("hx", hx),), self.hidden_size)
+        unbatched, x, (h0,) = _cell_batch("GRUCell", input, (("hx", hx),), self)
         w = (self.weight_ih, self.weight_hh, self.bias_ih, self.bias_hh)
         return _cell_unbatch(unbatched, _gru_step(x, h0, w))
 

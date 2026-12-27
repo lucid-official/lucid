@@ -17,10 +17,11 @@ Between stacked layers every module applies its ``dropout`` through
 import math
 import warnings
 from collections.abc import Callable, Sequence
-from typing import NamedTuple
+from typing import NamedTuple, Protocol
 
 import lucid as _lucid
 from lucid import stack
+from lucid._C import engine as _C_engine
 from lucid._operands import _promotion
 from lucid._dispatch import _unwrap, _wrap
 from lucid._factories.creation import zeros
@@ -54,12 +55,30 @@ class _Layout(NamedTuple):
     batch_first: bool
 
 
+class _CellSizes(Protocol):
+    input_size: int
+    hidden_size: int
+
+
+def _check_input_size(kind: str, x: Tensor, input_size: int) -> None:
+    """Refuse an input whose last axis is not ``input_size``, naming both as the reference does.
+
+    Raised here, where the module is known; the engine would name a weight instead.
+    """
+    if int(x.shape[-1]) != input_size:
+        raise _C_engine.ShapeMismatch(
+            f"{kind}: input.size(-1) must be equal to input_size. "
+            f"Expected {input_size}, got {int(x.shape[-1])}"
+        )
+
+
 def _sequence_major(
     kind: str,
     x: Tensor | PackedSequence,
     batch_first: bool,
     states: Sequence[tuple[str, Tensor | None, int]],
     rows: int,
+    input_size: int,
 ) -> tuple[_Layout, list[Tensor]]:
     """The input in run order and every initial state as ``(rows, B, width)``.
 
@@ -77,12 +96,14 @@ def _sequence_major(
         batch_first: Whether a batched dense input is ``(B, T, *)``.
         states: ``(name, tensor or None, width)`` for each initial state.
         rows: ``num_layers * num_directions``.
+        input_size: The width the input's last axis must have.
 
     Raises:
         ValueError: The input is neither 2-D nor 3-D, has no timesteps, or
             an initial state does not have the shape the input implies.
     """
     layout = _input_layout(kind, x, batch_first)
+    _check_input_size(kind, layout.seq, input_size)
     return layout, [
         _initial_state(kind, layout, name, hx, (rows, width)) for name, hx, width in states
     ]
@@ -350,7 +371,7 @@ def _reorder_batch(state: Tensor, src: PackedSequence, *, to_packed: bool) -> Te
 
 
 def _cell_batch(
-    kind: str, x: Tensor, states: Sequence[tuple[str, Tensor | None]], width: int
+    kind: str, x: Tensor, states: Sequence[tuple[str, Tensor | None]], cell: _CellSizes
 ) -> tuple[bool, Tensor, list[Tensor]]:
     """A cell's input and states as ``(B, *)``, and whether the input was a
     single unbatched ``(input_size,)`` vector.
@@ -364,7 +385,7 @@ def _cell_batch(
         kind: The cell's name, for the error messages.
         x: ``(B, input_size)`` or ``(input_size,)``.
         states: ``(name, tensor or None)`` for each state.
-        width: The state width, ``hidden_size``.
+        cell: The cell, for its ``input_size`` and state width ``hidden_size``.
 
     Raises:
         ValueError: The input is neither 1-D nor 2-D, or a state does not
@@ -375,6 +396,8 @@ def _cell_batch(
             f"{kind}: expected input to be 1-D (unbatched) or 2-D (batched), "
             f"got {x.ndim}-D input of shape {tuple(x.shape)}"
         )
+    _check_input_size(kind, x, cell.input_size)
+    width = cell.hidden_size
     unbatched = x.ndim == 1
     batch = 1 if unbatched else int(x.shape[0])
     expected = (width,) if unbatched else (batch, width)

@@ -375,7 +375,7 @@ def test_engine_op_refuses_operands_it_cannot_read(device: str) -> None:
 @pytest.mark.parametrize("kind", _KINDS)
 def test_wrong_input_size_names_the_input(kind: str, device: str) -> None:
     layer = _layer(kind, _Case(4, 2, 3, 5), device, lucid.float32)
-    with pytest.raises(RuntimeError, match="input's last dimension"):
+    with pytest.raises(RuntimeError, match="must be equal to input_size"):
         layer(lucid.randn(4, 2, 7, device=device))
 
 
