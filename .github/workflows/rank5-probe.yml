@@ -46,13 +46,13 @@ permissions:
 
 jobs:
   probe:
-    name: Rank-5 multiply, job ${{ matrix.job }}
+    name: probe ${{ matrix.job }}
     runs-on: macos-26
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        job: [ffced6c188, 84699160bf, 63a008ea3a, a9c76add06, 11934dc04f]
+        job: ["ffced6c188ee22866c42076c4472a11a655afff2", "84699160bf73aea71becbc202ce1ff0371c2cdec", "63a008ea3a8a24dad938f12b649d735316b4ec74", "a9c76add068520aaa30e243af06d3f20c464de26", "11934dc04fe41da8bd6c48338be37947c31f23fb"]
 
     steps:
       - uses: actions/checkout@v4
