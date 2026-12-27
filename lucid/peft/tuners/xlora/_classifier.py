@@ -84,6 +84,11 @@ class XLoraClassifier(nn.Module):
         return lucid.full(shape, self.config.scaling_pass_value, dtype=self._dtype, device=device)
 
     @override
+    def __getstate__(self) -> dict[str, object]:
+        """The logged scalings are copied as values: their graph cannot be."""
+        return {**self.__dict__, "log_scalings": [s.detach() for s in self.log_scalings]}
+
+    @override
     def forward(self, hidden: Tensor) -> Tensor:
         """The ``(batch, tokens, n_layers, n_classes)`` weights of the experts for ``hidden``."""
         batch, tokens = int(hidden.shape[0]), int(hidden.shape[1])

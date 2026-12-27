@@ -78,6 +78,7 @@ What to change in your code: `docs/migration-next.md`.
 - `from_pretrained` refuses a keyword that is no config field before it downloads anything (LCD-1315).
 
 - `lucid.diffeq.odeint_dense` takes `host_time`, as `odeint` does (LCD-1316).
+- copy an X-LoRA model after a forward
 
 ---
 

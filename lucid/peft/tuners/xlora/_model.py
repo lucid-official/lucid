@@ -254,6 +254,17 @@ class XLoraModel(_FileFormat, _AdapterHost, peft_type=PeftType.XLORA):
         if isinstance(trunk, nn.Module):
             self._handles.append(trunk.register_forward_hook(self._tap_features))
 
+    @override
+    def __getstate__(self) -> dict[str, object]:
+        """A copy or pickle takes the last scalings' values, not their graph, and no call in progress."""
+        latest = self.internal_xlora_scalings
+        return {
+            **self.__dict__,
+            "scalings": None,
+            "_features": None,
+            "internal_xlora_scalings": None if latest is None else latest.detach(),
+        }
+
     def _unhook_copies(self) -> None:
         """Take this tuner's hooks off the modules copied from hooked ones; no handle holds them."""
         for module in self.model.modules():
