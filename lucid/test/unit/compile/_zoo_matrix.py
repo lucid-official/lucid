@@ -863,9 +863,11 @@ TASKS: tuple[str, ...] = (
 #: ``EXPECTED_EAGER``: a new fallback, or one for a different reason, fails,
 #: and so does a listed pair that now compiles — its entry is stale.
 EXPECTED: dict[tuple[str, str], tuple[str, str, str]] = {
-    # Proposal sampling and NMS read scores back to the host.
-    ("faster_rcnn", "object-detection"): ("fallback", "fallback", "read on the host"),
-    ("mask_rcnn", "object-detection"): ("fallback", "fallback", "read on the host"),
+    # Proposal sampling and NMS read scores back to the host, and RoI Align is a
+    # Function with its own backward.  The second is the reason stated: a step
+    # checks for it before the engine lowers the recording and finds the reads.
+    ("faster_rcnn", "object-detection"): ("fallback", "fallback", "_RoIAlignFunction defines"),
+    ("mask_rcnn", "object-detection"): ("fallback", "fallback", "_RoIAlignFunction defines"),
     # Stage 3 / RoI loss picks the proposals it regresses by their overlap, on the host.
     ("rcnn", "object-detection"): ("fallback", "fallback", "read on the host"),
     ("fast_rcnn", "object-detection"): ("fallback", "fallback", "read on the host"),
