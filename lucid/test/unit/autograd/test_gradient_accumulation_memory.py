@@ -4,8 +4,9 @@ A sum on Metal is recorded lazily and keeps both operands until something
 reads it, so sixty ``backward()`` calls without an optimizer step held sixty
 gradients, and ``total += loss.detach()`` held sixty forward graphs.
 
-The footprint is read after the accumulator is, which runs whatever was
-still pending: a chain nothing has evaluated holds no buffer yet.  Each step
+The footprint is read before and after the accumulator is.  A pending sum
+keeps evaluated buffers until it runs; a chain nothing has computed holds no
+buffer until the read computes it.  Each step
 sleeps a little so that scheduled work does not queue up and count as held.
 The footprint is what is read: neither ``lucid.metal.memory_allocated()`` nor
 MLX's active memory counts the buffers a compiled executable returns.
@@ -68,10 +69,11 @@ def test_accumulation_does_not_grow(mode: str) -> None:
         sleep(_DRAIN_S)
         if i == _WARMUP:
             at_warmup = footprint_mb()
+    held = footprint_mb()  # evaluated buffers a pending sum still keeps
     grads = [p.grad for p in params if p.grad is not None]
     assert len(grads) == len(params)
     assert all(bool(lucid.isfinite(g.sum()).item()) for g in grads)
-    assert footprint_mb() - at_warmup < _LIMIT_MB
+    assert max(held, footprint_mb()) - at_warmup < _LIMIT_MB
 
 
 @pytest.mark.parametrize("grad_mode", [True, False])
