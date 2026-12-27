@@ -99,11 +99,15 @@ class PlaNetConfig(WorldModelConfig):
         How many steps ahead **latent overshooting** trains the dynamics.
         ``None`` overshoots as far as each batch allows (the paper's full
         setting); ``1`` disables it, leaving the ordinary one-step bound.
+        Nothing is rolled out while both weights below are zero.
         Costs one extra recurrence sweep per distance — see Notes.
-    overshoot_weight : float, default=1.0
-        Multiplier on the averaged multi-step divergence.
-    overshoot_reward_weight : float, default=1.0
-        Multiplier on reward prediction at the overshot states.  Without
+    overshoot_weight : float, default=0.0
+        Multiplier on the averaged multi-step divergence.  Off by default,
+        as in the released code (``overshooting_scale`` in
+        ``planet/scripts/configs.py``).
+    overshoot_reward_weight : float, default=0.0
+        Multiplier on reward prediction at the overshot states, which the
+        released code does not have.  Without
         it the reward head only ever sees posterior states while the
         planner only ever evaluates prior ones — see Notes.
     reward_hidden : int, default=200
@@ -150,8 +154,8 @@ class PlaNetConfig(WorldModelConfig):
     act_fn: GenerativeActivation = "relu"
 
     overshoot_distance: int | None = None
-    overshoot_weight: float = 1.0
-    overshoot_reward_weight: float = 1.0
+    overshoot_weight: float = 0.0
+    overshoot_reward_weight: float = 0.0
 
     reward_hidden: int = 200
     reward_layers: int = 2

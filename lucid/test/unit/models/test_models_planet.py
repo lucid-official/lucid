@@ -11,6 +11,8 @@ under ReLU, which is idempotent and is this family's default. They pin the
 exact composition instead of the output shape.
 """
 
+from functools import partial
+
 import pytest
 
 import lucid
@@ -42,6 +44,8 @@ def _tiny_cfg(**overrides: object) -> PlaNetConfig:
         "hidden_size": 8,
         "cnn_depth": 4,
         "reward_hidden": 8,
+        "overshoot_weight": 1.0,
+        "overshoot_reward_weight": 1.0,
     }
     base.update(overrides)
     return PlaNetConfig(**base)  # type: ignore[arg-type]
@@ -716,8 +720,8 @@ class TestOvershooting:
         assert float(on.loss.item()) > float(off.loss.item())
 
     def test_too_short_a_sequence_skips_overshooting(self) -> None:
-        # T = 2 leaves no distance beyond the ordinary one-step KL.
-        obs, act, rew = _batch(t=2)
+        # One step leaves no distance beyond the ordinary one-step KL.
+        obs, act, rew = _batch(t=1)
         lucid.manual_seed(0)
         a = PlaNetForWorldModeling(_tiny_cfg()).eval()(obs, act, rewards=rew)
         lucid.manual_seed(0)
@@ -738,6 +742,50 @@ class TestOvershooting:
 
         assert model.planet.rssm.prior_head[0].weight.grad is not None
         assert model.planet.encoder.convs[0].weight.grad is None
+
+    def test_averages_over_every_step_and_distance(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        # The released code pads the (batch, time, distance) tensor and
+        # takes one mean of it.  Rolled out here by hand: start i has seen
+        # the actions before i (start 0 is the zero state), and d steps
+        # later it is scored against posterior i + d - 1.
+        t, last = 4, 3
+        model = PlaNetForWorldModeling(
+            _tiny_cfg(mean_only=True, free_nats=0.0, overshoot_distance=last)
+        ).eval()
+        rssm = model.planet.rssm
+        # Means instead of draws: the two sides roll out in different orders.
+        monkeypatch.setattr(rssm, "prior_step", partial(rssm.prior_step, sample=False))
+        obs, act, rew = _batch(t=t)
+        _, posts = model.planet.observe(obs, act)
+        term, reward = model._overshooting(posts, act, rew)
+
+        kl = rsum = 0.0
+        for d in range(2, last + 1):
+            for i in range(t - d + 1):
+                state = posts.map(lambda x: x[:, max(i - 1, 0)])
+                if i == 0:
+                    state = state.map(lucid.zeros_like)
+                for step in range(d):
+                    state = rssm.prior_step(state, act[:, i + step])
+                j = i + d - 1
+                kl += float(rssm_kl(posts.map(lambda x: x[:, j]), state, free_nats=0.0).item())
+                predicted = model.planet.predict_reward(state.map(lambda x: x[:, None]))
+                error = predicted[:, 0] - rew[:, j]
+                rsum += float((0.5 * error**2).mean().item())
+        assert term is not None and reward is not None
+        cells = t * (last - 1)
+        assert float(term.item()) == pytest.approx(kl / cells, rel=1e-5)
+        assert float(reward.item()) == pytest.approx(rsum / cells, rel=1e-5)
+
+    def test_off_by_default_as_released(self) -> None:
+        cfg = PlaNetConfig(action_dim=2)
+        assert cfg.overshoot_weight == 0.0 and cfg.overshoot_reward_weight == 0.0
+        obs, act, rew = _batch(t=4)
+        model = PlaNetForWorldModeling(
+            _tiny_cfg(overshoot_weight=0.0, overshoot_reward_weight=0.0)
+        ).eval()
+        out = model(obs, act, rewards=rew)
+        assert out.overshoot_kl_loss is None and out.overshoot_reward_loss is None
 
     def test_reward_loss_scale(self) -> None:
         obs, act, rew = _batch()
@@ -874,6 +922,7 @@ class TestFreeNatsPlacement:
             hidden_size=8,
             cnn_depth=4,
             reward_hidden=8,
+            overshoot_weight=1.0,
         )
         lucid.manual_seed(0)
         model = create_model("planet_world_model", free_nats=0.02, **cfg).eval()

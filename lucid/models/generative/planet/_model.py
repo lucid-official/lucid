@@ -81,8 +81,9 @@ class PlaNetOutput(ModelOutput):
         The one-step terms separately.  ``kl_loss`` is the mean over steps
         of each step's divergence in excess of ``free_nats``.
     overshoot_kl_loss, overshoot_reward_loss : Tensor or None, optional
-        The latent-overshooting terms, averaged over distances.  ``None``
-        when overshooting is off or the sequence is too short.  Reported
+        The latent-overshooting terms, averaged over every step and
+        distance.  ``None`` when the term's weight is zero (the default),
+        ``overshoot_distance`` is 1, or the sequence has one step.  Reported
         separately because they enter ``loss`` with their own weights
         and are otherwise invisible.
 
@@ -370,6 +371,12 @@ class PlaNetModel(PretrainedModel):
 # ─────────────────────────────────────────────────────────────────────────────
 
 
+def _with_zero_start(x: Tensor) -> Tensor:
+    """A zero state, then every step, cut from the graph."""
+    steps = x.detach()
+    return lucid.cat([lucid.zeros_like(steps[:, :1]), steps], dim=1)
+
+
 def _fold_window(x: Tensor, span: int, batch: int) -> Tensor:
     """The first ``span`` steps, with time folded into the batch axis."""
     return x[:, :span].reshape(batch * span, -1)
@@ -480,12 +487,18 @@ class PlaNetForWorldModeling(WorldModelingModel):
 
         .. math::
 
-            \frac{1}{D-1} \sum_{d=2}^{D} \sum_t
+            \frac{1}{T (D-1)} \sum_{d=2}^{D} \sum_{t=d-1}^{T-1}
                 \mathrm{KL}\big(
-                    \mathrm{sg}\big[q(s_{t+d} \mid o_{\le t+d})\big]
+                    \mathrm{sg}\big[q(s_t \mid o_{\le t})\big]
                     \,\big\|\,
-                    p(s_{t+d} \mid s_t, a_{t+1:t+d})
-                \big).
+                    p(s_t \mid s_{t-d}, a_{t-d+1:t}) \big),
+
+        where :math:`s_{-1}` is the zero state the unroll starts from.  The
+        average is the released code's: over the whole (batch, time,
+        distance) tensor, so the positions past the end of the sequence
+        count in the denominator while adding nothing.
+        ``planet/tools/overshooting.py`` pads the tensor and
+        ``planet/training/utility.py`` takes ``tf.reduce_mean`` of it.
 
         The posterior is stop-gradiented, so this term teaches the
         transition and never pulls the encoder toward being easier to
@@ -498,48 +511,52 @@ class PlaNetForWorldModeling(WorldModelingModel):
         only on priors, and that mismatch is exactly what a planner scoring
         imagined trajectories would trip over.
 
-        Returns ``(kl, reward)``, either of which may be ``None`` when the
-        sequence is too short, overshooting is off, or no rewards were
-        supplied.
+        Returns ``(kl, reward)``.  Either is ``None`` when its weight is
+        zero or overshooting is off; the reward one also without rewards.
         """
         t = int(actions.shape[1])
-        limit = t - 1 if self._overshoot_distance is None else self._overshoot_distance
-        limit = min(limit, t - 1)
-        if limit < 2:
+        distance = t if self._overshoot_distance is None else self._overshoot_distance
+        limit = min(distance, t)
+        score_kl = self._overshoot_weight > 0.0
+        score_reward = rewards is not None and self._overshoot_reward_weight > 0.0
+        if limit < 2 or not (score_kl or score_reward):
             return None, None
 
         b = int(actions.shape[0])
-        # ``cur`` holds one rollout per start position; after step d, the
-        # rollout that began at t is standing at t + d.  Advancing them all
-        # at once keeps this to one recurrence call per distance rather
-        # than one per (start, distance) pair.
+        # ``cur`` holds one rollout per start position: the zero state,
+        # then every posterior.  Start i has seen the actions before i, so
+        # after d steps it stands on step i + d - 1.  Advancing them all at
+        # once keeps this to one recurrence call per distance rather than
+        # one per (start, distance) pair.
         # Detached: the rollout *starts* from the posterior, so without
         # this the term would also push the encoder toward states that
         # happen to be easy to roll forward.  Both ends are held fixed
         # so only the transition learns.
-        cur = posteriors.map(lambda x: x.detach())
+        cur = posteriors.map(_with_zero_start)
         total: Tensor | None = None
         reward_total: Tensor | None = None
-        counted = 0
         for d in range(1, limit + 1):
-            span = t - d
+            span = t - d + 1
             state = cur.map(partial(_fold_window, span=span, batch=b))
             step = self.planet.rssm.prior_step(
-                state, actions[:, d : d + span].reshape(b * span, -1)
+                state, actions[:, d - 1 : d - 1 + span].reshape(b * span, -1)
             )
             cur = step.map(partial(_unfold_window, span=span, batch=b))
             if d < 2:
                 continue
-            target = posteriors.map(partial(_detached_window, start=d, span=span))
-            term = rssm_kl(target, cur, free_nats=self._free_nats, clip_each_step=True)
-            total = term if total is None else total + term
-            if rewards is not None and self._overshoot_reward_weight > 0.0:
+            # Each mean is over (batch, span); ``span`` puts it back into the
+            # sum that the one denominator below divides.
+            if score_kl:
+                target = posteriors.map(partial(_detached_window, start=d - 1, span=span))
+                term = span * rssm_kl(target, cur, free_nats=self._free_nats, clip_each_step=True)
+                total = term if total is None else total + term
+            if score_reward:
+                assert rewards is not None
                 predicted = self.planet.predict_reward(cur)
-                actual = rewards[:, d : d + span].detach()
-                rterm = 0.5 * ((predicted - actual) ** 2).mean()
+                actual = rewards[:, d - 1 : d - 1 + span].detach()
+                rterm = span * 0.5 * ((predicted - actual) ** 2).mean()
                 reward_total = rterm if reward_total is None else reward_total + rterm
-            counted += 1
-        n = float(counted)
+        n = float(t * (distance - 1))
         return (
             None if total is None else total / n,
             None if reward_total is None else reward_total / n,
