@@ -114,7 +114,14 @@ CUSTOM: frozenset[str] = frozenset(
     }
 )
 
-UNTRACED: frozenset[str] = frozenset({"_Ldexp", "_MetalFrexp"})
+UNTRACED: frozenset[str] = frozenset(
+    {
+        "_Ldexp",
+        "_MetalFrexp",
+        # GRU / RNN engine kernel: a recording takes the per-step loop, and is refused (LCD-1308)
+        "_KernelLayer",
+    }
+)
 
 COMPILE_INTERNAL: frozenset[str] = frozenset({"_CompiledStepFunction", "_SegmentFunction"})
 
