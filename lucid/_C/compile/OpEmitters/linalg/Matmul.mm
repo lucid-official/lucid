@@ -14,6 +14,7 @@
 #include <string_view>
 
 #include "../OpEmitter.h"
+#include "../_AttentionProduct.h"
 #include "../_ComplexProduct.h"
 #include "../_SignedZero.h"
 
@@ -48,35 +49,11 @@ public:
         if (!both_floating(a_t, b_t))
             return false;
 
-        // Attention value-projection workaround.  A matmul whose operand is a
-        // softmax output is the ``softmax(QKᵀ) @ V`` half of attention, which
-        // MPSGraph pattern-matches onto a fused-attention kernel that silently
-        // miscompiles for some shapes (sequence length in [17,24], batch >= 3,
-        // on macOS 26).  Emit it transposed — ``a @ b == (bᵀ @ aᵀ)ᵀ`` — so the
-        // matmul's direct operands are transposes, not the raw softmax output,
-        // and the buggy pass does not fire.  Mathematically identical; the only
-        // cost is two metadata transposes, and only on attention matmuls.
-        const NSUInteger nda = a_t.shape.count;
-        const NSUInteger ndb = b_t.shape.count;
-        if (apply_attention_workaround() &&
-            (ctx.is_softmax_output(a_id) || ctx.is_softmax_output(b_id)) && nda >= 2 && ndb >= 2) {
-            MPSGraphTensor* a_tr = [graph transposeTensor:a_t
-                                                dimension:(NSInteger)(nda - 1)
-                                            withDimension:(NSInteger)(nda - 2)
-                                                     name:nil];
-            MPSGraphTensor* b_tr = [graph transposeTensor:b_t
-                                                dimension:(NSInteger)(ndb - 1)
-                                            withDimension:(NSInteger)(ndb - 2)
-                                                     name:nil];
-            MPSGraphTensor* prod = [graph matrixMultiplicationWithPrimaryTensor:b_tr
-                                                                secondaryTensor:a_tr
-                                                                           name:@"matmul_attn"];
-            const NSUInteger ndp = prod.shape.count;
-            MPSGraphTensor* y = [graph transposeTensor:prod
-                                             dimension:(NSInteger)(ndp - 1)
-                                         withDimension:(NSInteger)(ndp - 2)
-                                                  name:@"matmul"];
-            ctx.bind(node.outputs[0].id, (__bridge void*)y);
+        // Attention value-projection workaround (_AttentionProduct.h).
+        if ((guards_weights(ctx, a_id) || guards_weights(ctx, b_id)) && a_t.shape.count >= 2 &&
+            b_t.shape.count >= 2) {
+            ctx.bind(node.outputs[0].id,
+                     (__bridge void*)transposed_product(graph, a_t, b_t, @"matmul"));
             return true;
         }
 

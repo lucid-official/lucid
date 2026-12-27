@@ -59,6 +59,46 @@ _UNFUSED: dict[str, Fn] = {
 }
 
 
+# Every op that ends in a matrix product MPSGraph fuses has to take the guarded form.
+_CONSUMERS: dict[str, Fn] = {
+    "linear": lambda w, v: F.linear(w, v[0, 0]),
+    "linear-bias": lambda w, v: F.linear(w, v[0, 0], v[0, 0, 0]),
+    "linear-relu": lambda w, v: F.relu(F.linear(w, v[0, 0], v[0, 0, 0])),
+    "einsum": lambda w, v: lucid.einops.einsum("bhij,bhjd->bhid", w, v),
+    "bmm": lambda w, v: lucid.bmm(w[:].view(6, 4, 4), v.view(6, 4, 4)),
+    "tensordot-one-batch-axis": lambda w, v: lucid.tensordot(w.view(1, 24, 4), v[0, 0], dims=1),
+    "inner-one-batch-axis": lambda w, v: lucid.linalg.inner(w.view(24, 4), v[0, 0]),
+}
+
+# Products MPSGraph does not fuse, which stay plain.
+_PLAIN_CONSUMERS: dict[str, Fn] = {
+    "tensordot-two-batch-axes": lambda w, v: lucid.tensordot(w, v[0, 0], dims=1),
+    "inner-two-batch-axes": lambda w, v: lucid.linalg.inner(w, v[0, 0]),
+    "inner-weights-second": lambda w, v: lucid.linalg.inner(v[0, 0], w.view(24, 4)),
+}
+
+
+@pytest.mark.parametrize("name", _CONSUMERS)
+def test_every_fused_consumer_takes_the_guarded_form(name: str, device_gpu_only: str) -> None:
+    assert "matmul_attn" in _labels(_CONSUMERS[name], device_gpu_only)
+
+
+@pytest.mark.parametrize("name", _PLAIN_CONSUMERS)
+def test_an_unfused_consumer_stays_plain(name: str, device_gpu_only: str) -> None:
+    assert "matmul_attn" not in _labels(_PLAIN_CONSUMERS[name], device_gpu_only)
+
+
+def test_linear_on_unmarked_input_is_the_same_graph_either_way(device_gpu_only: str) -> None:
+    def fn(x: lucid.Tensor, weight: lucid.Tensor, bias: lucid.Tensor) -> lucid.Tensor:
+        return F.linear(x, weight, bias)
+
+    shapes = ((2, 4, 4), (3, 4), (3,))
+    args = tuple(lucid.ones(*shape, device=device_gpu_only) for shape in shapes)
+    guarded = emitted(Side(fn, args))
+    _C_engine.compile.set_attention_workaround_state(0)
+    assert emitted(Side(fn, args)) == guarded
+
+
 @pytest.mark.parametrize("name", _FUSED)
 def test_weights_mpsgraph_fuses_through_stay_marked(name: str, device_gpu_only: str) -> None:
     assert "matmul_attn" in _labels(_FUSED[name], device_gpu_only)

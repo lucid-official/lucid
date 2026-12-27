@@ -832,9 +832,9 @@ inline std::optional<AxisOrder> order_after(const OpNode& node, const AxisOrder&
 
 // Collect the trace ids that carry attention weights: a ``softmax`` output, or that value
 // passed on by the ops ``order_after`` follows (the graph handed in is the rewritten one, so
-// the views RankCanon puts around a rank-5+ softmax are among them).  A matmul that reads
-// such an id is an attention value-projection; the MatmulEmitter emits those transposed so
-// MPSGraph does not pattern-match ``softmax(...) @ V`` onto its fused-attention kernel,
+// the views RankCanon puts around a rank-5+ softmax are among them).  A matrix product that
+// reads such an id is an attention value-projection; its emitter writes it transposed
+// (_AttentionProduct.h) so MPSGraph does not pattern-match ``softmax(...) @ V`` onto its fused-attention kernel,
 // which silently miscompiles for some shapes (sequence length in [17,24] with batch>=3 on
 // macOS 26 — see the engine note).  Weights in another axis order are not marked:
 // transposing transposed weights again would form the fused product.  Ops are in

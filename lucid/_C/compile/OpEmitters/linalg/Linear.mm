@@ -33,6 +33,7 @@
 #include <string_view>
 
 #include "../OpEmitter.h"
+#include "../_AttentionProduct.h"
 #include "../_AttrHelpers.h"
 #include "../_GeluTanh.h"
 #include "../_NanPropagation.h"
@@ -62,12 +63,14 @@ MPSGraphTensor* linear_graph(BuilderContext& ctx, const OpNode& node, bool bias_
     MPSGraph* graph = (__bridge MPSGraph*)ctx.graph();
 
     // W has shape (out, in); transpose to (in, out) for matmul.
-    MPSGraphTensor* W_T = [graph transposeTensor:W_t permutation:@[@1, @0] name:@"linear_W_T"];
+    MPSGraphTensor* W_T = [graph transposeTensor:W_t permutation:@[ @1, @0 ] name:@"linear_W_T"];
 
     // matmul(x, W^T) — MPSGraph supports batched 2-D and N-D.
-    MPSGraphTensor* xW = [graph matrixMultiplicationWithPrimaryTensor:x_t
-                                                      secondaryTensor:W_T
-                                                                 name:@"linear_xWt"];
+    MPSGraphTensor* xW = guards_weights(ctx, node.inputs[0]) && x_t.shape.count >= 2
+                             ? transposed_product(graph, x_t, W_T, @"linear_xWt")
+                             : [graph matrixMultiplicationWithPrimaryTensor:x_t
+                                                            secondaryTensor:W_T
+                                                                       name:@"linear_xWt"];
 
     // Optional bias add (broadcasts over leading batch dims).
     return (b_t != nil)
