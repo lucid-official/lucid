@@ -41,12 +41,17 @@ RecurrentOpts validate(const ErrorBuilder& err,
     const Dtype dt = input->dtype();
     if (!is_floating_point(dt))
         throw DtypeMismatch("a floating-point dtype", std::string(dtype_name(dt)), "recurrent");
-    if (weights.size() != 4 || !weights[1] || weights[1]->shape().size() != 2)
+    if (weights.size() != 4 || !weights[0] || weights[0]->shape().size() != 2 || !weights[1] ||
+        weights[1]->shape().size() != 2)
         err.invalid_argument("expected the weights {weight_ih, weight_hh, bias_ih, bias_hh}");
 
     const Device dev = input->device();
     const std::int64_t T = input->shape()[0], B = input->shape()[1], I = input->shape()[2];
     const std::int64_t H = weights[1]->shape()[1], G = gates * H;
+    // Against ``weight_ih``'s columns first: a wrong input width is the
+    // caller's input, not the weight.
+    if (const std::int64_t want = weights[0]->shape()[1]; I != want)
+        err.shape_mismatch(Shape{T, B, want}, input->shape(), "input's last dimension, input_size");
     check_operand(err, h0, "h0", Shape{1, B, H}, dt, dev);
     const std::array<const char*, 4> names{"weight_ih", "weight_hh", "bias_ih", "bias_hh"};
     const std::array<Shape, 4> shapes{Shape{G, I}, Shape{G, H}, Shape{G}, Shape{G}};

@@ -199,6 +199,11 @@ class _FlatRecurrent(RNNBase):
                 _join_directions(dir_outs), self.dropout_val, layer, self.num_layers, self.training
             )
         out, (h_n_tensor,) = _restore_layout(layout, inp, [stack(h_n, 0)])
+        if out is dir_outs[0] and out.requires_grad:
+            # The kernel's block, which ``h_n`` was sliced from: handed out as
+            # it is, its gradient would hold ``h_n``'s too.  A view is a node
+            # of its own and copies nothing.
+            out = out.view(out.shape)
         return out, h_n_tensor
 
     @override

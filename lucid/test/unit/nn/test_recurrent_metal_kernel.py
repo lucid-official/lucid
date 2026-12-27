@@ -75,7 +75,11 @@ def test_the_layer_is_one_node(kind: str, device_gpu_only: str) -> None:
     # Every comparison with the loop below would pass if the kernel never ran.
     layer = _layer(kind, _Case(4, 2, 3, 5), device_gpu_only, lucid.float32)
     out, _ = layer(lucid.randn(4, 2, 3, device=device_gpu_only))
-    assert type(out.grad_fn).__name__ == "_PythonBackwardNode"
+    node = out.grad_fn
+    assert node is not None
+    # The view the output is handed out as, over the kernel's node.
+    ((inner, _),) = node.next_functions
+    assert inner.name() == "PythonBackwardNode"
 
 
 def _on_cpu(found: _Grads) -> _Grads:
@@ -348,3 +352,74 @@ def test_engine_op_refuses_operands_it_cannot_read(device_gpu_only: str) -> None
         rnn_module._C_engine.nn.gru_forward(zeros(4, 2, 3), zeros(1, 3, 5), weights, False)
     with pytest.raises((RuntimeError, ValueError)):
         rnn_module._C_engine.nn.gru_forward(zeros(0, 2, 3), zeros(1, 2, 5), weights, False)
+
+
+@pytest.mark.parametrize("kind", _KINDS)
+def test_wrong_input_size_names_the_input(kind: str, device_gpu_only: str) -> None:
+    layer = _layer(kind, _Case(4, 2, 3, 5), device_gpu_only, lucid.float32)
+    with pytest.raises(RuntimeError, match="input's last dimension"):
+        layer(lucid.randn(4, 2, 7, device=device_gpu_only))
+
+
+def _output_grads(
+    kind: str, device: str, layers: int, bidirectional: bool, layout: str, given_h0: bool
+) -> _Grads:
+    """What a caller sees of the returned ``output``'s own gradient."""
+    lucid.manual_seed(0)
+    make: Callable[..., nn.Module] = {"gru": nn.GRU, "lstm": nn.LSTM}.get(kind, nn.RNN)
+    extra = {"nonlinearity": kind} if make is nn.RNN else {}
+    layer = make(
+        3,
+        5,
+        num_layers=layers,
+        bidirectional=bidirectional,
+        batch_first=layout == "batch_first",
+        **extra,
+    ).to(device)
+    rows = layers * (2 if bidirectional else 1)
+    shape = {"batch_first": (3, 4, 3), "unbatched": (4, 3)}.get(layout, (4, 3, 3))
+    lucid.manual_seed(1)
+    x = lucid.randn(*shape).to(device)
+    x.requires_grad = True
+    hx: object = None
+    if given_h0:
+        state = (rows, 5) if layout == "unbatched" else (rows, 3, 5)
+        h0 = lucid.randn(*state).to(device)
+        hx = (h0, h0 * 0.5) if kind == "lstm" else h0
+
+    def run() -> tuple[lucid.Tensor, lucid.Tensor]:
+        source = x
+        if layout == "packed":
+            lengths = lucid.tensor([4, 2, 1], dtype=lucid.int64)
+            source = pack_padded_sequence(x, lengths)
+        out, state = layer(source, hx)
+        if isinstance(out, PackedSequence):
+            out = out.data
+        return out, state[0] if kind == "lstm" else state
+
+    out, h_n = run()
+    (of_loss,) = lucid.autograd.grad(out.square().sum() + h_n.sum(), [out])
+    out, h_n = run()
+    (of_state,) = lucid.autograd.grad(h_n.sum(), [out], allow_unused=True)
+
+    out, h_n = run()
+    out.register_hook(lambda g: g * 3.0)
+    (out.square().sum() + h_n.sum()).backward()
+    assert of_state is None
+    return _on_cpu({"of_loss": of_loss, "hooked": x.grad})
+
+
+@pytest.mark.parametrize("given_h0", [False, True])
+@pytest.mark.parametrize("layout", ["steps", "batch_first", "unbatched", "packed"])
+@pytest.mark.parametrize("bidirectional", [False, True])
+@pytest.mark.parametrize("layers", [1, 2])
+@pytest.mark.parametrize("kind", [*_KINDS, "lstm"])
+def test_output_and_final_state_are_separate(
+    kind: str, layers: int, bidirectional: bool, layout: str, given_h0: bool, device_gpu_only: str
+) -> None:
+    # A final state sliced from the tensor returned as ``output`` puts its
+    # gradient into the output's: in ``output.grad``, ``autograd.grad`` and
+    # every hook on it.
+    case = (layers, bidirectional, layout, given_h0)
+    got = _output_grads(kind, device_gpu_only, *case)
+    _assert_close(got, _output_grads(kind, "cpu", *case), _TOLERANCE)
