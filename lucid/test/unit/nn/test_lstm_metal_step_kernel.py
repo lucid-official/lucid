@@ -196,3 +196,30 @@ def test_inference_keeps_no_trajectories(proj: int, device_gpu_only: str) -> Non
     held = layer(x)
     held[0].sum().item()
     assert lucid.metal.memory_allocated() - before >= gates
+
+
+# The Metal forward takes the input product 4 MiB at a time: at B = 64, H = 64
+# that is 64 steps.  Below, at, and above one chunk, a last chunk of one step,
+# and two chunks and one step.
+@pytest.mark.parametrize("steps", [63, 64, 65, 129])
+def test_chunked_input_product_matches_cpu_float64(
+    steps: int, device_gpu_only: str
+) -> None:
+    case = _Case(steps, 64, 3, 64)
+    want = _run(case, "cpu", lucid.float64, 1.0)
+    got = _run(case, device_gpu_only, lucid.float32, 1.0)
+    _assert_close(got, want, _TOLERANCE)
+
+    layer = _layer(case, device_gpu_only, lucid.float32)
+    lucid.manual_seed(1)
+    x = lucid.randn(steps, 64, 3).to(device=device_gpu_only)
+    h0 = lucid.randn(1, 64, 64).to(device=device_gpu_only)
+    c0 = lucid.randn(1, 64, 64).to(device=device_gpu_only)
+    with lucid.no_grad():
+        out, (h_n, c_n) = layer(x, (h0, c0))
+    plain = {"output": out, "h_n": h_n, "c_n": c_n}
+    _assert_close(
+        {k: v.to(device="cpu").to(lucid.float64) for k, v in plain.items()},
+        {k: want[k] for k in plain},
+        _TOLERANCE,
+    )
