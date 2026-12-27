@@ -143,3 +143,13 @@ def test_refusals() -> None:
         model.postprocess(_output(0), _SIZES[:1])
     with pytest.raises(ValueError, match="class_queries_logits"):
         model.postprocess(MaskClassificationOutput(logits=lucid.zeros(1, 2, 4, 4)), [(4, 4)])
+
+
+@pytest.mark.parametrize("cap, expected", [(None, 2), (1, 1), (100, 2)])
+def test_instance_takes_one_pair_per_query(cap: int | None, expected: int) -> None:
+    """The reference processors keep as many pairs as there are queries (LCD-1316)."""
+    out = _output(0)  # two queries, two classes: four pairs
+    model = _build("maskformer")
+    out.class_queries_logits[:, :, 1] = 9.0  # both classes of both queries are confident
+    results = model.postprocess(out, _SIZES, mode="instance", max_detections=cap)
+    assert [int(r["scores"].shape[0]) for r in results] == [expected, expected]

@@ -77,16 +77,21 @@ def _instances(
     size: tuple[int, int],
     score_thresh: float,
     mask_thresh: float,
-    max_detections: int,
+    max_detections: int | None,
 ) -> dict[str, Tensor]:
     """One image's best ``(query, class)`` pairs with their binary masks.
+
+    As many pairs as there are queries, fewer under ``max_detections``.
 
     A pair scores its class probability times the mean foreground probability
     inside the mask.
     """
     num_classes = int(class_logits.shape[-1]) - 1
     pairs = F.softmax(class_logits, dim=-1)[:, :-1].reshape(-1)
-    top_scores, top = lucid.topk(pairs, min(max_detections, int(pairs.shape[0])))
+    count = int(class_logits.shape[0])  # the released processors keep one per query
+    if max_detections is not None:
+        count = min(count, max_detections)
+    top_scores, top = lucid.topk(pairs, count)
     query = top // num_classes
     labels = top % num_classes
 
@@ -182,7 +187,7 @@ class MaskClassificationPostprocessMixin:
         score_thresh: float | None = None,
         mask_thresh: float = 0.5,
         overlap_thresh: float = 0.8,
-        max_detections: int = 100,
+        max_detections: int | None = None,
         label_ids_to_fuse: Collection[int] = (),
     ) -> list[dict[str, Tensor]]:
         r"""Turn a forward output into semantic, instance or panoptic results.
@@ -205,8 +210,9 @@ class MaskClassificationPostprocessMixin:
         overlap_thresh : float, default=0.8
             Panoptic: a segment is dropped unless the pixels it wins are more
             than this share of its own mask.
-        max_detections : int, default=100
-            Instance: how many ``(query, class)`` pairs to take per image.
+        max_detections : int or None, default=None
+            Instance: a cap on the ``(query, class)`` pairs taken per image.  ``None``
+            takes as many as there are queries, as the released processors do.
         label_ids_to_fuse : Collection[int], default=()
             Panoptic: class ids that form one segment per image however many
             queries predict them (the "stuff" classes).
