@@ -1739,10 +1739,10 @@ def fastrcnn_loss(
     dev = class_logits.device.type
     labels_cat = lucid.cat(labels, dim=0)
     n_total = int(labels_cat.shape[0])
-    if n_total == 0:
-        return class_logits.sum(), box_deltas.sum()  # empty sums, still in the graph
-
-    cls_loss = F.cross_entropy(class_logits, labels_cat.long())
+    # With no RoI the terms are sums of nothing: a mean over none is not a number.
+    cls_loss = F.cross_entropy(
+        class_logits, labels_cat.long(), reduction="mean" if n_total else "sum"
+    )
 
     flat = cast(list[int], labels_cat.tolist())
     pos_idx = [i for i, v in enumerate(flat) if v > 0]
@@ -1760,7 +1760,7 @@ def fastrcnn_loss(
 
     reg_cat = lucid.cat(reg_targets, dim=0)
     reg_loss = F.smooth_l1_loss(pred, reg_cat[pos], beta=1.0 / 9.0, reduction="sum") / float(
-        n_total
+        max(n_total, 1)
     )
     return cls_loss, reg_loss
 

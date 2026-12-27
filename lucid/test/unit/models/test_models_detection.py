@@ -1004,7 +1004,7 @@ class TestMaskRCNNTraining:
         positive = [i for i, v in enumerate(labels) if v > 0]
         assert bool(positive) == has_objects
         assert len(positive) < len(labels)
-        assert ran == ([len(positive)] if positive else [])
+        assert ran == [len(positive)]  # zero rows without one: the head keeps the graph
         assert out.pred_masks.shape[0] == len(labels) == out.logits.shape[0]
         per_row = out.pred_masks.detach().abs().sum(dim=(1, 2, 3)).tolist()
         assert [i for i, v in enumerate(per_row) if v > 0] == positive

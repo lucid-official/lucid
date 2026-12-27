@@ -74,6 +74,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - ignore in-between proposals, keep loss dtype (LCD-1294)
 
+- run detector heads over zero RoIs (LCD-1294)
+
 ### Performance
 
 - pick the complex matmul form by shape on Metal (LCD-1287)

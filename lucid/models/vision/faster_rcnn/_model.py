@@ -414,7 +414,7 @@ class FasterRCNNForObjectDetection(ObjectDetectionModel):
 
             keep_small = remove_small_boxes(boxes_b, cfg.rpn_min_size)
             if int(keep_small.shape[0]) == 0:
-                proposals.append(lucid.zeros((0, 4), device=dev))
+                proposals.append(boxes_b[:0])
                 continue
             boxes_b = boxes_b[keep_small]
             scores_b = scores_b[keep_small]
@@ -427,7 +427,7 @@ class FasterRCNNForObjectDetection(ObjectDetectionModel):
                     if score >= cfg.rpn_score_thresh
                 ]
                 if not mask:
-                    proposals.append(lucid.zeros((0, 4), device=dev))
+                    proposals.append(boxes_b[:0])
                     continue
                 m_t = lucid.tensor(mask, device=dev).long()
                 boxes_b = boxes_b[m_t]
@@ -546,7 +546,6 @@ class FasterRCNNForObjectDetection(ObjectDetectionModel):
                 since the RPN half of the loss would then be undefined.
         """
         B, _, iH, iW = (int(d) for d in x.shape)
-        dev = x.device.type
         check_box_targets(self, B, targets, range(1, self._cfg.num_classes), proposals)
         proposals = None if proposals is None else _given_boxes(proposals)
 
@@ -599,12 +598,7 @@ class FasterRCNNForObjectDetection(ObjectDetectionModel):
         )
 
         # 5. RoI head → class logits + per-class box deltas
-        K = self._cfg.num_classes
-        if int(roi_feats.shape[0]) > 0:
-            class_logits, box_deltas = self.roi_heads(roi_feats)
-        else:
-            class_logits = lucid.zeros((0, K), device=dev)
-            box_deltas = lucid.zeros((0, K * 4), device=dev)
+        class_logits, box_deltas = self.roi_heads(roi_feats)  # zero RoIs included
 
         # 6. Decode per-class boxes → (N, K, 4)
         pred_boxes = self._decode_per_class(proposals, box_deltas, (iH, iW))
@@ -626,12 +620,9 @@ class FasterRCNNForObjectDetection(ObjectDetectionModel):
         self, proposals: list[Tensor], box_deltas: Tensor, image_size: tuple[int, int]
     ) -> Tensor:
         """Decode ``(N, K*4)`` deltas against proposals → ``(N, K, 4)`` boxes."""
-        dev = box_deltas.device.type
         K = self._cfg.num_classes
         N = int(box_deltas.shape[0])
-        if N == 0:
-            return lucid.zeros((0, K, 4), device=dev)
-        flat_props = lucid.cat([p for p in proposals if int(p.shape[0]) > 0], dim=0)
+        flat_props = lucid.cat(proposals, dim=0)
         deltas_3d = box_deltas.reshape(N, K, 4)
         per_class: list[Tensor] = []
         for c in range(K):

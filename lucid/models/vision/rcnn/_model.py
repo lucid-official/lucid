@@ -333,7 +333,7 @@ class RCNNForObjectDetection(ObjectDetectionModel):
 
         if not crops:
             C = int(img.shape[1])
-            return lucid.zeros((0, C, S, S), device=img.device.type)
+            return img.new_zeros(0, C, S, S)
         return lucid.cat(crops, dim=0)
 
     def _decode_all_class_boxes(
@@ -351,9 +351,6 @@ class RCNNForObjectDetection(ObjectDetectionModel):
         """
         N = int(proposals.shape[0])
         K = self._num_classes
-        dev = proposals.device.type
-        if N == 0:
-            return lucid.zeros((0, K, 4), device=dev)
 
         # bbox_deltas: (N, K*4) → (N, K, 4)
         deltas = bbox_deltas.reshape(N, K, 4)
@@ -384,9 +381,10 @@ class RCNNForObjectDetection(ObjectDetectionModel):
         )
         foreground = lucid.where(labels > 0, 1, lucid.zeros_like(labels))
         sampled = lucid.cat(list(sampler(foreground)), dim=0)
-        if sampled.numel() == 0:  # a config with no room for positives, and no background
-            return logits[sampled].sum()
-        return F.cross_entropy(logits[sampled], labels[sampled])
+        # Nothing is sampled from an image without proposals: the sum of no terms, not a mean.
+        return F.cross_entropy(
+            logits[sampled], labels[sampled], reduction="mean" if sampled.numel() else "sum"
+        )
 
     def _stage_losses(
         self, logits: Tensor, deltas: Tensor, proposals: Tensor, target: dict[str, Tensor]
@@ -415,9 +413,6 @@ class RCNNForObjectDetection(ObjectDetectionModel):
         gt_boxes = target["boxes"]
         gt_labels = target["labels"]
         n = int(proposals.shape[0])
-
-        if n == 0:
-            return logits.sum(), deltas.sum()  # empty sums, still in the graph
 
         if int(gt_boxes.shape[0]) == 0:
             # No objects: every proposal is background and nothing regresses.
@@ -511,12 +506,6 @@ class RCNNForObjectDetection(ObjectDetectionModel):
 
         for b in range(B):
             props = proposals[b]  # (N_i, 4)
-            N_i = int(props.shape[0])
-
-            if N_i == 0:
-                all_logits.append(lucid.zeros((0, self._num_classes + 1), device=dev))
-                all_boxes.append(lucid.zeros((0, 4), device=dev))
-                continue
 
             img = x[b : b + 1]  # (1, C, H, W)
 

@@ -1,0 +1,112 @@
+"""An image, or a whole batch, with no RoI leaves a detector's outputs as they were (LCD-1294).
+
+The heads run over zero rows, so logits, boxes, masks and the loss have the dtype of a
+non-empty batch's and stay in the graph of the head that predicted them.
+"""
+
+import gc
+from collections.abc import Iterator
+
+import pytest
+
+import lucid
+import lucid.nn as nn
+from lucid._tensor.tensor import Tensor
+from lucid.models import create_model
+from lucid.models._output import ObjectDetectionOutput
+
+_SMALL = {"num_classes": 3, "backbone_layers": (1, 1, 1, 1), "fpn_out_channels": 32}
+#: ``rpn_min_size`` drops every region the RPN proposes, so only given or true boxes remain.
+_CONFIGS: dict[str, dict[str, object]] = {
+    "faster_rcnn_resnet50_fpn": {**_SMALL, "roi_representation_size": 32, "rpn_min_size": 1e6},
+    "mask_rcnn_resnet50_fpn": {
+        **_SMALL,
+        "roi_representation": 32,
+        "mask_hidden_channels": 16,
+        "mask_num_convs": 1,
+        "mask_predictor_hidden": 16,
+        "rpn_min_size": 1e6,
+    },
+}
+
+
+def _boxes(count: int) -> Tensor:
+    rows = [[8.0, 8.0, 50.0, 50.0], [2.0, 2.0, 30.0, 30.0]]
+    return lucid.tensor(rows[:count], dtype=lucid.float16).reshape(count, 4)
+
+
+def _target(count: int) -> dict[str, Tensor]:
+    return {"boxes": _boxes(count), "labels": lucid.tensor([1] * count).long()}
+
+
+def _images(side: int) -> Tensor:
+    lucid.manual_seed(0)
+    return lucid.randn(2, 3, side, side).to(lucid.float16)
+
+
+def _build(name: str, **config: object) -> Iterator[nn.Module]:
+    gc.collect()
+    lucid.manual_seed(0)
+    yield create_model(name, **config).to(lucid.float16)
+
+
+@pytest.fixture(scope="module", params=sorted(_CONFIGS))
+def two_stage(request: pytest.FixtureRequest) -> Iterator[nn.Module]:
+    yield from _build(request.param, **_CONFIGS[request.param])
+
+
+@pytest.fixture(scope="module")
+def rcnn() -> Iterator[nn.Module]:
+    yield from _build("rcnn", num_classes=2)
+
+
+def _dtypes(output: ObjectDetectionOutput) -> list[lucid.dtype]:
+    found = [output.logits.dtype, output.pred_boxes.dtype]
+    masks = getattr(output, "pred_masks", None)
+    return found if masks is None else [*found, masks.dtype]
+
+
+@pytest.mark.parametrize("counts", [(2, 0), (0, 0)], ids=["one-empty", "all-empty"])
+def test_two_stage_inference(two_stage: nn.Module, counts: tuple[int, int]) -> None:
+    two_stage.eval()
+    x = _images(64)
+    with lucid.no_grad():
+        full = two_stage(x, proposals=[_boxes(2), _boxes(2)])
+        out = two_stage(x, proposals=[_boxes(n) for n in counts])
+        dropped = two_stage(x)  # the RPN leaves nothing
+    assert _dtypes(out) == _dtypes(dropped) == _dtypes(full)
+    assert out.logits.shape[0] == sum(counts) and dropped.logits.shape[0] == 0
+
+
+@pytest.mark.parametrize("counts", [(1, 0), (0, 0)], ids=["one-empty", "all-empty"])
+def test_two_stage_training(two_stage: nn.Module, counts: tuple[int, int]) -> None:
+    two_stage.train()
+    x = _images(64)
+    full = two_stage(x, targets=[_target(1), _target(1)])
+    two_stage.zero_grad()
+    out = two_stage(x, targets=[_target(n) for n in counts])
+    assert _dtypes(out) == _dtypes(full)
+    assert out.loss.dtype == full.loss.dtype == lucid.float16
+    assert out.logits.requires_grad and out.pred_boxes.shape[0] == out.logits.shape[0]
+    out.loss.backward()
+    heads = [p for name, p in two_stage.named_parameters() if name.startswith("roi_heads")]
+    assert heads and all(p.grad is not None for p in heads)
+
+
+@pytest.mark.parametrize("counts", [(2, 0), (0, 0)], ids=["one-empty", "all-empty"])
+@pytest.mark.parametrize("training", [False, True], ids=["inference", "training"])
+def test_rcnn(rcnn: nn.Module, counts: tuple[int, int], training: bool) -> None:
+    rcnn.train(training)
+    x = _images(64)
+    targets = [_target(1), _target(1)] if training else None
+    with lucid.set_grad_enabled(training):
+        full = rcnn(x, proposals=[_boxes(2), _boxes(2)], targets=targets)
+        rcnn.zero_grad()
+        out = rcnn(x, proposals=[_boxes(n) for n in counts], targets=targets)
+    assert _dtypes(out) == _dtypes(full)
+    assert out.logits.shape[0] == sum(counts)
+    assert tuple(out.pred_boxes.shape[1:]) == tuple(full.pred_boxes.shape[1:])
+    if training:
+        assert out.loss.dtype == full.loss.dtype == lucid.float16
+        out.loss.backward()
+        assert all(p.grad is not None for p in rcnn.fc_head.parameters())

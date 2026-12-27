@@ -437,7 +437,6 @@ class MaskRCNNForObjectDetection(ObjectDetectionModel):
         scales: list[float],
         proposals: list[Tensor],
         labels: list[Tensor] | None,
-        class_logits: Tensor,
     ) -> Tensor:
         """``(sum(N_i), K, 28, 28)`` mask logits, one row per proposal.
 
@@ -466,16 +465,12 @@ class MaskRCNNForObjectDetection(ObjectDetectionModel):
         )
         side = self._cfg.roi_mask_size * 2  # deconv stride-2 upsample (14 → 28)
         K = self._cfg.num_classes
-        if int(mask_feats.shape[0]) > 0:
-            logits = self.roi_heads.predict_masks(mask_feats)
-        else:
-            logits = class_logits.new_zeros(0, K, side, side)
+        logits = self.roi_heads.predict_masks(mask_feats)  # zero RoIs included
         if labels is None:
             return logits
 
         full = logits.new_zeros(total, K, side, side)
-        if rows:
-            full.index_add_(0, lucid.tensor(rows, device=full.device).long(), logits)
+        full.index_add_(0, lucid.tensor(rows, device=full.device).long(), logits)
         return full
 
     @override
@@ -512,7 +507,6 @@ class MaskRCNNForObjectDetection(ObjectDetectionModel):
             ValueError: If ``targets`` is given but the RPN did not run.
         """
         B, _, iH, iW = (int(d) for d in x.shape)
-        dev = x.device.type
         check_box_targets(self, B, targets, range(1, self._cfg.num_classes), proposals=proposals)
         proposals = None if proposals is None else _given_boxes(proposals)
 
@@ -564,19 +558,14 @@ class MaskRCNNForObjectDetection(ObjectDetectionModel):
         )
 
         # 4. Box RoI head → class logits + per-class box deltas
-        K = self._cfg.num_classes
-        if int(roi_feats.shape[0]) > 0:
-            class_logits, box_deltas = self.roi_heads(roi_feats)
-        else:
-            class_logits = lucid.zeros((0, K), device=dev)
-            box_deltas = lucid.zeros((0, K * 4), device=dev)
+        class_logits, box_deltas = self.roi_heads(roi_feats)  # zero RoIs included
 
         # 5. Decode per-class boxes → (N, K, 4)
         pred_boxes = self._decode_per_class(proposals, box_deltas, (iH, iW))
 
         # 6. Mask branch.  ``L_mask`` is defined on positive RoIs only (He 2017
         #    §3), so a training step pools and convolves no others.
-        mask_logits = self._mask_branch(det_feats, det_scales, proposals, roi_labels, class_logits)
+        mask_logits = self._mask_branch(det_feats, det_scales, proposals, roi_labels)
 
         loss: Tensor | None = None
         if targets is not None:
