@@ -56,3 +56,11 @@ A new adapter gives decoder layer `j` the prefix block `2j mod L`, and `num_laye
 ### Prompt adapters of two layouts do not share a model
 
 3.17.0 took a `SEQ_2_SEQ_LM` prompt adapter beside one of another task type and read it in the wrong layout. `add_adapter`, `load_adapter` and `set_adapter` now raise `ValueError`. Other task types still mix.
+
+### Compiled code follows the values it reads from outside
+
+3.17.0 kept the first call's value of anything a compiled function read besides its arguments: a global, a closure variable, an object's attribute, an item of a list or dict, the target inside a loss function. `lucid.compile`, `make_step`, `fused_step` and `compiled_decode_step` now compile again when such a value changes. Some calls behave differently for it:
+
+- A wrapper compiles for at most eight sets of outside values. After that, a call with a new set runs eagerly and warns once. Pass a step counter or a changing rate as an argument, or keep it in a tensor.
+- A call that both writes and reads an outside value, such as a counter, runs eagerly and warns once.
+- A few reads are still not followed, for example `globals()[name]` and code on a pool's worker thread. The documentation of `lucid.compile` lists them.

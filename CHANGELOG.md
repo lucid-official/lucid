@@ -45,6 +45,8 @@ What to change in your code: `docs/migration-next.md`.
 
 - **Behaviour change:** a prompt-learning model refuses an adapter whose `task_type` belongs to an encoder-decoder when the model's prompts sit on a single stack, or the reverse, in place of reading it in the wrong layout (LCD-1328).
 
+- **Behaviour change:** compiled code that writes a value it also reads runs eagerly, a wrapper compiles for at most eight sets of outside values, and a container it cannot look into (over 64 items, or a C type such as `bytearray`) leaves the call eager. Each case warns once and names the value. Pass a changing number as an argument, or keep it in a tensor (LCD-1291).
+
 ### Performance
 
 - `nn.LSTM`, `nn.GRU` and `nn.RNN` on Metal run as one operation per layer in place of a graph per time step. Inference with an LSTM can use up to about twice the peak memory, and a GRU or RNN call of one or two steps can be slower than before (LCD-1301, LCD-1305).
@@ -122,6 +124,8 @@ What to change in your code: `docs/migration-next.md`.
 - Loading a checkpoint that holds the same NaN under both keys of a tied weight no longer warns that the two differ (LCD-1321).
 
 - `isclose` and `allclose` compare the whole of a complex value; they ignored the imaginary part and the fraction, so `allclose` passed for unrelated complex tensors (LCD-1338).
+
+- `lucid.compile`, `make_step`, `fused_step` and `compiled_decode_step` follow the values that a compiled call reads from outside its arguments (globals, closure cells, attributes, containers, loss modules); they kept the first call's values (LCD-1291, LCD-1300).
 
 ---
 
