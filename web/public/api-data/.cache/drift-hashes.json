@@ -9,7 +9,7 @@
   "lucid.fft": "5bfdc85c84039145e0b212fb9fdf82232a5378a1ea97399edf3ca870c6ca07fd",
   "lucid.func": "2cbaee2f6eb3b0ef385a1b610c7b45c6557dc7d67635437034fdb20a10fbddb5",
   "lucid.linalg": "547e59fda901dae88e1ed148df80f5c59679a1b6f44a4908be8a76520dee38d0",
-  "lucid.models": "e06d153249297d1364622a18c3d6c05e638582cf5a721a32a5f0dd57d620b121",
+  "lucid.models": "58a879de6cf49f22466227c5b608349d0760c209f70082c0b611be647aaba022",
   "lucid.models.generative": "beef8bcea0475322b60b65ea8e28da5a8c3734eeb6f6f6a200ac98033a28feab",
   "lucid.models.generative.ddpm": "ac043722169dcaa0e5d50b5e4e24b7bf6711bfce74ea2f87600b4d236bb0792f",
   "lucid.models.generative.diamond": "319e4edef8bdece4e1120837cc99bb95d3125f9ed8a557b8dd9909eb1bca20d3",
