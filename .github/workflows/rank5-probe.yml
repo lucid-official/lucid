@@ -52,10 +52,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        job: [1, 2]
+        job: [ffced6c188, 84699160bf, 63a008ea3a, a9c76add06, 11934dc04f]
 
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.job }}
+          fetch-depth: 0
 
       - uses: actions/setup-python@v5
         with:
@@ -88,14 +91,14 @@ jobs:
           print("gpu:", lucid.metal.get_device_name())
           PY
 
-      - name: Repeat the first compiled call
-        run: |
-          if [ "${{ matrix.job }}" = 1 ]; then
-            python -m tools.probe_first_compiled_call 600 OSF
-          else
-            python -m tools.probe_first_compiled_call 900
-          fi
-
       - name: The test file
         continue-on-error: true
         run: python -m pytest lucid/test/unit/peft/test_compile_follows_in_place_change.py -q -p no:cacheprovider
+
+      - name: Diagnose
+        continue-on-error: true
+        run: |
+          git fetch -q origin probe/osf-first-call
+          git show FETCH_HEAD:tools/test_probe_osf.py > lucid/test/unit/peft/test_probe_osf.py
+          python -m pytest lucid/test/unit/peft/test_probe_osf.py -q -s -p no:cacheprovider -k alone || true
+          python -m pytest lucid/test/unit/peft/test_probe_osf.py -q -s -p no:cacheprovider -k after
