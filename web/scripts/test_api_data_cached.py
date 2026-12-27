@@ -137,6 +137,19 @@ def test_check_drift_catches_a_summaries_only_change() -> None:
         )
 
 
+def test_a_page_without_a_source_is_an_orphan_even_with_no_cache() -> None:
+    """The scheduled refresh is a forced build on a fresh checkout: no cache."""
+    with _fixture_tree() as (_root, out):
+        assert _M._orphan_slugs([]) == []
+        assert _M._write_cache() == 0
+        assert _M._check_drift() == 0
+        _write(out, "lucid.models.gone.json", "{}")
+        assert _M._check_drift() == 1, "a page without a source is drift"
+        _write(out, "lucid.ops.json", "{}")  # synthesized: no source, not an orphan
+        assert _M._orphan_slugs([]) == ["lucid.models.gone"]
+        assert _M._orphan_slugs(["lucid.old"]) == ["lucid.models.gone", "lucid.old"]
+
+
 _TESTS = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
 
 

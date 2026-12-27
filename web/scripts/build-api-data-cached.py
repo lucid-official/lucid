@@ -32,6 +32,7 @@ import os
 import signal
 import subprocess
 import sys
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
@@ -116,6 +117,30 @@ def _slug_to_source_dir(slug: str) -> Path | None:
     return None
 
 
+# Pages with no source directory of their own; never an orphan.
+SYNTH_SLUGS = frozenset({"lucid.ops", "lucid.creation", "lucid.ops.composite", "lucid._C.engine"})
+
+
+def _emitted_slugs() -> set[str]:
+    """Slugs that have a page in the output directory."""
+    if not OUT_DIR.is_dir():
+        return set()
+    return {jp.stem for jp in OUT_DIR.glob("*.json") if not jp.name.startswith(("_", "."))}
+
+
+def _orphan_slugs(fingerprints: Iterable[str]) -> list[str]:
+    """Slugs whose source no longer exists, from the cache and the emitted pages.
+
+    The cache alone is not enough: a forced build and a fresh checkout start
+    with none, and that is how the scheduled refresh always runs.  It left the
+    page of the renamed ``mean_flow`` package online next to ``meanflow``.
+    """
+    candidates = _emitted_slugs().union(fingerprints) - SYNTH_SLUGS
+    return sorted(
+        slug for slug in candidates if (d := _slug_to_source_dir(slug)) is None or not d.exists()
+    )
+
+
 def _sectioned_inputs(slug: str) -> list[Path]:
     """Files other than the slug's source directory that its page is built from.
 
@@ -138,7 +163,11 @@ def _sectioned_inputs(slug: str) -> list[Path]:
         }
         if slug == parent or slug == entry.get("overview") or slug in listed:
             parent_dir = _slug_to_source_dir(parent)
-            inits = [parent_dir / "__init__.py"] if parent_dir is not None and parent_dir.is_dir() else []
+            inits = (
+                [parent_dir / "__init__.py"]
+                if parent_dir is not None and parent_dir.is_dir()
+                else []
+            )
             return [SECTIONS_FILE, *inits]
     return []
 
@@ -246,9 +275,7 @@ def _documented_slugs() -> list[str]:
     the manifest brings in new modules, the glob keeps synthesized slugs
     that have no source directory of their own.
     """
-    emitted: set[str] = set()
-    if OUT_DIR.is_dir():
-        emitted = {jp.stem for jp in OUT_DIR.glob("*.json") if not jp.name.startswith(("_", "."))}
+    emitted = _emitted_slugs()
 
     try:
         import importlib.util
@@ -379,7 +406,8 @@ def _check_drift() -> int:
         )
         return 1
     stale = sorted(s for s, h in current.items() if cached.get(s) != h)
-    if not stale:
+    orphans = _orphan_slugs(())
+    if not stale and not orphans:
         print(
             f"[api-data] ✓ no source drift — {len(current)} module slugs "
             "match the committed baseline"
@@ -389,6 +417,8 @@ def _check_drift() -> int:
     for s in stale:
         why = "source changed since last regen" if s in cached else "new slug, never built"
         print(f"    - {s}  ({why})")
+    for s in orphans:
+        print(f"    - {s}  (source is gone, the page is not)")
     print("\n  Regenerate + commit:")
     print("    cd web && FORCE_API_BUILD=1 python3 scripts/build-api-data-cached.py")
     print("    npm run rebaseline:api-cache   # refresh the drift baseline")
@@ -468,23 +498,10 @@ def main() -> int:
             files += _sectioned_inputs(slug)
             current_per_module[slug] = _hash_paths(files, _model_summary_fingerprint(slug, d))
 
-    # ── Orphan cleanup — slugs that used to be in the cache but no
-    # longer have a source directory.  Could happen on file deletes /
-    # renames / branch switches.  We delete the stale JSON + drop the
-    # slug from the cache so subsequent builds don't try to rebuild
-    # ghosts.  Synth-slug names are exempt because their source dirs
-    # don't map 1:1 to file system locations.
-    SYNTH_NAMES = {"lucid.ops", "lucid.creation", "lucid.ops.composite", "lucid._C.engine"}
-    orphans: list[str] = []
-    for slug in list(prev_fingerprints.keys()):
-        if slug in SYNTH_NAMES:
-            continue
-        if _slug_to_source_dir(slug) is None:
-            orphans.append(slug)
-            continue
-        d = _slug_to_source_dir(slug)
-        if d is not None and not (d.is_dir() or d.is_file()):
-            orphans.append(slug)
+    # ── Orphan cleanup — delete the JSON of a page whose source is gone (a
+    # deleted or renamed module) and drop it from the cache, so later builds
+    # do not try to rebuild ghosts.
+    orphans = _orphan_slugs(prev_fingerprints)
     for slug in orphans:
         jp = OUT_DIR / f"{slug}.json"
         if jp.exists():
