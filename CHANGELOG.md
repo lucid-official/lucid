@@ -126,7 +126,6 @@ What to change in your code: `docs/migration-next.md`.
 - `isclose` and `allclose` compare the whole of a complex value; they ignored the imaginary part and the fraction, so `allclose` passed for unrelated complex tensors (LCD-1338).
 
 - `lucid.compile`, `make_step`, `fused_step` and `compiled_decode_step` follow the values that a compiled call reads from outside its arguments (globals, closure cells, attributes, containers, loss modules); they kept the first call's values (LCD-1291, LCD-1300).
-- follow what a call reads from outside (LCD-1291, LCD-1300)
 
 ---
 
