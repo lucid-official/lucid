@@ -348,6 +348,10 @@
     },
     {
       "kind": "module",
+      "module": "lucid.compile._core.outer_state"
+    },
+    {
+      "kind": "module",
       "module": "lucid.compile._core.rebound_slots"
     },
     {
@@ -369,6 +373,10 @@
     {
       "kind": "module",
       "module": "lucid.compile._core.trace_context"
+    },
+    {
+      "kind": "module",
+      "module": "lucid.compile._core.trace_reads"
     },
     {
       "kind": "module",
@@ -16755,6 +16763,14 @@
     {
       "kind": "module",
       "module": "lucid.compile._core.module_state"
+    },
+    {
+      "kind": "module",
+      "module": "lucid.compile._core.outer_state"
+    },
+    {
+      "kind": "module",
+      "module": "lucid.compile._core.outer_values"
     },
     {
       "kind": "module",

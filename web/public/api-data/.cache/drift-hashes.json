@@ -1,7 +1,7 @@
 {
   "lucid.amp": "efe91834b6e74648e551a767f686c7fcb200026b59babc90b8d31c37e6bdb3d9",
   "lucid.autograd": "43c8369d49e612fdf05e94733f7bccb13a40b6f202579dd0b8d1abb434b3701e",
-  "lucid.compile": "4c36e039aa223f871430bd027cca7a1fd266ef92e652fc4d18ec07ea26aab91e",
+  "lucid.compile": "cfc9b48240698f3ad91953bf8fc6298cd69b080c2df6e08f38d6bf43336e74da",
   "lucid.coreml": "57370da9e32c8807d1cb3420cf09bb957234a33ccbd8595b7746ed817706720d",
   "lucid.diffeq": "f60d6a19a32489543f86b2e0dd36980ea1b64ac90f6b318f1aaff2501bb9ed6a",
   "lucid.distributions": "27d31ff595c1e89345501ca9357b2c3164f66d54e5880316e06e3dc6ff1df47c",
