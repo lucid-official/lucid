@@ -444,7 +444,7 @@ class AutoModel(_BaseAutoClass):
     >>> AutoModel.from_pretrained("resnet_50")
     Traceback (most recent call last):
         ...
-    NotImplementedError: No pretrained weights are published for ``resnet_50``; ``resnet_50(pretrained=True)`` cannot be honoured.  Use ``resnet_50_cls`` for the checkpointed variant.
+    NotImplementedError: No pretrained weights are published for ``resnet_50``; ``resnet_50(pretrained=True)`` cannot be honoured.  Use ``resnet_50_cls`` for the checkpointed variant.  Weights are published for ...
 
     Families whose backbone *is* checkpointed load through the same call;
     ``gpt`` is one. For an architecture without weights, build it
@@ -680,7 +680,7 @@ class AutoModelForWorldModeling(_BaseAutoClass):
     >>> AutoModelForWorldModeling.from_pretrained("planet_world_model")
     Traceback (most recent call last):
         ...
-    NotImplementedError: No pretrained weights are published for ``planet_world_model``; ``planet_world_model(pretrained=True)`` cannot be honoured.
+    NotImplementedError: No pretrained weights are published for ``planet_world_model``; ``planet_world_model(pretrained=True)`` cannot be honoured.  No model of the ``planet`` family publishes weights.
 
     Build one directly to work with the architecture itself:
 
