@@ -1339,18 +1339,19 @@ def test_complex_logarithm_of_a_nan_part_is_nan_in_both(
 
 
 # The documented limit of the complex matrix product (``lucid.matmul``): at an infinity the
-# two devices form the sum differently.  The vector-shaped pair is the docstring's; in the
-# matrix pair Metal's three real products lose the infinite imaginary part.
+# two devices form the sum differently.  The vector-shaped pair is the docstring's, and the
+# CPU's BLAS answers it by the version of macOS (26: inf, 27: nan); in the matrix pair
+# Metal's three real products lose the infinite imaginary part.
 @pytest.mark.parametrize(
     ("a", "b", "cpu", "metal"),
     [
-        ([[1, _INF]], [[1], [2]], complex(_NAN, _NAN), complex(_INF, _NAN)),
-        ([[_INF, 0], [0, 1]], [[1 + 1j, 0], [0, 1]], complex(_INF, _INF), complex(_INF, _NAN)),
+        ([[1, _INF]], [[1], [2]], [complex(_NAN, _NAN), complex(_INF, _NAN)], complex(_INF, _NAN)),
+        ([[_INF, 0], [0, 1]], [[1 + 1j, 0], [0, 1]], [complex(_INF, _INF)], complex(_INF, _NAN)),
     ],
     ids=["vector-shaped", "matrix"],
 )
 def test_complex_matmul_at_an_infinity_is_the_documented_limit(
-    a: list[list[complex]], b: list[list[complex]], cpu: complex, metal: complex
+    a: list[list[complex]], b: list[list[complex]], cpu: list[complex], metal: complex
 ) -> None:
     def product(device: str) -> np.ndarray:
         x = lucid.tensor(a, dtype=lucid.complex64, device=device)
@@ -1358,9 +1359,9 @@ def test_complex_matmul_at_an_infinity_is_the_documented_limit(
 
     on_cpu, on_metal = product("cpu"), product("metal")
     # Part by part: a complex comparison takes any value with a NaN part for any other.
-    for got, want in ((on_cpu[0, 0], cpu), (on_metal[0, 0], metal)):
-        np.testing.assert_array_equal(got.real, want.real)
-        np.testing.assert_array_equal(got.imag, want.imag)
+    for got, answers in ((on_cpu[0, 0], cpu), (on_metal[0, 0], [metal])):
+        parts = str((float(got.real), float(got.imag)))
+        assert parts in [str((want.real, want.imag)) for want in answers]
     finite = np.isfinite(on_cpu) & np.isfinite(on_metal)
     np.testing.assert_array_equal(on_metal[finite], on_cpu[finite])
     assert "``[[1, inf]] @ [[1], [2]]``" in str(lucid.matmul.__doc__)

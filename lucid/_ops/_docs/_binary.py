@@ -292,8 +292,9 @@ takes the form that is fastest for the shape.  Metal's is three real products
 products of matrices with no side above 32 (and no side of the result 1), and
 for matrices whose sides are all 768 or more; those two are the textbook sum
 of four products, which is what the CPU gives for most matrix shapes.
-``[[1, inf]] @ [[1], [2]]`` is ``nan+nanj`` on the CPU and ``inf+nanj`` on Metal.
-A program compiled for Metal takes the three products at every shape.
+``[[1, inf]] @ [[1], [2]]`` is ``inf+nanj`` on Metal; on the CPU its real part is
+``inf`` or ``nan``, depending on the version of macOS.  A program compiled for Metal
+takes the form that eager takes.
 
 On Metal, sides of 768 or more take about 2.5 times less time than three
 products and about twice the working memory.
