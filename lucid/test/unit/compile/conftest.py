@@ -6,7 +6,22 @@ from collections.abc import Iterator
 import pytest
 
 import lucid
+from lucid.compile._core import recorder
 from lucid.test._fixtures.compile_notices import VERBOSE_ENV
+from lucid.test._fixtures.measured_recorder import MeasuredObserver, coverage_is_on
+
+
+@pytest.fixture(autouse=True)
+def _recorder_seen_by_coverage(
+    request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Under ``coverage``, run the recorder's work where coverage can see it.
+
+    Not for the cases that read a thread-local value, which another thread does not have.
+    """
+    if coverage_is_on() and "thread_local" not in request.node.name:
+        start = recorder.start
+        monkeypatch.setattr(recorder, "start", lambda each: start(MeasuredObserver(each)))
 
 
 @pytest.fixture
