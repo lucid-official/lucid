@@ -75,6 +75,15 @@ DESIGNED: dict[str, tuple[Designed, ...]] = {
     "lucid/test/parity/nn/test_interpolate_sample_positions_parity.py": (
         Designed(r"^Metal has no float64$", None, "every float64 case runs on the CPU only"),
     ),
+    "lucid/test/parity/ops/test_scaled_product_order_parity.py": (
+        Designed(r"^Metal has no float64$", None, "every float64 case runs on the CPU only"),
+        Designed(
+            r"^the divisor would be subnormal, which Metal reads as 0$",
+            7,
+            "the case divides by 1 / L, which is subnormal for the largest L; the products "
+            "beside it are compared",
+        ),
+    ),
     "lucid/test/parity/test_distribution_constraints_parity.py": (
         Designed(
             r"^Bernoulli offers no interior support point$",
