@@ -264,7 +264,7 @@ def default_collate(
         # numpy scalar (``y[i]`` on a label array); stacking keeps its dtype.
         import numpy as np
 
-        return Tensor(np.stack(batch, axis=0))  # type: ignore[arg-type]
+        return Tensor(np.stack(list(map(np.asarray, batch)), axis=0))
 
     if isinstance(elem, (int, float)):
         # Build a 1-D Tensor from a Python list — no numpy stack needed.

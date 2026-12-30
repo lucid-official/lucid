@@ -1132,7 +1132,7 @@
     "lucid/quantization/observer.py": 1,
     "lucid/utils/checkpoint.py": 1,
     "lucid/utils/data/_rng.py": 1,
-    "lucid/utils/data/dataloader.py": 3
+    "lucid/utils/data/dataloader.py": 2
    },
    "type-ignore[assignment]": {
     "lucid/_tensor/tensor.py": 1,
