@@ -45,15 +45,7 @@ from lucid.compile._core.outer_reads import Hop
 from lucid.compile._core.recorder import is_library_module
 from lucid.nn.module import Module
 
-__all__ = [
-    "ABSENT",
-    "Followed",
-    "Over",
-    "Signer",
-    "Whole",
-    "tensors_only",
-    "walk",
-]
+__all__ = ["ABSENT", "Followed", "Over", "Signer", "Whole", "tensors_only", "walk"]
 
 #: What a chain that leads nowhere holds.
 ABSENT: object = object()
@@ -602,11 +594,7 @@ class Signer:
         return self._object(value, depth)
 
     def _items(
-        self,
-        holder: object,
-        items: Iterable[tuple[object, object]],
-        size: int,
-        depth: int,
+        self, holder: object, items: Iterable[tuple[object, object]], size: int, depth: int
     ) -> tuple[str, str, tuple[tuple[object, object], ...]]:
         if size > _MAX_ITEMS:
             raise Over(f"a {type(holder).__name__} of {size} items")
@@ -637,11 +625,7 @@ class Signer:
             for name, raw in vars(owner).items():
                 if isinstance(raw, MemberDescriptorType) and name not in attrs:
                     attrs[name] = _attribute(value, name)
-        return (
-            "object",
-            self.serial(value),
-            self._items(value, attrs.items(), len(attrs), depth),
-        )
+        return ("object", self.serial(value), self._items(value, attrs.items(), len(attrs), depth))
 
     def _callable(self, value: object, depth: int) -> object:
         if isinstance(value, partial):

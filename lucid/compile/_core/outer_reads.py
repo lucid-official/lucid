@@ -325,12 +325,7 @@ class _Scan:
         return self.ops[at].opname if 0 <= at < len(self.ops) else ""
 
     def _add(
-        self,
-        chain: _Chain,
-        *,
-        whole: bool,
-        stored: bool = False,
-        callee: _Root | None = None,
+        self, chain: _Chain, *, whole: bool, stored: bool = False, callee: _Root | None = None
     ) -> None:
         old_whole, old_stored, callees = self.found.get(chain, (False, True, frozenset()))
         if callee is not None:

@@ -360,11 +360,7 @@ def test_a_loss_module_is_followed(
         step = lc.make_step(model, loss)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        _twin(
-            lambda v: change(criterion, v),
-            lambda: step(_x()),
-            lambda: criterion(model(_x())),
-        )
+        _twin(lambda v: change(criterion, v), lambda: step(_x()), lambda: criterion(model(_x())))
 
 
 # ── Bounded records, and a warning for each wrapper ─────────────────────────

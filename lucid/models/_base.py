@@ -465,9 +465,7 @@ class PretrainedModel(nn.Module):
         ties = settle_tied(self, state_dict, prefix)
         if local_metadata.get("assign_to_params_buffers", False):
             self.__dict__["_ties_to_restore"] = ties
-        super()._load_from_state_dict(
-            state_dict, prefix, local_metadata, strict, *reports
-        )
+        super()._load_from_state_dict(state_dict, prefix, local_metadata, strict, *reports)
 
     @override
     def _after_assign_load(self) -> None:
