@@ -636,23 +636,24 @@ def test_a_slice_keeps_its_buffer_alive() -> None:
 
 
 def _view_chain_seconds(steps: int, device: str, requires_grad: bool, retain_all: bool) -> float:
+    # This thread's CPU time: the wall clock also counts what else the machine runs.
     best = float("inf")
     for _ in range(3):
         gc.collect()
         base = lucid.ones(4, device=device, requires_grad=requires_grad)
         y = base
         kept: list[lucid.Tensor] = [base] if retain_all else []
-        start = time.perf_counter()
+        start = time.thread_time()
         for _ in range(steps):
             y = y.view(4)
             if retain_all:
                 kept.append(y)
-        best = min(best, time.perf_counter() - start)
+        best = min(best, time.thread_time() - start)
         del y, kept, base
     return best
 
 
-@pytest.mark.skipif(_SANITIZED, reason="wall-clock scale ratio guard skipped under sanitizers")
+@pytest.mark.skipif(_SANITIZED, reason="scale ratio guard skipped under sanitizers")
 @pytest.mark.parametrize("requires_grad", [False, True], ids=["no-grad", "grad"])
 @pytest.mark.parametrize("retain_all", [False, True], ids=["carried", "retained"])
 def test_view_chain_scales_linearly_in_time(
