@@ -120,11 +120,10 @@ PLANET: dict[str, tuple[Any, str]] = {
         "off by default, implemented because the paper derives it",
     ),
     "overshoot_weight": (
-        1.0,
-        "lucid: inert while overshoot_distance is None; the scale only has "
-        "meaning once overshooting is switched on",
+        0.0,
+        "code: planet/scripts/configs.py, overshooting_scale is off by default",
     ),
-    "overshoot_reward_weight": (1.0, "lucid: inert, as overshoot_weight"),
+    "overshoot_reward_weight": (0.0, "lucid: the released code has no such term, so off"),
 }
 
 

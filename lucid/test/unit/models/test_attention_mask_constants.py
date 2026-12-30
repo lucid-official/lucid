@@ -23,6 +23,10 @@ _LARGE = 100.0
 _ALLOWED: dict[tuple[str, str], str] = {
     ("_sampling.py", "-1000000000.0"): "logit filtering before sampling",
     ("_sampling.py", "float('-inf')"): "logit filtering before sampling",
+    (
+        "_search.py",
+        "-1000000000.0",
+    ): "a beam's score out of the running, finite as in the reference",
     ("vision/yolo/_v3.py", "float('-inf')"): "pad fill of a max-pool",
 }
 

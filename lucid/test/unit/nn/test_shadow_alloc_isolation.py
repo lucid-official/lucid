@@ -195,6 +195,9 @@ def _foreign_unwraps() -> list[str]:
             value = vars(mod).get(name)
             if value is None or value is _ORIGINAL_UNWRAPS[name]:
                 continue
+            # A stand-in is a Python function; numpy 2.6 has a ufunc of this name.
+            if not isinstance(value, types.FunctionType):
+                continue
             # A module's own helper that happens to share the name.
             if getattr(value, "__module__", None) == mod_name:
                 continue
